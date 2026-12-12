@@ -89,7 +89,7 @@ function bindWeek(host) {
 async function reload(host) {
   loaded = false; loadErr = null;
   draw(host);
-  try { plans = await loadWeek(ws); } catch (e) { loadErr = e; }
+  try { plans = await loadWeek(ws); } catch (e) { loadErr = e; try { console.warn("plans load failed:", (e && (e.code || e.message)) || e); } catch (x) {} }
   loaded = true;
   draw(host);
 }
@@ -104,7 +104,7 @@ function drawList(host, arg) {
   const missing = list.length - withPlan.length;
 
   host.innerHTML = `
-  ${loadErr ? `<div class="alert alert-warning py-2 small">The plans did not load: ${esc(loadErr.message || loadErr)} — check the Firestore rules are published.</div>` : ""}
+  ${loadErr ? `<div class="alert alert-warning py-2 small d-flex align-items-center justify-content-between gap-2"><span>This week's plans could not be loaded. Check the connection and try again.</span><button class="btn btn-soft btn-sm" id="bp-retry">Try again</button></div>` : ""}
   <div class="row g-3 mb-3">
     <div class="col-6 col-lg-3"><div class="kpi"><div class="ic"><i class="bi bi-calendar-week"></i></div><div><b>${withPlan.length}</b><span>Plans this week</span></div></div></div>
     <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${approved}</b><span>Approved</span></div></div></div>
@@ -119,6 +119,7 @@ function drawList(host, arg) {
     <div id="bp-tbl"></div>
   </div>`;
   bindWeek(host);
+  const rb = $("#bp-retry", host); if (rb) rb.onclick = async () => { rb.disabled = true; await reload(host); };
 
   if (!list.length) {
     $("#bp-tbl", host).innerHTML = empty("bi-person-badge", "No employee records yet. Add them in Field Force → Employees.");

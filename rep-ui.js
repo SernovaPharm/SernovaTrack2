@@ -1,11 +1,13 @@
 import { esc, normText } from "./shared-utils.js";
+import { toast as slimToast } from "./shared-toast.js";
 import { translateTree } from "./shared-i18n.js";
 import { LOC_STATUS } from "./shared-constants.js";
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
-export function toast(msg, type = "inf", ms = 1750) { showPop(msg, { type, ms }); }
+// v2.17: إشعار صغير تحت الشاشة بدل البوكس الكبير في النص
+export function toast(msg, type = "inf", ms) { slimToast(msg, type, ms); }
 
 // ===== Notification mmيز: إطار ذهبي بخط mختلف يظهر وسط الشاشة then يختفي وحده =====
 const POP = { ok: ["done", "bi-check-circle-fill"], err: ["Alert", "bi-exclamation-triangle-fill"], inf: ["Notification", "bi-bell-fill"], note: ["Message from the manager", "bi-envelope-paper-heart-fill"] };

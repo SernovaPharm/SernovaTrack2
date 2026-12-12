@@ -46,16 +46,19 @@
 //    عشان كاش المتصفح (10 دقايق على GitHub Pages) ما يرجّعش نفس الملف القديم ويعيد التنبيه.
 //  • لا يلمس سيرفس وركر الإشعارات (push-scope) ولا كاشه ولا اشتراك الإشعارات.
 
-export const APP_BUILD = "2.16";   // لازم يفضل مطابق لـ version.json في كل نسخة
+export const APP_BUILD = "2.17";   // لازم يفضل مطابق لـ version.json في كل نسخة
 
 const VURL = "version.json";
-const EVERY = 45 * 1000;       // فحص دوري سريع: أي رفع جديد يوصل في أقل من دقيقة
+const EVERY = 40 * 1000;       // v2.17: فحص كل 40 ثانية — التحديث بيحصل لوحده من غير أي ضغط
 const SW_EVERY = 3 * 60 * 1000;  // كل 3 دقايق نطلب من السيرفس وركر يشوف نفسه
 const GAP = 10 * 1000;         // أقل مدة بين فحصين تلقائيين
+const MAX_TRY = 3;            // محاولات تحديث تلقائي لنفس النسخة قبل ما نعرض زرار
+const DEFER_MAX = 90 * 1000;  // أقصى تأجيل لو فيه نافذة/فورم مفتوح
+const CORE = ["./dash-analytics.js","./dash-app.js","./dash-common.js","./dash-data.js","./dash-kpidetail.js","./dash-page-accounts.js","./dash-page-blank.js","./dash-page-bplans.js","./dash-page-customers.js","./dash-page-ffpeople.js","./dash-page-ffproducts.js","./dash-page-ffteams.js","./dash-page-managers.js","./dash-page-map.js","./dash-page-overview.js","./dash-page-perms.js","./dash-page-plans.js","./dash-page-rep.js","./dash-page-repnew.js","./dash-page-reports.js","./dash-page-reps.js","./dash-page-settings.js","./dash-page-soon.js","./dash-page-visits.js","./dash-pushui.js","./dash-ui.js","./dash-visitdetail.js","./dash.css","./dashboard.html","./index.html","./push-sw.js","./rep-app.js","./rep-data.js","./rep-gps.js","./rep-install.js","./rep-ui.js","./rep-views.js","./rep.css","./rep.html","./shared-branding.js","./shared-bulk.js","./shared-constants.js","./shared-fb.js","./shared-ff.js","./shared-firebase-config.js","./shared-i18n-data.js","./shared-i18n.js","./shared-libs.js","./shared-perms.js","./shared-push-config.js","./shared-push.js","./shared-reportkit.js","./shared-risk.js","./shared-theme.css","./shared-theme.js","./shared-updater.js","./shared-utils.js"];
 const DONE = "pt-upd-done";    // آخر نسخة اتنبه عليها في الفتحة الحالية (sessionStorage)
 const TRY = "pt-upd-try";      // محاولات إعادة التحميل التلقائي لنفس النسخة (sessionStorage)
 
-let last = 0, busy = false, started = false, lastSw = 0;
+let last = 0, busy = false, started = false, lastSw = 0, deferFrom = 0, deferTimer = null;
 
 const $ = (s) => document.querySelector(s);
 const readLS = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
@@ -118,16 +121,32 @@ function makeUi(root) {
         await api.step(2, "Clearing old files…");
         try { const ks = await caches.keys(); await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k))); } catch (e) {}
         await api.step(3, "Getting the latest version…");
-        try { await fetch("./shared-updater.js", { cache: "reload" }); } catch (e) {}
+        await warm();
         await api.step(4, "Reloading…");
         const u = new URL(location.href);
-        u.searchParams.set("_v", APP_BUILD);
+        u.searchParams.set("_v", BUILD_SEEN || APP_BUILD);
+        u.searchParams.set("_t", String(Date.now()));
         location.replace(u.href);
       } catch (e) { api.fail(); }
       finally { clearTimeout(t); }
     }
   };
   return api;
+}
+
+/* ---------- تحميل الملفات من الشبكة مباشرة (يتخطى كاش المتصفح) ---------- */
+async function warm() {
+  try { await Promise.all(CORE.map((f) => fetch(f, { cache: "reload" }).catch(() => {}))); } catch (e) {}
+}
+
+/* ---------- هل فيه حاجة المستخدم بيكتبها دلوقتي؟ ---------- */
+function uiBusy() {
+  try {
+    if (document.querySelector(".modal.show") || document.querySelector(".cf-bg") || document.querySelector("#pt-upd")) return true;
+    const ae = document.activeElement;
+    if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && String(ae.value || "").trim()) return true;
+  } catch (e) {}
+  return false;
 }
 
 /* ---------- إعادة التحميل بقوة ---------- */
@@ -168,16 +187,18 @@ async function pokeSw(force) {
 
 const triesFor = (b) => { const v = readSS(TRY); const p = v.split("|"); return p[0] === b ? (+p[1] || 0) : 0; };
 
+let BUILD_SEEN = "";
+
 function begin(build) {
   busy = true;
-  writeSS(DONE, build);                                   // اتنبهنا في الفتحة دي (بتتصفّر مع كل فتح)
+  BUILD_SEEN = build;
+  writeSS(DONE, build);
   const n = triesFor(build) + 1;
   writeSS(TRY, build + "|" + n);
-  const ae = document.activeElement;
-  const idle = !document.querySelector(".modal.show") && !(ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName));
-  const auto = idle && n <= 1;                            // محاولة تلقائية واحدة بس
-  const ui = overlay(!auto);
-  if (auto) setTimeout(() => ui.run(), 600);
+  // v2.17: التحديث بيتم لوحده من غير أي ضغط. الزرار بيظهر بس لو فشل 3 مرات (حماية من حلقة إعادة تحميل)
+  if (n > MAX_TRY) { overlay(true); return; }
+  const ui = overlay(false);
+  setTimeout(() => ui.run(), 400);
 }
 
 /* ---------- الفحص ---------- */
@@ -203,7 +224,13 @@ export async function checkNow(force) {
     if (readSS(DONE) === b) writeSS(DONE, "");
     return false;
   }
-  if (readSS(DONE) === b) return false;                    // اتنبهنا على النسخة دي في الفتحة الحالية
+  // لو المستخدم بيكتب أو فيه نافذة مفتوحة: نستنى شوية (بحد أقصى 90 ثانية) وبعدين نحدّث برضه
+  if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
+    if (!deferFrom) deferFrom = Date.now();
+    if (!deferTimer) deferTimer = setTimeout(() => { deferTimer = null; checkNow(true); }, 5000);
+    return true;
+  }
+  deferFrom = 0;
   begin(b);
   return true;
 }

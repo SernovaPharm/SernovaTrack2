@@ -3,6 +3,7 @@ import { ensureXlsx } from "./shared-libs.js";
 import { LOC_STATUS } from "./shared-constants.js";
 
 import { translateTree, t, tExact, dateLoc, getLang } from "./shared-i18n.js";
+import { toast as slimToast } from "./shared-toast.js";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
@@ -31,7 +32,8 @@ function mountPop(text, o, after) {
   bg.querySelector(".note-box").onclick = close; setTimeout(close, ms);
 }
 export function noteBox(text, from) { showPop(text, { type: "note", head: from, modal: true }); }
-export function toast(msg, type = "inf", ms = 1900) { showPop(msg, { type, ms }); }
+// v2.17: إشعار صغير تحت الشاشة بدل البوكس الكبير في النص
+export function toast(msg, type = "inf", ms) { slimToast(msg, type, ms); }
 
 // نافذة منبثقة منظمة (Bootstrap Modal)
 export function modal(title, body, { size = "", footer = "", onMount } = {}) {
