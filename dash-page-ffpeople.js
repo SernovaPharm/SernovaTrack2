@@ -16,9 +16,9 @@ const PIN_LEN = 8;                       // طول كود المندوب
 function credsBox(name, code, isMgr, pw, retry) {
   credsRetry = retry || null;
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
-    <div class="row g-2"><div class="col-6"><label class="form-label">${isMgr ? "Login email" : "Code"}</label><input class="form-control" readonly value="${esc(isMgr ? String(code || "").toLowerCase() + "@pharmatrack.local" : code)}"></div>
+    <div class="row g-2"><div class="col-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
     <div class="col-6"><label class="form-label">Password</label><input class="form-control" readonly value="${esc(pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN))}"></div></div>
-    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. They change the password after the first sign-in.</div>
+    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}, and change the password after the first sign-in.</div>
     <div id="pt-creds-status" class="small mt-2" style="color:#E8D5A3">Creating the login…</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
 }
@@ -138,11 +138,6 @@ export function ffPeoplePage(kind) {
         <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row ? row.area : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Hiring date</label>${dateHtml()}</div>
       </div>
-      ${isEdit ? "" : `<div class="ff-gap"></div>
-      <div class="row g-3">
-        <div class="col-12 col-md-6"><label class="form-label">Default password</label><input class="form-control" id="ff-pw" inputmode="numeric" autocomplete="new-password" maxlength="20" placeholder="${isMgr ? DEFAULT_PW : DEFAULT_PIN}"></div>
-        <div class="col-12 col-md-6"><div class="small text-secondary" style="padding-top:34px">${isMgr ? `6 digits or more. Leave empty to use ${DEFAULT_PW}.` : `Exactly ${PIN_LEN} digits. Leave empty to use ${DEFAULT_PIN}.`}</div></div>
-      </div>`}
 `;
 
     modal(`${isEdit ? "Edit" : "Add"} ${one}`, body, {
@@ -172,15 +167,8 @@ export function ffPeoplePage(kind) {
           if (!f.name) { toast("Full name is required", "err"); b.disabled = false; return; }
           if (!f.title) { toast("Job title is required", "err"); b.disabled = false; return; }
           if (!f.hiredAt) { toast("Hiring date is required", "err"); b.disabled = false; return; }
-          // الباسورد الافتراضي اللي المدير بيكتبه (فاضي = الاقتراح الافتراضي)
-          const pwEl = w.querySelector("#ff-pw");
-          const pw = pwEl ? String(pwEl.value || "").trim() : "";
-          if (!isEdit) {
-            const use = pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN);
-            if (isMgr) { if (!/^\d{6,20}$/.test(use)) { toast("Password must be 6 digits or more", "err"); b.disabled = false; return; } }
-            else if (!new RegExp(`^\\d{${PIN_LEN}}$`).test(use)) { toast(`Password must be ${PIN_LEN} digits`, "err"); b.disabled = false; return; }
-            f.pw = use;
-          }
+          // الباسورد الافتراضي بيتكتب أوتوماتيك: الموظف 12345678 والمدير 123456
+          if (!isEdit) f.pw = isMgr ? DEFAULT_PW : DEFAULT_PIN;
           // النافذة والرسالة والكود بيظهروا فورًا، والكتابة على السيرفر بتحصل بعدها
           api.close();
           // في الإضافة النافذة اللي بتظهر هي نفسها التأكيد، فمفيش توست فوقها

@@ -38,7 +38,12 @@ export const areaAllowed = (a) => areaOkPerm(state.perms, a);
 export const areasAllowed = () => areaListPerm(state.perms);
 
 /* ---------- الدخول ---------- */
-export const login = (email, pass) => signInWithEmailAndPassword(auth, email.trim(), pass);
+// الدخول: الأدمن بالبريد، وأي حد تاني بكوده (المدير بكود المدير، والمندوب من تطبيق المندوب)
+export const login = (idOrEmail, pass) => {
+  const v = String(idOrEmail || "").trim();
+  const email = v.includes("@") ? v : repEmail(v);
+  return signInWithEmailAndPassword(auth, email, pass);
+};
 export function logout() { stop(); return signOut(auth); }
 // رسالة توضيحية تظهر مرة واحدة على شاشة الدخول (جلسة قديمة/دور غير مناسب) بدل خطأ أحمر
 let pendingNotice = "";
@@ -322,7 +327,9 @@ export async function importDoctors(items, defaultRepId, onProgress = () => {}) 
   for (const part of chunk(ok, 400)) {
     const b = writeBatch(db);
     part.forEach(i => {
-      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
+      // المندوب المختار في الاستيراد: بنربط الدكتور بحساب المندوب نفسه (users) عشان يظهر له هو بس
+      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
+      const repNameFinal = rep?.name || (emp ? emp.name || "" : "");
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty, address: i.address, phone: i.phone,
         repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || "", source: "استيراد Excel",
@@ -413,6 +420,8 @@ export async function saveCustomer(f, existingId) {
 }
 export async function importCustomers(items, defaultRepId, onProgress = () => {}, emp = null) {
   const ok = items.filter(i => i.state === "ok");
+  // سجل الموظف (employees) مش حساب الدخول (users) — بنوصل الاتنين بالكود
+  const empRep = emp ? ([...state.reps.values()].find((r) => normCode(r.code) === normCode(emp.code)) || null) : null;
   let n = 0;
   for (const part of chunk(ok, 400)) {
     const b = writeBatch(db);
@@ -423,7 +432,7 @@ export async function importCustomers(items, defaultRepId, onProgress = () => {}
         address: i.address || "", phone: i.phone || "",
         type: i.type || "", governorate: i.governorate || "", brick: i.brick || "", frequency: i.frequency || "",
         employeeId: emp ? emp.id : "", employeeName: emp ? emp.name : "", employeeCode: emp ? emp.code : "",
-        repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
+        repId: rep?.id || null, repName: repNameFinal, managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
         source: "Excel import", refLocation: null, createdAt: serverTimestamp()
       });
     });

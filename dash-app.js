@@ -114,7 +114,7 @@ function renderLogin(err = "", notice = "") {
     <button type="button" class="lp-lamp" id="lp-lamp" title="💡">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
     <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4">لوحة تحكم المدير</p>
-    <label class="form-label fw-bold">البريد الإلكتروني</label><input id="l-e" type="email" class="form-control mb-3" autocomplete="username" required>
+    <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">كلمة المرور</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
     <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">دخول</button><div class="mt-3 d-flex justify-content-center">${langSegHtml()}</div></form></div>`;

@@ -63,8 +63,9 @@ export async function freshProductRefs(name) {
 /* ---------- أكواد تلقائية ---------- */
 const maxNum = (list, re) => list.reduce((m, x) => { const v = S(x.code).match(re); return v ? Math.max(m, parseInt(v[1], 10)) : m; }, 0);
 export const nextCode = (kind) => {
-  if (kind === "employees") return "R-" + (1000 + maxNum(ff.employees, /^R-(\d+)$/) + 1);
-  if (kind === "managers") return "M-" + (100 + maxNum(ff.managers, /^M-(\d+)$/) + 1);
+  const pad = (n) => String(n).padStart(4, "0");
+  if (kind === "employees") return "R-" + pad(maxNum(ff.employees, /^R-(\d+)$/) + 1);
+  if (kind === "managers") return "M-" + pad(maxNum(ff.managers, /^M-(\d+)$/) + 1);
   return "T-" + String(maxNum(ff.teams, /^T-(\d+)$/) + 1).padStart(2, "0");
 };
 
