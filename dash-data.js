@@ -582,9 +582,40 @@ export async function deleteRep(rep) {
     await commitDeletes(all);
   })(), "rep");
 }
+// حذف بيانات تجريبية (زيارات/خطط) بمعرّفاتها — دفعات 400، من غير أي لمس للأطباء أو الموظفين
+export async function deleteTestDocs(visitIds = [], planIds = []) {
+  const jobs = [];
+  const batchDel = (col, ids) => {
+    const b = writeBatch(db);
+    ids.forEach((id) => b.delete(doc(db, col, id)));
+    return b.commit();
+  };
+  for (let i = 0; i < visitIds.length; i += 400) jobs.push(batchDel("visits", visitIds.slice(i, i + 400)));
+  for (let i = 0; i < planIds.length; i += 400) jobs.push(batchDel("plans", planIds.slice(i, i + 400)));
+  await Promise.all(jobs);
+  log("delete_test_docs", { visits: visitIds.length, plans: planIds.length });
+  return { visits: visitIds.length, plans: planIds.length };
+}
+// قائمة الزيارات والخطط الأقدم من تاريخ معيّن (من السيرفر، مش من الذاكرة)
+export async function testDocsBefore(dayKey) {
+  const [vs, ps] = await Promise.all([
+    getDocs(query(collection(db, "visits"), where("dayKey", "<", dayKey))),
+    getDocs(query(collection(db, "plans"), where("weekStart", "<", dayKey)))
+  ]);
+  // فلتر إضافي محليًا بنفس الشرط (حماية من أي اختلاف في المقارنة)
+  return {
+    visits: vs.docs.map((d) => ({ id: d.id, dayKey: S(d.data().dayKey), doctorName: S(d.data().doctorName), repName: S(d.data().repName) }))
+      .filter((v) => v.dayKey && v.dayKey < dayKey),
+    plans: ps.docs.map((d) => ({ id: d.id, weekStart: S(d.data().weekStart), repName: S(d.data().repName), status: S(d.data().status) }))
+      .filter((p) => p.weekStart && p.weekStart < dayKey)
+  };
+}
 // حذف حساب دخول يتيم (مالوش سجل موظف): بعد التأكد إنه مش مربوط بأي دكتور أو زيارة أو خطة.
 // بيحذف مستند users + profiles بس. حساب الدخول نفسه في Firebase Authentication بيتشال من الكونسول.
 export async function removeOrphanRep(rep) {
+  const prof = await getDoc(doc(db, "profiles", rep.authUid || rep.id)).catch(() => null);
+  const role = prof && prof.exists() ? String(prof.data().role || "") : "";
+  if (role === "manager" || role === "supervisor") throw new Error("This is a manager account, not a rep account");
   const [d, v, p] = await Promise.all([
     getDocs(query(collection(db, "doctors"), where("repId", "==", rep.id))),
     getDocs(query(collection(db, "visits"), where("repId", "==", rep.id))),

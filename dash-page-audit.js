@@ -1,17 +1,21 @@
 // ===== Data check: قراءة فقط — أرقام الربط بين الموظفين وحسابات الدخول والدكاترة. مفيش أي كتابة أو حذف =====
-import { state, subscribe, removeOrphanRep, errText } from "./dash-data.js";
+import { state, subscribe, removeOrphanRep, errText, doctorRefs, testDocsBefore, deleteTestDocs } from "./dash-data.js";
 import { pageHead, skeleton, toast, confirmBox } from "./dash-ui.js";
+import { weekStartOf, dayKeyOf } from "./shared-utils.js";
 import { esc } from "./shared-utils.js";
 import { ff, startFF, ffReady, onFF } from "./shared-ff.js";
 
+const infoCache = new Map();
 const norm = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
 const up = (v) => String(v || "").toUpperCase();
+const infoLoading = new Set();
 
 export default {
   title: "Data check",
   render(host) {
     startFF();
     const draw = () => {
+      const ws = weekStartOf(dayKeyOf());
       const emps = ff.employees || [];
       if (!ffReady("employees")) { host.innerHTML = pageHead("Data check", "Read-only report") + skeleton(3); return; }
 
@@ -44,8 +48,21 @@ export default {
 
       const orphanDoctors = orphans.map((r) => ({
         rep: r,
-        doctors: (docByRep.get(r.id) || 0) + (docByRepName.get(norm(r.name)) || 0)
+        doctors: (docByRep.get(r.id) || 0) + (docByRepName.get(norm(r.name)) || 0),
+        info: infoCache.get(r.id) || null
       })).sort((a, b) => b.doctors - a.doctors);
+      // نجيب لكل حساب يتيم: الدور (مندوب/مدير) وعدد الزيارات والخطط المرتبطة بيه
+      const needInfo = orphanDoctors.filter((x) => !x.info && !infoLoading.has(x.rep.id));
+      if (needInfo.length) {
+        needInfo.forEach((x) => infoLoading.add(x.rep.id));
+        Promise.all(needInfo.map(async (x) => {
+          try {
+            const r = await doctorRefs(x.rep.id);
+            infoCache.set(x.rep.id, { visits: r.visits || 0, plans: r.plans || 0, role: "rep" });
+          } catch (e) { infoCache.set(x.rep.id, { visits: 0, plans: 0, role: "rep", err: errText(e) }); }
+          infoLoading.delete(x.rep.id);
+        })).then(() => { try { draw(); } catch (e) {} });
+      }
 
       const totalOrphanDoctors = orphanDoctors.reduce((a, x) => a + x.doctors, 0);
       const linkedToEmployee = docs.filter((d) => d.employeeId || d.employeeName).length;
@@ -70,12 +87,14 @@ export default {
         <div class="card-x">
           <h6 class="mb-3">Accounts with no employee record</h6>
           ${orphanDoctors.length ? `<div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-            <th>Name</th><th>Code</th><th>Status</th><th>Doctors linked</th></tr></thead><tbody>
+            <th>Name</th><th>Code</th><th>Status</th><th>Doctors</th><th>Visits</th><th>Plans</th></tr></thead><tbody>
             ${orphanDoctors.map((x) => `<tr>
               <td><b>${esc(x.rep.name || "—")}</b></td>
               <td><span class="ff-code">${esc(up(x.rep.code))}</span></td>
               <td>${esc(x.rep.status || "—")}</td>
-              <td>${x.doctors}</td></tr>`).join("")}
+              <td>${x.doctors}</td>
+              <td>${x.info ? x.info.visits : "…"}</td>
+              <td>${x.info ? x.info.plans : "…"}</td></tr>`).join("")}
           </tbody></table></div>` : `<div class="text-secondary">None. Every login account has an employee record.</div>`}
         </div>
         <div class="card-x mt-3">
@@ -94,7 +113,39 @@ export default {
           <div class="small text-secondary mb-2">Each account is checked first: it is only removed when it has 0 doctors, 0 visits and 0 plans. Employee records, doctors, visits and plans are never touched. The login itself (email + password) still exists in Firebase Authentication and has to be deleted there.</div>
           <button class="btn btn-soft text-danger" id="audit-clean">Remove ${orphanDoctors.length} account${orphanDoctors.length === 1 ? "" : "s"}</button>
           <div class="small mt-2" id="audit-clean-msg"></div></div>` : ""}
-        <div class="small text-secondary mt-3">This screen never changes employee records, doctors, visits or plans.</div>`;
+        <div class="card-x mt-3">
+          <h6 class="mb-2">Delete test visits and plans</h6>
+          <div class="small text-secondary mb-2">Removes visits and weekly plans dated <b>before the current week</b> (before ${esc(ws)}). Doctors, employee records and login accounts are never touched. You see the exact count and dates before anything is deleted.</div>
+          <button class="btn btn-soft text-danger" id="audit-tests">Check test data before ${esc(ws)}</button>
+          <div class="small mt-2" id="audit-tests-msg"></div>
+        </div>
+        <div class="small text-secondary mt-3">This screen never changes employee records or doctors.</div>`;
+      const testBtn = host.querySelector("#audit-tests");
+      if (testBtn) testBtn.onclick = async () => {
+        const msg = host.querySelector("#audit-tests-msg");
+        testBtn.disabled = true;
+        if (msg) msg.textContent = "Reading visits and plans…";
+        let found;
+        try { found = await testDocsBefore(ws); }
+        catch (e) { if (msg) msg.textContent = "Could not read: " + errText(e); testBtn.disabled = false; return; }
+        const vDates = [...new Set(found.visits.map((v) => v.dayKey).filter(Boolean))].sort();
+        const pWeeks = [...new Set(found.plans.map((p) => p.weekStart).filter(Boolean))].sort();
+        if (!found.visits.length && !found.plans.length) {
+          if (msg) msg.innerHTML = `Nothing to delete before ${esc(ws)}.`;
+          testBtn.disabled = false; return;
+        }
+        if (msg) msg.innerHTML = `<b>${found.visits.length}</b> visit${found.visits.length === 1 ? "" : "s"}${vDates.length ? ` (dates: ${vDates.map(esc).join(", ")})` : ""} and <b>${found.plans.length}</b> plan${found.plans.length === 1 ? "" : "s"}${pWeeks.length ? ` (weeks: ${pWeeks.map(esc).join(", ")})` : ""}.`;
+        const ok = await confirmBox(`Delete ${found.visits.length} visit${found.visits.length === 1 ? "" : "s"} and ${found.plans.length} plan${found.plans.length === 1 ? "" : "s"} dated before ${esc(ws)}?<br><span class="small">Doctors, employees and login accounts are not touched. This cannot be undone.</span>`, "Delete", true);
+        if (!ok) { testBtn.disabled = false; return; }
+        try {
+          const r = await deleteTestDocs(found.visits.map((v) => v.id), found.plans.map((p) => p.id));
+          toast(`Deleted ${r.visits} visits and ${r.plans} plans`, "ok", 5000);
+          if (msg) msg.innerHTML = `Deleted ${r.visits} visits and ${r.plans} plans. Visits and plans now show 0 for that period.`;
+        } catch (e) {
+          if (msg) msg.textContent = "Delete failed: " + errText(e);
+        }
+        testBtn.disabled = false;
+      };
       const cleanBtn = host.querySelector("#audit-clean");
       if (cleanBtn) cleanBtn.onclick = async () => {
         const ok = await confirmBox(`Remove ${orphanDoctors.length} login account${orphanDoctors.length === 1 ? "" : "s"} that have no employee record?<br><span class="small">Each one is checked first and skipped if it has any doctors, visits or plans.</span>`, "Remove", true);

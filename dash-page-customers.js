@@ -153,7 +153,15 @@ export default {
           bits.push(`${r.why.plans} in weekly plans${wk ? ` (week of ${wk})` : ""}`);
         }
         if (r.why && r.why.other) bits.push(`${r.why.other} failed${r.firstErr ? ` (${errText(r.firstErr)})` : ""}`);
-        toast(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}`, bits.length ? "inf" : "ok", bits.length ? 6000 : 1900);
+        let hint = "";
+        if (r.why && r.why.visits) {
+          const first = (r.skipped || []).filter((x) => x.why === "visits" && x.last).map((x) => x.last).sort()[0];
+          if (first) hint = ` Open Visits and set From date to ${first} to see them.`;
+        } else if (r.why && r.why.plans) {
+          const wk = (r.skipped || []).filter((x) => x.why === "plans" && x.week).map((x) => x.week).sort()[0];
+          if (wk) hint = ` Open Plans and set From date to ${wk} to see them.`;
+        }
+        toast(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}${hint}`, bits.length ? "inf" : "ok", bits.length ? 8000 : 1900);
         draw();
       });
       $("#cu-print", host).onclick = () => {
