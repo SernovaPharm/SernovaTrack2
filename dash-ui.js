@@ -163,7 +163,7 @@ export function dataTable(host, cols, rows, { pageSize = 25, onRow, sortIdx = nu
 }
 
 export async function exportXlsx(filename, sheets) {
-  if (!(await ensureXlsx())) { toast("تعذر تحميل مكتبة Excel — تأكد من الإنترنت", "err"); return; }
+  if (!(await ensureXlsx())) { toast("Could not load the Excel reader. The file vendor/xlsx.full.min.js is missing from the app folder.", "err", 7000); return; }
   // sheets: [{name, headers:[], rows:[[]]}]
   const wb = XLSX.utils.book_new();
   sheets.forEach(s => {

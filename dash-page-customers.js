@@ -221,8 +221,9 @@ function importModal() {
         }
         $("#cu-file", w).onchange = async (e) => {
           const file = e.target.files[0]; if (!file) return;
+          $("#cu-prev", w).innerHTML = `<div class="alert alert-secondary py-2">${window.XLSX ? "Reading the file…" : "Opening the Excel reader…"}</div>`;
+          if (!(await ensureXlsx())) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not load the Excel reader. The file vendor/xlsx.full.min.js is missing from the app folder.</div>`; return; }
           $("#cu-prev", w).innerHTML = `<div class="alert alert-secondary py-2">Reading the file…</div>`;
-          if (!(await ensureXlsx())) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not load the Excel library. Check the connection and try again.</div>`; return; }
           try {
             const wb = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: "string" }) : XLSX.read(await file.arrayBuffer(), { type: "array" });
             const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });

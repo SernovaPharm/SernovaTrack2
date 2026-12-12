@@ -1,5 +1,5 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore تُخزَّن بواسطة Firestore نفسه.
-const VERSION = "pt-rep-v1.92";
+const VERSION = "pt-rep-v1.93";
 const SHELL = ["./rep.html", "./rep.webmanifest", "./rep.css", "./rep-app.js", "./rep-data.js", "./rep-gps.js", "./rep-ui.js", "./rep-views.js", "./rep-install.js", "./shared-firebase-config.js", "./shared-fb.js", "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js", "./shared-reportkit.js", "./shared-theme.js", "./shared-updater.js", "./icon-192-v2.png", "./icon-512-v2.png"];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 
@@ -21,6 +21,11 @@ self.addEventListener("fetch", e => {
   if (sameOrigin) {
     // رقم النسخة يُقرأ دائمًا من الشبكة (حتى لا يعلق كاش قديم)
     if (url.pathname.endsWith("/version.json")) return;
+    // ملفات المكتبات (vendor/) ثابتة: تتقرأ من الكاش أول مرة وبعد كده فورًا
+    if (url.pathname.indexOf("/vendor/") >= 0) {
+      e.respondWith(caches.match(req).then(m => m || fetch(req).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })));
+      return;
+    }
     // الشبكة أولًا بدون كاش المتصفح، ثم الكاش عند انقطاع الإنترنت
     e.respondWith(fetch(req, { cache: "no-store" }).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })
       .catch(() => caches.match(req).then(m => m || caches.match("./rep.html") || caches.match("./index.html"))));
