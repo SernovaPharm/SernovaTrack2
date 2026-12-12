@@ -1,7 +1,7 @@
 // ===== Customers: شاشة العملاء (نفس مجموعة doctors) + استيراد/تصدير Excel ونموذج جاهز وطباعة =====
 import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js";
-import { esc, doctorId, stripDr, dayKeyOf } from "./shared-utils.js";
+import { esc, doctorId, stripDr, dayKeyOf, normCode } from "./shared-utils.js";
 import { repsList } from "./dash-common.js";
 import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
@@ -13,21 +13,28 @@ const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Addr
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const list = () => [...state.doctors.values()].map((d) => {
   // المندوب المربوط بالدكتور: repId/repName من الاستيراد أو شاشة المندوب، وبعده بيانات موظف Field Force
-  const rp = d.repId ? state.reps.get(d.repId) : null;
-  const repName = d.repName || (rp ? rp.name : "") || d.employeeName || "";
-  const repCode = String(d.repCode || (rp ? rp.code : "") || d.employeeCode || "").toUpperCase();
+  // سجل الموظف هو مصدر الاسم والكود: بالـemployeeId أولًا، وبعدين حساب الدخول المربوط، وبعدين الكود المخزّن
+  const emps = ff.employees || [];
+  const acc = d.repId ? state.reps.get(d.repId) : null;
+  const emp = (d.employeeId && emps.find((e) => e.id === d.employeeId))
+    || (acc && emps.find((e) => normCode(e.code) === normCode(acc.code) && normCode(e.name) === normCode(acc.name)))
+    || (d.employeeCode && emps.find((e) => normCode(e.code) === normCode(d.employeeCode)))
+    || null;
+  const repName = emp ? (emp.name || "") : "";
+  const repCode = emp ? String(emp.code || "").toUpperCase() : "";
+  const empId = emp ? emp.id : (d.employeeId || "");
   return {
     id: d.id, key: d.key || d.id, name: d.name || "", type: d.type || "", specialty: d.specialty || "",
     specialties: Array.isArray(d.specialties) ? d.specialties : (d.specialty ? String(d.specialty).split(" · ") : []),
     employeeName: d.employeeName || "", employeeCode: d.employeeCode || "",
-    repId: d.repId || "", repName, repCode,
-    repKey: d.repId ? "id:" + d.repId : (repName ? "nm:" + norm(repName) : ""),
+    repId: d.repId || "", repName, repCode, empId,
+    repKey: empId ? "emp:" + empId : "",
     area: d.area || "", governorate: d.governorate || "", brick: d.brick || "", address: d.address || "", frequency: d.frequency || ""
   };
 }).sort((a, b) => a.name.localeCompare(b.name, "en"));
 
 const q = { text: "", type: "", area: "", rep: "" };
-const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.employeeName || "", r.repName || ""];
+const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.repName || ""];
 const exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, (r.repName || "") + (r.repCode ? ` (${r.repCode})` : "")];
 
 export default {
@@ -42,9 +49,7 @@ export default {
       // قايمة المناديب = سجلات الموظفين (Field Force) مش حسابات الدخول
       const norm = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
       const emps = repsList();
-      const empOf = (r) => emps.find((e) => (r.repCode && e.code && norm(r.repCode) === norm(e.code))
-        || (r.repName && e.name && norm(r.repName) === norm(e.name))
-        || (r.repId && e.accountId && e.accountId === r.repId)) || null;
+      const empOf = (r) => (r.empId && emps.find((e) => e.id === r.empId)) || null;
       const counts = new Map(); let oldCount = 0; let noneCount = 0;
       all.forEach((r) => {
         if (!r.repKey) { noneCount += 1; return; }
@@ -94,7 +99,7 @@ export default {
               <td>${esc(r.brick || "—")}</td>
               <td>${esc(r.address || "—")}</td>
               <td>${esc(r.frequency || "—")}</td>
-              <td>${r.repName || r.employeeName ? `${esc(r.repName || r.employeeName)} <span class="ff-code">${esc(r.repCode || r.employeeCode || "")}</span>` : '<span class="text-secondary">—</span>'}</td>
+              <td>${r.repName ? `${esc(r.repName)} <span class="ff-code">${esc(r.repCode)}</span>` : '<span class="text-secondary">Unassigned</span>'}</td>
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="11"><div class="empty"><i class="bi bi-person-vcard"></i>No records yet.</div></td></tr>`}</tbody></table></div>
@@ -186,7 +191,7 @@ function form(refresh, row) {
       <div class="col-md-6"><label class="form-label">Brick</label><input class="form-control" id="cu-brick" value="${esc(row ? row.brick : "")}"></div>
       <div class="col-md-8"><label class="form-label">Address</label><input class="form-control" id="cu-addr" value="${esc(row ? row.address : "")}"></div>
       <div class="col-md-4"><label class="form-label">Frequency</label><input class="form-control" id="cu-freq" placeholder="e.g. 2 per month" value="${esc(row ? row.frequency : "")}"></div>
-      <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search rep name or code", items: [...state.reps.values()].map((r) => ({ v: r.id, label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" · ") })), value: row ? (row.repId || "") : "" })}</div>
+      <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search employee name or code", items: repsList().map((e) => ({ v: "emp:" + e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") })), value: row && row.empId ? "emp:" + row.empId : "" })}</div>
     </div>`;
   modal(row ? "Edit doctor" : "Add doctor", body, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-save">Save</button>`,
@@ -196,12 +201,17 @@ function form(refresh, row) {
       if (row && (row.specialties || []).length) { const m = w.querySelector(".ff-multi"); if (m) m.dataset.values = JSON.stringify(row.specialties); }
       $("#cu-save", w).onclick = async () => {
         const b = $("#cu-save", w); b.disabled = true;
+        const pickV = ($("#cu-rep", w) || {}).value || "";
+        const empSel = pickV.startsWith("emp:") ? (repsList().find((e) => e.id === pickV.slice(4)) || null) : null;
         try {
           await saveCustomer({
             name: val(w, "#cu-name"), type: val(w, "#cu-ftype"), specialties: pickVals(w, ".ff-multi"),
             area: val(w, "#cu-area2"), governorate: val(w, "#cu-gov"), brick: val(w, "#cu-brick"),
             address: val(w, "#cu-addr"), frequency: val(w, "#cu-freq"),
-            repId: ($("#cu-rep", w) || {}).value || ""
+            employeeId: empSel ? empSel.id : "",
+            employeeName: empSel ? empSel.name : "",
+            employeeCode: empSel ? empSel.code : "",
+            repId: empSel ? (state.reps.get(empSel.accountId) ? empSel.accountId : "") : ""
           }, row ? row.id : null);
           api.close(); toast(row ? "Saved" : "Added", "ok"); refresh();
         } catch (e) { const m = e.message || errText(e); if (/^Cannot/.test(m)) { b.disabled = false; blockedMsg("Cannot save", esc(m)); } else { toast(m, "err"); b.disabled = false; } }

@@ -14,6 +14,7 @@ import visits from "./dash-page-visits.js";
 import map from "./dash-page-map.js";
 import reports from "./dash-page-reports.js";
 import settings from "./dash-page-settings.js";
+import resetPage from "./dash-page-reset.js";
 import repPage from "./dash-page-rep.js";
 import repNew from "./dash-page-repnew.js";
 import managers from "./dash-page-managers.js";
@@ -34,13 +35,13 @@ const PAGES = {
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
   perms: [permsPage, "bi-shield-lock"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
-  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
+  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"], reset: [resetPage, "bi-arrow-counterclockwise"],
 };
 // v1.75: شاشات فاضية عن قصد لباقي القوائم (إطار التطبيق بس، بدون أي محتوى داخلي)
 ["b-plans", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-requests", "b-events", "b-reports"]
   .forEach((k) => { PAGES[k] = [blankPage(), "bi-dash"]; });
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "reset"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -70,7 +71,8 @@ const ADMIN_NAV = [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
-  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
+  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" },
+  { type: "item", key: "reset", label: "Reset data", icon: "bi-arrow-counterclockwise" }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
 const ADMIN_SOON = (() => { const s = new Set(); ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { if (i.soon) s.add(i.key); }); else if (n.soon) s.add(n.key); }); return s; })();

@@ -457,19 +457,21 @@ export async function saveCustomer(f, existingId) {
 export async function importCustomers(items, defaultRepId, onProgress = () => {}, emp = null) {
   const ok = items.filter(i => i.state === "ok");
   // سجل الموظف (employees) مش حساب الدخول (users) — بنوصل الاتنين بالكود
-  const empRep = emp ? ([...state.reps.values()].find((r) => normCode(r.code) === normCode(emp.code)) || null) : null;
+  // حساب الدخول المطابق للموظف: لازم يطابق الكود *والاسم* — الكود لوحده ممكن يكون مكرر على حساب قديم
+  const empRep = emp ? ([...state.reps.values()].find((r) => normCode(r.code) === normCode(emp.code) && repNameKey(r.name) === repNameKey(emp.name)) || null) : null;
   let n = 0;
   for (const part of chunk(ok, 400)) {
     const b = writeBatch(db);
     part.forEach(i => {
       const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
-      const repNameFinal = rep?.name || (emp ? emp.name || "" : "");
+      const repNameFinal = emp ? (emp.name || "") : (rep?.name || "");
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", specialties: String(i.specialty || "").split(" · ").filter(Boolean),
         address: i.address || "", phone: i.phone || "",
         type: i.type || "", governorate: i.governorate || "", brick: i.brick || "", frequency: i.frequency || "",
         employeeId: emp ? emp.id : "", employeeName: emp ? emp.name : "", employeeCode: emp ? emp.code : "",
-        repId: rep?.id || null, repName: repNameFinal, managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
+        repId: rep?.id || null, repName: repNameFinal, repCode: emp ? String(emp.code || "").toUpperCase() : String(rep?.code || "").toUpperCase(),
+        managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
         source: "Excel import", refLocation: null, createdAt: serverTimestamp()
       });
     });
