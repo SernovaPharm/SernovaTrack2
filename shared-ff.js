@@ -1,0 +1,201 @@
+// ===== Field Force: سجلات البيانات (موظفين / مديرين / فرق) على نفس قاعدة بيانات التطبيق =====
+// سجلات بيانات فقط: مفيش إنشاء حسابات دخول ولا تعديل على users أو profiles.
+import { db } from "./shared-firebase-config.js";
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from "./shared-fb.js";
+import { esc } from "./shared-utils.js";
+
+export const SPECS = ["Gyna", "IM", "GP", "Neuro", "Ortho", "Nutrition", "Derma"];
+export const TITLES = {
+  employees: ["MR", "PMR", "SMR"],
+  managers: ["JDSM", "DSM", "SDSM", "RSM", "LSM", "BUM", "PM", "SPM", "GPM"]
+};
+
+// حالة مشتركة بين الشاشات (تتحدّث من Firestore مباشرة)
+export const ff = { employees: [], managers: [], teams: [], ready: {}, err: {} };
+const subs = new Set();
+export const onFF = (fn) => { subs.add(fn); return () => subs.delete(fn); };
+const notify = () => subs.forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
+
+const S = (v) => (v == null ? "" : String(v));
+const sortBy = (a, b, k) => S(a[k]).localeCompare(S(b[k]), "en");
+const norm = (list, k) => list.sort((a, b) => sortBy(a, b, k));
+
+let started = false;
+export function startFF() {
+  if (started) return;
+  started = true;
+  const w = (name, key, field) => onSnapshot(collection(db, name), (s) => {
+    ff[key] = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    norm(ff[key], field);
+    ff.ready[key] = true;
+    notify();
+  }, (e) => { ff.err[key] = e; ff.ready[key] = true; notify(); });
+  w("employees", "employees", "name");
+  w("managers", "managers", "name");
+  w("teams", "teams", "name");
+}
+export const ffReady = (k) => !!ff.ready[k];
+export const ffError = (k) => ff.err[k] || null;
+
+/* ---------- أكواد تلقائية ---------- */
+const maxNum = (list, re) => list.reduce((m, x) => { const v = S(x.code).match(re); return v ? Math.max(m, parseInt(v[1], 10)) : m; }, 0);
+export const nextCode = (kind) => {
+  if (kind === "employees") return "R-" + (1000 + maxNum(ff.employees, /^R-(\d+)$/) + 1);
+  if (kind === "managers") return "M-" + (100 + maxNum(ff.managers, /^M-(\d+)$/) + 1);
+  return "T-" + String(maxNum(ff.teams, /^T-(\d+)$/) + 1).padStart(2, "0");
+};
+
+/* ---------- حفظ السجلات ---------- */
+const clean = (o) => { const out = {}; for (const k in o) out[k] = typeof o[k] === "string" ? o[k].trim() : o[k]; return out; };
+
+export async function saveEmployee(kind, f, id) {
+  const col = kind === "employees" ? "employees" : "managers";
+  const data = clean({
+    name: f.name, code: f.code, title: f.title, team: f.team, manager: f.manager, area: f.area, hiredAt: f.hiredAt
+  });
+  if (!data.name) throw new Error("Full name is required");
+  if (!data.title) throw new Error("Job title is required");
+  if (!data.hiredAt) throw new Error("Hiring date is required");
+  if (id) await updateDoc(doc(db, col, id), { ...data, updatedAt: serverTimestamp() });
+  else await setDoc(doc(collection(db, col)), { ...data, createdAt: serverTimestamp() });
+  return data;
+}
+export async function deleteEmployee(kind, id) {
+  await deleteDoc(doc(db, kind === "employees" ? "employees" : "managers", id));
+}
+
+export async function saveTeam(f, id) {
+  const data = clean({ name: f.name, code: f.code, products: f.products || [], specialty: f.specialty });
+  if (!data.name) throw new Error("Team name is required");
+  if (!data.specialty) throw new Error("Specialty is required");
+  if (id) await updateDoc(doc(db, "teams", id), { ...data, updatedAt: serverTimestamp() });
+  else await setDoc(doc(collection(db, "teams")), { ...data, createdAt: serverTimestamp() });
+  return data;
+}
+export async function deleteTeam(id) { await deleteDoc(doc(db, "teams", id)); }
+
+/* ================= مكوّنات الواجهة ================= */
+// دروب داون قابل للبحث بأي جزء من الكلمة (اختيار واحد) — نفس نمط Job title
+export const comboHtml = (list, ph, hint) =>
+  `<div class="ff-combo"><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
+
+// اختيار متعدد (المنتجات): شيبس + بحث + اختيار أكتر من واحد
+export const multiHtml = (list, ph, hint) =>
+  `<div class="ff-combo ff-multi"><div class="ff-chips"></div><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
+
+// منتقي تاريخ بتقويم كامل، بيتفتح فوق أو تحت حسب المساحة، ومش بيتقص جوه أي نافذة
+export const dateHtml = (ph) =>
+  `<div class="ff-date"><input class="form-control ff-din" type="text" readonly placeholder="${esc(ph || "Pick a date")}" autocomplete="off"><i class="bi bi-calendar3 ff-dic"></i><div class="ff-cal d-none"></div></div>`;
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const pad = (n) => (n < 10 ? "0" : "") + n;
+
+function placePop(pop, anchor, gap, maxH) {
+  const r = anchor.getBoundingClientRect(), vh = window.innerHeight, vw = window.innerWidth;
+  pop.style.position = "fixed";
+  pop.style.maxHeight = "none";
+  pop.style.overflow = "visible";
+  const w = Math.min(pop.dataset.w ? parseInt(pop.dataset.w, 10) : 300, vw - 16);
+  pop.style.width = w + "px";
+  const ph = pop.offsetHeight || 200;
+  const below = vh - r.bottom - gap - 8, above = r.top - gap - 8;
+  const side = (below >= ph || above <= below) ? below : above;
+  if (side < ph) { pop.style.maxHeight = Math.max(120, side) + "px"; pop.style.overflow = "auto"; }
+  const h = pop.offsetHeight || ph;
+  let wantTop = (side === above) ? (r.top - gap - h) : (r.bottom + gap);
+  wantTop = Math.max(8, Math.min(wantTop, vh - h - 8));
+  pop.style.top = "0px"; pop.style.left = "0px";
+  const pr = pop.getBoundingClientRect();
+  const wantLeft = Math.max(8, Math.min(r.left, vw - w - 8));
+  pop.style.left = wantLeft + "px";
+  pop.style.top = (wantTop - pr.top) + "px";
+  const pr2 = pop.getBoundingClientRect();
+  pop.style.left = (wantLeft + (wantLeft - pr2.left)) + "px";
+}
+
+export function wireFF(root) {
+  // ---------- دروب داون / اختيار متعدد ----------
+  root.querySelectorAll(".ff-combo").forEach((box) => {
+    const inp = box.querySelector(".ff-in"), list = box.querySelector(".ff-list");
+    const items = (inp.getAttribute("data-list") || "").split("|").filter(Boolean);
+    const multi = box.classList.contains("ff-multi");
+    const chips = box.querySelector(".ff-chips");
+    let chosen = [];
+    if (multi) { try { chosen = JSON.parse(box.dataset.values || "[]"); } catch (e) { chosen = []; } }
+    const setVal = (v) => { box.dataset.value = v || ""; };
+    const setVals = (a) => { chosen = a; box.dataset.values = JSON.stringify(a); paintChips(); };
+    function paintChips() {
+      if (!chips) return;
+      chips.innerHTML = chosen.map((v) => `<span class="ff-chip">${esc(v)}<b data-x="${esc(v)}">&times;</b></span>`).join("");
+      chips.querySelectorAll("[data-x]").forEach((b) => { b.onclick = () => setVals(chosen.filter((x) => x !== b.getAttribute("data-x"))); });
+    }
+    function paint() {
+      const q = inp.value.trim().toLowerCase();
+      const hits = items.filter((x) => (multi ? chosen.indexOf(x) === -1 : true) && (q === "" || x.toLowerCase().indexOf(q) !== -1));
+      list.innerHTML = hits.length ? hits.map((x) => {
+        const i = q ? x.toLowerCase().indexOf(q) : -1;
+        const lab = i < 0 ? esc(x) : esc(x.slice(0, i)) + "<mark>" + esc(x.slice(i, i + q.length)) + "</mark>" + esc(x.slice(i + q.length));
+        return `<button type="button" class="ff-opt" data-v="${esc(x)}">${lab}</button>`;
+      }).join("") : `<div class="ff-none">No match</div>`;
+    }
+    function show() { paint(); list.classList.remove("d-none"); placePop(list, inp, 5); }
+    function hide() { list.classList.add("d-none"); }
+    inp.addEventListener("focus", show);
+    inp.addEventListener("input", show);
+    list.addEventListener("mousedown", (ev) => {
+      const b = ev.target.closest(".ff-opt"); if (!b) return;
+      ev.preventDefault();
+      const v = b.getAttribute("data-v");
+      if (multi) { if (chosen.indexOf(v) === -1) setVals(chosen.concat([v])); inp.value = ""; paint(); list.classList.remove("d-none"); placePop(list, inp, 5); }
+      else { inp.value = v; setVal(v); hide(); }
+    });
+    inp.addEventListener("blur", () => setTimeout(hide, 140));
+    inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); inp.blur(); } });
+    document.addEventListener("scroll", () => { if (!list.classList.contains("d-none")) placePop(list, inp, 5); }, true);
+    window.addEventListener("resize", () => { if (!list.classList.contains("d-none")) placePop(list, inp, 5); });
+    if (multi) paintChips();
+  });
+
+  // ---------- منتقي التاريخ ----------
+  root.querySelectorAll(".ff-date").forEach((box) => {
+    const inp = box.querySelector(".ff-din"), pop = box.querySelector(".ff-cal");
+    const view = new Date(); view.setDate(1);
+    let sel = null;
+    const today = new Date();
+    function paint() {
+      const y = view.getFullYear(), m = view.getMonth();
+      const startDow = (new Date(y, m, 1).getDay() + 6) % 7;
+      const days = new Date(y, m + 1, 0).getDate();
+      let html = `<div class="ff-cal-h"><button type="button" data-nav="-12" title="Previous year">&laquo;</button><button type="button" data-nav="-1" title="Previous month">&lsaquo;</button><b>${MONTHS[m]} ${y}</b><button type="button" data-nav="1" title="Next month">&rsaquo;</button><button type="button" data-nav="12" title="Next year">&raquo;</button></div><div class="ff-cal-w">${["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((d) => `<span>${d}</span>`).join("")}</div><div class="ff-cal-g">`;
+      for (let i = 0; i < startDow; i++) html += "<span></span>";
+      for (let d = 1; d <= days; d++) {
+        let cls = "ff-cal-d";
+        if (sel && sel.getFullYear() === y && sel.getMonth() === m && sel.getDate() === d) cls += " on";
+        if (today.getFullYear() === y && today.getMonth() === m && today.getDate() === d) cls += " today";
+        html += `<button type="button" class="${cls}" data-d="${d}">${d}</button>`;
+      }
+      pop.innerHTML = html + "</div>";
+      pop.querySelectorAll("[data-nav]").forEach((b) => { b.onclick = () => { view.setMonth(view.getMonth() + parseInt(b.getAttribute("data-nav"), 10)); paint(); placePop(pop, inp, 6); }; });
+      pop.querySelectorAll(".ff-cal-d").forEach((b) => { b.onclick = () => {
+        sel = new Date(y, m, parseInt(b.getAttribute("data-d"), 10));
+        inp.value = sel.getFullYear() + "-" + pad(sel.getMonth() + 1) + "-" + pad(sel.getDate());
+        box.dataset.value = inp.value;
+        pop.classList.add("d-none");
+      }; });
+    }
+    function open() { paint(); pop.classList.remove("d-none"); placePop(pop, inp, 6); }
+    inp.addEventListener("focus", open);
+    inp.addEventListener("click", open);
+    inp.addEventListener("blur", () => setTimeout(() => pop.classList.add("d-none"), 160));
+    pop.addEventListener("mousedown", (ev) => ev.preventDefault());
+    document.addEventListener("scroll", () => { if (!pop.classList.contains("d-none")) placePop(pop, inp, 6); }, true);
+    window.addEventListener("resize", () => { if (!pop.classList.contains("d-none")) placePop(pop, inp, 6); });
+  });
+}
+
+// قراءة قيم الحقول من نافذة
+export const val = (w, sel) => { const e = w.querySelector(sel); return e ? (e.value || "").trim() : ""; };
+export const pickVal = (w, sel) => { const e = w.querySelector(sel); return e ? (e.dataset.value || "").trim() : ""; };
+export const pickVals = (w, sel) => { const e = w.querySelector(sel); if (!e) return []; try { return JSON.parse(e.dataset.values || "[]"); } catch (x) { return []; } };
+export const setPick = (w, sel, v) => { const e = w.querySelector(sel); if (!e) return; const i = e.querySelector(".ff-in"); if (i) i.value = v || ""; e.dataset.value = v || ""; };
+export const setPicks = (w, sel, arr) => { const e = w.querySelector(sel); if (!e) return; e.dataset.values = JSON.stringify(arr || []); const c = e.querySelector(".ff-chips"); if (c) c.innerHTML = (arr || []).map((v) => `<span class="ff-chip">${esc(v)}<b>&times;</b></span>`).join(""); };
