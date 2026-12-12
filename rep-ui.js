@@ -7,8 +7,8 @@ export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
 export function toast(msg, type = "inf", ms = 1750) { showPop(msg, { type, ms }); }
 
-// ===== إشعار مميز: إطار ذهبي بخط مختلف يظهر وسط الشاشة ثم يختفي وحده =====
-const POP = { ok: ["تم", "bi-check-circle-fill"], err: ["تنبيه", "bi-exclamation-triangle-fill"], inf: ["إشعار", "bi-bell-fill"], note: ["رسالة من المدير", "bi-envelope-paper-heart-fill"] };
+// ===== Notification mmيز: إطار ذهبي بخط mختلف يظهر وسط الشاشة then يختفي وحده =====
+const POP = { ok: ["done", "bi-check-circle-fill"], err: ["Alert", "bi-exclamation-triangle-fill"], inf: ["Notification", "bi-bell-fill"], note: ["Message from the manager", "bi-envelope-paper-heart-fill"] };
 const popQ = []; let popBusy = false;
 function showPop(text, o = {}) {
   const type = o.type || "inf", modal = !!o.modal;
@@ -48,13 +48,13 @@ export function openSheet(html, onMount) {
   return close;
 }
 
-export function confirmBox(message, okText = "تأكيد", danger = false) {
+export function confirmBox(message, okText = "Confirm", danger = false) {
   return new Promise(res => {
     let done = false;
     const close = openSheet(`
       <div class="text-center mb-3"><i class="bi ${danger ? "bi-exclamation-triangle text-danger" : "bi-question-circle text-warning"}" style="font-size:2.4rem"></i></div>
       <p class="text-center fw-bold mb-4">${message}</p>
-      <div class="d-flex gap-2"><button class="btn btn-soft flex-fill" data-close>إلغاء</button>
+      <div class="d-flex gap-2"><button class="btn btn-soft flex-fill" data-close>Cancel</button>
       <button class="btn ${danger ? "btn-danger" : "btn-navy"} flex-fill" id="cb-ok">${okText}</button></div>`,
       (sh, cl) => { $("#cb-ok", sh).onclick = () => { done = true; cl(); res(true); }; });
     const obs = new MutationObserver(() => { if (!document.body.contains($(".sheet-bg"))) { obs.disconnect(); if (!done) res(false); } });
@@ -70,13 +70,13 @@ export function locBadge(v) {
 }
 
 
-// قائمة اختيار قابلة للبحث بأي حرف من الاسم. always=true تبقى القائمة ظاهرة، وإلا تظهر عند التركيز
-export function searchList(inp, getItems, onPick, { always = false, max = 60, emptyText = "لا نتائج", icon = "bi-person-badge" } = {}) {
+// قائmة اختيار قابلة للSearch بأي حرف from الاسm. always=true تبقى Menu ظاهرة,  وإلا تظهر عند التركيز
+export function searchList(inp, getItems, onPick, { always = false, max = 60, emptyText = "No results", icon = "bi-person-badge" } = {}) {
   const panel = document.createElement("div"); panel.className = "pl-box"; panel.style.display = always ? "" : "none";
   inp.parentNode.insertBefore(panel, inp.nextSibling);
   const draw = () => {
     const q = normText(inp.value), all = getItems(), list = all.filter(x => !q || normText(x).includes(q)).slice(0, max);
-    panel.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="pl-it" data-i="${i}"><i class="bi ${icon}"></i><span>${esc(x)}</span></button>`).join("") : `<div class="pl-empty">${all.length ? emptyText : "القائمة فارغة"}</div>`;
+    panel.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="pl-it" data-i="${i}"><i class="bi ${icon}"></i><span>${esc(x)}</span></button>`).join("") : `<div class="pl-empty">${all.length ? emptyText : "The list is empty"}</div>`;
     panel._list = list;
   };
   const show = () => { draw(); panel.style.display = ""; };
@@ -92,7 +92,7 @@ export function searchList(inp, getItems, onPick, { always = false, max = 60, em
   return { refresh: draw };
 }
 
-// حقل وسوم (منتجات / عينات)
+// حقل وسوm (fromتجات / عينات)
 export function chipInput(root, { placeholder, suggestionsKey, initial = [], extra = [] }) {
   const items = [...initial];
   const sugg = [...new Set([...extra, ...JSON.parse(localStorage.getItem(suggestionsKey) || "[]")])];
@@ -101,12 +101,12 @@ export function chipInput(root, { placeholder, suggestionsKey, initial = [], ext
     <button type="button" class="btn btn-soft"><i class="bi bi-plus-lg"></i></button></div>`;
   const box = root.querySelector(".chips"), inp = root.querySelector("input");
   const grp = root.querySelector(".input-group"); const holder = document.createElement("div"); holder.className = "pl-wrap"; grp.parentNode.insertBefore(holder, grp); holder.appendChild(grp);
-  searchList(grp.querySelector("input"), () => sugg.filter(s => !items.includes(s)), v => { if (!items.includes(v)) items.push(v); inp.value = ""; draw(); }, { emptyText: "لا نتائج. اكتب الاسم واضغط +", icon: "bi-capsule" });
+  searchList(grp.querySelector("input"), () => sugg.filter(s => !items.includes(s)), v => { if (!items.includes(v)) items.push(v); inp.value = ""; draw(); }, { emptyText: "No results. Type a name and tap +", icon: "bi-capsule" });
   const draw = () => {
     box.innerHTML = items.map((t, i) => `<span class="chip">${esc(t)}<button type="button" data-i="${i}">×</button></span>`).join("");
   };
   const add = () => {
-    const v = inp.value.replace(/[،,]+$/, "").trim();
+    const v = inp.value.replace(/[, ,]+$/, "").trim();
     if (v && !items.includes(v) && v.length <= 80) items.push(v);
     inp.value = ""; draw();
   };

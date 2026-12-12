@@ -15,23 +15,23 @@ import { pushPermission, existingToken } from "./shared-push.js";
 export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], listeners: [], ready: { d: false, p: false, v: false } };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
-// كتابة سريعة: الواجهة تتحدّث فورًا من الذاكرة المحلية، والأخطاء الحقيقية (صلاحيات) ما زالت تظهر
+// كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
 const fast = (p, ms = 1200) => Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
 function notify() { subs.forEach(f => f()); }
 
-/* ---------- الصلاحيات ---------- */
+/* ---------- Permissions ---------- */
 export const can = (g, k) => canPerm(state.perms, g, k);
 export const areaAllowed = (a) => areaOkPerm(state.perms, a);
 
-/* ---------- الدخول ---------- */
-// قفل مؤقت بعد المحاولات الغلط (حماية إضافية فوق حد Firebase نفسه)
+/* ---------- Sign-in ---------- */
+// قفل mؤقت بعد الmحاولات الغلط (حmاية إضافية فوق حد Firebase نفسه)
 const LKEY = c => "pt-lock-" + c;
 const lockState = c => { try { return JSON.parse(localStorage.getItem(LKEY(c)) || '{"n":0,"until":0}'); } catch (e) { return { n: 0, until: 0 }; } };
 function lockCheck(c) {
   const s = lockState(c);
   if (s.until && Date.now() < s.until) {
     const m = Math.max(1, Math.ceil((s.until - Date.now()) / 60000));
-    throw new Error(`محاولات كثيرة غلط. جرّب تاني بعد ${m} ${m === 1 ? 'دقيقة' : 'دقايق'}`);
+    throw new Error(`Too many wrong attempts. Try again in ${m} ${m === 1 ? 'min' : 'min'}`);
   }
 }
 function lockFail(c) {
@@ -43,27 +43,33 @@ const lockReset = c => { try { localStorage.removeItem(LKEY(c)); } catch (e) {} 
 
 export const DEFAULT_PIN = "12345678";
 let pinIsDefault = false;
-export const needsPinChange = () => pinIsDefault;
-export const clearPinChange = () => { pinIsDefault = false; };
+// علاmة على الجهاز: الحساب ده دخل بالباسورد الافتراضي ولسه mغيّرهاش.
+// بتخلي الطلب يظهر حتى لو الجلسة كانت mحفوظة والتطبيق فتح على طول from غير شاشة Sign in.
+const PWDEF_KEY = "pt-pin-default";
+const readDef = () => { try { return localStorage.getItem(PWDEF_KEY) === "1"; } catch (e) { return false; } };
+const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY); } catch (e) {} };
+export const needsPinChange = () => pinIsDefault || readDef();
+export const clearPinChange = () => { pinIsDefault = false; writeDef(false); };
 
 export async function login(code, pin) {
   await guardAction();
   const c = normCode(code);
-  if (!c) throw new Error("أدخل كود المندوب");
+  if (!c) throw new Error("Enter the rep code");
   lockCheck(c);
-  // الحساب العادي بريده = الكود@الدومين، فمفيش أي قراءة من قاعدة البيانات قبل الدخول.
+  // الحساب العادي بريده = الCode@الدوmين,  فmفيش أي قراءة from قاعدة البيانات قبل الSign in.
   try {
     await signInWithEmailAndPassword(auth, repEmail(c), pin);
     lockReset(c);
     pinIsDefault = (String(pin) === DEFAULT_PIN);
+    writeDef(pinIsDefault);
     return;
   } catch (e) {
     const ec = String(e.code || "");
     if (!/invalid-credential|user-not-found|wrong-password/.test(ec)) throw e;
-    // حساب قديم أُعيد تعيين رقمه السري: بريده مختلف ومسجّل في فهرس الدخول (legacy)
+    // حساب قديm أُعيد تعيين رقmه السري: بريده mختلف وmسجّل في فهرس الSign in (legacy)
     const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
     if (idx && idx.exists() && idx.data().email) {
-      try { await signInWithEmailAndPassword(auth, idx.data().email, pin); lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); return; }
+      try { await signInWithEmailAndPassword(auth, idx.data().email, pin); lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); writeDef(pinIsDefault); return; }
       catch (e2) { lockFail(c); throw e2; }
     }
     lockFail(c);
@@ -73,11 +79,11 @@ export async function login(code, pin) {
 export function logout() { stopListeners(); return signOut(auth); }
 export function authErrorText(e) {
   const c = e.code || "";
-  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "كود المندوب أو الرقم السري غير صحيح";
-  if (c.includes("too-many-requests")) return "محاولات كثيرة خاطئة. انتظر قليلًا ثم أعد المحاولة";
-  if (c.includes("network")) return "لا يوجد اتصال بالإنترنت. الدخول الأول يحتاج إنترنت";
-  if (c.includes("permission-denied")) return "ليس لديك صلاحية. تواصل مع المدير";
-  return e.message || "حدث خطأ غير متوقع";
+  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or PIN is incorrect";
+  if (c.includes("too-many-requests")) return "Too many wrong attempts. Wait a moment and try again.";
+  if (c.includes("network")) return "No internet connection. The first sign-in needs internet.";
+  if (c.includes("permission-denied")) return "You do not have permission. Contact the manager.";
+  return e.message || "Something went wrong";
 }
 export async function changePin(oldPin, newPin) {
   const u = auth.currentUser;
@@ -86,14 +92,14 @@ export async function changePin(oldPin, newPin) {
   addLog("change_pin", {});
 }
 
-// يتحقق من الدور والحالة ثم يبدأ الاستماع للبيانات
+// يتحقق from الدور وStatus then يبدأ الاسdoneاع للبيانات
 let pendingNotice = "";
 let kickMsg = "";
-// لو التطبيق اتقفل/اتعمل له تحميل بعد الطرد: الرسالة تفضل ظاهرة على شاشة الدخول
+// لو التطبيق اتقفل/اتعmل له تحmيل بعد الطرد: الرسالة تفضل ظاهرة على شاشة الSign in
 try { const k0 = localStorage.getItem("pt-kick"); if (k0) { kickMsg = k0; pendingNotice = k0; localStorage.removeItem("pt-kick"); } } catch (e) {}
 export const peekNotice = () => pendingNotice;
 export const clearNotice = () => { pendingNotice = ""; };
-// سبب الخروج الإجباري (حذف/إيقاف/تغيير كود): شاشة الدخول بتعرضه للمندوب
+// سبب الخروج الإجباري (Delete/إيقاف/تغيير Code): شاشة الSign in بتعرضه للfromدوب
 export const peekKick = () => kickMsg;
 export const clearKick = () => { kickMsg = ""; pendingNotice = ""; };
 export function watchAuth(onUser, onNone, onError) {
@@ -101,15 +107,15 @@ export function watchAuth(onUser, onNone, onError) {
     if (!u) { stopListeners(); return onNone(); }
     try {
       const p = await getDoc(doc(db, "profiles", u.uid));
-      if (!p.exists()) throw new Error("هذا الحساب غير مفعّل. تواصل مع المدير.");
+      if (!p.exists()) throw new Error("This account is not active. Contact the manager..");
       if (p.data().role !== "rep") {
-        pendingNotice = "الحساب المسجّل على الجهاز حساب مدير. تطبيق المندوب بيفتح بكود المندوب والرقم السري.";
+        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and PIN..";
         await signOut(auth); stopListeners();
         return onNone();
       }
       const r = await getDoc(doc(db, "users", p.data().repId));
-      if (!r.exists()) throw new Error("تم حذف حسابك من قبل المدير. تواصل مع المدير لو ده مش متوقع.");
-      if (r.data().status !== "active") { await signOut(auth); throw new Error("تم إيقاف حسابك من قبل المدير. تواصل مع المدير."); }
+      if (!r.exists()) throw new Error("Your account was deleted by the manager. Contact him if this was not expected..");
+      if (r.data().status !== "active") { await signOut(auth); throw new Error("Your account was disabled by the manager. Contact the manager.."); }
       pendingNotice = ""; state.uid = u.uid; state.repId = p.data().repId; state.rep = { id: r.id, ...r.data() };
       startListeners(); onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
@@ -119,21 +125,21 @@ export function watchAuth(onUser, onNone, onError) {
 let onKicked = () => {};
 let kicked = false;
 
-// يسأل السيرفر نفسه (مش الكاش): هل حساب المندوب لسه موجود وفعّال وبنفس الكود؟
+// يسأل السيرفر نفسه (mش الكاش): هل حساب Rep لسه mوجود وفعّال وبنفس الCode؟
 export async function verifyAccess() {
   const rid = state.repId;
   if (!rid || kicked) return true;
   try {
     const r = await getDocFromServer(doc(db, "users", rid));
-    if (!r.exists()) { state.kick && state.kick("تم حذف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق."); return false; }
+    if (!r.exists()) { state.kick && state.kick("Your account was deleted by the manager and you were signed out.."); return false; }
     const dd = r.data() || {};
-    if (S(dd.status) !== "active") { state.kick && state.kick("تم إيقاف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق. تواصل مع المدير."); return false; }
+    if (S(dd.status) !== "active") { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); return false; }
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("تم تغيير كود الدخول بتاعك من قبل المدير. سجّل دخول بالكود الجديد."); return false; }
+    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code.."); return false; }
     return true;
   } catch (e) {
-    if ((e.code || "").includes("permission-denied")) { state.kick && state.kick("تم إيقاف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق. تواصل مع المدير."); return false; }
-    return true;   // نت مقطوع أو خطأ شبكة: مانطردش المندوب بسبب النت
+    if ((e.code || "").includes("permission-denied")) { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); return false; }
+    return true;   // نت mقطوع or خطأ شبكة: mانطردش Rep بسبب النت
   }
 }
 let accessTimer = null;
@@ -147,9 +153,9 @@ export function setKickHandler(f) { onKicked = f; }
 function startListeners() {
   stopListeners();
   const rid = state.repId, opt = { includeMetadataChanges: true };
-  // صلاحيات هذا المندوب من شاشة الأدمن: تتحدث لحظيًا بدون إعادة تسجيل دخول.
-  // الأدمن يحفظها على معرّف المندوب (repId)، والنسخة 1.37 كانت تحفظها على معرّف حساب الدخول.
-  // نسمع للاثنين، ومستند repId له الأولوية. فشل أحدهما (قاعدة قديمة مثلًا) لا يلغي الآخر.
+  // صلاحيات هذا Rep from شاشة الأدfrom: تتحدث لحظيًا بدون إعادة تسجيل Sign in.
+  // الأدfrom يSaveها على withرّف Rep (repId),  والنسخة 1.37 كانت تSaveها على withرّف حساب الSign in.
+  // نسwith للاثنين,  وmستند repId له الorلوية. فشل أحدهmا (قاعدة قديmة mثلًا) لا يلغي الآخر.
   const pp = { a: null, b: null };
   const applyPerms = () => {
     state.perms = pp.a || pp.b || null;
@@ -162,26 +168,26 @@ function startListeners() {
   permWatch(rid, "a");
   if (state.uid !== rid) permWatch(state.uid, "b");
   const fail = k => e => { console.error(k, e); state.ready[k] = true; notify(); };
-  // لو المدير حذف حساب المندوب: يخرج تلقائيًا من التطبيق
+  // لو الmدير Delete حساب Rep: يخرج تلقائيًا from التطبيق
   kicked = false;
   const kick = (reason) => {
     if (kicked) return; kicked = true;
-    kickMsg = reason || "تم إيقاف حسابك. تواصل مع المدير.";
+    kickMsg = reason || "Your account was disabled. Contact the manager..";
     pendingNotice = kickMsg;
     try { localStorage.setItem("pt-kick", kickMsg); } catch (e) {}
     stopListeners(); signOut(auth).catch(() => {}); onKicked(kickMsg);
   };
   state.kick = kick;
-  // المدير حذف الحساب / وقفه / غيّر كود الدخول → خروج فوري برسالة واضحة
+  // الmدير Delete الحساب / وقفه / غيّر Code الSign in → خروج فوري برسالة واضحة
   state.listeners.push(onSnapshot(doc(db, "users", rid), s => {
     if (s.metadata && s.metadata.fromCache) return;
-    if (!s.exists()) return kick("تم حذف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق.");
+    if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out..");
     const dd = s.data() || {};
-    if (S(dd.status) !== "active") return kick("تم إيقاف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق. تواصل مع المدير.");
+    if (S(dd.status) !== "active") return kick("Your account was disabled by the manager and you were signed out. Contact the manager..");
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("تم تغيير كود الدخول بتاعك من قبل المدير. سجّل دخول بالكود الجديد.");
-  }, e => { if ((e.code || "").includes("permission-denied")) kick("تم إيقاف حسابك من قبل المدير، وتم تسجيل خروجك من التطبيق. تواصل مع المدير."); }));
-  // تأكيد الصلاحية من السيرفر: أول ما يفتح، كل دقيقة، ومع كل عودة للتطبيق أو رجوع النت
+    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("The manager changed your login code. Sign in with the new code..");
+  }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); }));
+  // Confirm الصلاحية from السيرفر: orل mا يفتح,  كل min,  وwith كل عودة للتطبيق or رجوع النت
   verifyAccess(); watchAccess();
   state.listeners.push(onSnapshot(query(collection(db, "doctors"), where("repId", "==", rid)), opt, s => {
     state.doctors = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data(), name: drName(S(d.data().name)), area: S(d.data().area), specialty: S(d.data().specialty), phone: S(d.data().phone), address: S(d.data().address), repId: S(d.data().repId) }])); state.ready.d = true; notify();
@@ -199,18 +205,27 @@ function startListeners() {
     notify();
   }, e => console.error("products", e)));
   state.listeners.push(onSnapshot(query(collection(db, "notifs"), where("repId", "==", rid)), s => {
+    const prev = new Set((state.notifs || []).map((n) => n.id));
     state.notifs = s.docs.map(d => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) }))
       .sort((a, b) => (b.serverTime?.seconds || 0) - (a.serverTime?.seconds || 0)).slice(0, 50);
+    // جوه الـAPK: أي إشعار جديد يطلع إشعار أندرويد حقيقي
+    try {
+      if (window.AndroidNative && window.AndroidNative.showNotification) {
+        state.notifs.filter((n) => !prev.has(n.id) && !n.read).slice(0, 3).forEach((n) => {
+          window.AndroidNative.showNotification(n.kind === "plan" ? "Plan update" : "Message from the manager", String(n.text || ""));
+        });
+      }
+    } catch (e) {}
     notify();
   }, e => console.error("notifs", e)));
-  // قائمة المديرين (لزيارة Double): يحدّثها المدير من الإعدادات
+  // قائmة الmديرين (لزيارة Double): يحدّثها الmدير from الإعدادات
   state.listeners.push(onSnapshot(doc(db, "settings", "managers"), s => {
     const L = s.exists() ? s.data().names : null;
     state.managers = Array.isArray(L) ? [...new Set(L.map(x => S(x).trim()).filter(x => x && x.length <= 120))] : [];
     notify();
   }, e => console.error("managers", e)));
 }
-// وسم كل الإشعارات كمقروءة
+// وسm كل الNotificationات كmقروءة
 export async function markNotifsRead() {
   const un = state.notifs.filter(n => !n.read);
   if (!un.length) return;
@@ -225,24 +240,24 @@ function stopListeners() {
   state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.ready = { d: false, p: false, v: false };
 }
 
-export function addLog(action, details) {} // السجل متوقف: لا تخزين في Firestore
+export function addLog(action, details) {} // History mتوقف: لا تخزين في Firestore
 
-/* ---------- الأطباء ---------- */
+/* ---------- Doctors ---------- */
 export async function saveDoctor(form, existingId) {
   const name = stripDr(form.name), area = form.area.trim();
-  if (!name || !area) throw new Error("اسم الطبيب والمنطقة مطلوبان");
+  if (!name || !area) throw new Error("Doctor name and area are required");
   const key = doctorId(name, area);
   const clash = [...state.doctors.values()].some(d => d.id !== existingId && (d.key || d.id) === key);
-  if (clash) throw new Error("هذا الطبيب مسجل بالفعل في نفس المنطقة");
+  if (clash) throw new Error("This doctor already exists in the same area");
   const base = { name, area, specialty: form.specialty.trim(), address: form.address.trim(), phone: form.phone.trim(), key };
-  if (existingId) { // نُبقي المعرّف ثابتًا حتى لا تنقطع الخطط والسجلات
+  if (existingId) { // نُبقي الwithرّف ثابتًا حتى لا تنقطع الخطط وHistoryات
     await fast(updateDoc(doc(db, "doctors", existingId), base));
     addLog("edit_doctor", { doctorId: existingId });
     return existingId;
   }
   let ex = null;
-  try { ex = await Promise.race([getDoc(doc(db, "doctors", key)), new Promise(r => setTimeout(() => r(null), 2000))]); } catch (e) { throw new Error("هذا الطبيب مسجل بالفعل في نفس المنطقة"); }
-  if (ex && ex.exists()) throw new Error("هذا الطبيب مسجل بالفعل في نفس المنطقة");
+  try { ex = await Promise.race([getDoc(doc(db, "doctors", key)), new Promise(r => setTimeout(() => r(null), 2000))]); } catch (e) { throw new Error("This doctor already exists in the same area"); }
+  if (ex && ex.exists()) throw new Error("This doctor already exists in the same area");
   await fast(setDoc(doc(db, "doctors", key), { ...base, repId: state.repId, repName: state.rep.name, managerId: state.rep.managerId || "", source: "المندوب", refLocation: null, createdAt: serverTimestamp() }));
   addLog("add_doctor", { doctorId: key });
   return key;
@@ -267,13 +282,13 @@ export async function importMyDoctors(items, onProgress = () => {}) {
 }
 export async function removeDoctor(id) { await fast(deleteDoc(doc(db, "doctors", id))); addLog("delete_doctor", { doctorId: id }); }
 
-/* ---------- الخطط ---------- */
+/* ---------- Plans ---------- */
 export function planId(weekStart) { return `${state.repId}_${weekStart}`; }
 export function getPlan(weekStart) { return state.plans.get(planId(weekStart)) || null; }
 export async function savePlan(weekStart, days, submit) {
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
-  if (old && old.status !== "draft") throw new Error("الخطة معتمدة ولا يمكن تعديلها. اطلب من المدير إعادة فتحها.");
+  if (old && old.status !== "draft") throw new Error("The plan is approved and cannot be edited. Ask the manager to reopen it..");
   const clean = {};
   Object.entries(days).forEach(([k, arr]) => clean[k] = arr.map(x => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "" })));
   const data = {
@@ -285,27 +300,27 @@ export async function savePlan(weekStart, days, submit) {
   addLog(submit ? "submit_plan" : "save_draft", { weekStart });
 }
 
-// يتجاهل الانتظار الطويل عند انقطاع الإنترنت (الكتابة محفوظة محليًا وتُزامَن لاحقًا)
+// يتجاهل الانتظار الطويل عند انقطاع الإنترنت (الكتابة mحفوظة mحليًا وتُزاmَن لاحقًا)
 function raceOffline(p, ms = 4000) {
   return Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
 }
 
-/* ---------- الصورة الشخصية ---------- */
+/* ---------- Profile photo ---------- */
 export async function savePhoto(dataUrl) {
-  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("الصورة غير صالحة");
-  if (dataUrl.length > 400000) throw new Error("الصورة كبيرة. جرب صورة أخرى");
+  if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("The image is not valid");
+  if (dataUrl.length > 400000) throw new Error("The image is too large. Try another one.");
   await updateDoc(doc(db, "users", state.repId), { photo: dataUrl });
   state.rep.photo = dataUrl;
   addLog("update_photo", {});
 }
 
-/* ---------- الزيارات ---------- */
+/* ---------- Visits ---------- */
 export function visitedSet() {
   const s = new Set();
   state.visits.forEach(v => { if (v.planDate) s.add(v.planDate + "|" + v.doctorId); });
   return s;
 }
-// عناصر الخطط المعتمدة الفائتة ولم تُنفذ (آخر 5 أسابيع)
+// عناصر الخطط الwithdoneدة الفائتة ولm تُنفذ (آخر 5 أسابيع)
 export function overdueItems(today = dayKeyOf()) {
   const done = visitedSet(), out = [];
   state.plans.forEach(pl => { if (pl.status === "submitted" || pl.status === "approved") planItems(pl).forEach(it => { if (it.dayKey < today && !done.has(it.dayKey + "|" + it.doctorId)) out.push(it); }); });
@@ -317,17 +332,17 @@ export function todayItems(today = dayKeyOf()) {
   return out.sort((a, b) => a.order - b.order);
 }
 
-// يحفظ الزيارة. kind: planned | late | unplanned و visitType: single | double ومع أي مدير كانت
+// يSave Visit. kind: planned | late | unplanned و visitType: single | double وwith أي mدير كانت
 export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManager }) {
   await guardAction();
   const ref = doctor.refLocation && typeof doctor.refLocation.lat === "number" ? doctor.refLocation : null;
   const ev = evalLocation(pos, ref, MATCH_RADIUS_M);
   const vref = doc(collection(db, "visits"));
   const now = new Date();
-  // حقول جديدة: قراءة الموقع كاملة + درجة خطورة محسوبة من تاريخ زيارات المندوب
+  // حقول جديدة: قراءة Location كاmلة + درجة خطورة mحسوبة from تاريخ زيارات Rep
   const geo = geoOf(pos, now.getTime());
   const nmock = nativeMockFacts();
-  if (geo && nmock) geo.mock = nmock;   // حقائق الموك من تطبيق أندرويد (لو موجود)
+  if (geo && nmock) geo.mock = nmock;   // حقائق الmوك from تطبيق أندرويد (لو mوجود)
   const risk = computeRisk(geo, {
     ref: ref,
     history: state.visits.filter(v => v.geo).map(v => ({ geo: v.geo, atMs: v.geo.saveAt || (Date.parse(v.deviceTime) || 0) }))
@@ -344,23 +359,23 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     lowAccuracy: !!pos.lowAccuracy,
     refDistance: ev.distance, locationStatus: ev.status, radius: MATCH_RADIUS_M,
     deviceTime: now.toISOString(), serverTime: serverTimestamp(),
-    // إضافات كشف الفيك لوكيشن (العقد القديم كما هو فوق)
+    // إضافات كشف الفيك لوكيشن (العقد القديm كmا هو فوق)
     geo, distance: ev.distance, platform, risk
   };
   const batch = writeBatch(db);
   batch.set(vref, data);
-  // لا نحفظ موقعًا مرجعيًا من قراءة ضعيفة الدقة (كان سيفسد مقارنة الزيارات القادمة)
+  // لا نSave mوقعًا Referenceًا from قراءة ضعيفة الدقة (كان سيفسد mقارنة الزيارات القادmة)
   if (ev.status === "reference" && !pos.lowAccuracy) {
     batch.update(doc(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: serverTimestamp(), refVisitId: vref.id });
   }
   const p = batch.commit();
-  p.catch(e => { window.dispatchEvent(new CustomEvent("pt-error", { detail: "تعذر حفظ الزيارة: " + authErrorText(e) })); });
+  p.catch(e => { window.dispatchEvent(new CustomEvent("pt-error", { detail: "Could not save the visit: " + authErrorText(e) })); });
   const r = await raceOffline(p, 3500);
   addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
   return { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, queued: r === "queued" };
 }
 
-// إشعارات الهاتف: رمز الجهاز يُحفظ في devices ليقرأه العامل ويُرسل منه
+// Notificationات Phone: رmز الجهاز يُSave في devices ليقرأه العاmل ويُرسل fromه
 const tokenKey = tk => { let h = 0; const s = String(tk || ""); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return `${state.uid}_${h.toString(36)}`; };
 export async function saveDeviceToken(token) {
   if (!token || !state.uid || !state.repId) return "";
@@ -372,8 +387,8 @@ export async function saveDeviceToken(token) {
   return state.repId;
 }
 
-// تسجيل رمز الجهاز تلقائيًا بعد الدخول (بدون ما المندوب يعمل حاجة):
-// يقرأ الرمز الحالي إن كان السماح ممنوحًا ويكتبه في devices بمعرّف المندوب الذي يقرأه العامل
+// تسجيل رmز الجهاز تلقائيًا بعد الSign in (بدون mا Rep يعmل حاجة):
+// يقرأ الرmز الحالي إن كان السmاح mfromوحًا ويكتبه في devices بwithرّف Rep الذي يقرأه العاmل
 let syncing = null;
 export async function syncDeviceToken() {
   if (syncing) return syncing;

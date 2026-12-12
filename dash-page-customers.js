@@ -45,7 +45,7 @@ export default {
             </div>
             ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-              <th class="bulk-td"></th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Employee</th><th></th>
+              <th class="bulk-td"></th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Assigned to</th><th></th>
             </tr></thead><tbody>${cap.length ? cap.map((r) => `<tr data-q="${esc(rowVals(r).join(" "))}">
               ${bulkCell(esc(r.id))}
               <td><b>${esc(r.name)}</b></td>
@@ -56,7 +56,7 @@ export default {
               <td>${esc(r.brick || "—")}</td>
               <td>${esc(r.address || "—")}</td>
               <td>${esc(r.frequency || "—")}</td>
-              <td>${r.employeeName ? `${esc(r.employeeName)} <span class="ff-code">${esc(r.employeeCode || "")}</span>` : '<span class="text-secondary">—</span>'}</td>
+              <td>${r.repName || r.employeeName ? `${esc(r.repName || r.employeeName)} <span class="ff-code">${esc(r.repCode || r.employeeCode || "")}</span>` : '<span class="text-secondary">—</span>'}</td>
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="11"><div class="empty"><i class="bi bi-person-vcard"></i>No records yet.</div></td></tr>`}</tbody></table></div>
@@ -128,11 +128,13 @@ function form(refresh, row) {
       <div class="col-md-6"><label class="form-label">Brick</label><input class="form-control" id="cu-brick" value="${esc(row ? row.brick : "")}"></div>
       <div class="col-md-8"><label class="form-label">Address</label><input class="form-control" id="cu-addr" value="${esc(row ? row.address : "")}"></div>
       <div class="col-md-4"><label class="form-label">Frequency</label><input class="form-control" id="cu-freq" placeholder="e.g. 2 per month" value="${esc(row ? row.frequency : "")}"></div>
+      <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search rep name or code", items: [...state.reps.values()].map((r) => ({ v: r.id, label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" · ") })), value: row ? (row.repId || "") : "" })}</div>
     </div>`;
   modal(row ? "Edit doctor" : "Add doctor", body, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-save">Save</button>`,
     onMount: (w, api) => {
       wireFF(w);
+      bindPicker(w, "cu-rep");
       if (row && (row.specialties || []).length) { const m = w.querySelector(".ff-multi"); if (m) m.dataset.values = JSON.stringify(row.specialties); }
       $("#cu-save", w).onclick = async () => {
         const b = $("#cu-save", w); b.disabled = true;
@@ -140,7 +142,8 @@ function form(refresh, row) {
           await saveCustomer({
             name: val(w, "#cu-name"), type: val(w, "#cu-ftype"), specialties: pickVals(w, ".ff-multi"),
             area: val(w, "#cu-area2"), governorate: val(w, "#cu-gov"), brick: val(w, "#cu-brick"),
-            address: val(w, "#cu-addr"), frequency: val(w, "#cu-freq")
+            address: val(w, "#cu-addr"), frequency: val(w, "#cu-freq"),
+            repId: ($("#cu-rep", w) || {}).value || ""
           }, row ? row.id : null);
           api.close(); toast(row ? "Saved" : "Added", "ok"); refresh();
         } catch (e) { const m = e.message || errText(e); if (/^Cannot/.test(m)) { b.disabled = false; blockedMsg("Cannot save", esc(m)); } else { toast(m, "err"); b.disabled = false; } }

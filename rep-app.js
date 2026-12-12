@@ -1,10 +1,10 @@
 import { watchAuth, login, authErrorText, state, subscribe, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, DEFAULT_PIN } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, openMenu, avatarHtml } from "./rep-views.js";
 import { forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
-// الواجهة إنجليزي فقط في تطبيق المندوب (بدون تغيير أي وظيفة أو تصميم)
+// الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
 forceLang("en");
 import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js";
-import "./rep-install.js";
+import { inApp } from "./rep-install.js";
 import { setPref, effective } from "./shared-theme.js";
 import { esc } from "./shared-utils.js";
 import { brandMark } from "./shared-branding.js";
@@ -13,8 +13,8 @@ import { pushSupported, pushConfigured, pushPermission, enablePush, existingToke
 import { initUpdate } from "./shared-updater.js";
 import { effSig } from "./shared-perms.js";
 
-const TABS = [["today", "اليوم", "bi-house-door", viewToday], ["plan", "الخطة", "bi-calendar-week", viewPlan], ["doctors", "الأطباء", "bi-people", viewDoctors], ["history", "السجل", "bi-clock-history", viewHistory]];
-// التابات المسموحة لهذا المندوب من شاشة الصلاحيات (تاب محجوب لا يظهر ولا يُفتح حتى بالرابط)
+const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory]];
+// التابات الmسmوحة لهذا Rep from شاشة الصلاحيات (تاب mحجوب لا يظهر ولا يُفتح حتى بالرابط)
 const tabsNow = () => TABS.filter(t => can("tabs", t[0]));
 const firstTab = () => (tabsNow()[0] || TABS[0])[0];
 function fixTab() {
@@ -26,36 +26,36 @@ function fixTab() {
 }
 let tab = "today", signedIn = false;
 
-// تحديث فوري: نسجّل الـ Service Worker (للتشغيل بدون إنترنت)، وupdater.js يفحص النسخة المنشورة
-// عند الفتح وعند الرجوع للتطبيق وكل 5 دقائق وقبل أي عملية مهمة، ويعرض «تم تحديث التطبيق» ثم يحدّث.
+// Refresh فوري: نسجّل الـ Service Worker (للتشغيل بدون إنترنت),  وupdater.js يفحص النسخة الfromشورة
+// عند الفتح وعند الرجوع للتطبيق وكل 5 دقائق وقبل أي عmلية mهmة,  ويعرض «done Refresh التطبيق» then يحدّث.
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 initUpdate();
 window.addEventListener("pt-error", e => toast(e.detail, "err", 6000));
-// تغيّرت صلاحياتي من لوحة المدير: نعيد بناء التابات فورًا بدون إعادة تسجيل دخول
+// تغيّرت صلاحياتي from لوحة الmدير: نعيد بناء التابات فورًا بدون إعادة تسجيل Sign in
 let lastPermsJ = "";
-setInterval(() => { try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {} }, 60000); // مدى التواريخ
+setInterval(() => { try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {} }, 60000); // mدى التواريخ
 window.addEventListener("pt-perms", () => {
   const j = effSig(state.perms);
   if (j === lastPermsJ) return;
   lastPermsJ = j;
   if (!signedIn) return;
   renderShell();
-  toast("تم تحديث صلاحياتك", "inf", 3000);
+  toast("Your permissions were updated", "inf", 3000);
 });
 
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
-  $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="المظهر"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>تطبيق المندوب</p>
+  $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
     <form class="box" id="lf" autocomplete="off">
-      <label class="form-label fw-bold">كود المندوب</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="مثال: R001">
-      <label class="form-label fw-bold">الرقم السري</label><input id="l-pin" type="password" inputmode="numeric" maxlength="12" class="form-control pin mb-3" autocomplete="current-password" placeholder="••••••">
+      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R001">
+      <label class="form-label fw-bold">PIN</label><input id="l-pin" type="text" inputmode="numeric" maxlength="12" class="form-control pin mb-3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="12345678">
       <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="alert alert-danger py-2 fw-bold" id="l-note">${esc(notice)}</div>` : ""}</div>
-      <button class="btn btn-gold w-100 py-2" id="l-btn">دخول</button></form></div>`;
+      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-btn"); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     try { await login($("#l-code").value, $("#l-pin").value); }
-    catch (x) { $("#l-err").innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(x))}</div>`; b.disabled = false; b.textContent = "دخول"; }
+    catch (x) { $("#l-err").innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(x))}</div>`; b.disabled = false; b.textContent = "Sign in"; }
   };
   initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (!signedIn && m && n) { m.outerHTML = brandMark(state.branding, "logo brand-img") || `<div class="logo" id="brand-mark">PT</div>`; n.textContent = state.branding.name; } });
 }
@@ -63,8 +63,8 @@ function renderLogin(err = "", notice = "") {
 function renderShell() {
   $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
       <div class="brand">${brandMark(state.branding, "brand-logo-tb") || '<i class="bi bi-capsule-pill fs-4"></i>'}<div>${esc(state.branding.name)}<div class="sub d-flex align-items-center gap-1">${avatarHtml(state.rep, 22)} ${esc(state.rep.name)}</div></div></div>
-      <div class="d-flex align-items-center gap-2"><span id="net" class="net">متصل</span>
-      <button class="iconbtn themebtn" data-themebtn title="المظهر"><i class="bi bi-circle-half"></i></button>
+      <div class="d-flex align-items-center gap-2"><span id="net" class="net">Online</span>
+      <button class="iconbtn themebtn" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
       <button class="iconbtn bell" id="bell"><i class="bi bi-bell"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
       <button class="iconbtn" id="menu"><i class="bi bi-list"></i></button></div></div></div>
     <div class="content" id="view"></div>
@@ -84,13 +84,13 @@ function renderView() {
   try { const L = [state.rep && state.rep.name]; (state.doctors ? [...state.doctors.values()] : []).forEach((x) => L.push(x.name)); (state.visits || []).forEach((x) => L.push(x.doctorName, x.repName)); registerNames(L.filter(Boolean)); } catch (e) {}
   const y = window.scrollY; t[3](v); translateTree(v); window.scrollTo(0, y);
 }
-// تحديث حي بدون رعشة: نؤجل إعادة الرسم قليلًا، ونتخطاها أثناء فتح نافذة أو الكتابة أو إخفاء الشاشة
+// Refresh حي بدون رعشة: نؤجل إعادة الرسm قليلًا,  ونتخطاها أثناء فتح نافذة or الكتابة or إخفاء الشاشة
 let rTimer = null, rDirty = false;
 function scheduleRender() {
   clearTimeout(rTimer);
   rTimer = setTimeout(() => {
     if (!signedIn) return;
-    if ($("#sheet-root")?.children.length) return; // نافذة مفتوحة
+    if ($("#sheet-root")?.children.length) return; // نافذة mفتوحة
     const ae = document.activeElement;
     if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && $("#view")?.contains(ae)) return;
     if (document.hidden) { rDirty = true; return; }
@@ -98,7 +98,7 @@ function scheduleRender() {
   }, 400);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && rDirty) { rDirty = false; scheduleRender(); } });
-setKickHandler((msg) => toast(msg || "تم إيقاف حسابك وتم تسجيل خروجك", "err", 9000));
+setKickHandler((msg) => toast(msg || "Your account was disabled and you were signed out.", "err", 9000));
 let lastNotifKey = null;
 function updateBell() {
   const b = $("#nbadge"); if (!b) return;
@@ -107,37 +107,39 @@ function updateBell() {
   const newest = state.notifs[0];
   const key = newest ? newest.id : "none";
   if (lastNotifKey === null) { lastNotifKey = key; return; }
-  if (key !== lastNotifKey && newest && !newest.read) noteBox(newest.text || "", newest.kind === "plan" ? "إشعار من المدير" : "رسالة من المدير");
+  if (key !== lastNotifKey && newest && !newest.read) noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
   lastNotifKey = key;
 }
 function openNotifs() {
   const L = state.notifs;
-  openSheet(`<h5 class="mb-3"><i class="bi bi-bell-fill ms-2" style="color:var(--gold)"></i>إشعارات المدير</h5>
+  openSheet(`<h5 class="mb-3"><i class="bi bi-bell-fill ms-2" style="color:var(--gold)"></i>Manager notifications</h5>
     ${L.length ? L.map(n => `<div class="nitem ${n.read ? "" : "unread"}">
       <i class="bi ${n.kind === "plan" ? "bi-calendar-check" : "bi-chat-left-text"}"></i>
       <div><div class="nt">${esc(n.text)}</div><small>${n.serverTime?.seconds ? new Date(n.serverTime.seconds * 1000).toLocaleString(dateLoc()) : ""}</small></div></div>`).join("")
-    : `<div class="empty"><i class="bi bi-bell-slash"></i>لا توجد إشعارات بعد</div>`}
+    : `<div class="empty"><i class="bi bi-bell-slash"></i>No notifications yet</div>`}
     <div class="mt-3 pt-3" style="border-top:1px solid var(--line)">
       ${pushBlockHtml()}
     </div>
-    <button class="btn btn-soft w-100 mt-3" data-close>إغلاق</button>`);
+    <button class="btn btn-soft w-100 mt-3" data-close>Close</button>`);
   markNotifsRead();
 }
 function pushBlockHtml() {
-  if (!pushConfigured()) return `<small class="text-secondary d-block">${esc(t("الإشعارات غير مفعّلة في هذا الإصدار بعد (مفتاح الإشعارات لم يُضف)"))}</small>`;
-  if (!pushSupported()) return `<small class="text-secondary d-block">${esc(t("هذا المتصفح لا يدعم إشعارات الهاتف. افتح الموقع في Chrome، لا داخل تطبيق WebView"))}</small>`;
+  if (inApp()) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill ms-1"></i>Android notifications are on for this app</small>
+    <small class="text-secondary d-block mt-1">They arrive as phone notifications while the app is open or in the background.</small>`;
+  if (!pushConfigured()) return `<small class="text-secondary d-block">${esc(t("Notifications are not enabled in this version yet (no push key)."))}</small>`;
+  if (!pushSupported()) return `<small class="text-secondary d-block">${esc(t("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app."))}</small>`;
   if (pushPermission() === "granted") {
-    if (state.push && state.push.ok) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill ms-1"></i>الإشعارات مربوطة بالسيرفر</small>
-      <small class="text-secondary d-block mt-1">${esc(t("الإشعارات تعمل على هذا الجهاز"))}</small>`;
-    return `<small class="text-warning d-block fw-bold"><i class="bi bi-exclamation-circle-fill ms-1"></i>الإشعارات مفعّلة على الجهاز بس مش مربوطة بالسيرفر</small>
-      <button class="btn btn-soft w-100 mt-2" data-pushsync><i class="bi bi-arrow-repeat ms-1"></i> إعادة الربط</button>`;
+    if (state.push && state.push.ok) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill ms-1"></i>Notifications are connected to the server</small>
+      <small class="text-secondary d-block mt-1">${esc(t("Notifications work on this device"))}</small>`;
+    return `<small class="text-warning d-block fw-bold"><i class="bi bi-exclamation-circle-fill ms-1"></i>Notifications are enabled on this device but not connected to the server.</small>
+      <button class="btn btn-soft w-100 mt-2" data-pushsync><i class="bi bi-arrow-repeat ms-1"></i> Reconnect</button>`;
   }
-  return `<button class="btn btn-gold w-100" data-push><i class="bi bi-bell ms-1"></i> ${esc(t("تشغيل إشعارات الهاتف"))}</button>
-    <small class="text-secondary d-block mt-2">${esc(t("اسمح بالإشعارات ليصلك تنبيه عند وصول رسالة أو اعتماد خطة"))}</small>`;
+  return `<button class="btn btn-gold w-100" data-push><i class="bi bi-bell ms-1"></i> ${esc(t("Enable phone notifications"))}</button>
+    <small class="text-secondary d-block mt-2">${esc(t("Allow notifications to be alerted when a message arrives or a plan is approved."))}</small>`;
 }
-function updateNet() { const n = $("#net"); if (n) { n.textContent = navigator.onLine ? "متصل" : "غير متصل"; n.classList.toggle("off", !navigator.onLine); } }
-window.addEventListener("online", () => { updateNet(); toast("عاد الاتصال. جاري مزامنة الزيارات", "ok"); });
-window.addEventListener("offline", () => { updateNet(); toast("لا يوجد إنترنت. يمكنك تسجيل الزيارات وستتم مزامنتها لاحقًا", "inf", 5000); });
+function updateNet() { const n = $("#net"); if (n) { n.textContent = navigator.onLine ? "Online" : "Offline"; n.classList.toggle("off", !navigator.onLine); } }
+window.addEventListener("online", () => { updateNet(); toast("Back online. Syncing visits.", "ok"); });
+window.addEventListener("offline", () => { updateNet(); toast("No internet. You can still log visits and they will sync later.", "inf", 5000); });
 window.addEventListener("hashchange", () => { tab = fixTab(); renderView(); window.scrollTo(0, 0); });
 let lastSync = 0;
 document.addEventListener("visibilitychange", () => {
@@ -151,7 +153,7 @@ subscribe(updateBell);
 
 tab = fixTab();
 
-// أول دخول بالرقم السري الافتراضي: لازم المندوب يغيّره قبل ما يكمّل
+// orل Sign in بPIN الافتراضي: لازm Rep يغيّره قبل mا يكmّل
 function forcePinChange() {
   if (document.getElementById("pt-pin-force")) return;
   const d = document.createElement("div");
@@ -181,6 +183,11 @@ function forcePinChange() {
       d.remove();
       toast("PIN changed", "ok");
     } catch (e) {
+      const code = String((e && e.code) || "");
+      if (/invalid-credential|wrong-password|user-not-found/.test(code)) {
+        // الباسورد mش الافتراضي خلاص: العلاmة قديmة,  نقفلها ونكmّل عادي
+        clearPinChange(); d.remove(); toast("PIN already changed", "ok"); return;
+      }
       b.disabled = false;
       msg(authErrorText(e) || "Could not change the PIN");
     }
@@ -192,29 +199,29 @@ watchAuth(
     clearKick();
     await initBranding(); signedIn = true; renderShell();
     if (needsPinChange()) setTimeout(forcePinChange, 300);
-    // تسجيل رمز الجهاز تلقائيًا: العامل يقرأ devices حيث repId == معرّف المندوب
+    // تسجيل رmز الجهاز تلقائيًا: العاmل يقرأ devices حيث repId == withرّف Rep
     syncDeviceToken().then(() => { try { scheduleRender(); } catch (e) {} }).catch(() => {});
-    setTimeout(() => { try { const n = overdueItems().length; if (n) toast("تنبيه: يوجد زيارة فائتة", "err", 7000); } catch (e) {} }, 2500);
+    setTimeout(() => { try { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } catch (e) {} }, 2500);
   },
   () => { signedIn = false; renderLogin(); },
   e => { signedIn = false; renderLogin(authErrorText(e)); }
 );
 
-// زر تبديل المظهر (داكن/فاتح) في الشريط العلوي وشاشة الدخول
+// زر تبديل Theme (داكن/فاتح) في الشريط العلوي وشاشة الSign in
 document.addEventListener("click", e => {
   const ps = e.target.closest("[data-pushsync]");
   if (ps) {
     ps.disabled = true;
     syncDeviceToken().then(rid => {
-      if (rid) { toast("تم ربط الإشعارات بالسيرفر", "ok"); openNotifs(); }
-      else { toast("لسه مش مربوطة. اتأكد إن الإشعارات مسموحة في المتصفح وحاول تاني", "err", 5000); ps.disabled = false; }
-    }).catch(() => { toast("تعذر الربط", "err"); ps.disabled = false; });
+      if (rid) { toast("Notifications connected to the server", "ok"); openNotifs(); }
+      else { toast("Not connected yet. Make sure notifications are allowed in the browser and try again.", "err", 5000); ps.disabled = false; }
+    }).catch(() => { toast("Could not connect", "err"); ps.disabled = false; });
     return;
   }
   const pb = e.target.closest("[data-push]");
   if (pb) {
     pb.disabled = true;
-    enablePush().then(tk => saveDeviceToken(tk).catch(() => {}).then(() => tk)).then(() => { toast(t("الإشعارات تعمل على هذا الجهاز"), "ok"); openNotifs(); })
+    enablePush().then(tk => saveDeviceToken(tk).catch(() => {}).then(() => tk)).then(() => { toast(t("Notifications work on this device"), "ok"); openNotifs(); })
       .catch(err => { toast(err.message || String(err), "err", 5000); pb.disabled = false; });
     return;
   }

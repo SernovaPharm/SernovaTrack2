@@ -1,6 +1,16 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore تُخزَّن بواسطة Firestore نفسه.
-const VERSION = "pt-rep-v1.94";
-const SHELL = ["./rep.html", "./rep.webmanifest", "./rep.css", "./rep-app.js", "./rep-data.js", "./rep-gps.js", "./rep-ui.js", "./rep-views.js", "./rep-install.js", "./shared-firebase-config.js", "./shared-fb.js", "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js", "./shared-reportkit.js", "./shared-theme.js", "./shared-updater.js", "./icon-192-v2.png", "./icon-512-v2.png"];
+const VERSION = "pt-sernova-v2.01";
+// الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
+const SHELL = [
+  "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",
+  "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
+  "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js",
+  "./shared-reportkit.js", "./shared-updater.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-data.js",
+  "./shared-ff.js", "./shared-bulk.js", "./shared-perms.js", "./shared-push.js",
+  "./rep.css", "./rep-app.js", "./rep-data.js", "./rep-gps.js", "./rep-ui.js", "./rep-views.js", "./rep-install.js",
+  "./dash.css", "./dash-app.js", "./dash-data.js", "./dash-ui.js", "./dash-common.js",
+  "./icon-192-v2.png", "./icon-512-v2.png"
+];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 
 self.addEventListener("install", e => {

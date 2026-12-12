@@ -327,9 +327,7 @@ export async function importDoctors(items, defaultRepId, onProgress = () => {}) 
   for (const part of chunk(ok, 400)) {
     const b = writeBatch(db);
     part.forEach(i => {
-      // المندوب المختار في الاستيراد: بنربط الدكتور بحساب المندوب نفسه (users) عشان يظهر له هو بس
-      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
-      const repNameFinal = rep?.name || (emp ? emp.name || "" : "");
+      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty, address: i.address, phone: i.phone,
         repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || "", source: "استيراد Excel",
@@ -395,7 +393,7 @@ export async function saveCustomer(f, existingId) {
     name, area, key, specialty: String(f.specialty || "").trim(), address: String(f.address || "").trim(), ...custFields(f)
   };
   const rep = f.repId ? state.reps.get(f.repId) : null;
-  if (f.repId !== undefined) { patch.repId = f.repId || null; patch.repName = rep?.name || ""; }
+  if (f.repId !== undefined) { patch.repId = f.repId || null; patch.repName = rep?.name || ""; patch.repCode = rep?.code || ""; }
   if (rep?.managerId) patch.managerId = rep.managerId;
   if (existingId) {
     // الاسم والمنطقة هما مفتاح السجل — تغييرهم بيكسر ربط الزيارات والخطط
@@ -426,7 +424,8 @@ export async function importCustomers(items, defaultRepId, onProgress = () => {}
   for (const part of chunk(ok, 400)) {
     const b = writeBatch(db);
     part.forEach(i => {
-      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
+      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
+      const repNameFinal = rep?.name || (emp ? emp.name || "" : "");
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", specialties: String(i.specialty || "").split(" · ").filter(Boolean),
         address: i.address || "", phone: i.phone || "",
