@@ -78,63 +78,6 @@ export function isNewer(a, b) {
   return false;
 }
 
-/* ---------- الرسالة ---------- */
-function overlay(manual) {
-  const exists = $("#pt-upd");
-  if (exists) return makeUi(exists);
-  const d = document.createElement("div");
-  d.id = "pt-upd";
-  d.setAttribute("dir", "ltr");
-  d.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(6,14,28,.72);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px;font-family:inherit";
-  d.innerHTML = `<div style="width:100%;max-width:360px;background:#0B1F3A;color:#fff;border:1px solid rgba(201,162,75,.55);border-radius:20px;padding:26px 20px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.45)">
-    <div style="width:62px;height:62px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,#C9A24B,#E8D5A3);display:flex;align-items:center;justify-content:center;color:#0B1F3A;font-size:30px;font-weight:800">↻</div>
-    <div style="font-weight:800;font-size:1.12rem;margin-bottom:6px">App updated</div>
-    <div style="color:#E8D5A3;font-size:.95rem;min-height:22px" id="pt-upd-sub">${manual ? "Tap the button to get the new version" : "Starting update…"}</div>
-    <div style="margin-top:14px;height:6px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden"><div id="pt-upd-bar" style="height:100%;width:${manual ? 0 : 6}%;background:#C9A24B;border-radius:6px;transition:width .35s ease"></div></div>
-    <div style="margin-top:8px;font-size:.78rem;color:rgba(255,255,255,.55)" id="pt-upd-step">${manual ? "" : "0/4"}</div>
-    <button id="pt-upd-btn" style="margin-top:18px;width:100%;border:0;border-radius:12px;padding:12px;font-weight:800;background:#C9A24B;color:#0B1F3A;font-family:inherit;font-size:1rem;${manual ? "" : "display:none"}">${manual ? "Update now" : "Reload now"}</button>
-  </div>`;
-  document.body.appendChild(d);
-  const ui = makeUi(d);
-  if (manual) $("#pt-upd-btn").onclick = () => { const b = $("#pt-upd-btn"); if (b) { b.disabled = true; b.style.opacity = ".6"; } ui.run(); };
-  return ui;
-}
-
-// واجهة التقدم: 4 خطوات حقيقية + مهلة نهائية وزرار بدل ما الشاشة تعلّق
-function makeUi(root) {
-  const sub = root.querySelector("#pt-upd-sub"), bar = root.querySelector("#pt-upd-bar");
-  const step = root.querySelector("#pt-upd-step"), btn = root.querySelector("#pt-upd-btn");
-  let ended = false;
-  const api = {
-    set(i, text) { if (ended) return; if (sub) sub.textContent = text; if (bar) bar.style.width = Math.round((i / 4) * 100) + "%"; if (step) step.textContent = i + "/4"; },
-    async step(i, text) { api.set(i, text); await new Promise((r) => setTimeout(r, 320)); },
-    fail(text) {
-      if (ended) return; ended = true;
-      if (sub) sub.textContent = text || "The update is taking longer than expected. Tap to reload.";
-      if (step) step.textContent = "";
-      if (btn) { btn.style.display = ""; btn.disabled = false; btn.onclick = () => location.reload(); }
-    },
-    async run() {
-      const t = setTimeout(() => api.fail(), 15000);
-      try {
-        await api.step(1, "Preparing the new version…");
-        await pokeSw(true);
-        await api.step(2, "Clearing old files…");
-        try { const ks = await caches.keys(); await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k))); } catch (e) {}
-        await api.step(3, "Getting the latest version…");
-        await warm();
-        await api.step(4, "Reloading…");
-        const u = new URL(location.href);
-        u.searchParams.set("_v", BUILD_SEEN || APP_BUILD);
-        u.searchParams.set("_t", String(Date.now()));
-        location.replace(u.href);
-      } catch (e) { api.fail(); }
-      finally { clearTimeout(t); }
-    }
-  };
-  return api;
-}
-
 /* ---------- تحميل الملفات من الشبكة مباشرة (يتخطى كاش المتصفح) ---------- */
 async function warm() {
   try { await Promise.all(CORE.map((f) => fetch(f, { cache: "reload" }).catch(() => {}))); } catch (e) {}
@@ -143,7 +86,7 @@ async function warm() {
 /* ---------- هل فيه حاجة المستخدم بيكتبها دلوقتي؟ ---------- */
 function uiBusy() {
   try {
-    if (document.querySelector(".modal.show") || document.querySelector(".cf-bg") || document.querySelector("#pt-upd")) return true;
+    if (document.querySelector(".modal.show") || document.querySelector(".cf-bg")) return true;
     const ae = document.activeElement;
     if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && String(ae.value || "").trim()) return true;
   } catch (e) {}
@@ -182,6 +125,8 @@ async function pokeSw(force) {
     for (const r of regs) {
       if (String(r.scope || "").indexOf("push-scope") >= 0) continue;  // سيرفس وركر الإشعارات: لا نلمسه
       try { await r.update(); } catch (e) {}
+      // v2.20: نفعّل النسخة الجديدة فورًا بدل ما تفضل waiting لحد ما كل التابات تقفل
+      try { if (r.waiting) r.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
     }
   } catch (e) {}
 }
@@ -199,8 +144,22 @@ function begin(build) {
   // v2.20: محاولتين تحديث تلقائي وبعدها بنسكت تمامًا — مفيش reload تالت ومفيش مربع،
   // عشان لو الأرقام مش متطابقة في النسخة المنشورة التطبيق مايفضلش يلف في حلقة.
   if (n > MAX_TRY) { writeSS(GIVEUP, build); busy = false; return; }
-  const ui = overlay(false);
-  setTimeout(() => ui.run(), 400);
+  // v2.20: تحديث صامت تمامًا — مفيش أوفرلاي ولا زرار ولا رسالة. بينضّف الكاش ويحمّل الملفات ويعمل reload لوحده.
+  setTimeout(() => silentUpdate(build), 300);
+}
+
+// التحديث الصامت: SW update → مسح الكاشات (ما عدا push) → تحميل الملفات من الشبكة → reload بـ_v و_t
+async function silentUpdate(build) {
+  try { await pokeSw(true); } catch (e) {}
+  try {
+    const ks = await caches.keys();
+    await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k)));
+  } catch (e) {}
+  try { await Promise.race([warm(), new Promise((r) => setTimeout(r, 8000))]); } catch (e) {}
+  const u = new URL(location.href);
+  u.searchParams.set("_v", build || APP_BUILD);
+  u.searchParams.set("_t", String(Date.now()));
+  location.replace(u.href);
 }
 
 /* ---------- الفحص ---------- */
