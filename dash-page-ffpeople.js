@@ -1,8 +1,8 @@
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, createSupervisor, authErrText } from "./dash-data.js";
+import { errText, createRep, createSupervisor, authErrText, state } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
-import { esc } from "./shared-utils.js";
+import { esc, normCode } from "./shared-utils.js";
 import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val
@@ -17,10 +17,17 @@ function credsBox(name, code, isMgr, pw, retry) {
   credsRetry = retry || null;
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
     <div class="row g-2"><div class="col-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
-    <div class="col-6"><label class="form-label">Password</label><input class="form-control" readonly value="${esc(pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN))}"></div></div>
+    <div class="col-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control" readonly id="pt-creds-pw" value=""><button type="button" class="btn btn-soft" id="pt-creds-show">Show</button></div></div></div>
     <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}, and change the password after the first sign-in.</div>
     <div id="pt-creds-status" class="small mt-2" style="color:#E8D5A3">Creating the login…</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
+  // الباسورد مش بيتكتب في الخانة: بيظهر بس لما المدير يدوس Show
+  const showBtn = document.getElementById("pt-creds-show");
+  if (showBtn) showBtn.onclick = () => {
+    const i = document.getElementById("pt-creds-pw");
+    if (i) i.value = pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN);
+    showBtn.remove();
+  };
 }
 // تحديث سطر الحالة في نافذة بيانات الدخول بعد ما السيرفر يرد (من غير ما النافذة تستنى)
 let credsRetry = null;
@@ -124,7 +131,14 @@ export function ffPeoplePage(kind) {
 
   function form(row, teams, mgrs, refresh) {
     const isEdit = !!row;
-    const code = row ? row.code : nextCode(kind);
+    let code = row ? row.code : nextCode(kind);
+    // كود الموظف لازم مايتعارضش مع كود مندوب موجود بالفعل (حساب دخول قديم بنفس الكود)
+    if (!row && kind === "employees") {
+      const used = new Set([...state.reps.values()].map((r) => normCode(r.code)));
+      let n = Number(String(code).replace(/^R-/, "")) || 1;
+      while (used.has(normCode("R-" + String(n).padStart(4, "0")))) n += 1;
+      code = "R-" + String(n).padStart(4, "0");
+    }
     const body = `<div class="ff-gap"></div>
       <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">Full name</label><input class="form-control" id="ff-name" placeholder="e.g. Ahmed Abdallah" value="${esc(row ? row.name : "")}"></div>

@@ -57,24 +57,44 @@ export async function login(code, pin) {
   if (!c) throw new Error("Enter the rep code");
   lockCheck(c);
   // الحساب العادي بريده = الCode@الدوmين,  فmفيش أي قراءة from قاعدة البيانات قبل الSign in.
+  const badCred = (e) => /invalid-credential|user-not-found|wrong-password/.test(String((e && e.code) || ""));
+  const finish = () => { lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); writeDef(pinIsDefault); };
+  // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
+  const linked = async () => {
+    const u = auth.currentUser; if (!u) return false;
+    const p = await getDoc(doc(db, "profiles", u.uid)).catch(() => null);
+    if (!p || !p.exists()) return false;
+    const repId = p.data().repId || u.uid;
+    const rep = await getDoc(doc(db, "users", repId)).catch(() => null);
+    if (!rep || !rep.exists()) return false;
+    // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه، مش أي حساب قديم بنفس البريد
+    return normCode(rep.data().code) === c;
+  };
+  let firstErr = null;
+  const candidates = [];
   try {
     await signInWithEmailAndPassword(auth, repEmail(c), pin);
-    lockReset(c);
-    pinIsDefault = (String(pin) === DEFAULT_PIN);
-    writeDef(pinIsDefault);
-    return;
+    if (await linked()) { finish(); return; }
+    await signOut(auth);
+    firstErr = Object.assign(new Error("Rep code or PIN is incorrect"), { code: "auth/invalid-credential" });
   } catch (e) {
-    const ec = String(e.code || "");
-    if (!/invalid-credential|user-not-found|wrong-password/.test(ec)) throw e;
-    // حساب قديm أُعيد تعيين رقmه السري: بريده mختلف وmسجّل في فهرس الSign in (legacy)
-    const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
-    if (idx && idx.exists() && idx.data().email) {
-      try { await signInWithEmailAndPassword(auth, idx.data().email, pin); lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); writeDef(pinIsDefault); return; }
-      catch (e2) { lockFail(c); throw e2; }
-    }
-    lockFail(c);
-    throw e;
+    if (!badCred(e)) throw e;
+    firstErr = e;
   }
+  // 1) فهرس الدخول (حسابات قديمة ببريد مختلف)
+  const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
+  if (idx && idx.exists() && idx.data().email) candidates.push(idx.data().email);
+  // 2) لواحق رقمية: حساب قديم لنفس الكود (مندوب محذوف/إعادة تعيين PIN)
+  for (let i = 2; i <= 4; i++) candidates.push(repEmail(c, String(i)));
+  for (const em of candidates) {
+    try {
+      await signInWithEmailAndPassword(auth, em, pin);
+      if (await linked()) { finish(); return; }
+      await signOut(auth);
+    } catch (e) { if (!badCred(e)) throw e; }
+  }
+  lockFail(c);
+  throw firstErr && firstErr.code ? firstErr : new Error("Rep code or PIN is incorrect");
 }
 export function logout() { stopListeners(); return signOut(auth); }
 export function authErrorText(e) {

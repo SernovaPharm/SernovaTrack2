@@ -2,7 +2,9 @@
 // الافتراضي عربي. الاختيار يُحفظ في localStorage ويغيّر الاتجاه وملف Bootstrap تلقائيًا.
 import { translateData, addPhrases } from "./shared-i18n-data.js";
 const KEY = "pt-lang";
-let lang = localStorage.getItem(KEY) || "ar";
+// النسخة دي إنجليزي بالكامل: مفيش مفتاح لغة ولا حفظ لاختيار
+let lang = "en";
+try { localStorage.removeItem(KEY); } catch (e) {}
 export const getLang = () => lang;
 const listeners = new Set();
 
@@ -388,17 +390,17 @@ export function t(s) {
 }
 
 // تبديل اللغة: الاتجاه، ملف Bootstrap، ثم ترجمة كل النصوص الظاهرة
-export function setLang(l) {
-  lang = l === "en" ? "en" : "ar";
-  try { localStorage.setItem(KEY, lang); } catch (e) {}
+export function setLang() {
+  // مفيش تبديل لغة: إنجليزي دائمًا
+  lang = "en";
   applyDir();
-  if (lang === "ar") restoreTree(document.body); else translateTree(document.body);
+  translateTree(document.body);
   listeners.forEach(f => f(lang));
 }
 
 // فرض لغة على الشاشة الحالية بدون حفظها في المتصفح (شاشة الأدمن فقط)
-export function forceLang(l) {
-  lang = l === "en" ? "en" : "ar";
+export function forceLang() {
+  lang = "en";
   applyDir();
   if (lang === "ar") restoreTree(document.body); else translateTree(document.body);
   listeners.forEach(f => f(lang));
@@ -462,11 +464,7 @@ export function restoreTree(root) {
 }
 
 // مفتاح اللغة (نفس شكل مفتاح المظهر)
-export function langSegHtml() {
-  return `<div class="seg-x" id="lang-seg" role="group" aria-label="Language">
-    <button data-lang="ar" class="${lang === "ar" ? "on" : ""}">عربي</button>
-    <button data-lang="en" class="${lang === "en" ? "on" : ""}">EN</button></div>`;
-}
+export function langSegHtml() { return ""; }
 export function bindLangSeg(root, after) {
   root.querySelectorAll("#lang-seg [data-lang]").forEach(b => b.onclick = () => {
     if (b.dataset.lang === lang) return;

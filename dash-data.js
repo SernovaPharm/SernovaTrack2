@@ -170,9 +170,14 @@ export async function createRep(f) {
   try { uid = await createAuthUser(email, f.pin); }
   catch (e) {
     if (!String(e.code || "").includes("email-already-in-use")) throw e;
-    email = repEmail(code, Date.now().toString(36)); // حساب دخول قديم لمندوب محذوف: ننشئ حسابًا جديدًا
-    legacy = true;
-    uid = await createAuthUser(email, f.pin);
+    // حساب دخول قديم لنفس الكود (مندوب محذوف أو PIN اتعمله reset): نجرّب لاحقة رقمية صغيرة
+    let done = false;
+    for (let i = 2; i <= 6 && !done; i++) {
+      const em = repEmail(code, String(i));
+      try { uid = await createAuthUser(em, f.pin); email = em; legacy = true; done = true; }
+      catch (e2) { if (!String(e2.code || "").includes("email-already-in-use")) throw e2; }
+    }
+    if (!done) throw new Error("Could not create a login for this code. Delete the old account in Firebase or use a different code.");
   }
   const b = writeBatch(db);
   b.set(doc(db, "users", uid), { name, code, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), status: "active", authUid: uid, createdAt: serverTimestamp() });
@@ -190,8 +195,13 @@ export async function setRepStatus(id, status) { await updateDoc(doc(db, "users"
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
 export async function resetPin(rep, pin) {
   if (!pinOk(pin)) throw new Error(`الرقم السري يجب أن يكون ${PIN_LENGTH} أرقام`);
-  const email = repEmail(rep.code, Date.now().toString(36));
-  const uid = await createAuthUser(email, pin);
+  let email = "", uid = "";
+  for (let i = 2; i <= 6; i++) {
+    const em = repEmail(rep.code, String(i));
+    try { uid = await createAuthUser(em, pin); email = em; break; }
+    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
+  }
+  if (!uid) throw new Error("Could not create a new login for this code. Delete the old account in Firebase or use a different code.");
   const b = writeBatch(db);
   b.set(doc(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete(doc(db, "profiles", rep.authUid));
@@ -354,14 +364,28 @@ export async function freshDoctorRefs(id) {
   ps.docs.forEach((d) => { const days = d.data().days || {}; Object.values(days).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) plans += 1; })); });
   return { visits: vs.size, plans, total: vs.size + plans };
 }
-// حذف مجموعة: بيتخطى أي سجل مرتبط أو فشل فحصه، وبيرجّع عدد المحذوف والمتخطى
+// حذف مجموعة في دفعة واحدة: فحص الارتباط من البيانات الحالية (بدون طلبات لكل سجل)،
+// وبعدها حذف على دفعات 400 بالتوازي — الصفوف بتختفي مرة واحدة.
 export async function bulkDeleteDoctors(ids) {
-  let done = 0; const skipped = [];
-  for (const id of ids) {
-    try { await deleteDoctorOnly(id); done += 1; }
-    catch (e) { skipped.push({ id, why: e.message || String(e) }); }
-  }
-  return { done, skipped };
+  const list = [...new Set(ids)];
+  const visitRef = new Set((state.visits || []).map((v) => v.doctorId));
+  const planRef = new Set();
+  state.plans.forEach((p) => planItems(p).forEach((it) => { if (it && it.doctorId) planRef.add(it.doctorId); }));
+  const free = []; const skipped = []; const why = { visits: 0, plans: 0, other: 0 };
+  list.forEach((id) => {
+    if (visitRef.has(id)) { skipped.push({ id, why: "visits" }); why.visits += 1; return; }
+    if (planRef.has(id)) { skipped.push({ id, why: "plans" }); why.plans += 1; return; }
+    free.push(id);
+  });
+  const parts = chunk(free, 400);
+  const results = await Promise.all(parts.map(async (part) => {
+    try { const b = writeBatch(db); part.forEach((id) => b.delete(doc(db, "doctors", id))); await b.commit(); return { part, ok: true }; }
+    catch (e) { return { part, ok: false, why: e }; }
+  }));
+  let done = 0; let firstErr = null;
+  results.forEach((r) => { if (r.ok) done += r.part.length; else { firstErr = firstErr || r.why; r.part.forEach((id) => { skipped.push({ id, why: "error", err: (r.why && (r.why.code || r.why.message)) || String(r.why) }); why.other += 1; }); } });
+  log("bulk_delete_doctors", { asked: list.length, done, skipped: skipped.length });
+  return { done, skipped, why, firstErr };
 }
 // حذف السجل نفسه فقط: ممنوع لو مرتبط بزيارات أو خطط، وممنوع لو الفحص نفسه فشل
 export async function deleteDoctorOnly(id) {

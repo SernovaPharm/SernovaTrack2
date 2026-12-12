@@ -8,17 +8,26 @@ import { ensureXlsx } from "./shared-libs.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js";
 
-const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency"];
+const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency", "Assigned to"];
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-const list = () => [...state.doctors.values()].map((d) => ({
-  id: d.id, key: d.key || d.id, name: d.name || "", type: d.type || "", specialty: d.specialty || "",
-  specialties: Array.isArray(d.specialties) ? d.specialties : (d.specialty ? String(d.specialty).split(" · ") : []),
-  employeeName: d.employeeName || "", employeeCode: d.employeeCode || "",
-  area: d.area || "", governorate: d.governorate || "", brick: d.brick || "", address: d.address || "", frequency: d.frequency || ""
-})).sort((a, b) => a.name.localeCompare(b.name, "en"));
+const list = () => [...state.doctors.values()].map((d) => {
+  // المندوب المربوط بالدكتور: repId/repName من الاستيراد أو شاشة المندوب، وبعده بيانات موظف Field Force
+  const rp = d.repId ? state.reps.get(d.repId) : null;
+  const repName = d.repName || (rp ? rp.name : "") || d.employeeName || "";
+  const repCode = d.repCode || (rp ? rp.code : "") || d.employeeCode || "";
+  return {
+    id: d.id, key: d.key || d.id, name: d.name || "", type: d.type || "", specialty: d.specialty || "",
+    specialties: Array.isArray(d.specialties) ? d.specialties : (d.specialty ? String(d.specialty).split(" · ") : []),
+    employeeName: d.employeeName || "", employeeCode: d.employeeCode || "",
+    repId: d.repId || "", repName, repCode,
+    repKey: d.repId ? "id:" + d.repId : (repName ? "nm:" + norm(repName) : ""),
+    area: d.area || "", governorate: d.governorate || "", brick: d.brick || "", address: d.address || "", frequency: d.frequency || ""
+  };
+}).sort((a, b) => a.name.localeCompare(b.name, "en"));
 
-const q = { text: "", type: "", area: "" };
-const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.employeeName || ""];
+const q = { text: "", type: "", area: "", rep: "" };
+const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.employeeName || "", r.repName || ""];
+const exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.repName || ""];
 
 export default {
   title: "Doctors",
@@ -29,7 +38,21 @@ export default {
       const all = list();
       const types = [...new Set(all.map((r) => r.type).filter(Boolean))].sort();
       const areas = [...new Set(all.map((r) => r.area).filter(Boolean))].sort();
-      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area));
+      // قائمة المناديب اللي عندهم دكاترة فعلًا، ومعاها عدد دكاترة كل واحد
+      const repMap = new Map();
+      all.forEach((r) => {
+        if (!r.repKey) return;
+        const cur = repMap.get(r.repKey) || { v: r.repKey, label: r.repName, sub: r.repCode, n: 0 };
+        cur.n += 1; repMap.set(r.repKey, cur);
+      });
+      const repOpts = [...repMap.values()].sort((a, b) => a.label.localeCompare(b.label, "ar"));
+      const noneCount = all.filter((r) => !r.repKey).length;
+      const repItems = repOpts.map((o) => ({ v: o.v, label: o.label, sub: [o.sub, `${o.n} doctor${o.n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }));
+      if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} doctor${noneCount === 1 ? "" : "s"}` });
+      if (q.rep && !repItems.some((i) => i.v === q.rep)) q.rep = "";
+      const repLabel = q.rep ? (q.rep === "__none" ? "Unassigned" : ((repOpts.find((o) => o.v === q.rep) || {}).label || "")) : "All reps";
+      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area)
+        && (!q.rep || (q.rep === "__none" ? !r.repKey : r.repKey === q.rep)));
       const cap = shown.slice(0, 400);
       host.innerHTML = pageHead("Doctors", "",
         `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>
@@ -41,6 +64,7 @@ export default {
               <input class="form-control ff-q" id="cu-q" type="search" placeholder="Search name, type, specialty, area, governorate, brick, address" style="max-width:430px" value="${esc(q.text)}">
               <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t) => `<option ${q.type === t ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
               <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
+              ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
               <span class="text-secondary small ms-auto" id="cu-count"></span>
             </div>
             ${bulkBar()}
@@ -80,6 +104,7 @@ export default {
       apply();
       $("#cu-type", host).onchange = (e) => { q.type = e.target.value; draw(); };
       $("#cu-area", host).onchange = (e) => { q.area = e.target.value; draw(); };
+      bindPicker(host, "cu-rep", (v) => { q.rep = v || ""; draw(); });
       host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(draw, shown.find((r) => r.id === b.getAttribute("data-edit"))); });
       host.querySelectorAll("[data-del]").forEach((b) => {
         b.onclick = async () => {
@@ -96,19 +121,24 @@ export default {
       ] }]);
       const dataRows = () => {
         const v = norm(q.text);
-        return shown.filter((r) => v === "" || norm(rowVals(r).join(" ")).indexOf(v) >= 0).map(rowVals);
+        return shown.filter((r) => v === "" || norm(rowVals(r).join(" ")).indexOf(v) >= 0).map(exportVals);
       };
       $("#cu-exp", host).onclick = () => exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
       wireBulk(host, async (ids) => {
         const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
         if (!ok) { draw(); return; }
+        toast("Deleting…", "inf", 3000);
         const r = await bulkDeleteDoctors(ids);
-        toast(`Deleted ${r.done}${r.skipped.length ? `, skipped ${r.skipped.length} (still linked)` : ""}`, r.skipped.length ? "inf" : "ok");
+        const bits = [];
+        if (r.why && r.why.visits) bits.push(`${r.why.visits} with visits`);
+        if (r.why && r.why.plans) bits.push(`${r.why.plans} in weekly plans`);
+        if (r.why && r.why.other) bits.push(`${r.why.other} failed${r.firstErr ? ` (${errText(r.firstErr)})` : ""}`);
+        toast(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}`, bits.length ? "inf" : "ok", bits.length ? 6000 : 1900);
         draw();
       });
       $("#cu-print", host).onclick = () => {
         const rows = dataRows();
-        printReport({ title: "Doctors", sub: `${rows.length} record${rows.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas"], parts: [{ name: "Doctors", headers: COLS, rows }], brand: state.branding, page: "portrait", dir: "ltr", widths: [15, 8, 13, 11, 11, 8, 24, 10] });
+        printReport({ title: "Doctors", sub: `${rows.length} record${rows.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
       };
     };
     draw();
