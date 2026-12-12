@@ -49,6 +49,10 @@ export function modal(title, body, { size = "", footer = "", onMount } = {}) {
   m.show();
   return api;
 }
+// رسالة منع: بتشرح سبب رفض العملية وبتقفل بس (مفيش زرار تنفيذ)
+export function blockedMsg(title, msg) {
+  return modal(title, `<div class="alert alert-warning py-2 mb-0">${msg}</div>`, { footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button>` });
+}
 // مودال تأكيد مستقل تمامًا عن Bootstrap: أوفرلاي غامق + كارت في النص + زرارين كبار
 export function confirmBox(msg, okText = "تأكيد", danger = false) {
   return new Promise(res => {

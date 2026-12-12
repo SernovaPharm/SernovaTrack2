@@ -1,7 +1,7 @@
 // ===== Field Force: سجلات البيانات (موظفين / مديرين / فرق) على نفس قاعدة بيانات التطبيق =====
 // سجلات بيانات فقط: مفيش إنشاء حسابات دخول ولا تعديل على users أو profiles.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp } from "./shared-fb.js";
+import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js";
 import { esc } from "./shared-utils.js";
 
 export const SPECS = ["Gyna", "IM", "GP", "Neuro", "Ortho", "Nutrition", "Derma"];
@@ -37,6 +37,29 @@ export function startFF() {
 export const ffReady = (k) => !!ff.ready[k];
 export const ffError = (k) => ff.err[k] || null;
 
+/* ---------- مراجع السجلات: ممنوع نسيب مرجع معلّق ---------- */
+export const teamUsers = (name) => (ff.employees || []).filter((e) => String(e.team || "").trim() === String(name || "").trim());
+export const managerUsers = (name) => (ff.employees || []).filter((e) => String(e.manager || "").trim() === String(name || "").trim());
+export const productTeams = (name) => (ff.teams || []).filter((t) => (t.products || []).indexOf(name) !== -1);
+const loading = (k) => !ff.ready[k];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// فحص المراجع من السيرفر لحظة العملية (مش من الذاكرة) — أي فشل في الفحص = العملية بتترفض
+export async function freshTeamUsers(name) {
+  const s = await getDocs(collection(db, "employees"));
+  return s.docs.map((d) => d.data()).filter((e) => String(e.team || "").trim() === String(name || "").trim()).length;
+}
+export async function freshManagerUsers(name) {
+  const s = await getDocs(collection(db, "employees"));
+  return s.docs.map((d) => d.data()).filter((e) => String(e.manager || "").trim() === String(name || "").trim()).length;
+}
+// المنتج بيتربط بفرق (teams.products) وبزيارات (visits.products) — الاتنين بنفحصهم من السيرفر
+export async function freshProductRefs(name) {
+  const ts = await getDocs(collection(db, "teams"));
+  const teams = ts.docs.map((d) => d.data()).filter((t) => (t.products || []).indexOf(name) !== -1).map((t) => String(t.name || "")).filter(Boolean);
+  const vs = await getDocs(query(collection(db, "visits"), where("products", "array-contains", name)));
+  return { teams, visits: vs.size };
+}
+
 /* ---------- أكواد تلقائية ---------- */
 const maxNum = (list, re) => list.reduce((m, x) => { const v = S(x.code).match(re); return v ? Math.max(m, parseInt(v[1], 10)) : m; }, 0);
 export const nextCode = (kind) => {
@@ -56,11 +79,32 @@ export async function saveEmployee(kind, f, id) {
   if (!data.name) throw new Error("Full name is required");
   if (!data.title) throw new Error("Job title is required");
   if (!data.hiredAt) throw new Error("Hiring date is required");
+  // ممنوع كتابة اسم فريق أو مدير مش موجود في سجلاته (مرجع معلّق من أول يوم)
+  const curEmp = id ? ((kind === "managers" ? ff.managers : ff.employees) || []).find((x) => x.id === id) : null;
+  if (data.team && String(curEmp ? curEmp.team || "" : "").trim() !== data.team && !(ff.teams || []).some((t) => String(t.name || "").trim() === data.team))
+    throw new Error(`Team "${data.team}" does not exist. Pick it from the list.`);
+  if (data.manager && String(curEmp ? curEmp.manager || "" : "").trim() !== data.manager && !(ff.managers || []).some((m) => String(m.name || "").trim() === data.manager))
+    throw new Error(`Manager "${data.manager}" does not exist. Pick it from the list.`);
+  // تغيير اسم مدير Field Force بيكسر ربط الموظفين بيه — بنمنعه وبنقول السبب
+  if (kind === "managers" && id) {
+    const cur = (ff.managers || []).find((x) => x.id === id);
+    if (cur && String(cur.name || "").trim() !== data.name) {
+      const n = await freshManagerUsers(cur.name);
+      if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still names", "employee records still name")} this manager. Update them first.`);
+    }
+  }
   if (id) await updateDoc(doc(db, col, id), { ...data, updatedAt: serverTimestamp() });
   else await setDoc(doc(collection(db, col)), { ...data, createdAt: serverTimestamp() });
   return data;
 }
 export async function deleteEmployee(kind, id) {
+  if (kind === "managers") {
+    const cur = (ff.managers || []).find((x) => x.id === id);
+    if (cur) {
+      const n = await freshManagerUsers(cur.name);
+      if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still names", "employee records still name")} this manager.`);
+    }
+  }
   await deleteDoc(doc(db, kind === "employees" ? "employees" : "managers", id));
 }
 
@@ -68,11 +112,25 @@ export async function saveTeam(f, id) {
   const data = clean({ name: f.name, code: f.code, products: f.products || [], specialty: f.specialty });
   if (!data.name) throw new Error("Team name is required");
   if (!data.specialty) throw new Error("Specialty is required");
+  // تغيير اسم الفريق بيكسر ربط الموظفين — بنمنعه وبنقول السبب
+  if (id) {
+    const cur = (ff.teams || []).find((x) => x.id === id);
+    if (cur && String(cur.name || "").trim() !== data.name) {
+      const n = await freshTeamUsers(cur.name);
+      if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still uses", "employee records still use")} this team. Update them first.`);
+    }
+  }
   if (id) await updateDoc(doc(db, "teams", id), { ...data, updatedAt: serverTimestamp() });
   else await setDoc(doc(collection(db, "teams")), { ...data, createdAt: serverTimestamp() });
   return data;
 }
-export async function deleteTeam(id) { await deleteDoc(doc(db, "teams", id)); }
+export async function deleteTeam(id) {
+  const cur = (ff.teams || []).find((x) => x.id === id);
+  if (!cur) throw new Error("Team not found");
+  const n = await freshTeamUsers(cur.name);
+  if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still uses", "employee records still use")} this team.`);
+  await deleteDoc(doc(db, "teams", id));
+}
 
 /* ================= مكوّنات الواجهة ================= */
 // دروب داون قابل للبحث بأي جزء من الكلمة (اختيار واحد) — نفس نمط Job title

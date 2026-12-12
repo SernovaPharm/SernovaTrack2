@@ -67,8 +67,9 @@ const SHORT = /^[\d\u0660-\u0669:\/\-.\s]*(?:[صمPAMpam]{1,2})?$/;
 // سطر الفترة للورق: يوم واحد = تاريخ واحد، وإلا من - إلى (سطر واحد نظيف)
 export function periodLine(from, to) { return from === to || !to ? `الفترة: ${from}` : `الفترة: من ${from} إلى ${to}`; }
 
-function tableHtml(part) {
+function tableHtml(part, widths) {
   const nc = part.headers.length;
+  const colgroup = widths && widths.length === nc ? `<colgroup>${widths.map(w => `<col style="width:${w}%"></col>`).join("")}</colgroup>` : "";
   // قرار لكل عمود: رقمي (يتوسّط) / قصير (لا يلتف) / نصي طويل (يلتف داخل عرض معقول)
   const kind = part.headers.map((h, i) => {
     const vals = part.rows.map(r => String(r[i] == null ? "" : r[i]));
@@ -81,34 +82,44 @@ function tableHtml(part) {
   const body = part.rows.length
     ? part.rows.map(rw => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt(c, kind[i])}</td>`).join("")}</tr>`).join("")
     : `<tr><td colspan="${nc}" style="text-align:center;color:#777">لا توجد بيانات</td></tr>`;
-  const cls = nc >= 9 ? "pr-tbl pr-wide" : "pr-tbl";
-  return `<table class="${cls}"><thead>${head}</thead><tbody>${body}</tbody></table>`;
+  const cls = (nc >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
+  return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 
 // يطبع ورقة منسقة. parts: [{name, headers, rows}] — أو {name, html} لمحتوى جاهز
-export function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "" }) {
+export function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null }) {
   const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
   const root = ensureRoot();
   // الجداول العريضة تُطبع بالعرض (landscape) حتى لا تتكسر الأعمدة
-  const wide = parts.some(p => p.headers && p.headers.length >= 9);
+  const wide = page ? page === "landscape" : (landscape || parts.some(p => p.headers && p.headers.length >= 9));
   let pageCss = document.getElementById("pr-page");
   if (!pageCss) { pageCss = document.createElement("style"); pageCss.id = "pr-page"; document.head.appendChild(pageCss); }
   // عرض ثابت داخل هوامش A4 حتى لا يخرج المحتوى عن حدود الورقة في أي متصفح
-  pageCss.textContent = wide
+  let css = wide
     ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:277mm!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:190mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}"
     : "@media print{@page{size:A4 portrait;margin:12mm}#print-root{width:186mm!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
+  // تنسيق إضافي بيخصّ شاشة Doctors بس (بيتضاف لما بنبعت page/dir/widths) — باقي التقارير زي ما هي بالحرف
+  const scoped = !!(page || dir || widths);
+  if (scoped) css += "@media print{#print-root.pr-doc{width:" + (wide ? "275mm" : "184mm") + "!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "269mm") + "}}";
+  // اتجاه إنجليزي: الأعمدة بترتيبها من الشمال لليمين، والنص العربي جوه الخلية يفضل زي ما هو
+  if (dir === "ltr") css += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:4px solid #C9962B;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
+  // أعمدة كتير في ورقة واحدة: عرض ثابت + التفاف نص
+  if (widths) css += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
+  pageCss.textContent = css;
   const issued = new Date().toLocaleString(dateLoc());
+  root.classList.toggle("pr-ltr", dir === "ltr");
+  root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
     <div class="pr-head">${br.logo ? `<img src="${esc(br.logo)}" alt="">` : ""}
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${(sub || meta.length) ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" · ")))}</div>` : ""}</div>` : ""}
     </div>
-    ${parts.map(p => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p)}`).join("")}
+    ${parts.map(p => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
     <div class="pr-foot">${esc(br.name)} — ${esc(t("نظام متابعة المناديب"))} · ${esc(issued)}</div>`;
   // لو التقرير بيسع صفحة واحدة، نثبّت التذييل في آخر الورقة بدل ما يسيب فراغ تحته
   root.classList.remove("pr-fit");
-  root.style.width = wide ? "277mm" : "186mm";
+  root.style.width = (page || dir || widths) ? (wide ? "275mm" : "184mm") : (wide ? "277mm" : "186mm");
   if (root.scrollHeight <= (wide ? 700 : 1000)) root.classList.add("pr-fit");
   document.body.classList.add("printing");
   window.onafterprint = endPrint;

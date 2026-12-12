@@ -1,9 +1,9 @@
 // ===== Field Force: Team =====
 import { state, errText } from "./dash-data.js";
-import { $, modal, toast, pageHead, skeleton } from "./dash-ui.js";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import {
-  ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam,
+  ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
   comboHtml, multiHtml, wireFF, val, pickVals
 } from "./shared-ff.js";
 
@@ -18,13 +18,13 @@ export default {
       if (!ffReady("teams")) { host.innerHTML = pageHead("Team", "") + skeleton(3); return; }
       const err = ffError("teams");
       const rows = ff.teams || [];
-      host.innerHTML = pageHead("Team", "Teams: name, auto code, the products the team carries and its specialty.",
+      host.innerHTML = pageHead("Team", "",
         `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`)
         + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
         + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" type="search" placeholder="Search any part of a team name, product or specialty" style="max-width:420px">
-              <span class="text-secondary small ms-auto">${rows.length} team${rows.length === 1 ? "" : "s"} · saved in Firestore</span>
+              <span class="text-secondary small ms-auto">${rows.length} team${rows.length === 1 ? "" : "s"}</span>
             </div>
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
               <th>Name</th><th>Code</th><th>Products</th><th>Specialty</th><th></th>
@@ -33,9 +33,9 @@ export default {
               <td><span class="ff-code">${esc(r.code)}</span></td>
               <td>${(r.products || []).length ? (r.products || []).map((p) => `<span class="ff-tag">${esc(p)}</span>`).join(" ") : '<span class="text-secondary">—</span>'}</td>
               <td>${r.specialty ? `<span class="ff-tag">${esc(r.specialty)}</span>` : '<span class="text-secondary">—</span>'}</td>
-              <td></td>
-            </tr>`).join("") : `<tr><td colspan="5"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet. Use Add team.</div></td></tr>`}</tbody></table></div>
-            <div class="ff-hint mt-3">Products come from the Products screen and a team can carry more than one. Specialty is one value, chosen from the same searchable list as Job title.</div>
+              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
+            </tr>`).join("") : `<tr><td colspan="5"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
       const q = host.querySelector(".ff-q");
       if (q) q.oninput = () => {
@@ -43,6 +43,18 @@ export default {
         host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
       };
       host.querySelector("#ff-add").onclick = () => form(null, draw);
+      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), draw); });
+      host.querySelectorAll("[data-del]").forEach((b) => {
+        b.onclick = async () => {
+          const r = rows.find((x) => x.id === b.getAttribute("data-del"));
+          if (!r) return;
+          if (!ffReady("employees")) return blockedMsg("Cannot check references", "Employee records are still loading. Try again in a moment.");
+          const used = teamUsers(r.name);
+          if (used.length) return blockedMsg("Cannot delete team", `<b>${esc(r.name)}</b> is used by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
+          if (!(await confirmBox(`Delete team <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes the record only. Nothing else is changed.</span>`, "Delete", true))) return;
+          try { await deleteTeam(r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete team", esc(m)); else toast(m, "err"); }
+        };
+      });
     };
     draw();
     this._off = onFF(draw);
@@ -59,10 +71,10 @@ function form(row, refresh) {
     </div>
     <div class="ff-sec">Coverage</div>
     <div class="row g-3">
-      <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "List comes from Products. Pick as many as the team carries.")}</div>
-      <div class="col-12"><label class="form-label">Specialty</label>${comboHtml(SPECS, "Search specialty", "One specialty per team.")}</div>
+      <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "")}</div>
+      <div class="col-12"><label class="form-label">Specialty</label>${comboHtml(SPECS, "Search specialty", "")}</div>
     </div>
-    <div class="ff-hint mt-2">Data entry only.</div>`;
+`;
 
   modal(`${isEdit ? "Edit" : "Add"} team`, body, {
     size: "modal-lg",
@@ -87,7 +99,7 @@ function form(row, refresh) {
           };
           await saveTeam(f, row ? row.id : null);
           api.close(); toast(isEdit ? "Saved" : "Added", "ok"); refresh();
-        } catch (e) { toast(e.message || errText(e), "err"); b.disabled = false; }
+        } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) { b.disabled = false; blockedMsg("Cannot save team", esc(m)); } else { toast(m, "err"); b.disabled = false; } }
       };
     }
   });

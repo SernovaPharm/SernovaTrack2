@@ -1,9 +1,9 @@
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
 import { errText } from "./dash-data.js";
-import { $, modal, toast, pageHead, skeleton } from "./dash-ui.js";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import {
-  ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee,
+  ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val
 } from "./shared-ff.js";
 
@@ -27,15 +27,13 @@ export function ffPeoplePage(kind) {
         const mgrs = ff.managers.map((m) => m.name).filter(Boolean);
         host.innerHTML = pageHead(
           label,
-          isMgr
-            ? "Field force managers: name, auto code, manager job title, team, manager, area and hiring date."
-            : "Field force employees: name, auto code, job title, team, manager, area and hiring date.",
+          "",
           `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                 <input class="form-control ff-q" type="search" placeholder="Search any part of a name, code, team or area" style="max-width:420px">
-                <span class="text-secondary small ms-auto">${rows.length} record${rows.length === 1 ? "" : "s"} · saved in Firestore</span>
+                <span class="text-secondary small ms-auto">${rows.length} record${rows.length === 1 ? "" : "s"}</span>
               </div>
               <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
                 <th>Full name</th><th>Code</th><th>Job title</th><th>Team</th><th>Manager</th><th>Area</th><th>Hiring date</th><th></th>
@@ -47,8 +45,9 @@ export function ffPeoplePage(kind) {
                 <td>${esc(r.manager || "—")}</td>
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td></td>
-              </tr>`).join("") : `<tr><td colspan="8"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet. Use Add ${one}.</div></td></tr>`}</tbody></table></div>
+                <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
+              </tr>`).join("") : `<tr><td colspan="8"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
 
         const q = host.querySelector(".ff-q");
@@ -58,6 +57,20 @@ export function ffPeoplePage(kind) {
         };
         const add = host.querySelector("#ff-add");
         if (add) add.onclick = () => form(null, teams, mgrs, draw);
+        host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); });
+        host.querySelectorAll("[data-del]").forEach((b) => {
+          b.onclick = async () => {
+            const r = rows.find((x) => x.id === b.getAttribute("data-del"));
+            if (!r) return;
+            if (kind === "managers") {
+              if (!ffReady("employees")) return blockedMsg("Cannot check references", "Employee records are still loading. Try again in a moment.");
+              const used = managerUsers(r.name);
+              if (used.length) return blockedMsg("Cannot delete manager", `<b>${esc(r.name)}</b> is named by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
+            }
+            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes the record only. Nothing else is changed.</span>`, "Delete", true))) return;
+            try { await deleteEmployee(kind, r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
+          };
+        });
       };
       draw();
       const off = onFF(draw);
@@ -73,16 +86,16 @@ export function ffPeoplePage(kind) {
       <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">Full name</label><input class="form-control" id="ff-name" placeholder="e.g. Ahmed Abdallah" value="${esc(row ? row.name : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Code (auto)</label><input class="form-control" id="ff-code" readonly value="${esc(code)}"></div>
-        <div class="col-12"><label class="form-label">Job title</label>${comboHtml(titles, "Search job title", `List: ${isMgr ? "JDSM, DSM, SDSM, RSM, LSM, BUM, PM, SPM, GPM" : "MR, PMR, SMR"}`)}</div>
+        <div class="col-12"><label class="form-label">Job title</label>${comboHtml(titles, "Search job title", "")}</div>
       </div>
       <div class="ff-sec">Assignment</div>
       <div class="row g-3">
-        <div class="col-12 col-md-6"><label class="form-label">Team</label>${comboHtml(teams, "Search team", teams.length ? "List comes from Team" : "No teams yet. Add a team first.")}</div>
-        <div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", mgrs.length ? "List comes from Managers" : "No manager records yet.")}</div>
-        <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row ? row.area : "")}"><div class="ff-hint">Free text.</div></div>
+        <div class="col-12 col-md-6"><label class="form-label">Team</label>${comboHtml(teams, "Search team", "")}</div>
+        <div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", "")}</div>
+        <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row ? row.area : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Hiring date</label>${dateHtml()}</div>
       </div>
-      <div class="ff-hint mt-2">Data entry only. No login account is created.</div>`;
+`;
 
     modal(`${isEdit ? "Edit" : "Add"} ${one}`, body, {
       size: "modal-lg",
@@ -110,7 +123,7 @@ export function ffPeoplePage(kind) {
             };
             await saveEmployee(kind, f, row ? row.id : null);
             api.close(); toast(isEdit ? "Saved" : "Added", "ok"); refresh();
-          } catch (e) { toast(errText(e) || e.message, "err"); b.disabled = false; }
+          } catch (e) { const m = errText(e) || e.message; if (/^Cannot|still loading/.test(m)) { b.disabled = false; blockedMsg("Cannot save", esc(m)); } else { toast(m, "err"); b.disabled = false; } }
         };
       }
     });

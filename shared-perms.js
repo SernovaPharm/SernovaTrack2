@@ -18,6 +18,7 @@ export const GROUPS = [
       { k: "ff-managers", l: "مديرو Field Force" },
       { k: "ff-teams", l: "الفرق" },
       { k: "ff-products", l: "المنتجات" },
+      { k: "customers", l: "العملاء (Customers)" },
       { k: "reps", l: "المناديب" },
       { k: "managers", l: "المديرون" },
       { k: "doctors", l: "الأطباء" },

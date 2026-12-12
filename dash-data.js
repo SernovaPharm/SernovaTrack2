@@ -300,6 +300,86 @@ export async function importDoctors(items, defaultRepId, onProgress = () => {}) 
   log("import_doctors", { count: n }); return n;
 }
 
+/* ---------- مراجع سجل الطبيب: زيارات وخطط ---------- */
+export function doctorRefs(id) {
+  const visits = (state.visits || []).filter((v) => v.doctorId === id).length;
+  let plans = 0;
+  (state.plans ? [...state.plans.values()] : []).forEach((p) => Object.values(p.days || {}).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) plans += 1; })));
+  return { visits, plans, total: visits + plans, ready: !!(state.ready.visits && state.ready.plans) };
+}
+// نفس الفحص لكن من السيرفر لحظة العملية — أي فشل في الفحص = العملية بتترفض
+export async function freshDoctorRefs(id) {
+  const vs = await getDocs(query(collection(db, "visits"), where("doctorId", "==", id)));
+  const ps = await getDocs(collection(db, "plans"));
+  let plans = 0;
+  ps.docs.forEach((d) => { const days = d.data().days || {}; Object.values(days).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) plans += 1; })); });
+  return { visits: vs.size, plans, total: vs.size + plans };
+}
+// حذف السجل نفسه فقط: ممنوع لو مرتبط بزيارات أو خطط، وممنوع لو الفحص نفسه فشل
+export async function deleteDoctorOnly(id) {
+  const r = await freshDoctorRefs(id);
+  if (r.total) throw new Error(`Cannot delete: this record is linked to ${r.visits} visit(s) and ${r.plans} plan entr${r.plans === 1 ? "y" : "ies"}. Remove those first.`);
+  await fast(deleteDoc(doc(db, "doctors", id)));
+  log("delete_doctor_only", { doctorId: id });
+}
+
+/* ---------- Customers: نفس مجموعة doctors بزيادة حقول النوع/المحافظة/البرِك/التكرار ---------- */
+const custFields = (f) => ({
+  type: String(f.type || "").trim(), governorate: String(f.governorate || "").trim(),
+  brick: String(f.brick || "").trim(), frequency: String(f.frequency || "").trim()
+});
+export async function saveCustomer(f, existingId) {
+  const name = stripDr(f.name), area = String(f.area || "").trim();
+  if (!name || !area) throw new Error("Name and Area are required");
+  const key = doctorId(name, area);
+  if ([...state.doctors.values()].some(d => d.id !== existingId && (d.key || d.id) === key)) throw new Error("A record with the same name already exists in this area");
+  // الشاشة دي بتعدّل حقول الورقة بس. الهاتف والمندوب وتبعية المشرف مش بنلمسهم لو مش موجودين في النموذج
+  const patch = {
+    name, area, key, specialty: String(f.specialty || "").trim(), address: String(f.address || "").trim(), ...custFields(f)
+  };
+  const rep = f.repId ? state.reps.get(f.repId) : null;
+  if (f.repId !== undefined) { patch.repId = f.repId || null; patch.repName = rep?.name || ""; }
+  if (rep?.managerId) patch.managerId = rep.managerId;
+  if (existingId) {
+    // الاسم والمنطقة هما مفتاح السجل — تغييرهم بيكسر ربط الزيارات والخطط
+    const cur = state.doctors.get(existingId);
+    const sameName = cur ? stripDr(cur.name || "") === name : false;
+    const sameArea = cur ? String(cur.area || "").trim() === area : false;
+    if (cur && (!sameName || !sameArea)) {
+      const r = await freshDoctorRefs(existingId);
+      if (r.total) throw new Error(`Cannot change the name or area: this record is linked to ${r.visits} visit(s) and ${r.plans} plan entr${r.plans === 1 ? "y" : "ies"}.`);
+    }
+    // تعديل حقل تاني ما بيغيّرش شكل الاسم أو المنطقة المحفوظين
+    if (cur && sameName) patch.name = cur.name;
+    if (cur && sameArea) patch.area = cur.area;
+    await fast(updateDoc(doc(db, "doctors", existingId), patch)); log("edit_customer", { doctorId: existingId }); return existingId;
+  }
+  await fast(setDoc(doc(db, "doctors", key), {
+    ...patch, phone: String(f.phone || "").trim(), repId: patch.repId || null, repName: patch.repName || "",
+    managerId: patch.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
+    source: "Customers", refLocation: null, createdAt: serverTimestamp()
+  }));
+  log("add_customer", { doctorId: key }); return key;
+}
+export async function importCustomers(items, defaultRepId, onProgress = () => {}) {
+  const ok = items.filter(i => i.state === "ok");
+  let n = 0;
+  for (const part of chunk(ok, 400)) {
+    const b = writeBatch(db);
+    part.forEach(i => {
+      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
+      b.set(doc(db, "doctors", i.id), {
+        name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", address: i.address || "", phone: i.phone || "",
+        type: i.type || "", governorate: i.governorate || "", brick: i.brick || "", frequency: i.frequency || "",
+        repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
+        source: "Excel import", refLocation: null, createdAt: serverTimestamp()
+      });
+    });
+    await b.commit(); n += part.length; onProgress(n, ok.length);
+  }
+  log("import_customers", { count: n }); return n;
+}
+
 /* ---------- إشعارات الهاتف (Web Push) ---------- */
 // رمز الجهاز يُحفظ في devices، وصندوق الإرسال outbox يقرأه العامل على Cloudflare بمفتاح الخدمة
 const tokenKey = tk => {

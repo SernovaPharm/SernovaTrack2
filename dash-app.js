@@ -1,5 +1,5 @@
 import { initUpdate } from "./shared-updater.js";
-import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
+import { effective, setPref } from "./shared-theme.js";
 import { applyDir, translateTree, langSegHtml, bindLangSeg, dateLoc, registerNames, forceLang } from "./shared-i18n.js";
 import { soonPage } from "./dash-page-soon.js";
 applyDir();
@@ -9,7 +9,6 @@ import { esc } from "./shared-utils.js";
 import { brandMark } from "./shared-branding.js";
 import overview from "./dash-page-overview.js";
 import reps from "./dash-page-reps.js";
-import doctors from "./dash-page-doctors.js";
 import plans from "./dash-page-plans.js";
 import visits from "./dash-page-visits.js";
 import map from "./dash-page-map.js";
@@ -21,6 +20,8 @@ import managers from "./dash-page-managers.js";
 import { ffPeoplePage } from "./dash-page-ffpeople.js";
 import ffTeams from "./dash-page-ffteams.js";
 import ffProducts from "./dash-page-ffproducts.js";
+import customersPage from "./dash-page-customers.js";
+import { blankPage } from "./dash-page-blank.js";
 import permsPage from "./dash-page-perms.js";
 import { effSig } from "./shared-perms.js";
 import { openPushPanel, initPush } from "./dash-pushui.js";
@@ -28,12 +29,15 @@ import { openPushPanel, initPush } from "./dash-pushui.js";
 const ffEmployees = ffPeoplePage("employees");
 const ffManagersPage = ffPeoplePage("managers");
 const PAGES = {
-  overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [doctors, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
+  overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [customersPage, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
   perms: [permsPage, "bi-shield-lock"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
-  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"]
+  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
 };
+// v1.75: شاشات فاضية عن قصد لباقي القوائم (إطار التطبيق بس، بدون أي محتوى داخلي)
+["b-hospitals", "b-pharmacies", "b-plans", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-requests", "b-events", "b-reports"]
+  .forEach((k) => { PAGES[k] = [blankPage(), "bi-dash"]; });
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
 const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products"]);
 const isSup = () => state.me?.role === "supervisor";
@@ -41,38 +45,32 @@ const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
 // v1.72: قائمة الأدمن الجديدة (مجموعات بتتفتح في نفس المكان). باقي الأدوار زي ما هي.
 const ADMIN_NAV = [
-  { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
     { key: "ff-teams", label: "Team", icon: "bi-people-fill" },
     { key: "ff-products", label: "Products", icon: "bi-box-seam" }
   ] },
-  { type: "item", key: "reps", label: "Medical Reps", icon: "bi-person-badge" },
-  { type: "item", key: "managers", label: "Manager accounts", icon: "bi-shield-lock" },
   { type: "group", id: "cust", label: "Customers", icon: "bi-person-vcard", items: [
     { key: "doctors", label: "Doctors", icon: "bi-person-vcard" },
-    { key: "hospitals", label: "Hospitals", icon: "bi-hospital", soon: true },
-    { key: "pharmacies", label: "Pharmacies", icon: "bi-capsule", soon: true }
+    { key: "b-hospitals", label: "Hospitals", icon: "bi-hospital" },
+    { key: "b-pharmacies", label: "Pharmacies", icon: "bi-capsule" }
   ] },
   { type: "group", id: "plan", label: "Planning", icon: "bi-calendar-week", items: [
-    { key: "plans", label: "Visits Plans", icon: "bi-calendar-week" },
-    { key: "leaves", label: "Leaves", icon: "bi-calendar-x", soon: true },
-    { key: "timeoff", label: "Time off Territory", icon: "bi-geo-alt", soon: true }
+    { key: "b-plans", label: "Visits Plans", icon: "bi-calendar-week" },
+    { key: "b-leaves", label: "Leaves", icon: "bi-calendar-x" },
+    { key: "b-timeoff", label: "Time Off Territory", icon: "bi-geo-alt" }
   ] },
   { type: "group", id: "vis", label: "Visits", icon: "bi-clipboard2-check", items: [
-    { key: "visits", label: "Visits Log", icon: "bi-clipboard2-check" },
-    { key: "movement", label: "Movement Log", icon: "bi-signpost-split", soon: true }
+    { key: "b-visits", label: "Visits Log", icon: "bi-clipboard2-check" },
+    { key: "b-movement", label: "Movement Log", icon: "bi-signpost-split" }
   ] },
-  { type: "item", key: "expenses", label: "Expenses", icon: "bi-wallet2", soon: true },
+  { type: "item", key: "b-expenses", label: "Expenses", icon: "bi-wallet2" },
   { type: "group", id: "mkt", label: "Marketing", icon: "bi-megaphone", items: [
-    { key: "requests", label: "Customer Request", icon: "bi-inbox", soon: true },
-    { key: "events", label: "Events", icon: "bi-calendar-event", soon: true }
+    { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
+    { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
-  { type: "item", key: "reports", label: "Reports", icon: "bi-file-earmark-bar-graph" },
-  { type: "sep" },
-  { type: "item", key: "settings", label: "Settings", icon: "bi-gear" },
-  { type: "item", key: "perms", label: "Permissions", icon: "bi-shield-lock" }
+  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
 const ADMIN_SOON = (() => { const s = new Set(); ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { if (i.soon) s.add(i.key); }); else if (n.soon) s.add(n.key); }); return s; })();
@@ -82,7 +80,7 @@ const adminNavHtml = () => {
   const allowed = new Set(Object.keys(PAGES).filter(canPage));
   let i = 0;
   return ADMIN_NAV.map(n => {
-    if (n.type === "sep") return `<div class="nav-sep"></div>`;
+    if (n.type === "sep") return "";
     if (n.type === "item") {
       if (!allowed.has(n.key)) return "";
       i += 1;
@@ -97,7 +95,9 @@ const adminNavHtml = () => {
 let lastRaw = "", current = "overview", signedIn = false, timer = null, active = null, watch = null, lastPerms = "";
 // هل تظهر هذه الصفحة لهذا المستخدم؟ (المشرف لا يرى صفحات الإدارة العامة، والصلاحيات تحجب الباقي)
 const canPage = (k) => (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k);
-const firstAllowed = () => Object.keys(PAGES).find((k) => canPage(k)) || "overview";
+// أول صفحة يفتح عليها الأدمن: شاشات Field Force الجديدة ثم Customers، وبعدها أول صفحة مسموحة
+const LANDING = ["ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
+const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object.keys(PAGES).find((k) => canPage(k)) || "overview";
 
 function renderLogin(err = "", notice = "") {
   // شاشة الدخول مشتركة: ترجع لتفضيل اللغة المحفوظ (الأدمن بس اللي بيتحوّل إنجليزي بعد الدخول)
@@ -155,11 +155,33 @@ function renderShell() {
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="تصغير القائمة" title="تصغير القائمة"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t">${esc(state.branding.name)}</span></div>
     <nav>${navHtml}</nav>
-    <div class="foot"><div class="foot-segs">${themeSegHtml()}${admin ? "" : langSegHtml()}</div><div class="small mb-2 text-truncate foot-mail">${esc(state.me.email)}</div><button class="btn btn-soft w-100 btn-sm" id="out"><i class="bi bi-box-arrow-left ms-1"></i><span class="nl-t">تسجيل الخروج</span></button></div></aside>
+    ${admin ? "" : `<div class="foot"><div class="foot-segs">${langSegHtml()}</div></div>`}</aside>
     <div class="backdrop" id="bd"></div>
-    <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div><button class="btn btn-soft me-2" id="bell" title="إشعارات الهاتف"><i class="bi bi-bell"></i></button><span class="tb-date"><i class="bi bi-calendar3 ms-1"></i>${esc(new Date().toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span></div><div class="page" id="page"></div></div>`;
+    <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
+      <div class="tb-tools">
+        <button class="btn btn-soft" id="theme-btn" type="button" aria-pressed="false" title="Dark mode"><i class="bi bi-moon-stars"></i></button>
+        <button class="btn btn-soft" id="bell" title="إشعارات الهاتف"><i class="bi bi-bell"></i></button>
+        <div class="tb-acct"><span class="tb-mail" title="${esc(state.me.email)}">${esc(state.me.email)}</span><button class="btn btn-soft btn-sm" id="out" title="تسجيل الخروج"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">تسجيل الخروج</span></button></div>
+        <span class="tb-date"><i class="bi bi-calendar3 ms-1"></i>${esc(new Date().toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
+      </div></div><div class="page" id="page"></div></div>`;
   $("#out").onclick = logout;
-  bindThemeSeg($(".side .foot"));
+  // زر واحد للمظهر: كل ضغطة بتبدّل بين الفاتح والداكن (مفيش قايمة ولا وضع تلقائي من هنا)
+  const thBtn = $("#theme-btn");
+  const paintTheme = () => {
+    const t = effective(), toDark = t !== "dark";
+    const ic = thBtn.querySelector("i");
+    if (ic) ic.className = "bi " + (t === "dark" ? "bi-sun" : "bi-moon-stars");
+    const lbl = toDark ? (admin ? "Dark mode" : "الوضع الداكن") : (admin ? "Light mode" : "الوضع الفاتح");
+    thBtn.setAttribute("title", lbl);
+    thBtn.setAttribute("aria-label", lbl);
+    thBtn.setAttribute("aria-pressed", String(t === "dark"));
+  };
+  const toggleTheme = () => { setPref(effective() === "dark" ? "light" : "dark"); paintTheme(); };
+  thBtn.onclick = toggleTheme;
+  // Enter/Space من الكيبورد: بنمنع التنفيذ الافتراضي عشان مايحصلش تبديل مرتين
+  thBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTheme(); } });
+  paintTheme();
+  window.addEventListener("pt-theme", paintTheme);
   if (!admin) bindLangSeg($(".side .foot"));
   translateTree($("#app"));
   // زر طي/فتح الشريط الجانبي (يتحفظ الاختيار)
@@ -232,7 +254,7 @@ function go() {
     const pg = $("#page");
     if (pg) pg.innerHTML = `<div class="alert alert-danger"><b>حدث خطأ أثناء عرض هذه الصفحة.</b><br><small>${esc(e && e.message || String(e))}</small></div>`;
   }
-  showHealth();
+  if (!page.blank) showHealth();
   clearTimeout(watch);
   watch = setTimeout(() => { const pg = $("#page"); if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">البيانات لم تصل بعد. تأكد من الإنترنت ومن نشر قواعد Firestore. إن استمرت المشكلة أرسل لقطة شاشة لهذه الصفحة.</div>`); }, 9000);
 }
