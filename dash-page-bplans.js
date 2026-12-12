@@ -1,5 +1,5 @@
 // Planning — Visits Plans: the weekly plan list, and the plan screen (week grid Saturday → Thursday).
-// Data: visitPlans/{repId}_{weekStart} in Firestore. Manager screens only (read = manager, write = full manager).
+// Data: plans/{repId}_{weekStart} (the collection the rep app already writes). Manager screens only.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, updateDoc, serverTimestamp } from "./shared-fb.js";
 import { ff, onFF, ffReady, ffError } from "./shared-ff.js";
@@ -12,7 +12,9 @@ import { state, subscribe } from "./dash-data.js";
 const S = (v) => (v == null ? "" : String(v));
 const nc = (v) => S(v).trim().toUpperCase();
 const DAY_EN = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
-const COL = "visitPlans";
+// v2.16: بنقرأ من مجموعة plans الموجودة أصلاً والمسموحة في القواعد اللي عند البشمهندس
+// (المدير العام يقرأ ويعدّل — والإنشاء بيفضل على المندوب)، فمفيش حاجة تتنشر في Firebase.
+const COL = "plans";
 
 const STATUS = {
   approved: { t: "Approved", c: "b-success" },
@@ -26,12 +28,14 @@ const badge = (p) => { const s = stOf(p); return `<span class="badge-soft ${s.c}
 
 const dayOf = (p, k) => (p && p.days && p.days[k]) || null;
 const num = (v) => { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
-const dayVisits = (d) => (d ? num(d.amVisits) + num(d.pmVisits) : 0);
+// خطة المندوب بتتخزن كـ days[sat] = [ {doctorId, doctorName...}, ... ]، وبنقبل كمان شكل العدّادات لو ظهر
+const dayVisits = (d) => (Array.isArray(d) ? d.length : (d ? num(d.amVisits) + num(d.pmVisits) : 0));
 const visitsOf = (p) => DAYS.reduce((n, d) => n + dayVisits(dayOf(p, d.key)), 0);
-const hasPlan = (p) => !!p && DAYS.some((d) => !!dayOf(p, d.key));
+const hasPlan = (p) => !!p && DAYS.some((d) => { const v = dayOf(p, d.key); return Array.isArray(v) ? v.length > 0 : !!v; });
 // يوم مكتمل = كل شفت فيه زيارات ليه وقت بداية ونهاية. يوم فيه زيارات من غير وقت = مستني.
 const dayState = (d) => {
   if (!d) return "none";
+  if (Array.isArray(d)) return d.length ? "ok" : "none";
   const amP = num(d.amVisits) > 0 || S(d.amStart) || S(d.amEnd);
   const pmP = num(d.pmVisits) > 0 || S(d.pmStart) || S(d.pmEnd);
   if (!amP && !pmP) return "none";
@@ -136,6 +140,19 @@ function drawList(host, arg) {
 }
 
 /* ===================== plan screen ===================== */
+// خطة بنظام قائمة أطباء اليوم (الشكل اللي المندوب بيحفظه فعلاً)
+function arrSlotHtml(list) {
+  const n = list.length;
+  const names = list.slice(0, 5).map((x) => S(x.doctorName || x.name || "")).filter(Boolean);
+  const st = n ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Planned</div>` : `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`;
+  return `<div class="wslot${n ? "" : " empty"}">
+    <div class="ws-top"><span class="ws-p">DAY</span></div>
+    ${n ? `<div class="ws-cnt">${n} <small>${n === 1 ? "visit" : "visits"}</small></div>` : ""}
+    ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${names.map((x) => `<span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x)}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
+    ${st}</div>`;
+}
+const dayCell = (d) => (Array.isArray(d) ? arrSlotHtml(d) : slotHtml("AM", d, true) + slotHtml("PM", d, false));
+
 function slotHtml(label, d, am) {
   const start = S(am ? d?.amStart : d?.pmStart);
   const end = S(am ? d?.amEnd : d?.pmEnd);
@@ -193,10 +210,10 @@ async function drawPlan(host, empId) {
   <div class="card-x">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
       <h6 class="mb-0">Week grid · Saturday to Thursday</h6>
-      <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Confirmed</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
+      <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Planned</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
     </div>
     <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${slotHtml("AM", dayOf(plan, d.key), true)}${slotHtml("PM", dayOf(plan, d.key), false)}</div>`).join("")}
+      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key))}</div>`).join("")}
     </div>
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
       <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
@@ -239,7 +256,7 @@ export default {
   render(host, arg) {
     cur = { host, arg };
     if (!ws) ws = weekStartOf();
-    if (!loaded) draw();
+    draw();   // v2.16: لازم نرسم فورًا حتى لو البيانات محمّلة، وإلا شاشة الخطة تفتح فاضية
     if (!arg || !loaded) {
       loadWeek(ws).then((m) => { plans = m; loaded = true; loadErr = null; draw(); })
         .catch((e) => { loadErr = e; loaded = true; draw(); });
