@@ -1,4 +1,4 @@
-import { watchAuth, login, authErrorText, state, subscribe, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick } from "./rep-data.js";
+import { watchAuth, login, authErrorText, state, subscribe, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, DEFAULT_PIN } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, openMenu, avatarHtml } from "./rep-views.js";
 import { forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 // الواجهة إنجليزي فقط في تطبيق المندوب (بدون تغيير أي وظيفة أو تصميم)
@@ -150,10 +150,48 @@ subscribe(scheduleRender);
 subscribe(updateBell);
 
 tab = fixTab();
+
+// أول دخول بالرقم السري الافتراضي: لازم المندوب يغيّره قبل ما يكمّل
+function forcePinChange() {
+  if (document.getElementById("pt-pin-force")) return;
+  const d = document.createElement("div");
+  d.id = "pt-pin-force";
+  d.style.cssText = "position:fixed;inset:0;z-index:99998;background:rgba(6,14,28,.9);display:flex;align-items:center;justify-content:center;padding:20px;font-family:inherit";
+  d.innerHTML = `<div style="width:100%;max-width:360px;background:#0B1F3A;color:#fff;border:1px solid rgba(201,162,75,.55);border-radius:18px;padding:22px;text-align:center">
+    <div style="width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:linear-gradient(135deg,#C9A24B,#E8D5A3);display:flex;align-items:center;justify-content:center;color:#0B1F3A;font-size:26px"><i class="bi bi-shield-lock"></i></div>
+    <div style="font-weight:800;font-size:1.1rem;margin-bottom:6px">Change your PIN</div>
+    <div style="color:#E8D5A3;font-size:.9rem;margin-bottom:14px">You signed in with the default PIN. Set your own PIN to continue.</div>
+    <input id="pt-pin-new" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control mb-2" placeholder="New PIN (${PIN_LENGTH} digits)">
+    <input id="pt-pin-2" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control mb-2" placeholder="Confirm new PIN">
+    <div id="pt-pin-msg" style="min-height:18px;font-size:.85rem;color:#ff8f8f;margin-bottom:8px"></div>
+    <button id="pt-pin-ok" class="btn btn-gold w-100">Save and continue</button></div>`;
+  document.body.appendChild(d);
+  const msg = (t) => { const m = d.querySelector("#pt-pin-msg"); if (m) m.textContent = t || ""; };
+  d.querySelector("#pt-pin-ok").onclick = async () => {
+    const b = d.querySelector("#pt-pin-ok");
+    const n = (d.querySelector("#pt-pin-new").value || "").trim();
+    const n2 = (d.querySelector("#pt-pin-2").value || "").trim();
+    if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(n)) return msg(`The new PIN must be ${PIN_LENGTH} digits`);
+    if (n !== n2) return msg("The two PINs do not match");
+    if (n === DEFAULT_PIN) return msg("Choose a PIN different from the default");
+    b.disabled = true; msg("");
+    try {
+      await changePin(DEFAULT_PIN, n);
+      clearPinChange();
+      d.remove();
+      toast("PIN changed", "ok");
+    } catch (e) {
+      b.disabled = false;
+      msg(authErrorText(e) || "Could not change the PIN");
+    }
+  };
+}
+
 watchAuth(
   async () => {
     clearKick();
     await initBranding(); signedIn = true; renderShell();
+    if (needsPinChange()) setTimeout(forcePinChange, 300);
     // تسجيل رمز الجهاز تلقائيًا: العامل يقرأ devices حيث repId == معرّف المندوب
     syncDeviceToken().then(() => { try { scheduleRender(); } catch (e) {} }).catch(() => {});
     setTimeout(() => { try { const n = overdueItems().length; if (n) toast("تنبيه: يوجد زيارة فائتة", "err", 7000); } catch (e) {} }, 2500);

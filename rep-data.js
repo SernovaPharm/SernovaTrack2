@@ -41,6 +41,11 @@ function lockFail(c) {
 }
 const lockReset = c => { try { localStorage.removeItem(LKEY(c)); } catch (e) {} };
 
+export const DEFAULT_PIN = "12345678";
+let pinIsDefault = false;
+export const needsPinChange = () => pinIsDefault;
+export const clearPinChange = () => { pinIsDefault = false; };
+
 export async function login(code, pin) {
   await guardAction();
   const c = normCode(code);
@@ -50,6 +55,7 @@ export async function login(code, pin) {
   try {
     await signInWithEmailAndPassword(auth, repEmail(c), pin);
     lockReset(c);
+    pinIsDefault = (String(pin) === DEFAULT_PIN);
     return;
   } catch (e) {
     const ec = String(e.code || "");
@@ -57,7 +63,7 @@ export async function login(code, pin) {
     // حساب قديم أُعيد تعيين رقمه السري: بريده مختلف ومسجّل في فهرس الدخول (legacy)
     const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
     if (idx && idx.exists() && idx.data().email) {
-      try { await signInWithEmailAndPassword(auth, idx.data().email, pin); lockReset(c); return; }
+      try { await signInWithEmailAndPassword(auth, idx.data().email, pin); lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); return; }
       catch (e2) { lockFail(c); throw e2; }
     }
     lockFail(c);
