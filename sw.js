@@ -1,5 +1,5 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore تُخزَّن بواسطة Firestore نفسه.
-const VERSION = "pt-sernova-v2.03";
+const VERSION = "pt-sernova-v2.05";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",

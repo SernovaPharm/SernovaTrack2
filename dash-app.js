@@ -23,6 +23,7 @@ import ffProducts from "./dash-page-ffproducts.js";
 import customersPage from "./dash-page-customers.js";
 import { blankPage } from "./dash-page-blank.js";
 import permsPage from "./dash-page-perms.js";
+import auditPage from "./dash-page-audit.js";
 import { effSig } from "./shared-perms.js";
 import { openPushPanel, initPush } from "./dash-pushui.js";
 
@@ -31,7 +32,7 @@ const ffManagersPage = ffPeoplePage("managers");
 const PAGES = {
   overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [customersPage, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
-  perms: [permsPage, "bi-shield-lock"],
+  perms: [permsPage, "bi-shield-lock"], audit: [auditPage, "bi-clipboard-data"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
 };
@@ -69,7 +70,8 @@ const ADMIN_NAV = [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
-  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
+  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" },
+  { type: "item", key: "audit", label: "Data check", icon: "bi-clipboard-data" }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
 const ADMIN_SOON = (() => { const s = new Set(); ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { if (i.soon) s.add(i.key); }); else if (n.soon) s.add(n.key); }); return s; })();

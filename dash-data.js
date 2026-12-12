@@ -12,7 +12,7 @@ import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "
 export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
-const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
+const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
 const normDoc = (id, x) => ({ id, ...x, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) });
 const normPlan = (id, x) => ({ id, ...x, repId: S(x.repId), repName: S(x.repName), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", status: S(x.status), days: drDays(x.days) });
 const normVisit = (id, x) => ({ id, ...x, repId: S(x.repId), repName: S(x.repName), doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), area: S(x.area), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager) });
@@ -165,7 +165,7 @@ export async function createRep(f) {
   if (!name || !code) throw new Error("الاسم والكود مطلوبان");
   if (!pinOk(f.pin)) throw new Error(`الرقم السري المبدئي يجب أن يكون ${PIN_LENGTH} أرقام`);
   // الكود مستخدم فقط لو فيه مندوب حالي بنفس الكود (فهرس قديم متبقي من مندوب محذوف لا يمنع)
-  if ([...state.reps.values()].some(r => r.code === code)) throw new Error("كود المندوب مستخدم بالفعل");
+  if ([...state.reps.values()].some(r => normCode(r.code) === code)) throw new Error("Rep code is already used");
   let email = repEmail(code), uid, legacy = false;
   try { uid = await createAuthUser(email, f.pin); }
   catch (e) {
@@ -359,10 +359,16 @@ export function doctorRefs(id) {
 // نفس الفحص لكن من السيرفر لحظة العملية — أي فشل في الفحص = العملية بتترفض
 export async function freshDoctorRefs(id) {
   const vs = await getDocs(query(collection(db, "visits"), where("doctorId", "==", id)));
+  let lastVisit = "";
+  vs.docs.forEach((d) => { const k = S(d.data().dayKey) || ""; if (k > lastVisit) lastVisit = k; });
   const ps = await getDocs(collection(db, "plans"));
-  let plans = 0;
-  ps.docs.forEach((d) => { const days = d.data().days || {}; Object.values(days).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) plans += 1; })); });
-  return { visits: vs.size, plans, total: vs.size + plans };
+  let plans = 0; const weeks = [];
+  ps.docs.forEach((d) => {
+    const days = d.data().days || {}; let hit = false;
+    Object.values(days).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) { plans += 1; hit = true; } }));
+    if (hit) weeks.push(S(d.data().weekStart) || d.id);
+  });
+  return { visits: vs.size, plans, total: vs.size + plans, lastVisit, weeks };
 }
 // حذف مجموعة في دفعة واحدة: فحص الارتباط من البيانات الحالية (بدون طلبات لكل سجل)،
 // وبعدها حذف على دفعات 400 بالتوازي — الصفوف بتختفي مرة واحدة.
@@ -372,11 +378,18 @@ export async function bulkDeleteDoctors(ids) {
   const planRef = new Set();
   state.plans.forEach((p) => planItems(p).forEach((it) => { if (it && it.doctorId) planRef.add(it.doctorId); }));
   const free = []; const skipped = []; const why = { visits: 0, plans: 0, other: 0 };
-  list.forEach((id) => {
-    if (visitRef.has(id)) { skipped.push({ id, why: "visits" }); why.visits += 1; return; }
-    if (planRef.has(id)) { skipped.push({ id, why: "plans" }); why.plans += 1; return; }
-    free.push(id);
-  });
+  const suspect = [];
+  list.forEach((id) => { if (visitRef.has(id) || planRef.has(id)) suspect.push(id); else free.push(id); });
+  // اللي البيانات المحلية شايفاه مربوط: نتأكد من السيرفر قبل ما نرفض حذفه
+  if (suspect.length) {
+    const checked = await Promise.all(suspect.map((id) => freshDoctorRefs(id).then((r) => ({ id, r })).catch(() => ({ id, r: null }))));
+    checked.forEach(({ id, r }) => {
+      if (!r) { skipped.push({ id, why: "error" }); why.other += 1; return; }
+      if (r.visits) { skipped.push({ id, why: "visits", n: r.visits, last: r.lastVisit }); why.visits += 1; return; }
+      if (r.plans) { skipped.push({ id, why: "plans", n: r.plans, week: (r.weeks || [])[0] || "" }); why.plans += 1; return; }
+      free.push(id);   // مفيش ارتباط حقيقي: يتحذف عادي
+    });
+  }
   const parts = chunk(free, 400);
   const results = await Promise.all(parts.map(async (part) => {
     try { const b = writeBatch(db); part.forEach((id) => b.delete(doc(db, "doctors", id))); await b.commit(); return { part, ok: true }; }
@@ -609,7 +622,7 @@ export async function seedDemo(onStep = () => {}) {
   const today = dayKeyOf();
   for (const r of demoReps) {
     onStep(`إنشاء المندوب ${r.name}`);
-    let repId = [...state.reps.values()].find(x => x.code === r.code)?.id;
+    let repId = [...state.reps.values()].find(x => normCode(x.code) === normCode(r.code))?.id;
     if (!repId) repId = await createRep({ ...r, email: "" });
     const site = sites[r.code], rep = { id: repId, name: r.name, code: r.code };
     const b = writeBatch(db);

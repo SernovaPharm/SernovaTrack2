@@ -136,7 +136,7 @@ export function watchAuth(onUser, onNone, onError) {
       const r = await getDoc(doc(db, "users", p.data().repId));
       if (!r.exists()) throw new Error("Your account was deleted by the manager. Contact him if this was not expected..");
       if (r.data().status !== "active") { await signOut(auth); throw new Error("Your account was disabled by the manager. Contact the manager.."); }
-      pendingNotice = ""; state.uid = u.uid; state.repId = p.data().repId; state.rep = { id: r.id, ...r.data() };
+      pendingNotice = ""; state.uid = u.uid; state.repId = p.data().repId; state.rep = { id: r.id, ...r.data(), code: String(r.data().code || '').toUpperCase() };
       startListeners(); onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
   });

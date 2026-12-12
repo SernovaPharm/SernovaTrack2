@@ -25,7 +25,7 @@ export function startFF() {
   if (started) return;
   started = true;
   const w = (name, key, field) => onSnapshot(collection(db, name), (s) => {
-    ff[key] = s.docs.map((d) => ({ id: d.id, ...d.data() }));
+    ff[key] = s.docs.map((d) => { const v = { id: d.id, ...d.data() }; if (v.code) v.code = String(v.code).toUpperCase(); return v; });
     norm(ff[key], field);
     ff.ready[key] = true;
     notify();

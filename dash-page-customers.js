@@ -14,7 +14,7 @@ const list = () => [...state.doctors.values()].map((d) => {
   // المندوب المربوط بالدكتور: repId/repName من الاستيراد أو شاشة المندوب، وبعده بيانات موظف Field Force
   const rp = d.repId ? state.reps.get(d.repId) : null;
   const repName = d.repName || (rp ? rp.name : "") || d.employeeName || "";
-  const repCode = d.repCode || (rp ? rp.code : "") || d.employeeCode || "";
+  const repCode = String(d.repCode || (rp ? rp.code : "") || d.employeeCode || "").toUpperCase();
   return {
     id: d.id, key: d.key || d.id, name: d.name || "", type: d.type || "", specialty: d.specialty || "",
     specialties: Array.isArray(d.specialties) ? d.specialties : (d.specialty ? String(d.specialty).split(" · ") : []),
@@ -27,7 +27,7 @@ const list = () => [...state.doctors.values()].map((d) => {
 
 const q = { text: "", type: "", area: "", rep: "" };
 const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.employeeName || "", r.repName || ""];
-const exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.repName || ""];
+const exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, (r.repName || "") + (r.repCode ? ` (${r.repCode})` : "")];
 
 export default {
   title: "Doctors",
@@ -130,8 +130,14 @@ export default {
         toast("Deleting…", "inf", 3000);
         const r = await bulkDeleteDoctors(ids);
         const bits = [];
-        if (r.why && r.why.visits) bits.push(`${r.why.visits} with visits`);
-        if (r.why && r.why.plans) bits.push(`${r.why.plans} in weekly plans`);
+        if (r.why && r.why.visits) {
+          const last = (r.skipped || []).filter((x) => x.why === "visits" && x.last).map((x) => x.last).sort().pop();
+          bits.push(`${r.why.visits} with visits${last ? ` (latest ${last})` : ""}`);
+        }
+        if (r.why && r.why.plans) {
+          const wk = (r.skipped || []).filter((x) => x.why === "plans" && x.week).map((x) => x.week).sort().pop();
+          bits.push(`${r.why.plans} in weekly plans${wk ? ` (week of ${wk})` : ""}`);
+        }
         if (r.why && r.why.other) bits.push(`${r.why.other} failed${r.firstErr ? ` (${errText(r.firstErr)})` : ""}`);
         toast(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}`, bits.length ? "inf" : "ok", bits.length ? 6000 : 1900);
         draw();
