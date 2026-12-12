@@ -2,6 +2,7 @@
 import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js";
 import { esc, doctorId, stripDr, dayKeyOf } from "./shared-utils.js";
+import { repsList } from "./dash-common.js";
 import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
 import { ensureXlsx } from "./shared-libs.js";
@@ -38,21 +39,34 @@ export default {
       const all = list();
       const types = [...new Set(all.map((r) => r.type).filter(Boolean))].sort();
       const areas = [...new Set(all.map((r) => r.area).filter(Boolean))].sort();
-      // قائمة المناديب اللي عندهم دكاترة فعلًا، ومعاها عدد دكاترة كل واحد
-      const repMap = new Map();
+      // قايمة المناديب = سجلات الموظفين (Field Force) مش حسابات الدخول
+      const norm = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
+      const emps = repsList();
+      const empOf = (r) => emps.find((e) => (r.repCode && e.code && norm(r.repCode) === norm(e.code))
+        || (r.repName && e.name && norm(r.repName) === norm(e.name))
+        || (r.repId && e.accountId && e.accountId === r.repId)) || null;
+      const counts = new Map(); let oldCount = 0; let noneCount = 0;
       all.forEach((r) => {
-        if (!r.repKey) return;
-        const cur = repMap.get(r.repKey) || { v: r.repKey, label: r.repName, sub: r.repCode, n: 0 };
-        cur.n += 1; repMap.set(r.repKey, cur);
+        if (!r.repKey) { noneCount += 1; return; }
+        const e = empOf(r);
+        if (e) counts.set(e.id, (counts.get(e.id) || 0) + 1); else oldCount += 1;
       });
-      const repOpts = [...repMap.values()].sort((a, b) => a.label.localeCompare(b.label, "ar"));
-      const noneCount = all.filter((r) => !r.repKey).length;
-      const repItems = repOpts.map((o) => ({ v: o.v, label: o.label, sub: [o.sub, `${o.n} doctor${o.n === 1 ? "" : "s"}`].filter(Boolean).join(" · ") }));
+      const repItems = emps.filter((e) => counts.get(e.id)).map((e) => ({
+        v: "emp:" + e.id, label: e.name, sub: [e.code, `${counts.get(e.id)} doctor${counts.get(e.id) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
+      }));
+      if (oldCount) repItems.push({ v: "__old", label: "Not linked to an employee", sub: `${oldCount} doctor${oldCount === 1 ? "" : "s"}` });
       if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} doctor${noneCount === 1 ? "" : "s"}` });
       if (q.rep && !repItems.some((i) => i.v === q.rep)) q.rep = "";
-      const repLabel = q.rep ? (q.rep === "__none" ? "Unassigned" : ((repOpts.find((o) => o.v === q.rep) || {}).label || "")) : "All reps";
-      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area)
-        && (!q.rep || (q.rep === "__none" ? !r.repKey : r.repKey === q.rep)));
+      const repLabel = q.rep ? ((repItems.find((i) => i.v === q.rep) || {}).label || "") : "All reps";
+      const matchRep = (r) => {
+        if (!q.rep) return true;
+        if (q.rep === "__none") return !r.repKey;
+        if (q.rep === "__old") return !!r.repKey && !empOf(r);
+        const id = q.rep.slice(4);
+        const e = emps.find((x) => x.id === id);
+        return !!(e && empOf(r) && empOf(r).id === e.id);
+      };
+      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r));
       const cap = shown.slice(0, 400);
       host.innerHTML = pageHead("Doctors", "",
         `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>

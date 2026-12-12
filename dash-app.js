@@ -26,6 +26,7 @@ import permsPage from "./dash-page-perms.js";
 import auditPage from "./dash-page-audit.js";
 import { effSig } from "./shared-perms.js";
 import { openPushPanel, initPush } from "./dash-pushui.js";
+import { startFF } from "./shared-ff.js";
 
 const ffEmployees = ffPeoplePage("employees");
 const ffManagersPage = ffPeoplePage("managers");
@@ -253,19 +254,20 @@ function go() {
     page.render($("#page"), arg ? decodeURIComponent(arg) : undefined); translateTree($("#page")); translateTree($(".tb")); } catch (e) {
     console.error(e);
     const pg = $("#page");
-    if (pg) pg.innerHTML = `<div class="alert alert-danger"><b>حدث خطأ أثناء عرض هذه الصفحة.</b><br><small>${esc(e && e.message || String(e))}</small></div>`;
+    if (pg) pg.innerHTML = `<div class="alert alert-danger"><b>This page could not be displayed.</b><br><small>${esc(e && e.message || String(e))}</small></div>`;
   }
+  try { startFF(); } catch (e) {}
   if (!page.blank) showHealth();
   clearTimeout(watch);
-  watch = setTimeout(() => { const pg = $("#page"); if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">البيانات لم تصل بعد. تأكد من الإنترنت ومن نشر قواعد Firestore. إن استمرت المشكلة أرسل لقطة شاشة لهذه الصفحة.</div>`); }, 9000);
+  watch = setTimeout(() => { const pg = $("#page"); if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the Firestore rules are published. If it keeps happening, send a screenshot of this page.</div>`); }, 9000);
 }
 function showHealth() {
   const pg = $("#page"); if (!pg) return;
   const errs = Object.entries(state.errors || {});
   pg.querySelector("#health")?.remove();
   if (!errs.length) return;
-  const hint = errs.some(([, c]) => String(c).includes("permission")) ? "السبب غالبًا قواعد Firestore أو مستند المدير: تأكد أنك نشرت ملف firestore.rules كاملًا، وأن مستند profiles الخاص بالمدير موجود وقيمة الحقل role فيه هي manager بالضبط (حروف إنجليزية صغيرة، بدون مسافات)." : "تأكد من الإنترنت ثم أعد تحميل الصفحة.";
-  pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger" id="health"><b>تعذر تحميل بعض البيانات:</b> ${errs.map(([k, c]) => `${esc(k)} (${esc(String(c))})`).join("، ")}<br><small>${hint}</small></div>`);
+  const hint = errs.some(([, c]) => String(c).includes("permission")) ? "Most likely the Firestore rules or the manager profile: make sure you published the full firestore.rules file, and that your profiles document exists with role set to exactly manager (lowercase, no spaces)." : "Check your internet connection, then reload the page.";
+  pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger" id="health"><b>Some data could not be loaded:</b> ${errs.map(([k, c]) => `${esc(k)} (${esc(String(c))})`).join(", ")}<br><small>${hint}</small></div>`);
 }
 // تغيّر الصلاحيات لحظيًا: نعيد بناء القائمة والصفحة بدون إعادة تسجيل دخول
 window.addEventListener("pt-perms", () => {

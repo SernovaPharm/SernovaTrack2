@@ -582,6 +582,24 @@ export async function deleteRep(rep) {
     await commitDeletes(all);
   })(), "rep");
 }
+// حذف حساب دخول يتيم (مالوش سجل موظف): بعد التأكد إنه مش مربوط بأي دكتور أو زيارة أو خطة.
+// بيحذف مستند users + profiles بس. حساب الدخول نفسه في Firebase Authentication بيتشال من الكونسول.
+export async function removeOrphanRep(rep) {
+  const [d, v, p] = await Promise.all([
+    getDocs(query(collection(db, "doctors"), where("repId", "==", rep.id))),
+    getDocs(query(collection(db, "visits"), where("repId", "==", rep.id))),
+    getDocs(query(collection(db, "plans"), where("repId", "==", rep.id)))
+  ]);
+  const linked = d.size + v.size + p.size;
+  if (linked) throw new Error(`Still linked: ${d.size} doctor(s), ${v.size} visit(s), ${p.size} plan(s)`);
+  const b = writeBatch(db);
+  b.delete(doc(db, "users", rep.id));
+  if (rep.authUid && rep.authUid !== rep.id) b.delete(doc(db, "profiles", rep.authUid));
+  b.delete(doc(db, "profiles", rep.id));
+  await b.commit();
+  log("remove_orphan_rep", { repId: rep.id, code: rep.code });
+  return true;
+}
 // تنظيف البيانات اليتيمة: كل ما لا ينتمي لمندوب أو طبيب موجود الآن
 export async function cleanupData(onStep = () => {}) {
   const ids = async col => new Set((await getDocs(collection(db, col))).docs.map(d => d.id));

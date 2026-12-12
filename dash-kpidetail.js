@@ -6,6 +6,7 @@ import { esc, fmtShortDate, fmtTime, fmtDist } from "./shared-utils.js";
 import { LOC_STATUS, VISIT_KIND } from "./shared-constants.js";
 import { t } from "./shared-i18n.js";
 import { printReport, exportParts, periodLine } from "./shared-reportkit.js";
+import { repOk } from "./dash-common.js";
 
 const ICONS = {
   reps: "bi-people", activeReps: "bi-person-check", doctors: "bi-person-vcard", planned: "bi-calendar-check",
@@ -88,7 +89,7 @@ export function openKpi(kind, ctx) {
       val: `<b>${x.n}</b><span>${esc(t("زيارة"))}</span>`
     })).join("") : emptyRow("لا توجد بيانات في الفترة");
   } else if (kind === "doctors") {
-    const docs = [...state.doctors.values()].filter(d => (!f.rep || d.repId === f.rep) && (!f.area || d.area === f.area))
+    const docs = [...state.doctors.values()].filter(d => repOk(f, d) && (!f.area || d.area === f.area))
       .sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar"));
     value = docs.length;
     sub = "طبيب مسجّل مطابق للفلتر";

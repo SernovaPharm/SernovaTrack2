@@ -5,7 +5,7 @@ import { plannedIn, doneKeySet, isDone, dateRange, summarize, byRep } from "./da
 import { $, dataTable, exportXlsx, skeleton, empty, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, fmtDist, weekStartOf, addDays, pct, toDate, S } from "./shared-utils.js";
 import { LOC_STATUS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js";
-import { repsList, areasList, today, isReady } from "./dash-common.js";
+import { repsList, areasList, today, isReady, repOk } from "./dash-common.js";
 
 const TYPES = {
   daily: "تقرير يومي", weekly: "تقرير أسبوعي", monthly: "تقرير شهري", rep: "تقرير أداء مندوب", area: "تقرير أداء منطقة",
@@ -29,7 +29,7 @@ const VH = ["التاريخ", "الوقت", "المندوب", "الطبيب", "�
 async function build() {
   const [from, to] = range(), t = today(), f = { rep: st.rep, area: st.area };
   const vsAll = await visitsRange(from, to);
-  const vs = vsAll.filter(v => (!f.rep || v.repId === f.rep) && (!f.area || v.area === f.area));
+  const vs = vsAll.filter(v => repOk(f, v) && (!f.area || v.area === f.area));
   const plans = await plansRange(from, to);
   const reps = repsList();
   const repSummary = () => byRep(reps, plans, vsAll, from, to, t, f).map(x => [x.rep.name, x.planned, x.executed, x.rate + "%", x.visits, x.overdue, x.mismatch]);
@@ -54,7 +54,7 @@ async function build() {
     }
     case "doctors": {
       const m = new Map(); vs.forEach(v => { const o = m.get(v.doctorId) || { v, n: 0 }; o.n++; if ((v.deviceTime || "") > (o.v.deviceTime || "")) o.v = v; m.set(v.doctorId, o); });
-      const notVisited = [...state.doctors.values()].filter(d => !m.has(d.id) && (!f.rep || d.repId === f.rep) && (!f.area || d.area === f.area));
+      const notVisited = [...state.doctors.values()].filter(d => !m.has(d.id) && repOk(f, d) && (!f.area || d.area === f.area));
       return { from, to, parts: [{ name: "تمت زيارتهم", headers: ["الطبيب", "التخصص", "المنطقة", "المندوب", "عدد الزيارات", "آخر زيارة"], rows: [...m.values()].map(o => [o.v.doctorName, o.v.specialty || "", o.v.area, o.v.repName, o.n, o.v.dayKey]) },
         { name: "لم تتم زيارتهم", headers: ["الطبيب", "التخصص", "المنطقة", "المندوب"], rows: notVisited.map(d => [d.name, d.specialty || "", d.area, state.reps.get(d.repId)?.name || d.repName || "غير مسند"]) }] };
     }

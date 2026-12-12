@@ -1,6 +1,6 @@
 // ===== Data check: قراءة فقط — أرقام الربط بين الموظفين وحسابات الدخول والدكاترة. مفيش أي كتابة أو حذف =====
-import { state, subscribe } from "./dash-data.js";
-import { pageHead, skeleton } from "./dash-ui.js";
+import { state, subscribe, removeOrphanRep, errText } from "./dash-data.js";
+import { pageHead, skeleton, toast, confirmBox } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { ff, startFF, ffReady, onFF } from "./shared-ff.js";
 
@@ -89,7 +89,30 @@ export default {
             }).join("") || `<tr><td colspan="4" class="text-secondary">No employee records yet.</td></tr>`}
           </tbody></table></div>
         </div>
-        <div class="small text-secondary mt-3">This screen only reads. No records are created, changed or deleted.</div>`;
+        ${orphanDoctors.length ? `<div class="card-x mt-3">
+          <h6 class="mb-2">Remove accounts with no employee record</h6>
+          <div class="small text-secondary mb-2">Each account is checked first: it is only removed when it has 0 doctors, 0 visits and 0 plans. Employee records, doctors, visits and plans are never touched. The login itself (email + password) still exists in Firebase Authentication and has to be deleted there.</div>
+          <button class="btn btn-soft text-danger" id="audit-clean">Remove ${orphanDoctors.length} account${orphanDoctors.length === 1 ? "" : "s"}</button>
+          <div class="small mt-2" id="audit-clean-msg"></div></div>` : ""}
+        <div class="small text-secondary mt-3">This screen never changes employee records, doctors, visits or plans.</div>`;
+      const cleanBtn = host.querySelector("#audit-clean");
+      if (cleanBtn) cleanBtn.onclick = async () => {
+        const ok = await confirmBox(`Remove ${orphanDoctors.length} login account${orphanDoctors.length === 1 ? "" : "s"} that have no employee record?<br><span class="small">Each one is checked first and skipped if it has any doctors, visits or plans.</span>`, "Remove", true);
+        if (!ok) return;
+        cleanBtn.disabled = true;
+        const msg = host.querySelector("#audit-clean-msg");
+        let done = 0; const skipped = [];
+        for (const x of orphanDoctors) {
+          try { await removeOrphanRep(x.rep); done += 1; }
+          catch (e) { skipped.push(`${x.rep.name || x.rep.code}: ${errText(e)}`); }
+        }
+        toast(`Removed ${done}${skipped.length ? `, skipped ${skipped.length}` : ""}`, skipped.length ? "inf" : "ok", 6000);
+        draw();
+        const m2 = host.querySelector("#audit-clean-msg") || host.querySelector(".card-x:last-of-type");
+        const html = `Removed ${done} account${done === 1 ? "" : "s"}.${skipped.length ? `<br><b>Skipped:</b><br>${skipped.map(esc).join("<br>")}` : ""}<br><span class="text-secondary">The logins (email + password) still exist in Firebase Authentication → Users. Delete them there to free the codes.</span>`;
+        if (m2) m2.innerHTML = html;
+        else host.insertAdjacentHTML("beforeend", `<div class="card-x mt-3"><div class="small">${html}</div></div>`);
+      };
     };
     draw();
     this._un = subscribe(draw);
