@@ -16,6 +16,8 @@ import reports from "./dash-page-reports.js";
 import settings from "./dash-page-settings.js";
 import accountsPage from "./dash-page-accounts.js";
 import bplansPage from "./dash-page-bplans.js";
+import { leavesPage, timeOffPage } from "./dash-page-requests.js";
+import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js";
 import repPage from "./dash-page-rep.js";
 import repNew from "./dash-page-repnew.js";
 import managers from "./dash-page-managers.js";
@@ -38,12 +40,16 @@ const PAGES = {
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"], accounts: [accountsPage, "bi-key"],
   "b-plans": [bplansPage, "bi-calendar-week"],
+  "b-leaves": [leavesPage, "bi-calendar-x"], "b-timeoff": [timeOffPage, "bi-geo-alt"],
+  "b-visits": [visitsLogPage, "bi-clipboard2-check"], "b-movement": [movementPage, "bi-signpost-split"],
+  "b-expenses": [expensesPageObj, "bi-wallet2"], "b-car": [carExpensesPageObj, "bi-car-front"],
+  "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
 // v1.75: شاشات فاضية عن قصد لباقي القوائم (إطار التطبيق بس، بدون أي محتوى داخلي)
-["b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-requests", "b-events", "b-reports"]
+["b-reports"]
   .forEach((k) => { PAGES[k] = [blankPage(), "bi-dash"]; });
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "accounts"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "accounts", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -69,7 +75,10 @@ const ADMIN_NAV = [
     { key: "b-visits", label: "Visits Log", icon: "bi-clipboard2-check" },
     { key: "b-movement", label: "Movement Log", icon: "bi-signpost-split" }
   ] },
-  { type: "item", key: "b-expenses", label: "Expenses", icon: "bi-wallet2" },
+  { type: "group", id: "exp", label: "Expenses", icon: "bi-wallet2", items: [
+    { key: "b-expenses", label: "Expenses", icon: "bi-wallet2" },
+    { key: "b-car", label: "Car Expenses", icon: "bi-car-front" }
+  ] },
   { type: "group", id: "mkt", label: "Marketing", icon: "bi-megaphone", items: [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }

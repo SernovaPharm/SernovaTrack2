@@ -1,5 +1,5 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore تُخزَّن بواسطة Firestore نفسه.
-const VERSION = "pt-sernova-v2.19";
+const VERSION = "pt-sernova-v2.20";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",
@@ -8,7 +8,7 @@ const SHELL = [
   "./shared-reportkit.js", "./shared-updater.js", "./shared-toast.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-data.js",
   "./shared-ff.js", "./shared-bulk.js", "./shared-perms.js", "./shared-push.js",
   "./rep.css", "./rep-app.js", "./rep-data.js", "./rep-gps.js", "./rep-ui.js", "./rep-views.js", "./rep-install.js",
-  "./dash.css", "./dash-app.js", "./dash-data.js", "./dash-ui.js", "./dash-common.js",
+  "./dash-page-requests.js", "./dash-page-ops.js", "./dash.css", "./dash-app.js", "./dash-data.js", "./dash-ui.js", "./dash-common.js",
   "./icon-192-v2.png", "./icon-512-v2.png"
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
