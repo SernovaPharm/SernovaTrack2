@@ -792,6 +792,7 @@ body.side-min .side .ng-h .ng-t,body.side-min .side .ng-h .ng-c,body.side-min .s
 .ff-tbl tbody tr:hover td{background:var(--soft)}
 .ff-code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8rem;color:var(--gold-ink);background:var(--t-gold);border:1px solid var(--gold-line);border-radius:6px;padding:2px 7px;white-space:nowrap}
 .ff-tag{display:inline-block;font-size:.74rem;font-weight:700;border-radius:99px;padding:2px 9px;background:var(--t-gold);border:1px solid var(--gold-line);color:var(--gold-ink);white-space:nowrap}
+.ff-gap{height:16px}
 .ff-sec{margin:6px 0 10px;font-size:.7rem;font-weight:800;letter-spacing:1.1px;text-transform:uppercase;color:var(--gold-ink);display:flex;align-items:center;gap:10px}
 .ff-sec:not(:first-child){margin-top:16px}
 .ff-sec::after{content:"";flex:1;height:1px;background:var(--line)}

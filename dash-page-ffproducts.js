@@ -68,7 +68,7 @@ export default {
 
 function form(refresh, row) {
   
-  const body = `<div class="ff-sec">Details</div>
+  const body = `<div class="ff-gap"></div>
     <div class="row g-3"><div class="col-12"><label class="form-label">Name</label><input class="form-control" id="ff-name" placeholder="e.g. Cardio Plus" value="${esc(row ? row.name : "")}"></div></div>
 `;
   modal(`${row ? "Edit" : "Add"} product`, body, {

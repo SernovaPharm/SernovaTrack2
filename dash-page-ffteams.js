@@ -74,12 +74,12 @@ export default {
 
 function form(row, refresh) {
   const isEdit = !!row;
-  const body = `<div class="ff-sec">Details</div>
+  const body = `<div class="ff-gap"></div>
     <div class="row g-3">
       <div class="col-12 col-md-6"><label class="form-label">Name</label><input class="form-control" id="ff-name" placeholder="e.g. Gamma" value="${esc(row ? row.name : "")}"></div>
       <div class="col-12 col-md-6"><label class="form-label">Code (auto)</label><input class="form-control" id="ff-code" readonly value="${esc(row ? row.code : nextCode("teams"))}"></div>
     </div>
-    <div class="ff-sec">Coverage</div>
+    <div class="ff-gap"></div>
     <div class="row g-3">
       <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "")}</div>
       <div class="col-12"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties", "", "ff-multi-sp")}</div>

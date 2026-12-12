@@ -118,7 +118,7 @@ export default {
 };
 
 function form(refresh, row) {
-  const body = `<div class="ff-sec">Details</div>
+  const body = `<div class="ff-gap"></div>
     <div class="row g-3">
       <div class="col-md-6"><label class="form-label">Name *</label><input class="form-control" id="cu-name" value="${esc(row ? row.name : "")}"></div>
       <div class="col-md-6"><label class="form-label">Type</label><input class="form-control" id="cu-ftype" placeholder="Doctor, Pharmacy, Hospital" value="${esc(row ? row.type : "")}"></div>

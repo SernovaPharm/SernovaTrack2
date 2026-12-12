@@ -46,7 +46,7 @@
 //    عشان كاش المتصفح (10 دقايق على GitHub Pages) ما يرجّعش نفس الملف القديم ويعيد التنبيه.
 //  • لا يلمس سيرفس وركر الإشعارات (push-scope) ولا كاشه ولا اشتراك الإشعارات.
 
-export const APP_BUILD = "1.71";
+export const APP_BUILD = "1.84";   // لازم يفضل مطابق لـ version.json في كل نسخة
 
 const VURL = "version.json";
 const EVERY = 45 * 1000;       // فحص دوري سريع: أي رفع جديد يوصل في أقل من دقيقة
@@ -76,21 +76,58 @@ export function isNewer(a, b) {
 
 /* ---------- الرسالة ---------- */
 function overlay(manual) {
-  if ($("#pt-upd")) return;
+  const exists = $("#pt-upd");
+  if (exists) return makeUi(exists);
   const d = document.createElement("div");
   d.id = "pt-upd";
-  d.setAttribute("dir", "rtl");
+  d.setAttribute("dir", "ltr");
   d.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(6,14,28,.72);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:24px;font-family:inherit";
-  d.innerHTML = `<div style="width:100%;max-width:340px;background:#0B1F3A;color:#fff;border:1px solid rgba(201,162,75,.55);border-radius:20px;padding:26px 20px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.45)">
+  d.innerHTML = `<div style="width:100%;max-width:360px;background:#0B1F3A;color:#fff;border:1px solid rgba(201,162,75,.55);border-radius:20px;padding:26px 20px;text-align:center;box-shadow:0 24px 60px rgba(0,0,0,.45)">
     <div style="width:62px;height:62px;margin:0 auto 14px;border-radius:50%;background:linear-gradient(135deg,#C9A24B,#E8D5A3);display:flex;align-items:center;justify-content:center;color:#0B1F3A;font-size:30px;font-weight:800">↻</div>
-    <div style="font-weight:800;font-size:1.12rem;margin-bottom:6px">تم تحديث التطبيق</div>
-    <div style="color:#E8D5A3;font-size:.95rem" id="pt-upd-sub">${manual ? "اضغط الزر لتحميل النسخة الجديدة" : "جاري التحديث…"}</div>
-    ${manual ? "" : `<div style="margin-top:16px;height:4px;border-radius:4px;background:rgba(255,255,255,.15);overflow:hidden"><div style="height:100%;width:38%;background:#C9A24B;border-radius:4px;animation:ptupd 1.1s ease-in-out infinite"></div></div>`}
-    ${manual ? `<button id="pt-upd-btn" style="margin-top:18px;width:100%;border:0;border-radius:12px;padding:12px;font-weight:800;background:#C9A24B;color:#0B1F3A;font-family:inherit;font-size:1rem">تحديث الآن</button>` : ""}
-  </div>
-  <style>@keyframes ptupd{0%{transform:translateX(160%)}100%{transform:translateX(-160%)}}</style>`;
+    <div style="font-weight:800;font-size:1.12rem;margin-bottom:6px">App updated</div>
+    <div style="color:#E8D5A3;font-size:.95rem;min-height:22px" id="pt-upd-sub">${manual ? "Tap the button to get the new version" : "Starting update…"}</div>
+    <div style="margin-top:14px;height:6px;border-radius:6px;background:rgba(255,255,255,.15);overflow:hidden"><div id="pt-upd-bar" style="height:100%;width:${manual ? 0 : 6}%;background:#C9A24B;border-radius:6px;transition:width .35s ease"></div></div>
+    <div style="margin-top:8px;font-size:.78rem;color:rgba(255,255,255,.55)" id="pt-upd-step">${manual ? "" : "0/4"}</div>
+    <button id="pt-upd-btn" style="margin-top:18px;width:100%;border:0;border-radius:12px;padding:12px;font-weight:800;background:#C9A24B;color:#0B1F3A;font-family:inherit;font-size:1rem;${manual ? "" : "display:none"}">${manual ? "Update now" : "Reload now"}</button>
+  </div>`;
   document.body.appendChild(d);
-  if (manual) $("#pt-upd-btn").onclick = () => { const b = $("#pt-upd-btn"); if (b) { b.disabled = true; b.textContent = "جاري التحديث…"; } hardReload(); };
+  const ui = makeUi(d);
+  if (manual) $("#pt-upd-btn").onclick = () => { const b = $("#pt-upd-btn"); if (b) { b.disabled = true; b.style.opacity = ".6"; } ui.run(); };
+  return ui;
+}
+
+// واجهة التقدم: 4 خطوات حقيقية + مهلة نهائية وزرار بدل ما الشاشة تعلّق
+function makeUi(root) {
+  const sub = root.querySelector("#pt-upd-sub"), bar = root.querySelector("#pt-upd-bar");
+  const step = root.querySelector("#pt-upd-step"), btn = root.querySelector("#pt-upd-btn");
+  let ended = false;
+  const api = {
+    set(i, text) { if (ended) return; if (sub) sub.textContent = text; if (bar) bar.style.width = Math.round((i / 4) * 100) + "%"; if (step) step.textContent = i + "/4"; },
+    async step(i, text) { api.set(i, text); await new Promise((r) => setTimeout(r, 320)); },
+    fail(text) {
+      if (ended) return; ended = true;
+      if (sub) sub.textContent = text || "The update is taking longer than expected. Tap to reload.";
+      if (step) step.textContent = "";
+      if (btn) { btn.style.display = ""; btn.disabled = false; btn.onclick = () => location.reload(); }
+    },
+    async run() {
+      const t = setTimeout(() => api.fail(), 15000);
+      try {
+        await api.step(1, "Preparing the new version…");
+        await pokeSw(true);
+        await api.step(2, "Clearing old files…");
+        try { const ks = await caches.keys(); await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k))); } catch (e) {}
+        await api.step(3, "Getting the latest version…");
+        try { await fetch("./shared-updater.js", { cache: "reload" }); } catch (e) {}
+        await api.step(4, "Reloading…");
+        const u = new URL(location.href);
+        u.searchParams.set("_v", APP_BUILD);
+        location.replace(u.href);
+      } catch (e) { api.fail(); }
+      finally { clearTimeout(t); }
+    }
+  };
+  return api;
 }
 
 /* ---------- إعادة التحميل بقوة ---------- */
@@ -139,8 +176,8 @@ function begin(build) {
   const ae = document.activeElement;
   const idle = !document.querySelector(".modal.show") && !(ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName));
   const auto = idle && n <= 1;                            // محاولة تلقائية واحدة بس
-  overlay(!auto);
-  if (auto) setTimeout(hardReload, 1400);
+  const ui = overlay(!auto);
+  if (auto) setTimeout(() => ui.run(), 600);
 }
 
 /* ---------- الفحص ---------- */
@@ -151,7 +188,11 @@ export async function checkNow(force) {
   last = t;
   let b = "";
   try {
-    const r = await fetch(VURL + "?t=" + t, { cache: "no-store" });
+    const ac = new AbortController();
+    const to = setTimeout(() => { try { ac.abort(); } catch (e) {} }, 4000);   // الفحص ما يعلّقش التطبيق على شبكة بطيئة
+    let r;
+    try { r = await fetch(VURL + "?t=" + t, { cache: "no-store", signal: ac.signal }); }
+    finally { clearTimeout(to); }
     if (!r.ok) return false;
     const j = await r.json();
     b = String((j && (j.build || j.v)) || "");
@@ -169,9 +210,10 @@ export async function checkNow(force) {
 
 // قبل أي عملية مهمة: لو فيه نسخة جديدة، يوقف العملية ويبدأ التحديث
 export async function guardAction() {
-  if (busy) throw new Error("جاري تحديث التطبيق… لحظة");
-  const has = await checkNow(true);
-  if (has || busy) throw new Error("جاري تحديث التطبيق… لحظة");
+  if (busy) throw new Error("App is updating… one moment");
+  // مش بنستنى الشبكة قبل كل عملية: الفحص التلقائي اللي شغال كل 45 ثانية كفاية،
+  // وإلا كل حفظ أو حذف كان بيستنى round-trip كامل على الشبكة (وده كان بيحسّس التطبيق بالبطء)
+  if (Date.now() - last > 45 * 1000) { const has = await checkNow(true); if (has || busy) throw new Error("App is updating… one moment"); }
 }
 
 export function initUpdate() {

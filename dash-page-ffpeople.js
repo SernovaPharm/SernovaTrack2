@@ -102,13 +102,13 @@ export function ffPeoplePage(kind) {
   function form(row, teams, mgrs, refresh) {
     const isEdit = !!row;
     const code = row ? row.code : nextCode(kind);
-    const body = `<div class="ff-sec">Identity</div>
+    const body = `<div class="ff-gap"></div>
       <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">Full name</label><input class="form-control" id="ff-name" placeholder="e.g. Ahmed Abdallah" value="${esc(row ? row.name : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Code (auto)</label><input class="form-control" id="ff-code" readonly value="${esc(code)}"></div>
         <div class="col-12"><label class="form-label">Job title</label>${comboHtml(titles, "Search job title", "")}</div>
       </div>
-      <div class="ff-sec">Assignment</div>
+      <div class="ff-gap"></div>
       <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">Team</label>${comboHtml(teams, "Search team", "")}</div>
         ${isMgr ? "" : `<div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", "")}</div>`}
