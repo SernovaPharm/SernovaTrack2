@@ -872,18 +872,3 @@ html[data-theme=light] .side .ng.open>.ng-h::after{opacity:.42}
 
 .rh-meta span{display:inline-flex;align-items:center;gap:6px}
 .rh-meta i{margin-left:0}
-
-/* ===== v2.18: Leaves / Time Off Territory ===== */
-.rq-act{display:flex;gap:6px;justify-content:flex-end;align-items:center;flex-wrap:wrap}
-.rq-rej{color:var(--bad)}
-.rq-files{display:flex;flex-direction:column;gap:4px;margin-top:6px;font-size:.78rem;color:var(--mut);font-weight:700}
-.rq-atts{display:flex;flex-direction:column;gap:8px}
-.rq-att{display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:6px;color:var(--ink);text-decoration:none;font-weight:700}
-.rq-att:hover{background:var(--soft)}
-.rq-att i{color:var(--gold-ink);font-size:1.05rem}
-.rq-att small{margin-inline-start:auto;color:var(--mut);font-weight:700}
-.rq-bal{font-size:.8rem;color:var(--mut);font-weight:700;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
-.rq-bal b{color:var(--title)}
-
-#rq-add{white-space:nowrap}
-html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding-right:0;padding-left:10px}

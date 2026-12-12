@@ -55,8 +55,8 @@ function renderLogin(err = "", notice = "") {
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-btn"); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     try { await login($("#l-code").value, $("#l-pin").value); }
-    // v2.15: شاشة الدخول من غير أي رسالة خطأ — لو الكود غلط أو الحساب موقوف، الدخول مبيحصلش وخلاص
-    catch (x) { b.disabled = false; b.textContent = "Sign in"; }
+    // v2.19: سطر واحد قصير في شريط الإشعارات الصغير تحت — مفيش بلوك أحمر ومفيش كلام كتير
+    catch (x) { b.disabled = false; b.textContent = "Sign in"; try { toast(authErrorText(x), "err"); } catch (e) {} }
   };
   initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (!signedIn && m && n) { m.outerHTML = brandMark(state.branding, "logo brand-img") || `<div class="logo" id="brand-mark">PT</div>`; n.textContent = state.branding.name; } });
 }
