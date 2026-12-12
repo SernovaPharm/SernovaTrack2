@@ -1,5 +1,5 @@
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, createSupervisor } from "./dash-data.js";
+import { errText, createRep, createSupervisor, authErrText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc } from "./shared-utils.js";
@@ -11,13 +11,36 @@ import {
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const DEFAULT_PW = "123456";            // حساب المدير (لوحة التحكم)
 const DEFAULT_PIN = "12345678";         // كود المندوب 8 أرقام حسب قاعدة التطبيق
+const PIN_LEN = 8;                       // طول كود المندوب
 // بيانات الدخول اللي المدير بيسلّمها للموظف/المدير بعد الإضافة
-function credsBox(name, code, isMgr) {
+function credsBox(name, code, isMgr, pw, retry) {
+  credsRetry = retry || null;
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
     <div class="row g-2"><div class="col-6"><label class="form-label">${isMgr ? "Login email" : "Code"}</label><input class="form-control" readonly value="${esc(isMgr ? String(code || "").toLowerCase() + "@pharmatrack.local" : code)}"></div>
-    <div class="col-6"><label class="form-label">Password</label><input class="form-control" readonly value="${isMgr ? DEFAULT_PW : DEFAULT_PIN}"></div></div>
-    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. They change the password after the first sign-in.</div>`,
+    <div class="col-6"><label class="form-label">Password</label><input class="form-control" readonly value="${esc(pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN))}"></div></div>
+    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. They change the password after the first sign-in.</div>
+    <div id="pt-creds-status" class="small mt-2" style="color:#E8D5A3">Creating the login…</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
+}
+// تحديث سطر الحالة في نافذة بيانات الدخول بعد ما السيرفر يرد (من غير ما النافذة تستنى)
+let credsRetry = null;
+function credsStatus(ok, err) {
+  const el = document.getElementById("pt-creds-status");
+  if (!el) return;
+  if (ok) { el.style.color = "#7ee0a2"; el.textContent = "Login created."; return; }
+  el.style.color = "#ff8f8f";
+  el.textContent = "Login was NOT created: " + (err || "unknown error");
+  if (credsRetry && !document.getElementById("pt-creds-retry")) {
+    const b = document.createElement("button");
+    b.id = "pt-creds-retry"; b.type = "button"; b.className = "btn btn-soft btn-sm mt-2";
+    b.textContent = "Retry creating the login";
+    b.onclick = async () => {
+      b.disabled = true; b.textContent = "Trying again…";
+      try { await credsRetry(); credsStatus(true); b.remove(); }
+      catch (e) { credsStatus(false, authErrText(e)); b.disabled = false; b.textContent = "Retry creating the login"; }
+    };
+    el.after(b);
+  }
 }
 
 export function ffPeoplePage(kind) {
@@ -115,6 +138,11 @@ export function ffPeoplePage(kind) {
         <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row ? row.area : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Hiring date</label>${dateHtml()}</div>
       </div>
+      ${isEdit ? "" : `<div class="ff-gap"></div>
+      <div class="row g-3">
+        <div class="col-12 col-md-6"><label class="form-label">Default password</label><input class="form-control" id="ff-pw" inputmode="numeric" autocomplete="new-password" maxlength="20" placeholder="${isMgr ? DEFAULT_PW : DEFAULT_PIN}"></div>
+        <div class="col-12 col-md-6"><div class="small text-secondary" style="padding-top:34px">${isMgr ? `6 digits or more. Leave empty to use ${DEFAULT_PW}.` : `Exactly ${PIN_LEN} digits. Leave empty to use ${DEFAULT_PIN}.`}</div></div>
+      </div>`}
 `;
 
     modal(`${isEdit ? "Edit" : "Add"} ${one}`, body, {
@@ -132,28 +160,42 @@ export function ffPeoplePage(kind) {
         wireFF(w);
         $("#ff-save", w).onclick = async () => {
           const b = $("#ff-save", w); b.disabled = true;
-          try {
-            const combos = w.querySelectorAll(".ff-combo");
-            const f = {
-              name: val(w, "#ff-name"), code: val(w, "#ff-code"),
-              title: combos[0] ? (combos[0].dataset.value || combos[0].querySelector(".ff-in").value) : "",
-              team: combos[1] ? (combos[1].dataset.value || combos[1].querySelector(".ff-in").value) : "",
-              manager: (!isMgr && combos[2]) ? (combos[2].dataset.value || combos[2].querySelector(".ff-in").value) : "",
-              area: val(w, "#ff-area"), hiredAt: w.querySelector(".ff-date").dataset.value || val(w, ".ff-din")
-            };
-            await saveEmployee(kind, f, row ? row.id : null);
-            api.close();
-            if (!isEdit) {
-              // كل سجل جديد بياخد حساب دخول بكلمة سر افتراضية 123456، وصاحبه يغيّرها بعد كده
-              try {
-                if (isMgr) await createSupervisor({ name: f.name, email: String(f.code || "").toLowerCase() + "@pharmatrack.local", password: DEFAULT_PW });
-                else await createRep({ name: f.name, code: f.code, pin: DEFAULT_PIN, area: f.area, phone: "" });
-                credsBox(f.name, f.code, isMgr);
-              } catch (e) { toast("Record saved, but the login was not created: " + (e.message || errText(e)), "err", 7000); }
-              toast("Added", "ok");
-            } else toast("Saved", "ok");
-            refresh();
-          } catch (e) { const m = errText(e) || e.message; if (/^Cannot|still loading/.test(m)) { b.disabled = false; blockedMsg("Cannot save", esc(m)); } else { toast(m, "err"); b.disabled = false; } }
+          const combos = w.querySelectorAll(".ff-combo");
+          const f = {
+            name: val(w, "#ff-name"), code: val(w, "#ff-code"),
+            title: combos[0] ? (combos[0].dataset.value || combos[0].querySelector(".ff-in").value) : "",
+            team: combos[1] ? (combos[1].dataset.value || combos[1].querySelector(".ff-in").value) : "",
+            manager: (!isMgr && combos[2]) ? (combos[2].dataset.value || combos[2].querySelector(".ff-in").value) : "",
+            area: val(w, "#ff-area"), hiredAt: w.querySelector(".ff-date").dataset.value || val(w, ".ff-din")
+          };
+          // فحص محلي سريع قبل ما نقفل النافذة (من غير شبكة)
+          if (!f.name) { toast("Full name is required", "err"); b.disabled = false; return; }
+          if (!f.title) { toast("Job title is required", "err"); b.disabled = false; return; }
+          if (!f.hiredAt) { toast("Hiring date is required", "err"); b.disabled = false; return; }
+          // الباسورد الافتراضي اللي المدير بيكتبه (فاضي = الاقتراح الافتراضي)
+          const pwEl = w.querySelector("#ff-pw");
+          const pw = pwEl ? String(pwEl.value || "").trim() : "";
+          if (!isEdit) {
+            const use = pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN);
+            if (isMgr) { if (!/^\d{6,20}$/.test(use)) { toast("Password must be 6 digits or more", "err"); b.disabled = false; return; } }
+            else if (!new RegExp(`^\\d{${PIN_LEN}}$`).test(use)) { toast(`Password must be ${PIN_LEN} digits`, "err"); b.disabled = false; return; }
+            f.pw = use;
+          }
+          // النافذة والرسالة والكود بيظهروا فورًا، والكتابة على السيرفر بتحصل بعدها
+          api.close();
+          // في الإضافة النافذة اللي بتظهر هي نفسها التأكيد، فمفيش توست فوقها
+          const makeLogin = () => isMgr
+            ? createSupervisor({ name: f.name, email: String(f.code || "").toLowerCase() + "@pharmatrack.local", password: f.pw || DEFAULT_PW })
+            : createRep({ name: f.name, code: f.code, pin: f.pw || DEFAULT_PIN, area: f.area, phone: "" });
+          if (isEdit) toast("Saved", "ok"); else credsBox(f.name, f.code, isMgr, f.pw, makeLogin);
+          refresh();
+          saveEmployee(kind, f, row ? row.id : null)
+            .then(() => {
+              if (isEdit) return null;
+              // كل سجل جديد بياخد حساب دخول بكلمة سر افتراضية، وصاحبه يغيّرها بعد كده
+              return makeLogin().then(() => credsStatus(true)).catch((e) => credsStatus(false, authErrText(e)));
+            })
+            .catch((e) => toast(errText(e) || e.message, "err", 8000));
         };
       }
     });

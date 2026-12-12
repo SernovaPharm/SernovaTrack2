@@ -220,6 +220,22 @@ service cloud.firestore {
       allow create, update, delete: if isFull();
     }
 
+    // ===== v1.73: Field Force records (data only — no login accounts) =====
+    // Read and write: full manager only (role = manager), same boundary as the
+    // other admin pages. Supervisors and reps get nothing new.
+    match /employees/{id} {
+      allow read: if isFull();
+      allow create, update, delete: if isFull();
+    }
+    match /managers/{id} {
+      allow read: if isFull();
+      allow create, update, delete: if isFull();
+    }
+    match /teams/{id} {
+      allow read: if isFull();
+      allow create, update, delete: if isFull();
+    }
+
     // سجل العمليات: إضافة، والمدير العام وحده يقرأه ويمسحه
     match /logs/{id} {
       allow read: if isFull();

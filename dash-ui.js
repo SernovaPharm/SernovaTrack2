@@ -242,12 +242,15 @@ export function bindPicker(root, id, onChange) {
   const items = [...list.querySelectorAll(".pk-i")];
   const norm = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
   let idx = -1;
-  const place = () => {
-    const r = inp.getBoundingClientRect();
-    list.style.position = "fixed"; list.style.insetInline = "auto";
+  const place = (retry) => {
+    let r = inp.getBoundingClientRect();
+    const below = window.innerHeight - r.bottom - 16;
+    // القائمة تفتح تحت الخانة دايمًا. لو مفيش مساحة تحت، بنزوّد الخانة لفوق شوية وبعدين نحسب تاني
+    if (below < 130 && !retry) { try { inp.scrollIntoView({ block: "center" }); } catch (e) {} r = inp.getBoundingClientRect(); }
+    list.style.position = "fixed"; list.style.insetInline = "auto"; list.style.bottom = "auto";
     list.style.left = r.left + "px"; list.style.width = r.width + "px";
     list.style.top = (r.bottom + 4) + "px";
-    list.style.maxHeight = Math.max(140, Math.min(240, window.innerHeight - r.bottom - 16)) + "px";
+    list.style.maxHeight = Math.min(240, Math.max(110, window.innerHeight - r.bottom - 16)) + "px";
   };
   const open = () => { place(); list.hidden = false; box.classList.add("on"); };
   window.addEventListener("scroll", () => { if (!list.hidden) place(); }, true);

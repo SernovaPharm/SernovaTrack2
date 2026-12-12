@@ -1,12 +1,12 @@
 // ===== Customers: شاشة العملاء (نفس مجموعة doctors) + استيراد/تصدير Excel ونموذج جاهز وطباعة =====
 import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js";
-import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker } from "./dash-ui.js";
+import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js";
 import { esc, doctorId, stripDr, dayKeyOf } from "./shared-utils.js";
 import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
 import { ensureXlsx } from "./shared-libs.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
-import { ff, startFF, ffReady, multiHtml, pickVals } from "./shared-ff.js";
+import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js";
 
 const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency"];
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -196,13 +196,32 @@ const ST = { ok: ["Ready", "success"], incomplete: ["Missing data", "danger"], d
 function importModal() {
   let parsed = null;
   startFF();
-  const emps = (ff.employees || []).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") }));
-  modal("Import from Excel", `<div class="mb-3"><label class="form-label">Assign to employee</label>${picker({ id: "cu-emp", allLabel: "No employee", placeholder: "Search employee name or code", items: emps })}</div><input type="file" id="cu-file" class="form-control mb-3" accept=".xlsx,.xls,.csv"><div id="cu-prev"></div>`,
+  const empItems = () => (ff.employees || []).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") }));
+  const emps = empItems();
+  modal("Import from Excel", `<input type="file" id="cu-file" class="form-control mb-3" accept=".xlsx,.xls,.csv"><div class="mb-3"><label class="form-label">Assign to employee</label>${picker({ id: "cu-emp", allLabel: "No employee", placeholder: "Search employee name or code", items: emps })}</div><div id="cu-prev"></div>`,
     { size: "modal-xl", footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-ok" disabled>Save</button>`,
       onMount: (w, api) => {
         bindPicker(w, "cu-emp");
+        // نجهّز مكتبة الإكسل من أول ما النافذة تفتح، مش وقت اختيار الملف
+        ensureXlsx().catch(() => {});
+        // لو قائمة الموظفين لسه بتوصل من السيرفر: نعيد بناء القائمة أول ما توصل
+        if (!ffReady("employees")) {
+          const off = onFF(() => {
+            if (!ffReady("employees")) return;
+            off();
+            const box = w.querySelector('[data-pk="cu-emp"]');
+            if (!box) return;
+            const list = box.querySelector(".pk-list");
+            if (!list) return;
+            const allLabel = "No employee";
+            list.innerHTML = `<button type="button" class="pk-i" data-v=""><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` +
+              empItems().map((x) => `<button type="button" class="pk-i" data-v="${esc(x.v)}"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></button>`).join("");
+            bindPicker(w, "cu-emp");
+          });
+        }
         $("#cu-file", w).onchange = async (e) => {
           const file = e.target.files[0]; if (!file) return;
+          $("#cu-prev", w).innerHTML = `<div class="alert alert-secondary py-2">Reading the file…</div>`;
           if (!(await ensureXlsx())) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not load the Excel library. Check the connection and try again.</div>`; return; }
           try {
             const wb = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: "string" }) : XLSX.read(await file.arrayBuffer(), { type: "array" });
@@ -211,15 +230,32 @@ function importModal() {
           } catch (x) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not read the file.</div>`; $("#cu-ok", w).disabled = true; return; }
           if (parsed.error) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">${esc(parsed.error)}</div>`; $("#cu-ok", w).disabled = true; return; }
           const c = (s) => parsed.items.filter((i) => i.state === s).length;
+          const rowHtml = (i) => `<tr><td>${i.line}</td><td>${esc(i.name)}</td><td>${esc(i.type)}</td><td>${esc(i.specialty)}</td><td>${esc(i.area)}</td><td>${esc(i.governorate)}</td><td>${esc(i.brick)}</td><td>${esc(i.address)}</td><td>${esc(i.frequency)}</td><td><span class="badge-soft b-${ST[i.state][1]}">${ST[i.state][0]}${i.reason ? " - " + i.reason : ""}</span></td></tr>`;
+          const shown = parsed.items.slice(0, 300);
           $("#cu-prev", w).innerHTML = `<div class="d-flex flex-wrap gap-2 mb-2">
               <span class="badge-soft b-success">Ready ${c("ok")}</span>
               <span class="badge-soft b-danger">Missing data ${c("incomplete")}</span>
               <span class="badge-soft b-secondary">Already exists ${c("dupdb")}</span>
               <span class="badge-soft b-secondary">Repeated ${c("dupfile")}</span></div>
-            <div class="tbl-wrap" style="max-height:340px"><table class="dt"><thead><tr><th>Line</th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Status</th></tr></thead><tbody>
-            ${parsed.items.slice(0, 300).map((i) => `<tr><td>${i.line}</td><td>${esc(i.name)}</td><td>${esc(i.type)}</td><td>${esc(i.specialty)}</td><td>${esc(i.area)}</td><td>${esc(i.governorate)}</td><td>${esc(i.brick)}</td><td>${esc(i.address)}</td><td>${esc(i.frequency)}</td><td><span class="badge-soft b-${ST[i.state][1]}">${ST[i.state][0]}${i.reason ? " - " + i.reason : ""}</span></td></tr>`).join("")}</tbody></table></div>
+            <div class="tbl-wrap" style="max-height:340px"><table class="dt"><thead><tr><th>Line</th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Status</th></tr></thead><tbody id="cu-rows">
+            ${shown.slice(0, 40).map(rowHtml).join("")}</tbody></table></div>
+            <div id="cu-more" class="small text-secondary"></div>
             ${parsed.items.length > 300 ? `<small class="text-secondary">Preview shows the first 300 rows of ${parsed.items.length}</small>` : ""}
             ${c("dupdb") ? `<div class="alert alert-warning py-2 mt-3 mb-0 small">Rows that already exist are skipped and left exactly as they are. Nothing is overwritten.</div>` : ""}`;
+          // باقي الصفوف تتضاف على دفعات، والنافذة بتفضل مستجيبة
+          let at = 40;
+          const more = () => {
+            if (!document.body.contains(w)) return;
+            const tb = $("#cu-rows", w), note = $("#cu-more", w);
+            if (!tb) return;
+            if (at >= shown.length) { if (note) note.textContent = ""; return; }
+            const next = shown.slice(at, at + 60);
+            tb.insertAdjacentHTML("beforeend", next.map(rowHtml).join(""));
+            at += 60;
+            if (note) note.textContent = at < shown.length ? `Showing ${Math.min(at, shown.length)} of ${shown.length} rows…` : "";
+            setTimeout(more, 0);
+          };
+          if (shown.length > 40) setTimeout(more, 0);
           const ok = c("ok");
           $("#cu-ok", w).disabled = !ok;
           $("#cu-ok", w).textContent = `Save ${ok} record${ok === 1 ? "" : "s"}`;

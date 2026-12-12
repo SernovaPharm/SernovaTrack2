@@ -88,8 +88,10 @@ function form(refresh, row) {
               return blockedMsg("Cannot rename product", `<b>${esc(row.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t) => esc(t)).join(", ")}. Remove it from those teams first.`);
             }
           }
-          await saveProduct(nm, row ? row.id : null);
+          if (!nm) { toast("Product name is required", "err"); b.disabled = false; return; }
+          // النافذة والرسالة فورًا، والكتابة على السيرفر بعدها
           api.close(); toast(row ? "Saved" : "Added", "ok"); refresh();
+          saveProduct(nm, row ? row.id : null).catch((e) => toast(e.message || errText(e), "err", 8000));
         } catch (e) { toast(e.message || errText(e), "err"); b.disabled = false; }
       };
     }

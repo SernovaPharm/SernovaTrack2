@@ -106,8 +106,11 @@ function form(row, refresh) {
             products: pickVals(w, ".ff-multi:not(.ff-multi-sp)") ,
             specialties: pickVals(w, ".ff-multi-sp")
           };
-          await saveTeam(f, row ? row.id : null);
+          if (!f.name) { toast("Team name is required", "err"); b.disabled = false; return; }
+          if (!f.specialties || !f.specialties.length) { toast("Specialty is required", "err"); b.disabled = false; return; }
+          // النافذة والرسالة فورًا، والكتابة على السيرفر بعدها
           api.close(); toast(isEdit ? "Saved" : "Added", "ok"); refresh();
+          saveTeam(f, row ? row.id : null).catch((e) => toast(e.message || errText(e), "err", 8000));
         } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) { b.disabled = false; blockedMsg("Cannot save team", esc(m)); } else { toast(m, "err"); b.disabled = false; } }
       };
     }

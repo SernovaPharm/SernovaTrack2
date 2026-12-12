@@ -110,14 +110,48 @@ export async function plansRange(from, to) {
 export function log(action, details = {}) {}
 
 /* ---------- حسابات المناديب (بدون تسجيل خروج المدير) ---------- */
+// رسائل أخطاء Firebase Auth اللي بتظهر للمدير بدل الكود الإنجليزي الغامض
+export function authErrText(e) {
+  const c = String((e && (e.code || e.message)) || "");
+  if (c.includes("email-already-in-use")) return "This code already has a login account.";
+  if (c.includes("unauthorized-domain")) return "This site address is not allowed to create logins in Firebase (Authorized domains).";
+  if (c.includes("operation-not-allowed")) return "Email/Password sign-in is turned off in Firebase Authentication.";
+  if (c.includes("invalid-api-key") || c.includes("api-key-not-valid")) return "The Firebase API key in the app config is wrong.";
+  if (c.includes("weak-password")) return "The password is too weak for Firebase.";
+  if (c.includes("invalid-email")) return "The generated login email is not valid.";
+  if (c.includes("too-many-requests") || c.includes("TOO_MANY_ATTEMPTS")) return "Too many attempts. Wait a minute and try again.";
+  if (c.includes("network")) return "No connection to Firebase. Check the internet and try again.";
+  return (e && (e.code || e.message)) || "Unknown error";
+}
+// إنشاء حساب الدخول من Firebase REST مباشرة:
+//  • نفس مشروع التطبيق ونفس مفتاح الـAPI
+//  • من غير أي SDK على الجهاز، فجلسة المدير اللي فاتح بيها الداشبورد ما تتغيّرش ولا تتحوّل لحساب المندوب
+async function restAuth(path, body) {
+  const r = await fetch("https://identitytoolkit.googleapis.com/v1/accounts:" + path + "?key=" + encodeURIComponent(firebaseConfig.apiKey), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(Object.assign({ returnSecureToken: true }, body))
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const m = (j && j.error && j.error.message) || ("HTTP " + r.status);
+    const e = new Error(m);
+    // توحيد أسماء الأخطاء مع أسماء الـSDK عشان بقية الكود يفهمها
+    e.code = m === "EMAIL_EXISTS" ? "auth/email-already-in-use"
+      : m === "WEAK_PASSWORD : Password should be at least 6 characters" ? "auth/weak-password"
+      : m === "INVALID_EMAIL" ? "auth/invalid-email"
+      : m === "OPERATION_NOT_ALLOWED" ? "auth/operation-not-allowed"
+      : m === "TOO_MANY_ATTEMPTS_TRY_LATER" ? "auth/too-many-requests"
+      : "auth/" + String(m).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    throw e;
+  }
+  return j;
+}
 async function createAuthUser(email, pin) {
-  const sec = initializeApp(firebaseConfig, "sec-" + Date.now());
-  try {
-    const a = getAuth(sec);
-    const cred = await createUserWithEmailAndPassword(a, email, pin);
-    await signOut(a);
-    return cred.user.uid;
-  } finally { deleteApp(sec).catch(() => {}); }
+  const j = await restAuth("signUp", { email, password: pin });
+  // نتأكد إن الحساب بيدخل فعلاً بنفس البيانات قبل ما نقول إنه جاهز (نفس الطريقة، برضه من غير جلسة)
+  try { await restAuth("signInWithPassword", { email, password: pin }); }
+  catch (v) { throw new Error("Login was created but cannot sign in: " + authErrText(v)); }
+  return j.localId;
 }
 const pinOk = p => new RegExp(`^\\d{${PIN_LENGTH}}$`).test(p);
 
