@@ -146,7 +146,11 @@ export function translateData(s) {
       .replace(/(\d+)\s*(خطط|خطة)(?![\u0621-\u06D3])/g, (m, n) => n + (+n === 1 ? " plan" : " plans"))
       .replace(/(\d+)\s*(أحرف)(?![\u0621-\u06D3])/g, "$1 characters").replace(/(\d+)\s*(أرقام)(?![\u0621-\u06D3])/g, "$1 digits");
     r = r.replace(/(?<![\u0600-\u06FF])د\.\s*/g, "Dr. ").replace(/(?<![\u0600-\u06FF])د\/\s*/g, "Dr. ");
+    const beforePh = r;
     r = r.replace(getPhraseRe(), (m, k) => "\u0001" + P[k] + "\u0002");
+    // جملة كاملة ملهاش ترجمة: تتساب عربي زي ما هي، بدل ما تتحول حروف لاتينية ملهاش معنى
+    const words = s.match(AR_WORD) || [];
+    if (r === beforePh && ((words.length >= 4 && /[.؟!]/.test(s)) || s.length > 70)) return s;
     r = r.replace(AR_WORD, w => word(w)).replace(/\u0001|\u0002/g, "");
     r = r.replace(/[،]/g, ",").replace(/؟/g, "?").replace(/؛/g, ";").replace(/\s{2,}/g, " ");
     r = r.replace(/\s+([,.?;:])/g, "$1");

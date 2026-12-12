@@ -115,6 +115,18 @@ service cloud.firestore {
       allow delete: if isFull();
     }
 
+    // ===== خطط الزيارات (موديول Planning) =====
+    // المدير العام يقرأ ويكتب، ومدير الفريق يقرأ خطط فريقه فقط
+    match /visitPlans/{id} {
+      allow read: if isFull() || (isSup() && resource.data.managerId == request.auth.uid);
+      allow create, update: if isFull()
+        && request.resource.data.weekStart is string
+        && request.resource.data.weekStart.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.status in ['draft', 'submitted', 'approved']
+        && mgrFieldOk();
+      allow delete: if isFull();
+    }
+
     // الزيارات: إنشاء فقط. لا تعديل ولا حذف لأي أحد
     match /visits/{id} {
       allow read: if isFull() || mine() || (isRep() && resource.data.repId == repId());

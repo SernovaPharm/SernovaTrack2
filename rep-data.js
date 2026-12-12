@@ -16,6 +16,20 @@ export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
+// الحساب بيتقفل بس لو حالته مكتوبة صريح كموقوفة. حقل ناقص أو فاضي = الحساب شغال.
+const BLOCKED = new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted", "disabled "]);
+const isBlocked = (d) => { if (!d) return false; if (d.active === false) return true; const st = String(d.status == null ? "" : d.status).trim().toLowerCase(); return !!st && BLOCKED.has(st); };
+// بيرجع سجل المندوب (users) من غير ما يشترط وجود profile
+const repDocOf = async (u) => {
+  if (!u) return null;
+  const p = await getDoc(doc(db, "profiles", u.uid)).catch(() => null);
+  const pd = p && p.exists() ? p.data() : null;
+  if (pd && pd.role && pd.role !== "rep") return { pd, role: pd.role, snap: null };
+  const repId = (pd && pd.repId) || u.uid;
+  let r = await getDoc(doc(db, "users", repId)).catch(() => null);
+  if ((!r || !r.exists()) && repId !== u.uid) r = await getDoc(doc(db, "users", u.uid)).catch(() => null);
+  return { pd, role: pd && pd.role ? pd.role : "rep", snap: r && r.exists() ? r : null };
+};
 const fast = (p, ms = 1200) => Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
 function notify() { subs.forEach(f => f()); }
 
@@ -62,13 +76,13 @@ export async function login(code, pin) {
   // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
   const linked = async () => {
     const u = auth.currentUser; if (!u) return false;
-    const p = await getDoc(doc(db, "profiles", u.uid)).catch(() => null);
-    if (!p || !p.exists()) return false;
-    const repId = p.data().repId || u.uid;
-    const rep = await getDoc(doc(db, "users", repId)).catch(() => null);
-    if (!rep || !rep.exists()) return false;
+    const { role, snap } = await repDocOf(u);
+    if (role && role !== "rep") { await signOut(auth); return false; }
+    if (!snap) return false;
+    const d = snap.data() || {};
+    if (isBlocked(d)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
     // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه، مش أي حساب قديم بنفس البريد
-    return normCode(rep.data().code) === c;
+    return normCode(d.code) === c;
   };
   let firstErr = null;
   const candidates = [];
@@ -126,17 +140,18 @@ export function watchAuth(onUser, onNone, onError) {
   return onAuthStateChanged(auth, async u => {
     if (!u) { stopListeners(); return onNone(); }
     try {
-      const p = await getDoc(doc(db, "profiles", u.uid));
-      if (!p.exists()) throw new Error("This account is not active. Contact the manager..");
-      if (p.data().role !== "rep") {
+      const { pd, role, snap } = await repDocOf(u);
+      if (role && role !== "rep") {
         pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and PIN..";
         await signOut(auth); stopListeners();
         return onNone();
       }
-      const r = await getDoc(doc(db, "users", p.data().repId));
-      if (!r.exists()) throw new Error("Your account was deleted by the manager. Contact him if this was not expected..");
-      if (r.data().status !== "active") { await signOut(auth); throw new Error("Your account was disabled by the manager. Contact the manager.."); }
-      pendingNotice = ""; state.uid = u.uid; state.repId = p.data().repId; state.rep = { id: r.id, ...r.data(), code: String(r.data().code || '').toUpperCase() };
+      if (!snap) throw new Error("Your account was not found. Contact the manager..");
+      const rd = snap.data() || {};
+      if (isBlocked(rd)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
+      // الـprofile مش شرط للدخول: لو ناقص بنصلحه بهدوء عشان باقي الشاشات تشتغل
+      if (!pd) { try { await setDoc(doc(db, "profiles", u.uid), { role: "rep", repId: snap.id }, { merge: true }); } catch (e) {} }
+      pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase() };
       startListeners(); onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
   });
@@ -153,7 +168,7 @@ export async function verifyAccess() {
     const r = await getDocFromServer(doc(db, "users", rid));
     if (!r.exists()) { state.kick && state.kick("Your account was deleted by the manager and you were signed out.."); return false; }
     const dd = r.data() || {};
-    if (S(dd.status) !== "active") { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); return false; }
+    if (isBlocked(dd)) { state.kick && state.kick("Your account was stopped by the manager and you were signed out. Contact the manager."); return false; }
     const cd = S(dd.code);
     if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code.."); return false; }
     return true;
@@ -203,7 +218,7 @@ function startListeners() {
     if (s.metadata && s.metadata.fromCache) return;
     if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out..");
     const dd = s.data() || {};
-    if (S(dd.status) !== "active") return kick("Your account was disabled by the manager and you were signed out. Contact the manager..");
+    if (isBlocked(dd)) return kick("Your account was stopped by the manager and you were signed out. Contact the manager.");
     const cd = S(dd.code);
     if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("The manager changed your login code. Sign in with the new code..");
   }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); }));

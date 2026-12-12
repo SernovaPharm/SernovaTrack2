@@ -50,12 +50,13 @@ function renderLogin(err = "", notice = "") {
     <form class="box" id="lf" autocomplete="off">
       <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R001">
       <label class="form-label fw-bold">PIN</label><input id="l-pin" type="text" inputmode="numeric" maxlength="12" class="form-control pin mb-3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="12345678">
-      <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="alert alert-danger py-2 fw-bold" id="l-note">${esc(notice)}</div>` : ""}</div>
+      <div id="l-err"></div>
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-btn"); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     try { await login($("#l-code").value, $("#l-pin").value); }
-    catch (x) { $("#l-err").innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(x))}</div>`; b.disabled = false; b.textContent = "Sign in"; }
+    // v2.15: شاشة الدخول من غير أي رسالة خطأ — لو الكود غلط أو الحساب موقوف، الدخول مبيحصلش وخلاص
+    catch (x) { b.disabled = false; b.textContent = "Sign in"; }
   };
   initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (!signedIn && m && n) { m.outerHTML = brandMark(state.branding, "logo brand-img") || `<div class="logo" id="brand-mark">PT</div>`; n.textContent = state.branding.name; } });
 }

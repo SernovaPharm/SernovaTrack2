@@ -837,3 +837,38 @@ html[data-theme=light] .side .ng.open>.ng-h::after{opacity:.42}
 .ff-tbl .bulk-td{width:34px;text-align:center;padding-right:4px}
 /* فلتر المندوب في شاشة الدكاترة */
 .cu-rep-pk{flex:0 0 230px;max-width:230px}
+
+
+/* ===== v1.76: موديول Planning — خطط الزيارات ===== */
+.hint{font-size:.74rem;color:var(--mut);font-weight:600}
+.plan-wk{color:var(--title);font-size:.95rem}
+.legend{display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:.76rem;color:var(--mut);font-weight:700}
+.legend i{font-size:.8rem;margin-inline-end:4px}
+.stat-line{display:flex;gap:20px;flex-wrap:wrap;align-items:center;font-size:.8rem;color:var(--mut);font-weight:700}
+.stat-line b{color:var(--title)}
+.hero-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px}
+.mini{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:12px 14px}
+.mini span{display:block;font-size:.72rem;color:var(--mut);font-weight:700;margin-bottom:2px}
+.mini b{font-size:1.15rem;color:var(--title);font-weight:800}
+.wk{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.wday{background:var(--card);border:1px solid var(--line);border-radius:6px;overflow:hidden;display:flex;flex-direction:column}
+.wday-h{display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:10px 12px;background:var(--soft);border-bottom:1px solid var(--line)}
+.wday-h b{font-size:.86rem;color:var(--title);font-weight:800}
+.wday-h span{font-size:.74rem;color:var(--mut);font-weight:700}
+.wslot{padding:10px 12px;border-bottom:1px solid var(--line);flex:1}
+.wslot:last-child{border-bottom:0}
+.ws-top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ws-p{font-size:.66rem;font-weight:800;letter-spacing:.5px;color:var(--gold-ink);background:var(--t-gold);border:1px solid var(--gold-line);border-radius:4px;padding:1px 6px}
+.ws-se{display:flex;gap:10px;margin-bottom:6px}
+.ws-se span{font-size:.68rem;color:var(--mut);font-weight:700}
+.ws-se b{display:block;font-size:.82rem;color:var(--title);font-weight:800}
+.ws-cnt{font-size:.78rem;font-weight:800;color:var(--title)}
+.ws-cnt small{font-weight:700;color:var(--mut);font-size:.7rem}
+.ws-st{font-size:.72rem;font-weight:700;margin-top:6px;display:flex;align-items:center;gap:5px}
+.ws-st.ok{color:var(--ok)}.ws-st.pend{color:var(--gold-ink)}.ws-st.none{color:var(--mut2)}
+.wslot.empty{background:transparent}
+@media(max-width:1100px){.wk{grid-template-columns:repeat(3,1fr)}.hero-kpis{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:640px){.wk{grid-template-columns:repeat(2,1fr)}}
+
+.rh-meta span{display:inline-flex;align-items:center;gap:6px}
+.rh-meta i{margin-left:0}

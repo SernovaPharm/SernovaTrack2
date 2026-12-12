@@ -1,0 +1,248 @@
+// Planning — Visits Plans: the weekly plan list, and the plan screen (week grid Saturday → Thursday).
+// Data: visitPlans/{repId}_{weekStart} in Firestore. Manager screens only (read = manager, write = full manager).
+import { db } from "./shared-firebase-config.js";
+import { collection, doc, getDocs, query, where, updateDoc, serverTimestamp } from "./shared-fb.js";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js";
+import { $, $$, toast, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
+import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js";
+import { dateLoc } from "./shared-i18n.js";
+import { DAYS } from "./shared-constants.js";
+import { state, subscribe } from "./dash-data.js";
+
+const S = (v) => (v == null ? "" : String(v));
+const nc = (v) => S(v).trim().toUpperCase();
+const DAY_EN = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
+const COL = "visitPlans";
+
+const STATUS = {
+  approved: { t: "Approved", c: "b-success" },
+  submitted: { t: "Awaiting approval", c: "b-gold" },
+  draft: { t: "Draft at rep", c: "b-secondary" },
+  none: { t: "Not submitted", c: "b-danger" },
+};
+const fmtDT = (ts) => { const d = toDate(ts); return d ? `${d.toLocaleDateString(dateLoc(), { day: "numeric", month: "short" })}, ${fmtTime(ts)}` : "—"; };
+const stOf = (p) => (p && STATUS[S(p.status)]) || STATUS.none;
+const badge = (p) => { const s = stOf(p); return `<span class="badge-soft ${s.c}">${s.t}</span>`; };
+
+const dayOf = (p, k) => (p && p.days && p.days[k]) || null;
+const num = (v) => { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
+const dayVisits = (d) => (d ? num(d.amVisits) + num(d.pmVisits) : 0);
+const visitsOf = (p) => DAYS.reduce((n, d) => n + dayVisits(dayOf(p, d.key)), 0);
+const hasPlan = (p) => !!p && DAYS.some((d) => !!dayOf(p, d.key));
+// يوم مكتمل = كل شفت فيه زيارات ليه وقت بداية ونهاية. يوم فيه زيارات من غير وقت = مستني.
+const dayState = (d) => {
+  if (!d) return "none";
+  const amP = num(d.amVisits) > 0 || S(d.amStart) || S(d.amEnd);
+  const pmP = num(d.pmVisits) > 0 || S(d.pmStart) || S(d.pmEnd);
+  if (!amP && !pmP) return "none";
+  const okAM = !amP || (S(d.amStart) && S(d.amEnd));
+  const okPM = !pmP || (S(d.pmStart) && S(d.pmEnd));
+  return okAM && okPM ? "ok" : "pend";
+};
+const confirmedDays = (p) => DAYS.filter((d) => dayState(dayOf(p, d.key)) === "ok").length;
+const pendingDays = (p) => DAYS.filter((d) => dayState(dayOf(p, d.key)) === "pend").length;
+
+let ws = weekStartOf();
+let plans = new Map(); // repId -> plan
+let loaded = false;
+let loadErr = null;
+let busy = false;
+
+async function loadWeek(week) {
+  const s = await getDocs(query(collection(db, COL), where("weekStart", "==", week)));
+  const m = new Map();
+  s.docs.forEach((d) => { const v = { id: d.id, ...d.data() }; m.set(S(v.repId), v); });
+  return m;
+}
+
+// employee record + its login account + this week's plan
+const rows = () => (ff.employees || []).map((e) => {
+  const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
+  return { e, rep, plan: rep ? plans.get(S(rep.id)) || null : null };
+});
+
+const empById = (id) => (ff.employees || []).find((x) => x.id === id) || null;
+
+function shellButtons() {
+  return `<div class="d-flex align-items-center gap-2">
+      <button class="btn btn-soft btn-sm" data-wk="-1" title="Previous week"><i class="bi bi-chevron-left"></i></button>
+      <b class="plan-wk">${esc(fmtShortDate(ws))} – ${esc(fmtShortDate(addDays(ws, 5)))}</b>
+      <button class="btn btn-soft btn-sm" data-wk="1" title="Next week"><i class="bi bi-chevron-right"></i></button>
+      <button class="btn btn-soft btn-sm" data-wk="0">This week</button>
+    </div>`;
+}
+
+function bindWeek(host) {
+  $$("[data-wk]", host).forEach((b) => {
+    b.onclick = async () => {
+      const n = Number(b.dataset.wk);
+      ws = n === 0 ? weekStartOf() : addDays(ws, n * 7);
+      await reload(host);
+    };
+  });
+}
+
+async function reload(host) {
+  loaded = false; loadErr = null;
+  draw(host);
+  try { plans = await loadWeek(ws); } catch (e) { loadErr = e; }
+  loaded = true;
+  draw(host);
+}
+
+/* ===================== list ===================== */
+function drawList(host, arg) {
+  if (!ffReady("employees")) { host.innerHTML = skeleton(4); return; }
+  const list = rows();
+  const withPlan = list.filter((x) => hasPlan(x.plan));
+  const approved = list.filter((x) => S(x.plan?.status) === "approved").length;
+  const waiting = list.filter((x) => S(x.plan?.status) === "submitted").length;
+  const missing = list.length - withPlan.length;
+
+  host.innerHTML = `
+  ${loadErr ? `<div class="alert alert-warning py-2 small">The plans did not load: ${esc(loadErr.message || loadErr)} — check the Firestore rules are published.</div>` : ""}
+  <div class="row g-3 mb-3">
+    <div class="col-6 col-lg-3"><div class="kpi"><div class="ic"><i class="bi bi-calendar-week"></i></div><div><b>${withPlan.length}</b><span>Plans this week</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${approved}</b><span>Approved</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi gd"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><b>${waiting}</b><span>Awaiting approval</span></div></div></div>
+    <div class="col-6 col-lg-3"><div class="kpi bad"><div class="ic"><i class="bi bi-exclamation-circle"></i></div><div><b>${missing}</b><span>No plan yet</span></div></div></div>
+  </div>
+  <div class="card-x">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+      ${shellButtons()}
+      <span class="small text-secondary">${approved} of ${list.length} plans approved</span>
+    </div>
+    <div id="bp-tbl"></div>
+  </div>`;
+  bindWeek(host);
+
+  if (!list.length) {
+    $("#bp-tbl", host).innerHTML = empty("bi-person-badge", "No employee records yet. Add them in Field Force → Employees.");
+    return;
+  }
+  if (!loaded) { $("#bp-tbl", host).innerHTML = skeleton(2); return; }
+
+  dataTable($("#bp-tbl", host), [
+    { t: "Employee", render: (x) => `<b>${esc(x.e.name || "—")}</b><div class="hint">${esc(x.e.code || "")}</div>`, val: (x) => S(x.e.name) },
+    { t: "Job title", render: (x) => esc(x.e.title || "—"), val: (x) => S(x.e.title) },
+    { t: "Manager", render: (x) => esc(x.e.manager || "—"), val: (x) => S(x.e.manager) },
+    { t: "Status", render: (x) => badge(x.plan), val: (x) => S(x.plan?.status || "none") },
+    { t: "Visits count", render: (x) => (hasPlan(x.plan) ? `<b>${visitsOf(x.plan)}</b>` : "—"), val: (x) => visitsOf(x.plan) },
+    { t: "Submitted at", render: (x) => esc(fmtDT(x.plan?.submittedAt)), val: (x) => toDate(x.plan?.submittedAt)?.getTime() || 0 },
+    { t: "", cls: "text-end", render: (x) => `<button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>` },
+  ], list, { pageSize: 50 });
+
+  $$("[data-view]", host).forEach((b) => { b.onclick = () => { location.hash = `#/b-plans/${b.dataset.view}`; }; });
+}
+
+/* ===================== plan screen ===================== */
+function slotHtml(label, d, am) {
+  const start = S(am ? d?.amStart : d?.pmStart);
+  const end = S(am ? d?.amEnd : d?.pmEnd);
+  const n = am ? num(d?.amVisits) : num(d?.pmVisits);
+  const planned = !!(start || end || n);
+  const set = !!(start && end);
+  const st = !planned ? `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`
+    : set ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Confirmed</div>`
+    : `<div class="ws-st pend"><i class="bi bi-clock-history"></i> Pending</div>`;
+  return `<div class="wslot${planned ? "" : " empty"}">
+    <div class="ws-top"><span class="ws-p">${label}</span></div>
+    <div class="ws-se"><span>Start <b>${esc(start || "—")}</b></span><span>End <b>${esc(end || "—")}</b></span></div>
+    <div class="ws-cnt">${planned ? n : "—"} <small>visits</small></div>${st}</div>`;
+}
+
+async function drawPlan(host, empId) {
+  const e = empById(empId);
+  if (!e) { location.hash = "#/b-plans"; return; }
+  const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
+  const plan = rep ? plans.get(S(rep.id)) || null : null;
+  const ini = S(e.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
+  const confirmed = confirmedDays(plan);
+  const pending = pendingDays(plan);
+  const total = visitsOf(plan);
+  const st = stOf(plan);
+
+  host.innerHTML = `
+  <a class="back-link" href="#/b-plans"><i class="bi bi-arrow-left"></i> Back to Visits Plans</a>
+  <div class="rep-hero">
+    <div class="rh-av"><div class="avatar-fb" style="width:66px;height:66px;font-size:1.3rem">${esc(ini || "?")}</div></div>
+    <div class="rh-info">
+      <div class="rh-name">${esc(e.name || "—")} <span class="badge-soft ${st.c}" style="font-size:.72rem">${st.t}</span></div>
+      <div class="rh-meta">
+        <span><i class="bi bi-upc"></i>${esc(e.code || "—")}</span>
+        <span><i class="bi bi-person-badge"></i>${esc(e.title || "—")}</span>
+        <span><i class="bi bi-diagram-3"></i>Manager: ${esc(e.manager || "—")}</span>
+        <span><i class="bi bi-calendar-week"></i>${esc(fmtShortDate(ws))} – ${esc(fmtShortDate(addDays(ws, 5)))}</span>
+      </div>
+      <div class="rh-act">
+        ${S(plan?.status) === "submitted" ? `<button class="btn btn-gold btn-sm" data-approve="${esc(plan.id)}"><i class="bi bi-check2-circle"></i> Approve plan</button>` : ""}
+        ${S(plan?.status) === "approved" ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> Reopen</button>` : ""}
+        <button class="btn btn-soft btn-sm" data-back="1"><i class="bi bi-arrow-left"></i> All plans</button>
+      </div>
+    </div>
+    <div class="rh-rate"><b>${total}</b><span>planned visits</span><small>${confirmed} of 6 days</small></div>
+  </div>
+
+  <div class="hero-kpis">
+    <div class="mini"><span>Expected visits</span><b>${total}</b></div>
+    <div class="mini"><span>Days confirmed</span><b style="color:var(--ok)">${confirmed}</b></div>
+    <div class="mini"><span>Days pending</span><b style="color:var(--gold-ink)">${pendingDays(plan)}</b></div>
+    <div class="mini"><span>Submitted at</span><b style="font-size:.95rem">${esc(fmtDT(plan?.submittedAt))}</b></div>
+  </div>
+
+  <div class="card-x">
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+      <h6 class="mb-0">Week grid · Saturday to Thursday</h6>
+      <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Confirmed</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
+    </div>
+    <div class="wk">
+      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${slotHtml("AM", dayOf(plan, d.key), true)}${slotHtml("PM", dayOf(plan, d.key), false)}</div>`).join("")}
+    </div>
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
+      <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
+      <div class="hint">${plan?.approvedAt ? `Approved ${esc(fmtDT(plan.approvedAt))}` : (hasPlan(plan) ? "Not approved yet" : "The rep has not submitted a plan for this week")}</div>
+    </div>
+  </div>`;
+
+  $("[data-back]", host)?.addEventListener("click", () => { location.hash = "#/b-plans"; });
+  $("[data-approve]", host)?.addEventListener("click", async () => {
+    if (busy) return;
+    if (!(await confirmBox(`Approve ${e.name}'s plan for this week?`, "Approve"))) return;
+    busy = true;
+    try { await updateDoc(doc(db, COL, plan.id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "approved", approvedAt: new Date() }); toast("Plan approved", "ok"); }
+    catch (x) { toast(x.message || String(x), "err"); }
+    busy = false; drawPlan(host, empId);
+  });
+  $("[data-reopen]", host)?.addEventListener("click", async () => {
+    if (busy) return;
+    if (!(await confirmBox(`Reopen ${e.name}'s plan for editing? It goes back to the rep.`, "Reopen"))) return;
+    busy = true;
+    try { await updateDoc(doc(db, COL, plan.id), { status: "draft", reopenedAt: serverTimestamp(), reopenedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "draft" }); toast("Plan reopened", "ok"); }
+    catch (x) { toast(x.message || String(x), "err"); }
+    busy = false; drawPlan(host, empId);
+  });
+}
+
+/* ===================== page ===================== */
+let cur = { host: null, arg: undefined };
+function draw() {
+  if (!cur.host) return;
+  if (cur.arg) drawPlan(cur.host, cur.arg); else drawList(cur.host, cur.arg);
+}
+
+// سجلّات Field Force وحسابات الدخول بتوصل بعد فتح الصفحة — نعيد الرسم لما تتحدّث
+onFF(() => draw());
+subscribe(() => { if (cur.host && !cur.arg) draw(); });
+
+export default {
+  title: "Visits Plans",
+  render(host, arg) {
+    cur = { host, arg };
+    if (!ws) ws = weekStartOf();
+    if (!loaded) draw();
+    if (!arg || !loaded) {
+      loadWeek(ws).then((m) => { plans = m; loaded = true; loadErr = null; draw(); })
+        .catch((e) => { loadErr = e; loaded = true; draw(); });
+    }
+  },
+};
