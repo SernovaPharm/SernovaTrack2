@@ -1,6 +1,7 @@
 // أدوات الطباعة والتصدير المشتركة بين اللوحة وتطبيق المندوب.
 // الطباعة تُخرج ورقة A4 منسقة بهوية الشركة، والتصدير يخرج Excel (أو CSV لو الإكسل غير متاح).
 import { esc } from "./shared-utils.js";
+import { ensureXlsx } from "./shared-libs.js";
 import { dateLoc, t, tExact, isEn } from "./shared-i18n.js";
 
 const CSS = `
@@ -143,18 +144,7 @@ function csvDownload(filename, headers, rows) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 
-function loadXlsx() {
-  if (window.XLSX) return Promise.resolve(true);
-  return new Promise(res => {
-    const s = document.createElement("script");
-    s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js";
-    s.onload = () => res(!!window.XLSX);
-    s.onerror = () => res(false);
-    document.head.appendChild(s);
-    setTimeout(() => res(!!window.XLSX), 6000);
-  });
-}
-
+function loadXlsx() { return ensureXlsx(); }
 // يصدّر Excel. لو المكتبة غير متاحة (بدون إنترنت) ينزل CSV يفتح في إكسل.
 export async function exportParts({ filename, parts }) {
   const ok = await loadXlsx();

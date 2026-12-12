@@ -1,4 +1,5 @@
 import { esc } from "./shared-utils.js";
+import { ensureXlsx } from "./shared-libs.js";
 import { LOC_STATUS } from "./shared-constants.js";
 
 import { translateTree, t, tExact, dateLoc, getLang } from "./shared-i18n.js";
@@ -161,7 +162,8 @@ export function dataTable(host, cols, rows, { pageSize = 25, onRow, sortIdx = nu
   draw();
 }
 
-export function exportXlsx(filename, sheets) {
+export async function exportXlsx(filename, sheets) {
+  if (!(await ensureXlsx())) { toast("تعذر تحميل مكتبة Excel — تأكد من الإنترنت", "err"); return; }
   // sheets: [{name, headers:[], rows:[[]]}]
   const wb = XLSX.utils.book_new();
   sheets.forEach(s => {

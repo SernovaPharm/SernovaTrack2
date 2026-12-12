@@ -848,3 +848,9 @@ html[data-theme=light] .side .ng.open>.ng-h::after{opacity:.42}
   #out{padding:6px 9px}
   .tb-tools{gap:6px}
 }
+
+/* ===== v1.81: شريط تحديد الكل وحذف المجموعة ===== */
+.bulk-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.bulk-all-w{display:inline-flex;align-items:center;gap:7px;font-size:.84rem;font-weight:700;color:var(--title);cursor:pointer;margin:0}
+.bulk-all-w input,.bulk-td input{width:16px;height:16px;accent-color:var(--gold);cursor:pointer;margin:0}
+.ff-tbl .bulk-td{width:34px;text-align:center;padding-right:4px}

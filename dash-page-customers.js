@@ -1,19 +1,24 @@
 // ===== Customers: شاشة العملاء (نفس مجموعة doctors) + استيراد/تصدير Excel ونموذج جاهز وطباعة =====
-import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, errText } from "./dash-data.js";
-import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg } from "./dash-ui.js";
+import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js";
+import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker } from "./dash-ui.js";
 import { esc, doctorId, stripDr, dayKeyOf } from "./shared-utils.js";
 import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
+import { ensureXlsx } from "./shared-libs.js";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
+import { ff, startFF, ffReady, multiHtml, pickVals } from "./shared-ff.js";
 
 const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency"];
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const list = () => [...state.doctors.values()].map((d) => ({
   id: d.id, key: d.key || d.id, name: d.name || "", type: d.type || "", specialty: d.specialty || "",
+  specialties: Array.isArray(d.specialties) ? d.specialties : (d.specialty ? String(d.specialty).split(" · ") : []),
+  employeeName: d.employeeName || "", employeeCode: d.employeeCode || "",
   area: d.area || "", governorate: d.governorate || "", brick: d.brick || "", address: d.address || "", frequency: d.frequency || ""
 })).sort((a, b) => a.name.localeCompare(b.name, "en"));
 
 const q = { text: "", type: "", area: "" };
-const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency];
+const rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.employeeName || ""];
 
 export default {
   title: "Doctors",
@@ -27,8 +32,8 @@ export default {
       shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area));
       const cap = shown.slice(0, 400);
       host.innerHTML = pageHead("Doctors", "",
-        `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-up ms-1"></i> Import Excel</button>
-         <button class="btn btn-soft" id="cu-exp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Export Excel</button>
+        `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>
+         <button class="btn btn-soft" id="cu-exp"><i class="bi bi-file-earmark-arrow-up ms-1"></i> Export Excel</button>
          <button class="btn btn-soft" id="cu-tpl"><i class="bi bi-download ms-1"></i> Ready Excel template</button>
          <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`)
         + `<div class="card-x">
@@ -38,20 +43,23 @@ export default {
               <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
               <span class="text-secondary small ms-auto" id="cu-count"></span>
             </div>
+            ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-              <th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th></th>
+              <th class="bulk-td"></th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Employee</th><th></th>
             </tr></thead><tbody>${cap.length ? cap.map((r) => `<tr data-q="${esc(rowVals(r).join(" "))}">
+              ${bulkCell(esc(r.id))}
               <td><b>${esc(r.name)}</b></td>
               <td>${r.type ? `<span class="ff-tag">${esc(r.type)}</span>` : '<span class="text-secondary">—</span>'}</td>
-              <td>${r.specialty ? `<span class="ff-tag">${esc(r.specialty)}</span>` : '<span class="text-secondary">—</span>'}</td>
+              <td>${(r.specialties && r.specialties.length ? r.specialties : (r.specialty ? [r.specialty] : [])).map((x) => `<span class="ff-tag">${esc(x)}</span>`).join(" ") || '<span class="text-secondary">—</span>'}</td>
               <td>${esc(r.area)}</td>
               <td>${esc(r.governorate || "—")}</td>
               <td>${esc(r.brick || "—")}</td>
               <td>${esc(r.address || "—")}</td>
               <td>${esc(r.frequency || "—")}</td>
+              <td>${r.employeeName ? `${esc(r.employeeName)} <span class="ff-code">${esc(r.employeeCode || "")}</span>` : '<span class="text-secondary">—</span>'}</td>
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
-            </tr>`).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-person-vcard"></i>No records yet.</div></td></tr>`}</tbody></table></div>
+            </tr>`).join("") : `<tr><td colspan="11"><div class="empty"><i class="bi bi-person-vcard"></i>No records yet.</div></td></tr>`}</tbody></table></div>
             ${shown.length > cap.length ? `<div class="text-secondary small mt-2">Showing first ${cap.length} of ${shown.length}. Use search or the filters to narrow the list.</div>` : ""}
           </div>`;
 
@@ -91,6 +99,13 @@ export default {
         return shown.filter((r) => v === "" || norm(rowVals(r).join(" ")).indexOf(v) >= 0).map(rowVals);
       };
       $("#cu-exp", host).onclick = () => exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
+      wireBulk(host, async (ids) => {
+        const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
+        if (!ok) { draw(); return; }
+        const r = await bulkDeleteDoctors(ids);
+        toast(`Deleted ${r.done}${r.skipped.length ? `, skipped ${r.skipped.length} (still linked)` : ""}`, r.skipped.length ? "inf" : "ok");
+        draw();
+      });
       $("#cu-print", host).onclick = () => {
         const rows = dataRows();
         printReport({ title: "Doctors", sub: `${rows.length} record${rows.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas"], parts: [{ name: "Doctors", headers: COLS, rows }], brand: state.branding, page: "portrait", dir: "ltr", widths: [15, 8, 13, 11, 11, 8, 24, 10] });
@@ -107,7 +122,7 @@ function form(refresh, row) {
     <div class="row g-3">
       <div class="col-md-6"><label class="form-label">Name *</label><input class="form-control" id="cu-name" value="${esc(row ? row.name : "")}"></div>
       <div class="col-md-6"><label class="form-label">Type</label><input class="form-control" id="cu-ftype" placeholder="Doctor, Pharmacy, Hospital" value="${esc(row ? row.type : "")}"></div>
-      <div class="col-md-6"><label class="form-label">Specialty</label>${comboHtml(SPECS, "Pick a specialty")}</div>
+      <div class="col-md-6"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties")}</div>
       <div class="col-md-6"><label class="form-label">Area *</label><input class="form-control" id="cu-area2" value="${esc(row ? row.area : "")}"></div>
       <div class="col-md-6"><label class="form-label">Governorate</label><input class="form-control" id="cu-gov" value="${esc(row ? row.governorate : "")}"></div>
       <div class="col-md-6"><label class="form-label">Brick</label><input class="form-control" id="cu-brick" value="${esc(row ? row.brick : "")}"></div>
@@ -118,12 +133,12 @@ function form(refresh, row) {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-save">Save</button>`,
     onMount: (w, api) => {
       wireFF(w);
-      if (row && row.specialty) setPick(w, ".ff-combo", row.specialty);
+      if (row && (row.specialties || []).length) { const m = w.querySelector(".ff-multi"); if (m) m.dataset.values = JSON.stringify(row.specialties); }
       $("#cu-save", w).onclick = async () => {
         const b = $("#cu-save", w); b.disabled = true;
         try {
           await saveCustomer({
-            name: val(w, "#cu-name"), type: val(w, "#cu-ftype"), specialty: pickVal(w, ".ff-combo"),
+            name: val(w, "#cu-name"), type: val(w, "#cu-ftype"), specialties: pickVals(w, ".ff-multi"),
             area: val(w, "#cu-area2"), governorate: val(w, "#cu-gov"), brick: val(w, "#cu-brick"),
             address: val(w, "#cu-addr"), frequency: val(w, "#cu-freq")
           }, row ? row.id : null);
@@ -180,11 +195,15 @@ const ST = { ok: ["Ready", "success"], incomplete: ["Missing data", "danger"], d
 
 function importModal() {
   let parsed = null;
-  modal("Import from Excel", `<input type="file" id="cu-file" class="form-control mb-3" accept=".xlsx,.xls,.csv"><div id="cu-prev"></div>`,
+  startFF();
+  const emps = (ff.employees || []).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") }));
+  modal("Import from Excel", `<div class="mb-3"><label class="form-label">Assign to employee</label>${picker({ id: "cu-emp", allLabel: "No employee", placeholder: "Search employee name or code", items: emps })}</div><input type="file" id="cu-file" class="form-control mb-3" accept=".xlsx,.xls,.csv"><div id="cu-prev"></div>`,
     { size: "modal-xl", footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-ok" disabled>Save</button>`,
       onMount: (w, api) => {
+        bindPicker(w, "cu-emp");
         $("#cu-file", w).onchange = async (e) => {
           const file = e.target.files[0]; if (!file) return;
+          if (!(await ensureXlsx())) { $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not load the Excel library. Check the connection and try again.</div>`; return; }
           try {
             const wb = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: "string" }) : XLSX.read(await file.arrayBuffer(), { type: "array" });
             const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
@@ -208,7 +227,9 @@ function importModal() {
         $("#cu-ok", w).onclick = async () => {
           const b = $("#cu-ok", w); b.disabled = true;
           try {
-            const n = await importCustomers(parsed.items, "", (d, t) => { b.textContent = `Saving ${d}/${t}`; });
+            const empId = $("#cu-emp", w).value;
+            const emp = empId ? (ff.employees || []).find((x) => x.id === empId) : null;
+            const n = await importCustomers(parsed.items, "", (d, t) => { b.textContent = `Saving ${d}/${t}`; }, emp ? { id: emp.id, name: emp.name || "", code: emp.code || "" } : null);
             api.close(); toast(`Imported ${n} record${n === 1 ? "" : "s"}`, "ok");
           } catch (e) { toast(errText(e), "err"); b.disabled = false; }
         };

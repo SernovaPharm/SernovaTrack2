@@ -109,7 +109,8 @@ export async function deleteEmployee(kind, id) {
 }
 
 export async function saveTeam(f, id) {
-  const data = clean({ name: f.name, code: f.code, products: f.products || [], specialty: f.specialty });
+  const specs = Array.isArray(f.specialties) ? f.specialties.filter(Boolean) : (f.specialty ? [f.specialty] : []);
+  const data = clean({ name: f.name, code: f.code, products: f.products || [], specialties: specs, specialty: specs.join(" · ") });
   if (!data.name) throw new Error("Team name is required");
   if (!data.specialty) throw new Error("Specialty is required");
   // تغيير اسم الفريق بيكسر ربط الموظفين — بنمنعه وبنقول السبب
@@ -138,8 +139,8 @@ export const comboHtml = (list, ph, hint) =>
   `<div class="ff-combo"><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
 
 // اختيار متعدد (المنتجات): شيبس + بحث + اختيار أكتر من واحد
-export const multiHtml = (list, ph, hint) =>
-  `<div class="ff-combo ff-multi"><div class="ff-chips"></div><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
+export const multiHtml = (list, ph, hint, extraCls) =>
+  `<div class="ff-combo ff-multi ${extraCls || ""}"><div class="ff-chips"></div><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
 
 // منتقي تاريخ بتقويم كامل، بيتفتح فوق أو تحت حسب المساحة، ومش بيتقص جوه أي نافذة
 export const dateHtml = (ph) =>

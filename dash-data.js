@@ -315,6 +315,15 @@ export async function freshDoctorRefs(id) {
   ps.docs.forEach((d) => { const days = d.data().days || {}; Object.values(days).forEach((a) => (a || []).forEach((it) => { if (it && it.doctorId === id) plans += 1; })); });
   return { visits: vs.size, plans, total: vs.size + plans };
 }
+// حذف مجموعة: بيتخطى أي سجل مرتبط أو فشل فحصه، وبيرجّع عدد المحذوف والمتخطى
+export async function bulkDeleteDoctors(ids) {
+  let done = 0; const skipped = [];
+  for (const id of ids) {
+    try { await deleteDoctorOnly(id); done += 1; }
+    catch (e) { skipped.push({ id, why: e.message || String(e) }); }
+  }
+  return { done, skipped };
+}
 // حذف السجل نفسه فقط: ممنوع لو مرتبط بزيارات أو خطط، وممنوع لو الفحص نفسه فشل
 export async function deleteDoctorOnly(id) {
   const r = await freshDoctorRefs(id);
@@ -324,10 +333,17 @@ export async function deleteDoctorOnly(id) {
 }
 
 /* ---------- Customers: نفس مجموعة doctors بزيادة حقول النوع/المحافظة/البرِك/التكرار ---------- */
-const custFields = (f) => ({
-  type: String(f.type || "").trim(), governorate: String(f.governorate || "").trim(),
-  brick: String(f.brick || "").trim(), frequency: String(f.frequency || "").trim()
-});
+const custFields = (f) => {
+  const out = {
+    type: String(f.type || "").trim(), governorate: String(f.governorate || "").trim(),
+    brick: String(f.brick || "").trim(), frequency: String(f.frequency || "").trim()
+  };
+  if (Array.isArray(f.specialties)) { out.specialties = f.specialties.filter(Boolean); out.specialty = out.specialties.join(" · "); }
+  if (f.employeeId !== undefined) {
+    out.employeeId = f.employeeId || ""; out.employeeName = f.employeeName || ""; out.employeeCode = f.employeeCode || "";
+  }
+  return out;
+};
 export async function saveCustomer(f, existingId) {
   const name = stripDr(f.name), area = String(f.area || "").trim();
   if (!name || !area) throw new Error("Name and Area are required");
@@ -361,7 +377,7 @@ export async function saveCustomer(f, existingId) {
   }));
   log("add_customer", { doctorId: key }); return key;
 }
-export async function importCustomers(items, defaultRepId, onProgress = () => {}) {
+export async function importCustomers(items, defaultRepId, onProgress = () => {}, emp = null) {
   const ok = items.filter(i => i.state === "ok");
   let n = 0;
   for (const part of chunk(ok, 400)) {
@@ -369,8 +385,10 @@ export async function importCustomers(items, defaultRepId, onProgress = () => {}
     part.forEach(i => {
       const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
       b.set(doc(db, "doctors", i.id), {
-        name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", address: i.address || "", phone: i.phone || "",
+        name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", specialties: String(i.specialty || "").split(" · ").filter(Boolean),
+        address: i.address || "", phone: i.phone || "",
         type: i.type || "", governorate: i.governorate || "", brick: i.brick || "", frequency: i.frequency || "",
+        employeeId: emp ? emp.id : "", employeeName: emp ? emp.name : "", employeeCode: emp ? emp.code : "",
         repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
         source: "Excel import", refLocation: null, createdAt: serverTimestamp()
       });

@@ -1,5 +1,6 @@
 import { state, visitsRange } from "./dash-data.js";
 import { visitsIn, doneKeySet } from "./dash-analytics.js";
+import { ensureLeaflet } from "./shared-libs.js";
 import { $, filterBar, bindFilters, skeleton, modal } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, fmtDist, haversine, weekStartOf, planItems, pct } from "./shared-utils.js";
 import { VISIT_KIND, LOC_STATUS } from "./shared-constants.js";
@@ -7,7 +8,7 @@ import { L, repsList, areasList, newFilters, today, isReady } from "./dash-commo
 import { visitDetail } from "./dash-visitdetail.js";
 import { t } from "./shared-i18n.js";
 // v1.73 fix: L() من dash-common بيحجب L العام بتاع Leaflet، فالخريطة كانت بتضرب
-const Leaflet = window.L;
+const Leaflet = () => window.L;   // lazy: المكتبة بتتحمّل عند فتح الشاشة
 import { printReport, exportParts } from "./shared-reportkit.js";
 import { riskForVisit, riskShort, visitSource } from "./shared-risk.js";
 
@@ -19,7 +20,7 @@ const riskOf = v => v._risk || riskForVisit(v, allVisits, state.doctors.get(v.do
 
 // دبوس بشكل خرائط جوجل
 function pin(color, label) {
-  return Leaflet.divIcon({ className: "gpin", html: `<div class="gpin-b" style="background:${color}"></div>${label ? `<div class="gpin-n">${label}</div>` : ""}`, iconSize: [22, 32], iconAnchor: [11, 30], popupAnchor: [0, -30] });
+  return Leaflet().divIcon({ className: "gpin", html: `<div class="gpin-b" style="background:${color}"></div>${label ? `<div class="gpin-n">${label}</div>` : ""}`, iconSize: [22, 32], iconAnchor: [11, 30], popupAnchor: [0, -30] });
 }
 // دبوس دائري بصورة المندوب (أو حرفين من اسمه)
 function repPin(color, name, photo, count, risk) {
@@ -30,7 +31,7 @@ function repPin(color, name, photo, count, risk) {
     ? `<div class="gpin-ring"></div><div class="gpin-risk"><i class="bi bi-exclamation-triangle-fill"></i></div>`
     : risk === "check" ? `<div class="gpin-risk warn"><i class="bi bi-exclamation-circle-fill"></i></div>` : "";
   const border = risk === "suspect" ? "var(--bad)" : risk === "check" ? "var(--gold)" : color;
-  return Leaflet.divIcon({ className: "gpin", html: `${flag}<div class="gpin-photo" style="border-color:${border}">${inner}</div>${badge}<div class="gpin-n">${esc(name || "")}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
+  return Leaflet().divIcon({ className: "gpin", html: `${flag}<div class="gpin-photo" style="border-color:${border}">${inner}</div>${badge}<div class="gpin-n">${esc(name || "")}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
 }
 const C = { ok: "#1E8E5A", bad: "#C62F3E", noref: "#E8890C", planned: "#2D6CDF", client: "#1c2433" };
 const PALETTE = ["#0d47a1", "#6a1b9a", "#00695c", "#e65100", "#ad1457", "#283593", "#2e7d32", "#00838f", "#4e342e"];
@@ -115,6 +116,8 @@ export default {
   title: "خريطة المتابعة",
   async render(host) {
     if (!isReady("reps", "doctors", "visits", "plans")) { host.innerHTML = skeleton(2); return; }
+    // الخريطة بتتحمّل أول مرة تفتح الشاشة بس
+    if (!(await ensureLeaflet())) { host.innerHTML = `<div class="alert alert-danger">تعذر تحميل مكتبة الخريطة. تأكد من الإنترنت وأعد المحاولة.</div>`; return; }
     const t = today();
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f }) + `
       <div class="map-sum" id="m-sum"></div>
@@ -137,7 +140,7 @@ export default {
     const my = ++token;
     if (map) { map.remove(); map = null; }
     // v1.53: الخريطة مقفولة — ما بتزومش وما بتتحركش بالماوس غير لما يضغط عليها بنفسه
-    map = Leaflet.map("map", { scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }).setView([27.2579, 33.8116], 6);
+    map = Leaflet().map("map", { scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }).setView([27.2579, 33.8116], 6);
     { const lockEl = $("#map-lock", host), unlockBtn = $("#map-unlock-btn", host);
       const setMapLive = (on) => {
         if (!map) return;
@@ -148,12 +151,12 @@ export default {
       if (lockEl) lockEl.onclick = () => setMapLive(true);
       if (unlockBtn) unlockBtn.onclick = () => setMapLive(false);
     }
-    const osm = Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "tl-osm" });
-    const sat = Leaflet.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
-    const satLabels = Leaflet.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
-    const hybrid = Leaflet.layerGroup([sat, satLabels]);
+    const osm = Leaflet().tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "tl-osm" });
+    const sat = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
+    const satLabels = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
+    const hybrid = Leaflet().layerGroup([sat, satLabels]);
     osm.addTo(map);
-    Leaflet.control.layers({ "خريطة": osm, "قمر صناعي": sat, "هجين (قمر + أسماء)": hybrid }, null, { position: "topleft" }).addTo(map);
+    Leaflet().control.layers({ "خريطة": osm, "قمر صناعي": sat, "هجين (قمر + أسماء)": hybrid }, null, { position: "topleft" }).addTo(map);
 
     const base = await visitsRange(f.from, f.to);
     if (my !== token || !map) return;
@@ -206,7 +209,7 @@ export default {
       const label = names[0] + (names.length > 1 ? ` +${names.length - 1}` : "");
       pts.push([first.lat, first.lng]);
       const placeRisk = at.some(v => riskOf(v).level === "suspect") ? "suspect" : at.some(v => riskOf(v).level === "check") ? "check" : "";
-      const m = Leaflet.marker([first.lat, first.lng], { icon: repPin(col, label, rr && rr.photo, at.length, placeRisk), zIndexOffset: placeRisk === "suspect" ? 900 : at.length > 1 ? 600 : 300 }).addTo(map)
+      const m = Leaflet().marker([first.lat, first.lng], { icon: repPin(col, label, rr && rr.photo, at.length, placeRisk), zIndexOffset: placeRisk === "suspect" ? 900 : at.length > 1 ? 600 : 300 }).addTo(map)
         .bindTooltip(`${esc(names.join(" · "))}${at.length > 1 ? ` · ${at.length}` : ""}`, { direction: "top", offset: [0, -20] });
       m.on("click", () => openPlace(at, order));
       const lbl = m.getElement()?.querySelector(".gpin-n");
@@ -237,10 +240,10 @@ export default {
         const col = colorOf(arr[0].repId);
         for (let i = 1; i < arr.length; i++) {
           const a = arr[i - 1], b = arr[i];
-          Leaflet.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: "#ffffff", weight: focusRep ? 7 : 5, opacity: .55 }).addTo(map);
-          Leaflet.polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: col, weight: focusRep ? 4 : 3, opacity: .95, dashArray: "8 8" }).addTo(map);
+          Leaflet().polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: "#ffffff", weight: focusRep ? 7 : 5, opacity: .55 }).addTo(map);
+          Leaflet().polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: col, weight: focusRep ? 4 : 3, opacity: .95, dashArray: "8 8" }).addTo(map);
           const d = haversine(a.lat, a.lng, b.lat, b.lng), mid = [(a.lat + b.lat) / 2, (a.lng + b.lng) / 2];
-          Leaflet.circleMarker(mid, { radius: 5, color: "#fff", weight: 1.5, fillColor: col, fillOpacity: 1 }).addTo(map)
+          Leaflet().circleMarker(mid, { radius: 5, color: "#fff", weight: 1.5, fillColor: col, fillOpacity: 1 }).addTo(map)
             .bindTooltip(`${esc(a.doctorName)} ← ${esc(b.doctorName)}: ${fmtDist(d)} · ${fmtTime(a.deviceTime)} إلى ${fmtTime(b.deviceTime)}`, { direction: "top" });
         }
       });

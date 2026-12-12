@@ -36,7 +36,7 @@ const PAGES = {
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
 };
 // v1.75: شاشات فاضية عن قصد لباقي القوائم (إطار التطبيق بس، بدون أي محتوى داخلي)
-["b-hospitals", "b-pharmacies", "b-plans", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-requests", "b-events", "b-reports"]
+["b-plans", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-requests", "b-events", "b-reports"]
   .forEach((k) => { PAGES[k] = [blankPage(), "bi-dash"]; });
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
 const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products"]);
@@ -45,6 +45,7 @@ const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
 // v1.72: قائمة الأدمن الجديدة (مجموعات بتتفتح في نفس المكان). باقي الأدوار زي ما هي.
 const ADMIN_NAV = [
+  { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
@@ -52,9 +53,7 @@ const ADMIN_NAV = [
     { key: "ff-products", label: "Products", icon: "bi-box-seam" }
   ] },
   { type: "group", id: "cust", label: "Customers", icon: "bi-person-vcard", items: [
-    { key: "doctors", label: "Doctors", icon: "bi-person-vcard" },
-    { key: "b-hospitals", label: "Hospitals", icon: "bi-hospital" },
-    { key: "b-pharmacies", label: "Pharmacies", icon: "bi-capsule" }
+    { key: "doctors", label: "Doctors", icon: "bi-person-vcard" }
   ] },
   { type: "group", id: "plan", label: "Planning", icon: "bi-calendar-week", items: [
     { key: "b-plans", label: "Visits Plans", icon: "bi-calendar-week" },
@@ -96,7 +95,7 @@ let lastRaw = "", current = "overview", signedIn = false, timer = null, active =
 // هل تظهر هذه الصفحة لهذا المستخدم؟ (المشرف لا يرى صفحات الإدارة العامة، والصلاحيات تحجب الباقي)
 const canPage = (k) => (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k);
 // أول صفحة يفتح عليها الأدمن: شاشات Field Force الجديدة ثم Customers، وبعدها أول صفحة مسموحة
-const LANDING = ["ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
+const LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
 const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object.keys(PAGES).find((k) => canPage(k)) || "overview";
 
 function renderLogin(err = "", notice = "") {

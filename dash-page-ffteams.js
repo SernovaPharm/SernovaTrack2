@@ -1,6 +1,7 @@
 // ===== Field Force: Team =====
 import { state, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc } from "./shared-utils.js";
 import {
   ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
@@ -26,16 +27,18 @@ export default {
               <input class="form-control ff-q" type="search" placeholder="Search any part of a team name, product or specialty" style="max-width:420px">
               <span class="text-secondary small ms-auto">${rows.length} team${rows.length === 1 ? "" : "s"}</span>
             </div>
+            ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-              <th>Name</th><th>Code</th><th>Products</th><th>Specialty</th><th></th>
-            </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr data-q="${esc([r.name, r.code, (r.products || []).join(" "), r.specialty].join(" "))}">
+              <th class="bulk-td"></th><th>Name</th><th>Code</th><th>Products</th><th>Specialty</th><th></th>
+            </tr></thead><tbody>${rows.length ? rows.map((r) => `<tr data-q="${esc([r.name, r.code, (r.products || []).join(" "), (r.specialties || []).join(" "), r.specialty].join(" "))}">
+              ${bulkCell(esc(r.id))}
               <td><b>${esc(r.name)}</b></td>
               <td><span class="ff-code">${esc(r.code)}</span></td>
               <td>${(r.products || []).length ? (r.products || []).map((p) => `<span class="ff-tag">${esc(p)}</span>`).join(" ") : '<span class="text-secondary">—</span>'}</td>
-              <td>${r.specialty ? `<span class="ff-tag">${esc(r.specialty)}</span>` : '<span class="text-secondary">—</span>'}</td>
+              <td>${(r.specialties && r.specialties.length ? r.specialties : (r.specialty ? [r.specialty] : [])).map((x) => `<span class="ff-tag">${esc(x)}</span>`).join(" ") || '<span class="text-secondary">—</span>'}</td>
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
-            </tr>`).join("") : `<tr><td colspan="5"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
+            </tr>`).join("") : `<tr><td colspan="6"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
       const q = host.querySelector(".ff-q");
       if (q) q.oninput = () => {
@@ -44,6 +47,13 @@ export default {
       };
       host.querySelector("#ff-add").onclick = () => form(null, draw);
       host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), draw); });
+      wireBulk(host, async (ids) => {
+        if (!(await confirmBox(`Delete ${ids.length} selected team${ids.length === 1 ? "" : "s"}?<br><span class="small">Teams still used by employees are skipped.</span>`, "Delete", true))) { draw(); return; }
+        let done = 0, skipped = 0;
+        for (const id of ids) { try { await deleteTeam(id); done += 1; } catch (e) { skipped += 1; } }
+        toast(`Deleted ${done}${skipped ? `, skipped ${skipped} (still used)` : ""}`, skipped ? "inf" : "ok");
+        draw();
+      });
       host.querySelectorAll("[data-del]").forEach((b) => {
         b.onclick = async () => {
           const r = rows.find((x) => x.id === b.getAttribute("data-del"));
@@ -72,7 +82,7 @@ function form(row, refresh) {
     <div class="ff-sec">Coverage</div>
     <div class="row g-3">
       <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "")}</div>
-      <div class="col-12"><label class="form-label">Specialty</label>${comboHtml(SPECS, "Search specialty", "")}</div>
+      <div class="col-12"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties", "", "ff-multi-sp")}</div>
     </div>
 `;
 
@@ -84,18 +94,17 @@ function form(row, refresh) {
       if (row) {
         const multi = w.querySelector(".ff-multi");
         if (multi) multi.dataset.values = JSON.stringify(row.products || []);
-        const sp = w.querySelectorAll(".ff-combo")[1];
-        if (sp) { sp.querySelector(".ff-in").value = row.specialty || ""; sp.dataset.value = row.specialty || ""; }
+        const sp = w.querySelector(".ff-multi-sp");
+        if (sp) sp.dataset.values = JSON.stringify(row.specialties || (row.specialty ? String(row.specialty).split(" · ") : []));
       }
       wireFF(w);
       $("#ff-save", w).onclick = async () => {
         const b = $("#ff-save", w); b.disabled = true;
         try {
-          const sp = w.querySelectorAll(".ff-combo")[1];
           const f = {
             name: val(w, "#ff-name"), code: val(w, "#ff-code"),
-            products: pickVals(w, ".ff-multi"),
-            specialty: sp ? (sp.dataset.value || sp.querySelector(".ff-in").value) : ""
+            products: pickVals(w, ".ff-multi:not(.ff-multi-sp)") ,
+            specialties: pickVals(w, ".ff-multi-sp")
           };
           await saveTeam(f, row ? row.id : null);
           api.close(); toast(isEdit ? "Saved" : "Added", "ok"); refresh();
