@@ -19,7 +19,8 @@ const normVisit = (id, x) => ({ id, ...x, repId: S(x.repId), repName: S(x.repNam
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا من الذاكرة المحلية، والأخطاء الحقيقية (صلاحيات) ما زالت تظهر
-const fast = (p, ms = 1200) => Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
+// كل كتابة بتستنى السيرفر فعليًا: مفيش "queued" ولا نجاح وهمي — أي فشل بيطلع للمستخدم
+const fast = (p) => p;
 const notify = () => subs.forEach(f => f());
 
 export function errText(e) {
@@ -496,12 +497,12 @@ async function pushOut(repId, title, body, kind = "note", link = "") {
   await setDoc(doc(collection(db, "outbox")), {
     toRepId: repId, title, body: String(body).slice(0, 400), kind, link,
     status: "pending", createdBy: state.uid, createdAt: serverTimestamp()
-  }).catch(() => {});
+  });
 }
 
 /* ---------- الخطط ---------- */
 async function notifyRep(repId, text, kind = "note") {
-  await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp() }).catch(() => {});
+  await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp() });
   await pushOut(repId, kind === "plan" ? "خطة أسبوعية" : "رسالة من المدير", text, kind);
 }
 export async function approvePlan(id) {

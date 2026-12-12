@@ -221,7 +221,7 @@ document.addEventListener("click", e => {
   const pb = e.target.closest("[data-push]");
   if (pb) {
     pb.disabled = true;
-    enablePush().then(tk => saveDeviceToken(tk).catch(() => {}).then(() => tk)).then(() => { toast(t("Notifications work on this device"), "ok"); openNotifs(); })
+    enablePush().then(tk => saveDeviceToken(tk).then(() => tk)).then(() => { toast(t("Notifications work on this device"), "ok"); openNotifs(); })
       .catch(err => { toast(err.message || String(err), "err", 5000); pb.disabled = false; });
     return;
   }
