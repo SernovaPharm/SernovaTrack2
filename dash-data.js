@@ -689,16 +689,35 @@ async function pushOut(repId, title, body, kind = "note", link = "") {
 }
 
 /* ---------- الخطط ---------- */
-export async function notifyRep(repId, text, kind = "note") {
-  await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp() });
+export async function notifyRep(repId, text, kind = "note", target = null) {
+  await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp(), ...(target ? { target } : {}) });
   await pushOut(repId, kind === "plan" ? "Weekly plan" : "Message from manager", text, kind);
 }
+// تنظيف إشعارات بقت بتشاور على حاجة اتحذفت (خطة أو زيارات) — بنمسحها من المصدر
+export async function dropNotifsFor({ planId = "", visitIds = [] } = {}) {
+  try {
+    const snaps = [];
+    if (planId) snaps.push(await getDocs(query(collection(db, "notifs"), where("target.planId", "==", planId))));
+    for (const vid of visitIds.slice(0, 10)) {
+      snaps.push(await getDocs(query(collection(db, "notifs"), where("target.visits", "array-contains", String(vid)))));
+    }
+    const seen = new Set();
+    for (const snap of snaps) {
+      for (const d of snap.docs) {
+        if (seen.has(d.id)) continue;
+        seen.add(d.id);
+        await deleteDoc(doc(db, "notifs", d.id)).catch(() => {});
+      }
+    }
+  } catch (e) { /* الحذف الأساسي ميكملش يتوقف لو التنظيف فشل */ }
+}
+
 export async function approvePlan(id) {
   await guardAction();
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid });
   log("approve_plan", { planId: id });
-  if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan");
+  if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan", { planId: id });
 }
 // اعتماد جزء من الخطة: أيام كاملة و/أو زيارات محددة. الحالة الكلية بتتحسب أوتوماتيك.
 export async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
@@ -729,7 +748,7 @@ export async function approvePlanSelection(id, { days = [], visits = [] } = {}) 
   log("approve_plan_parts", { planId: id, days: days.length, visits: visits.length, approved, total });
   if (p) await notifyRep(p.repId, all
     ? `The manager approved your whole plan for week ${id.split("_")[1] || ""}.`
-    : `The manager approved ${approved} of ${total} visits in your plan for week ${id.split("_")[1] || ""}.`, "plan");
+    : `The manager approved ${approved} of ${total} visits in your plan for week ${id.split("_")[1] || ""}.`, "plan", { planId: id, days, visits });
   return { approved, total, all };
 }
 
@@ -758,7 +777,7 @@ export async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
   log("reject_plan_parts", { planId: id, days: days.length, visits: visits.length });
   const NAMES = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
   const what = days.length ? days.map(d => NAMES[d] || d).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
-  if (p) await notifyRep(p.repId, `The manager returned ${what} in your plan for week ${id.split("_")[1] || ""} for editing. Fix it and resend.`, "plan");
+  if (p) await notifyRep(p.repId, `The manager returned ${what} in your plan for week ${id.split("_")[1] || ""} for editing. Fix it and resend.`, "plan", { planId: id, days, visits });
   return { approved, total };
 }
 
@@ -767,9 +786,13 @@ export async function reopenPlan(id) {
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid });
   log("reopen_plan", { planId: id });
-  if (p) await notifyRep(p.repId, "The manager reopened your plan for editing. Review and resend it.", "plan");
+  if (p) await notifyRep(p.repId, "The manager reopened your plan for editing. Review and resend it.", "plan", { planId: id });
 }
-export async function deletePlan(id) { await fast(deleteDoc(doc(db, "plans", id))); log("delete_plan", { planId: id }); }
+export async function deletePlan(id) {
+  await fast(deleteDoc(doc(db, "plans", id)));
+  await dropNotifsFor({ planId: id });
+  log("delete_plan", { planId: id });
+}
 
 /* ---------- الزيارات ---------- */
 // مراجعة زيارة مشكوك في موقعها: تأكيد الموقع أو اعتماد الزيارة (حقل review إضافي فقط)
@@ -781,7 +804,11 @@ export async function reviewVisit(id, status, note = "") {
   log("review_visit", { visitId: id, status: st });
 }
 
-export async function deleteVisit(id) { await fast(deleteDoc(doc(db, "visits", id))); log("delete_visit", { visitId: id }); }
+export async function deleteVisit(id) {
+  await fast(deleteDoc(doc(db, "visits", id)));
+  await dropNotifsFor({ visitIds: [id] });
+  log("delete_visit", { visitId: id });
+}
 
 /* ---------- إشعارات المندوب ---------- */
 export async function sendNote(repId, text) {

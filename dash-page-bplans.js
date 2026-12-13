@@ -7,7 +7,7 @@ import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./d
 import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js";
 import { dateLoc } from "./shared-i18n.js";
 import { DAYS } from "./shared-constants.js";
-import { state, subscribe, notifyRep } from "./dash-data.js";
+import { state, subscribe, notifyRep, dropNotifsFor } from "./dash-data.js";
 
 const S = (v) => (v == null ? "" : String(v));
 // الحذف والتعديل للمدير العام (admin) بس — المشرف (sub-manager) له الاعتماد والرفض فقط
@@ -250,7 +250,7 @@ function drawList(host, arg) {
   $$("[data-delplan]", host).forEach((b) => {
     b.onclick = async () => {
       if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
-      try { await deleteDoc(doc(db, COL, b.dataset.delplan)); toast("Plan deleted", "ok"); await reload(host); }
+      try { await deleteDoc(doc(db, COL, b.dataset.delplan)); await dropNotifsFor({ planId: b.dataset.delplan }); toast("Plan deleted", "ok"); await reload(host); }
       catch (e) { toast(e.message || String(e), "err"); }
     };
   });
@@ -472,7 +472,7 @@ async function drawPlan(host, empId) {
   $$("[data-vno]", host).forEach((b) => { b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit"); });
   $("[data-delplan2]", host)?.addEventListener("click", async () => {
     if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
-    try { await deleteDoc(doc(db, COL, plan.id)); toast("Plan deleted", "ok"); location.hash = "#/b-plans"; }
+    try { await deleteDoc(doc(db, COL, plan.id)); await dropNotifsFor({ planId: plan.id }); toast("Plan deleted", "ok"); location.hash = "#/b-plans"; }
     catch (e) { toast(e.message || String(e), "err"); }
   });
   $("[data-reopen]", host)?.addEventListener("click", async () => {

@@ -8,7 +8,7 @@ import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-r
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js";
-import { state, visitsRange, areaAllowed, can } from "./dash-data.js";
+import { state, visitsRange, areaAllowed, can, deleteVisit } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { managerRequestRows, carPoints, pointOf } from "./shared-work-requests.js";
@@ -376,7 +376,7 @@ export const movementPage = (() => {
         const v = rows.find((x) => x.id === b.dataset.mvdel);
         if (!v) return;
         if (!(await confirmBox(`Delete the point at ${esc(fmtTime(visitTime(v)))} (${esc(stripDr(v.doctorName) || "—")})? The visit itself is deleted.`, "Delete", true))) return;
-        try { await deleteDoc(doc(db, "visits", v.id)); toast("Point deleted", "ok"); load(); }
+        try { await deleteVisit(v.id); toast("Point deleted", "ok"); load(); }
         catch (x) { toast(x.message || String(x), "err"); }
       };
     });

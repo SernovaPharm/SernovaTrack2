@@ -77,7 +77,7 @@ function renderShell() {
       <button class="iconbtn themebtn" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
       <button class="iconbtn bell" id="bell"><i class="bi bi-bell"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
       <button class="iconbtn" id="menu"><i class="bi bi-list"></i></button></div></div></div>
-    <div class="content"><div class="rep-sync no-print"><span id="rep-sync-status" data-status="loading" role="status">Checking server…</span><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
+    <div class="content"><div class="rep-sync no-print"><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
     ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map(t => `<button type="button" data-t="${t[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t[2]}"></i><span>${t[1]}</span></button>`).join("")}</div></nav>` : ""}`;
   $("#menu").onclick = openMenu;
   $("#rep-refresh").onclick = async () => {
@@ -134,16 +134,38 @@ setKickHandler((msg) => toast(msg || "Your account was disabled and you were sig
 let lastNotifKey = null;
 function updateBell() {
   const b = $("#nbadge"); if (!b) return;
-  const un = state.notifs.filter(n => !n.read).length;
+  const un = liveNotifs().filter(n => !n.read).length;
   b.hidden = !un; b.textContent = un > 9 ? "9+" : un;
-  const newest = state.notifs[0];
+  const newest = liveNotifs()[0];
   const key = newest ? newest.id : "none";
   if (lastNotifKey === null) { lastNotifKey = key; return; }
   if (key !== lastNotifKey && newest && !newest.read) noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
   lastNotifKey = key;
 }
+// إشعار لسه بيشاور على حاجة موجودة؟ (خطة/يوم/زيارة) — اللي اتحذف بيتشال من القايمة
+function notifTargetGone(n) {
+  const t = n.target || {};
+  if (t.planId) {
+    const p = state.plans.get(String(t.planId));
+    if (!p) return true;
+    const keys = (t.visits || []).map(String);
+    if (keys.length) {
+      const have = new Set();
+      Object.entries(p.days || {}).forEach(([dk, arr]) => (arr || []).forEach(x => have.add(`${dk}|${x.doctorId}`)));
+      if (keys.every(k => !have.has(k))) return true;
+    }
+    const days = (t.days || []).map(String);
+    if (days.length && !days.some(dk => (p.days?.[dk] || []).length)) return true;
+    return false;
+  }
+  if (t.visitId) return !(state.visits || []).some(v => v.id === String(t.visitId));
+  const m = String(n.text || "").match(/week (\d{4}-\d{2}-\d{2})/);
+  if (m && n.kind === "plan") return !state.plans.get(`${state.repId}_${m[1]}`);
+  return false;
+}
+const liveNotifs = () => (state.notifs || []).filter(n => !notifTargetGone(n));
 function openNotifs() {
-  const L = state.notifs;
+  const L = liveNotifs();
   openSheet(`<h5 class="mb-3"><i class="bi bi-bell-fill ms-2" style="color:var(--gold)"></i>Manager notifications</h5>
     ${L.length ? L.map(n => `<div class="nitem ${n.read ? "" : "unread"}">
       <i class="bi ${n.kind === "plan" ? "bi-calendar-check" : "bi-chat-left-text"}"></i>
@@ -170,17 +192,9 @@ function pushBlockHtml() {
     <small class="text-secondary d-block mt-2">${esc(t("Allow notifications to be alerted when a message arrives or a plan is approved."))}</small>`;
 }
 function paintSyncStatus() {
-  const el = $("#rep-sync-status"), btn = $("#rep-refresh"); if (!el || !btn) return;
-  const flags = Object.values(state.sources || {});
-  const [status, message] = state.refreshing ? ["loading", "Refreshing from Firebase…"]
-    : !navigator.onLine ? ["cache", "Offline · showing last session data"]
-    : flags.includes("error") ? ["cache", "Server not verified · refresh to retry"]
-    : flags.includes("cache") ? ["cache", "Cached data · waiting for Firebase"]
-    : flags.includes("pending") ? ["cache", "Updates pending sync"]
-    : flags.length < 3 ? ["loading", "Checking server…"] : ["server", "Synced with Firebase"];
-  const last = state.lastSynced ? ` · Last server sync ${new Date(state.lastSynced).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" })}` : status === "cache" ? " · No server sync this session" : "";
-  if (el.textContent !== message + last) el.textContent = message + last;
-  el.dataset.status = status; btn.disabled = !!state.refreshing;
+  // سطر "Synced with Firebase · last server sync" اتشال خلاص — بنحدّث حالة زرار Refresh بس
+  const btn = $("#rep-refresh"); if (!btn) return;
+  btn.disabled = !!state.refreshing;
 }
 function updateNet() { const n = $("#net"); if (n) { n.textContent = navigator.onLine ? "Online" : "Offline"; n.classList.toggle("off", !navigator.onLine); } }
 window.addEventListener("online", () => { updateNet(); paintSyncStatus(); if (signedIn) refreshRepData().catch(() => {});  });
