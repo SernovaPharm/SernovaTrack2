@@ -980,3 +980,51 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .app-name{background:linear-gradient(100deg,currentColor 0%,currentColor 32%,#E7C46A 48%,#FFF3CF 52%,#E7C46A 58%,currentColor 74%,currentColor 100%);background-size:260% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:stShimmer 3.6s ease-in-out infinite;display:inline-block;will-change:background-position}
 @keyframes stShimmer{0%{background-position:180% 0}70%{background-position:-80% 0}100%{background-position:-80% 0}}
 @media (prefers-reduced-motion: reduce){.app-name{animation:none;background:none;-webkit-text-fill-color:currentColor;color:inherit}}
+
+/* ===== مودالات الإضافة/التعديل: إطار ذهبي، هيدر متدرج، حقول أعمق، زر حفظ بارز ===== */
+.modal-content{
+  position:relative;border:1px solid transparent;border-radius:18px;
+  background:linear-gradient(var(--card,#0F1B33),var(--card,#0F1B33)) padding-box,
+             linear-gradient(135deg,#8a6410 0%,#C9962B 22%,#F4E0A8 45%,#C9962B 68%,#8a6410 100%) border-box;
+  box-shadow:0 26px 64px rgba(3,10,24,.5),0 0 22px rgba(201,150,43,.16);
+  animation:stModalIn .22s cubic-bezier(.2,.8,.25,1) both;
+}
+@keyframes stModalIn{from{opacity:0;transform:translateY(12px) scale(.986)}to{opacity:1;transform:none}}
+.modal-header{position:relative;border:0;padding:18px 22px 14px;padding-left:60px;
+  background:linear-gradient(120deg,rgba(201,150,43,.20),rgba(23,85,175,.12) 58%,transparent);
+  border-radius:17px 17px 0 0}
+.modal-header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+  background:linear-gradient(90deg,transparent,#C9962B 20%,#F4E0A8 50%,#C9962B 80%,transparent)}
+.modal-title{font-weight:800;letter-spacing:.2px;display:flex;align-items:center;gap:10px}
+.modal-title::before{content:"";width:9px;height:9px;border-radius:50%;flex:0 0 auto;
+  background:radial-gradient(circle at 35% 35%,#F4E0A8,#C9962B 60%,#8a6410);
+  box-shadow:0 0 0 4px rgba(201,150,43,.18)}
+.modal-body .form-control,.modal-body .form-select{
+  background:rgba(3,10,24,.35);border:1px solid rgba(255,255,255,.12);border-radius:10px;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.35)}
+[data-theme=light] .modal-body .form-control,[data-theme=light] .modal-body .form-select{
+  background:#fff;border:1px solid #dde3ec;box-shadow:inset 0 1px 2px rgba(16,24,40,.06)}
+.modal-body .form-control:focus,.modal-body .form-select:focus{
+  border-color:#C9962B;box-shadow:0 0 0 3px rgba(201,150,43,.28);background:rgba(3,10,24,.45)}
+[data-theme=light] .modal-body .form-control:focus,[data-theme=light] .modal-body .form-select:focus{background:#fff}
+.modal-body .form-label{font-weight:700;font-size:.82rem;letter-spacing:.2px;color:var(--title)}
+.modal-footer{border-top:1px solid rgba(255,255,255,.08);padding:14px 20px 18px;gap:10px}
+.modal-footer .btn-gold{box-shadow:0 8px 22px rgba(201,150,43,.35);font-weight:800}
+.modal-footer .btn-soft{background:transparent;border-color:rgba(255,255,255,.16)}
+@media (prefers-reduced-motion: reduce){.modal-content{animation:none}}
+
+/* ===== مفيش إطار حوالين محتوى الموديول: الكروت بتفصل بالخلفية بس ===== */
+.card-x,.kpi,.ow,.card{border-color:transparent!important}
+.card-x{box-shadow:0 1px 2px rgba(3,10,24,.18)}
+[data-theme=light] .card-x,[data-theme=light] .kpi,[data-theme=light] .ow,[data-theme=light] .card{border-color:transparent!important;box-shadow:0 1px 2px rgba(16,24,40,.05)}
+.card-x h6{border-bottom-color:rgba(255,255,255,.06)}
+[data-theme=light] .card-x h6{border-bottom-color:rgba(16,24,40,.07)}
+/* التنقل: مفيش مربع فوكس حوالين البند */
+.nl:focus,.nl:focus-visible,.nav-sec:focus-visible{outline:none!important;box-shadow:none!important}
+#page:focus,#page:focus-visible,.main:focus,.main:focus-visible{outline:none!important}
+
+/* ===== إطار أبيض واضح حوالين الموديول المفتوح (كونتينر الشاشة) ===== */
+#page{position:relative;border:1px solid rgba(255,255,255,.92);border-radius:16px;margin:0 0 18px;box-sizing:border-box;
+  box-shadow:0 0 0 1px rgba(255,255,255,.10) inset,0 12px 34px rgba(3,10,24,.28);background:rgba(255,255,255,.012)}
+[data-theme=light] #page{border-color:rgba(16,24,40,.55);background:#fff;box-shadow:0 8px 24px rgba(16,24,40,.06)}
+@media print{#page{border:0!important;box-shadow:none!important;margin:0;background:transparent}}
