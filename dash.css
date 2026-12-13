@@ -932,3 +932,41 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .tracking-rep-icon b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .tracking-rounded span { border-radius:8px; }
 @media(max-width:700px){.tracking-layout{grid-template-columns:minmax(0,1fr)}.tracking-controls-body{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.track-visit-detail-dialog { max-width:700px; direction:ltr; }
+.track-visit-detail-modal .m-x { left:auto; right:12px; }
+.track-visit-detail-modal .modal-header { justify-content:flex-start; padding-right:54px; text-align:left; }
+.track-visit-detail-modal .modal-body { padding:16px; }
+.track-details { color:var(--ink); text-align:left; }
+.track-detail-hero { display:flex; align-items:flex-start; gap:14px; }
+.track-detail-num { min-width:57px; min-height:59px; display:grid; place-content:center; text-align:center; line-height:1.15; border:1px solid var(--line); border-radius:11px; padding:4px 8px; background:var(--soft); }
+.track-detail-num strong { font-size:1.42rem; }
+.track-detail-num small,.track-detail-person p,.track-details dt { color:var(--mut); }
+.track-detail-person { min-width:0; flex:1; }
+.track-detail-person > div { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:6px; }
+.track-detail-person strong,.track-detail-person p,.track-details dd { overflow-wrap:anywhere; }
+.track-detail-person p { margin:.2rem 0 0; font-size:.85rem; }
+.track-detail-chip { display:inline-flex; align-items:center; gap:4px; border-radius:999px; font-size:.72rem; font-weight:750; padding:3px 8px; background:#e8f1ff; color:#153a71; }
+.track-detail-chip.doctor,.track-detail-chip.double { background:#f6e8bd; color:#634900; }
+.track-detail-chip.manager { background:#dff5e9; color:#175838; }
+.track-detail-summary,.track-detail-record dl { display:grid; gap:8px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.track-detail-summary { margin:14px 0; }
+.track-detail-summary > div,.track-detail-record { border:1px solid var(--line); border-radius:9px; padding:10px; }
+.track-detail-summary div { background:var(--soft); }
+.track-details dt { font-size:.73rem; margin-bottom:4px; }
+.track-details dd { font-size:.86rem; line-height:1.4; margin:0; white-space:pre-wrap; }
+.track-detail-summary dd { font-weight:700; }
+.track-detail-record dl { grid-template-columns:1fr 1fr; margin:0; }
+.track-detail-record dl > :last-child { grid-column:1 / -1; }
+.track-detail-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.tracking-rep-icon.leaflet-interactive { cursor:pointer; }
+@media(max-width:575px){
+ .track-visit-detail-dialog.modal-dialog { margin:0; min-height:100%; max-height:100%; align-items:flex-end; }
+ .track-visit-detail-dialog .modal-content { max-height:91dvh; border-radius:19px 19px 0 0; padding-bottom:env(safe-area-inset-bottom,0px); }
+ .track-visit-detail-modal.fade .modal-dialog { transform:translateY(24px); }
+ .track-visit-detail-modal.show .modal-dialog { transform:none; }
+ .track-detail-summary > div { padding:7px; }
+}
+@media(prefers-reduced-motion:reduce){.track-visit-detail-modal .modal-dialog{transition:none}}
+.tracking-rep-icon span { width:60px; height:60px; font-size:11px; }
+.track-mini-map {height:220px;width:100%;border:1px solid var(--line);border-radius:9px;z-index:1}
+.track-detail-actions a.btn-link {align-self:center;color:var(--ink);text-decoration:underline}

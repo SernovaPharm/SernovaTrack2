@@ -88,7 +88,7 @@ function tableHtml(part, widths) {
 }
 
 // يطبع ورقة منسقة. parts: [{name, headers, rows}] — أو {name, html} لمحتوى جاهز
-export function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null }) {
+export function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "" }) {
   const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
   const root = ensureRoot();
   // الجداول العريضة تُطبع بالعرض (landscape) حتى لا تتكسر الأعمدة
@@ -107,7 +107,7 @@ export function printReport({ title, sub = "", meta = [], parts = [], brand = {}
   // أعمدة كتير في ورقة واحدة: عرض ثابت + التفاف نص
   if (widths) css += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css;
-  const issued = new Date().toLocaleString(dateLoc());
+  const issued = new Date().toLocaleString(lang === "en" ? "en-GB" : dateLoc());
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
@@ -117,7 +117,7 @@ export function printReport({ title, sub = "", meta = [], parts = [], brand = {}
     </div>
     ${parts.map(p => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
-    <div class="pr-foot">${esc(br.name)} — ${esc(t("نظام متابعة المناديب"))} · ${esc(issued)}</div>`;
+    <div class="pr-foot">${esc(br.name)} — ${esc(lang === "en" ? "Rep tracking" : t("نظام متابعة المناديب"))} · ${esc(issued)}</div>`;
   // لو التقرير بيسع صفحة واحدة، نثبّت التذييل في آخر الورقة بدل ما يسيب فراغ تحته
   root.classList.remove("pr-fit");
   root.style.width = (page || dir || widths) ? (wide ? "275mm" : "184mm") : (wide ? "277mm" : "186mm");
@@ -146,7 +146,7 @@ function csvDownload(filename, headers, rows) {
 
 function loadXlsx() { return ensureXlsx(); }
 // يصدّر Excel. لو المكتبة غير متاحة (بدون إنترنت) ينزل CSV يفتح في إكسل.
-export async function exportParts({ filename, parts }) {
+export async function exportParts({ filename, parts, dir = "" }) {
   const ok = await loadXlsx();
   if (!ok) { csvDownload(filename, parts[0].headers.map(h => tExact(h)), parts[0].rows.map(r => r.map(c => tExact(c)))); return "csv"; }
   const wb = XLSX.utils.book_new();
@@ -155,7 +155,7 @@ export async function exportParts({ filename, parts }) {
     ws["!cols"] = p.headers.map((h, i) => ({ wch: Math.min(40, Math.max(String(h).length + 4, ...p.rows.slice(0, 60).map(r => String(r[i] ?? "").length + 2))) }));
     XLSX.utils.book_append_sheet(wb, ws, tExact(p.name || "ورقة").slice(0, 31));
   });
-  wb.Workbook = { Views: [{ RTL: isEn() ? false : true }] };
+  wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : !isEn() }] };
   XLSX.writeFile(wb, filename);
   return "xlsx";
 }

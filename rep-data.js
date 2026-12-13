@@ -214,12 +214,12 @@ export function watchAuth(onUser, onNone, onError) {
     try {
       const { pd, role, snap } = await repDocOf(u);
       if (role && role !== "rep") {
-        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and PIN..";
+        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and PIN.";
         await signOut(auth); stopListeners();
         return onNone();
       }
       if (signingIn || auth.currentUser?.uid !== u.uid) return;
-      if (!snap) throw new Error("Your account was not found. Contact the manager..");
+      if (!snap) throw new Error("Your account was not found. Contact the manager.");
       const rd = snap.data() || {};
       if (isBlocked(rd)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
       // الـprofile مش شرط للدخول: لو ناقص بنصلحه بهدوء عشان باقي الشاشات تشتغل
@@ -240,14 +240,14 @@ export async function verifyAccess() {
   if (!rid || kicked) return true;
   try {
     const r = await getDocFromServer(doc(db, "users", rid));
-    if (!r.exists()) { state.kick && state.kick("Your account was deleted by the manager and you were signed out.."); return false; }
+    if (!r.exists()) { state.kick && state.kick("Your account was deleted by the manager and you were signed out."); return false; }
     const dd = r.data() || {};
     if (isBlocked(dd)) { state.kick && state.kick("Your account was stopped by the manager and you were signed out. Contact the manager."); return false; }
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code.."); return false; }
+    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code."); return false; }
     return true;
   } catch (e) {
-    if ((e.code || "").includes("permission-denied")) { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); return false; }
+    if ((e.code || "").includes("permission-denied")) { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager."); return false; }
     return true;   // نت mقطوع or خطأ شبكة: mانطردش Rep بسبب النت
   }
 }
@@ -280,7 +280,7 @@ function startListeners() {
   kicked = false;
   const kick = (reason) => {
     if (kicked) return; kicked = true;
-    kickMsg = reason || "Your account was disabled. Contact the manager..";
+    kickMsg = reason || "Your account was disabled. Contact the manager.";
     pendingNotice = kickMsg;
     try { localStorage.setItem("pt-kick", kickMsg); } catch (e) {}
     stopListeners(); signOut(auth).catch(() => {}); onKicked(kickMsg);
@@ -289,12 +289,12 @@ function startListeners() {
   // الmدير Delete الحساب / وقفه / غيّر Code الSign in → خروج فوري برسالة واضحة
   state.listeners.push(onSnapshot(doc(db, "users", rid), s => {
     if (s.metadata && s.metadata.fromCache) return;
-    if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out..");
+    if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out.");
     const dd = s.data() || {};
     if (isBlocked(dd)) return kick("Your account was stopped by the manager and you were signed out. Contact the manager.");
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("The manager changed your login code. Sign in with the new code..");
-  }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); }));
+    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("The manager changed your login code. Sign in with the new code.");
+  }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager."); }));
   // Confirm الصلاحية from السيرفر: orل mا يفتح,  كل min,  وwith كل عودة للتطبيق or رجوع النت
   verifyAccess(); watchAccess();
   const session = ++dataSession;

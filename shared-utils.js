@@ -86,7 +86,10 @@ export function toDate(ts) {
 export function fmtDist(m) { return m == null ? "—" : m >= 1000 ? (m / 1000).toFixed(1) + (isEn() ? " km" : " كم") : Math.round(m) + (isEn() ? " m" : " م"); }
 export function pct(a, b) { return b > 0 ? Math.round(a * 100 / b) : 0; }
 export function chunk(arr, n) { const o = []; for (let i = 0; i < arr.length; i += n) o.push(arr.slice(i, i + n)); return o; }
-export function mapsLink(lat, lng) { return `https://www.google.com/maps?q=${lat},${lng}`; }
+export function mapsLink(lat, lng) {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return "";
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`;
+}
 export function isoNow() { return new Date().toISOString(); }
 
 /* ---------- الخطط ---------- */

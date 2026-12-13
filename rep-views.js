@@ -56,8 +56,8 @@ export function viewToday(el) {
   const p = pct(doneToday, items.length);
   const wk = weekStartOf(today), cur = getPlan(wk);
   const planNote = !cur ? "No plan for this week yet."
-    : cur.status === "draft" ? "This week's plan is a draft and was not sent to the manager yet.."
-    : cur.status === "submitted" ? "Your plan was sent and is waiting for the manager's approval.." : "";
+    : cur.status === "draft" ? "This week's plan is a draft and was not sent to the manager yet."
+    : cur.status === "submitted" ? "Your plan was sent and is waiting for the manager's approval." : "";
   el.innerHTML = `
     <div class="pcard">
       <div class="d-flex justify-content-between align-items-center mb-2">
@@ -145,13 +145,13 @@ function openVisitSheet(doctor, kind, planDate) {
     <div class="mb-2 small"><i class="bi bi-geo-alt text-warning"></i> ${esc(doctor.area)}${doctor.address ? " - " + esc(doctor.address) : ""}</div>
     ${doctor.refLocation ? "" : `<div class="small text-secondary mb-2"><i class="bi bi-info-circle"></i> This is the first logged visit: your current location becomes the clinic reference location.</div>`}
     <div class="loc-card mt-2" id="f-loc"><div class="loc-ic"><i class="bi bi-geo-alt"></i></div>
-      <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment..</small></div>
+      <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment.</small></div>
       <button type="button" class="btn btn-navy btn-sm" id="loc-go"><i class="bi bi-crosshair ms-1"></i> Locate me</button></div>
     <label class="form-label fw-bold mt-3">Visit type</label>
     <div class="seg" id="f-type"><button type="button" data-t="single" class="active">Single</button><button type="button" data-t="double">Double (with a manager)</button></div>
     <div id="f-mgr-wrap" style="display:none">
       <label class="form-label fw-bold">The manager who was with you <span class="text-danger">*</span></label>
-      <input id="f-mgr" class="form-control" autocomplete="off" placeholder="Type any part of the manager name, then pick it....">
+      <input id="f-mgr" class="form-control" autocomplete="off" placeholder="Search and select a manager">
       <div id="f-mgr-status" class="small text-secondary mt-1" role="status"></div>
     </div>
     <label class="form-label fw-bold mt-3">Products presented</label><div id="f-prod"></div><div id="f-product-status" class="small text-secondary mt-1" role="status"></div>
@@ -160,7 +160,7 @@ function openVisitSheet(doctor, kind, planDate) {
     <textarea id="f-notes" class="form-control" rows="3" maxlength="2000" placeholder="Write a visit summary (required)"></textarea>
     <div id="f-msg" class="mt-3"></div>
     <button class="btn btn-gold w-100 mt-3" id="f-save"><i class="bi bi-check2-circle ms-1"></i> Visit done</button>
-    <div class="small text-secondary text-center mt-2">Your location is captured only when you tap Locate or save the visit. You are not tracked afterwards. A saved visit cannot be edited..</div>`,
+    <div class="small text-secondary text-center mt-2">Your location is captured only when you tap Locate or save the visit. You are not tracked afterwards. A saved visit cannot be edited.</div>`,
     (sh, close) => {
       const prod = chipInput($("#f-prod", sh), { placeholder: "Search current products", extra: () => state.products, catalogOnly: true, productKey: productNameKey });
       const samp = chipInput($("#f-samp", sh), { placeholder: "Sample and quantity, e.g. Amoxicillin × 3", suggestionsKey: "pt_samples" });
@@ -259,7 +259,7 @@ export function viewPlan(el) {
     <div class="pcard">
       <div class="seg"><button data-w="cur" class="${pv.week === "cur" ? "active" : ""}">This week</button><button data-w="next" class="${pv.week === "next" ? "active" : ""}">Next week</button></div>
       <div class="rep-tools no-print">
-        <button class="btn btn-soft btn-sm" id="pl-print"><i class="bi bi-printer ms-1"></i> Print the plan</button>
+        <button class="btn btn-soft btn-sm" id="pl-print"><i class="bi bi-printer ms-1"></i> Print plan</button>
         <button class="btn btn-soft btn-sm" id="pl-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
       </div>
       <div class="d-flex justify-content-between align-items-center mb-2">
@@ -267,7 +267,7 @@ export function viewPlan(el) {
         ${saved ? (saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Draft</span>`) : `<span class="badge-soft b-secondary">Not saved</span>`}
       </div>
       ${locked ? (saved.status === "approved"
-        ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your plan is approved by the manager. Follow it as is, and ask him to reopen it if you need a change..</div>`
+        ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your manager approved this plan. Ask them to reopen it if you need to make changes.</div>`
         : `<div class="alert alert-warning py-2 small"><span lang="ar" dir="rtl" data-nt>الخطة اتقفلت بعد الإرسال. التعديل متاح بعد مراجعة المدير.</span></div>`) : ""}
       <div class="daytabs">${DAYS.map((d, i) => `<button class="daytab ${pv.day === d.key ? "active" : ""}" data-d="${d.key}">${d.name}<small>${esc(fmtShortDate(planDayKey(ws, i)))} <span class="cnt">${pv.days[d.key].length}</span></small></button>`).join("")}</div>
       <div class="row g-2 my-2">${["AM", "PM"].map(shift => `<fieldset class="col-12 col-sm-6"><div class="plan-shift"><legend>${shift} <small>${list.filter(x => x.shift === shift).length} visits</small></legend><div class="row g-2">${shiftFields.map(([key, label, type]) => `<div class="col-6"><label class="form-label small mb-1" for="pl-${shift}-${key}">${label}</label><input class="form-control form-control-sm" id="pl-${shift}-${key}" data-shift-field="${shift}:${key}" type="${type}" ${type === "text" ? 'maxlength="160"' : ''} value="${esc(pv.shifts[pv.day][shift][key] || "")}" ${locked ? "readonly" : ""}></div>`).join("")}</div></div></fieldset>`).join("")}</div>
@@ -282,9 +282,9 @@ export function viewPlan(el) {
     ${locked ? "" : `<div class="d-flex gap-2"><button class="btn btn-soft flex-fill py-3" id="pl-draft">Save as draft</button>
       <button class="btn btn-gold flex-fill py-3" id="pl-submit"><i class="bi bi-send ms-1"></i> Send for approval (${total})</button></div>`}`;
   const redraw = () => viewPlan(el);
-  const planPart = () => ({ name: "Week plan", headers: ["Today", "Date", "Visits", "Doctors"],
+  const planPart = () => ({ name: "Weekly plan", headers: ["Today", "Date", "Visits", "Doctors"],
     rows: DAYS.map((d, i) => [d.name, planDayKey(ws, i), pv.days[d.key].length, pv.days[d.key].map((x, n) => `${n + 1}. ${x.doctorName}${x.area ? " - " + x.area : ""}`).join(" | ") || "—"]) });
-  $("#pl-print", el).onclick = () => printReport({ title: "Week plan", sub: `${state.rep.name} · from ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`, meta: [`${total} visits`, saved ? (saved.status === "approved" ? "Approved" : saved.status === "submitted" ? "Waiting for approval" : "Draft") : "Not saved"], parts: [planPart()], brand: state.branding });
+  $("#pl-print", el).onclick = () => printReport({ title: "Weekly plan", sub: `${state.rep.name} · from ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`, meta: [`${total} visits`, saved ? (saved.status === "approved" ? "Approved" : saved.status === "submitted" ? "Waiting for approval" : "Draft") : "Not saved"], parts: [planPart()], brand: state.branding });
   $("#pl-xls", el).onclick = () => exportParts({ filename: `plan-${ws}.xlsx`, parts: [planPart()] });
   $$(".seg button", el).forEach(b => b.onclick = () => { if (pv.dirty && !confirm("You have unsaved changes. Discard them?")) return; pv.week = b.dataset.w; pv.days = null; pv.dirty = false; redraw(); });
   $$(".daytab", el).forEach(b => b.onclick = () => { pv.day = b.dataset.d; redraw(); });
@@ -355,7 +355,7 @@ function loadSheetJS() {
 function importForm() {
   let parsed = null;
   openSheet(`<h5 class="fw-bold mb-2" style="color:var(--title)">Upload my doctors from Excel</h5>
-    <p class="small text-secondary">A file with columns: Doctor name and Area (required), Specialty, Address, Phone. All doctors are saved under your name only..</p>
+    <p class="small text-secondary">A file with columns: Doctor name and Area (required), Specialty, Address, Phone. All doctors are saved under your name only.</p>
     <input type="file" id="im-file" class="form-control mb-2" accept=".xlsx,.xls,.csv"><div id="im-prev"></div>
     <button class="btn btn-gold w-100 mt-2" id="im-ok" disabled>Save</button>`,
     (sh, close) => {
@@ -388,7 +388,7 @@ function doctorForm(d) {
     <div class="mb-3"><label class="form-label">Phone</label><input id="df-phone" type="tel" class="form-control" value="${esc(d?.phone || "")}"></div>
     <div id="df-msg"></div>
     <div class="d-flex gap-2"><button class="btn btn-gold flex-fill" id="df-save">Save</button>${d ? '<button class="btn btn-soft text-danger" id="df-del"><i class="bi bi-trash"></i></button>' : ""}</div>
-    ${d?.refLocation ? '<div class="small text-secondary mt-2"><i class="bi bi-pin-map"></i> The clinic reference location is recorded and only the manager can change it..</div>' : ""}`,
+    ${d?.refLocation ? '<div class="small text-secondary mt-2"><i class="bi bi-pin-map"></i> The clinic reference location is recorded and only the manager can change it.</div>' : ""}`,
     (sh, close) => {
       $("#df-save", sh).onclick = async () => {
         const btn = $("#df-save", sh); btn.disabled = true;
@@ -398,7 +398,7 @@ function doctorForm(d) {
         } catch (e) { $("#df-msg", sh).innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(e))}</div>`; btn.disabled = false; }
       };
       const del = $("#df-del", sh);
-      if (del) del.onclick = async () => { if (await confirmBox("Remove this doctor from your list? His visit history stays as it is..", "Delete", true)) { try { await removeDoctor(d.id); close(); toast("Deleted", "ok"); } catch (e) { toast(authErrorText(e), "err"); } } };
+      if (del) del.onclick = async () => { if (await confirmBox("Remove this doctor from your list? Their visit history is kept.", "Delete", true)) { try { await removeDoctor(d.id); close(); toast("Deleted", "ok"); } catch (e) { toast(authErrorText(e), "err"); } } };
     });
 }
 

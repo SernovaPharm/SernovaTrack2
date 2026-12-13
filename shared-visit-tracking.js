@@ -29,6 +29,14 @@ const pointGroups = visits => {
   }
   return [...groups.values()].map(list => list.sort((a, b) => when(a) - when(b) || String(a.id).localeCompare(String(b.id))));
 };
+export function namedRepMarker(L, latLng, name, { shape = "circle", names = true, lifted = false, onClick } = {}) {
+  name ||= "Rep";
+  const short = name.split(/\s+/).map(bit => bit[0]).filter(Boolean).slice(0, 2).join("");
+  const icon = L.divIcon({ className:`tracking-rep-icon tracking-${shape}`, iconSize:[64, 62], iconAnchor:[32, lifted ? 77 : 31], html:`<span data-nt><b dir="auto">${esc(names ? name : short || "•")}</b></span>` });
+  const marker = L.marker(latLng, { icon, title: name, alt: name, zIndexOffset: 900, keyboard: !!onClick, interactive: !!onClick });
+  if (onClick) marker.on("click", () => onClick(marker.getElement()));
+  return marker;
+}
 export function drawTracking(L, map, visits, style, { layer, repName, onVisit } = {}) {
   if (layer) layer.clearLayers(); else layer = L.layerGroup().addTo(map);
   const color = /^#[\da-f]{6}$/i.test(style.color) ? style.color : "#1755af";
@@ -42,7 +50,7 @@ export function drawTracking(L, map, visits, style, { layer, repName, onVisit } 
     const colocated = new Map();
     group.forEach((v, i) => {
       const k = coordinates[i].join(","); if (!colocated.has(k)) colocated.set(k, []); colocated.get(k).push({ v, number: i + 1, coords: coordinates[i] });
-      const existing = last.get(v.repId); if (!existing || when(v) >= when(existing)) last.set(v.repId, v);
+      const existing = last.get(v.repId); if (!existing || when(v) >= when(existing.v)) last.set(v.repId, { v, number: i + 1 });
     });
     colocated.forEach(list => list.forEach(({ v, number, coords }, i) => {
       const px = (i - (list.length - 1) / 2) * 30;
@@ -50,14 +58,12 @@ export function drawTracking(L, map, visits, style, { layer, repName, onVisit } 
       const icon = L.divIcon({ className: `tracking-visit-icon tracking-${style.visit}`, iconSize: [30, 30], iconAnchor: [15 - px, 15], html: `<span style="--tracking-color:${color}"><b>${number}</b></span>` });
       const popup = document.createElement("span"); popup.textContent = `${title}${v.area ? ` · ${v.area}` : ""}`;
       const marker = L.marker(coords, { icon, title, alt: title, riseOnHover: true }).addTo(layer).bindTooltip(esc(title));
-      if (onVisit) marker.on("click", () => onVisit(v, number)); else marker.bindPopup(popup);
+      if (onVisit) marker.on("click", () => onVisit(v, number, marker.getElement())); else marker.bindPopup(popup);
     }));
   }
-  for (const [id, v] of last) {
+  for (const [id, { v, number }] of last) {
     const name = repName?.(id) || v.repName || id;
-    const short = name.split(/\s+/).map(bit => bit[0]).filter(Boolean).slice(0, 2).join("");
-    const icon = L.divIcon({ className:`tracking-rep-icon tracking-${style.rep}`, iconSize:[76, 47], iconAnchor:[38, 70], html:`<span data-nt><b>${esc(style.names ? name : short || "•")}</b></span>` });
-    L.marker([v.lat, v.lng], { icon, title: name, alt: name, zIndexOffset: 900, keyboard: false, interactive: false }).addTo(layer);
+    namedRepMarker(L, [v.lat, v.lng], name, { shape: style.rep, names: style.names, lifted: true, onClick: onVisit ? origin => onVisit(v, number, origin) : null }).addTo(layer);
   }
   return { layer, pins };
 }

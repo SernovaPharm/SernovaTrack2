@@ -1,120 +1,23 @@
+import { openMapVisitDetails } from "./dash-map-visit-details.js";
 import { trackingStyle, trackingControls, bindTrackingControls, drawTracking } from "./shared-visit-tracking.js";
 import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { state, visitsRange } from "./dash-data.js";
-import { visitsIn, doneKeySet } from "./dash-analytics.js";
+import { visitsIn } from "./dash-analytics.js";
 import { ensureLeaflet } from "./shared-libs.js";
-import { $, filterBar, bindFilters, skeleton, modal } from "./dash-ui.js";
-import { esc, fmtShortDate, fmtTime, fmtDist, haversine, weekStartOf, planItems, pct } from "./shared-utils.js";
-import { VISIT_KIND, LOC_STATUS } from "./shared-constants.js";
+import { $, filterBar, bindFilters, skeleton } from "./dash-ui.js";
+import { esc, weekStartOf } from "./shared-utils.js";
 import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js";
-import { visitDetail } from "./dash-visitdetail.js";
-import { t } from "./shared-i18n.js";
 // v1.73 fix: L() من dash-common بيحجب L العام بتاع Leaflet، فالخريطة كانت بتضرب
 const Leaflet = () => window.L;   // lazy: المكتبة بتتحمّل عند فتح الشاشة
-import { printReport, exportParts } from "./shared-reportkit.js";
-import { riskForVisit, riskShort, visitSource } from "./shared-risk.js";
 
 const f = newFilters("today");
 let managerFilter = "";
 const appearance = trackingStyle();
 let focusRep = ""; // المندوب المحدد للتركيز على مساره
 let map = null, token = 0;
-let allVisits = [];   // كل زيارات الفترة: محتاجة لحساب الشك في الموقع (تاريخ الزيارات)
-const riskOf = v => v._risk || riskForVisit(v, allVisits, state.doctors.get(v.doctorId)?.refLocation);
-
-// دبوس بشكل خرائط جوجل
-function pin(color, label) {
-  return Leaflet().divIcon({ className: "gpin", html: `<div class="gpin-b" style="background:${color}"></div>${label ? `<div class="gpin-n">${label}</div>` : ""}`, iconSize: [22, 32], iconAnchor: [11, 30], popupAnchor: [0, -30] });
-}
-// دبوس دائري بصورة المندوب (أو حرفين من اسمه)
-function repPin(color, name, photo, count, risk) {
-  const inner = photo ? `<img src="${esc(photo)}" alt="">` : esc((name || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join(""));
-  const badge = count > 1 ? `<div class="gpin-c">${count}</div>` : "";
-  // الزيارة المشكوك في موقعها: الدبوس نفسه بياخد حلقة حمرا + علامة تحذير، عشان تبان من غير ما تفتح
-  const flag = risk === "suspect"
-    ? `<div class="gpin-ring"></div><div class="gpin-risk"><i class="bi bi-exclamation-triangle-fill"></i></div>`
-    : risk === "check" ? `<div class="gpin-risk warn"><i class="bi bi-exclamation-circle-fill"></i></div>` : "";
-  const border = risk === "suspect" ? "var(--bad)" : risk === "check" ? "var(--gold)" : color;
-  return Leaflet().divIcon({ className: "gpin", html: `${flag}<div class="gpin-photo" style="border-color:${border}">${inner}</div>${badge}<div class="gpin-n">${esc(name || "")}</div>`, iconSize: [36, 36], iconAnchor: [18, 18], popupAnchor: [0, -18] });
-}
-const C = { ok: "#1E8E5A", bad: "#C62F3E", noref: "#E8890C", planned: "#2D6CDF", client: "#1c2433" };
 const PALETTE = ["#0d47a1", "#6a1b9a", "#00695c", "#e65100", "#ad1457", "#283593", "#2e7d32", "#00838f", "#4e342e"];
 const repColor = new Map();
 function colorOf(rid) { if (!repColor.has(rid)) repColor.set(rid, PALETTE[repColor.size % PALETTE.length]); return repColor.get(rid); }
-
-// نافذة تفاصيل المكان: تفتح عند الضغط على دبوس المندوب
-function openPlace(at, order) {
-  const first = at[0];
-  const rr = state.reps.get(first.repId);
-  const d = state.doctors.get(first.doctorId);
-  const initials = (first.repName || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
-  const iniDoc = (first.doctorName || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
-  const av = rr && rr.photo ? `<img src="${esc(rr.photo)}" alt="">` : esc(initials);
-  const chip = v => LOC_STATUS[v.locationStatus]?.label ? `<span class="badge-soft b-${LOC_STATUS[v.locationStatus].cls || "secondary"}">${esc(t(LOC_STATUS[v.locationStatus].label))}</span>` : "";
-  // الشك في الموقع + المسافة + مصدر التسجيل: نفس معلومات تفاصيل الزيارة مختصرة
-  const riskPill = r => r.level === "suspect"
-    ? `<span class="risk-pill"><i class="bi bi-exclamation-triangle-fill"></i> <span dir="ltr">Fake GPS visit</span><span class="risk-score">${r.score}</span></span>`
-    : r.level === "check" ? `<span class="risk-pill warn"><i class="bi bi-exclamation-circle-fill"></i> يحتاج مراجعة<span class="risk-score">${r.score}</span></span>` : "";
-  const riskLine = v => {
-    const r = riskOf(v);
-    const dist = (v.refDistance != null || v.distance != null) ? `<span class="pm-tag">${esc(t("المسافة"))}: ${fmtDist(v.refDistance ?? v.distance)}</span>` : "";
-    const src = `<span class="pm-tag">${esc(visitSource(v).label)}</span>`;
-    const pill = riskPill(r);
-    const why = pill ? `<span class="risk-why">${esc(riskShort(r))}</span>` : (r.level === "unknown" ? `<span class="risk-why" style="color:var(--mut)">${esc(t("مفيش بيانات موقع"))}</span>` : "");
-    return `<div class="pm-line">${pill}${why}${dist}${src}</div>`;
-  };
-  const last = at[at.length - 1];
-  // الزيارة المزدوجة واسم المدير الذي كان معه: يظهران بجانب اسم المندوب
-  const doubles = at.filter(v => v.visitType === "double");
-  const mgrs = [...new Set(doubles.map(v => (v.withManager || "").trim()).filter(Boolean))];
-  const allDouble = doubles.length === at.length && at.length > 0;
-  const tags = [
-    doubles.length ? `<span class="pm-tag pm-tag-d"><i class="bi bi-people-fill"></i>${esc(t("زيارة مزدوجة"))}${allDouble ? "" : ` (${doubles.length}/${at.length})`}</span>` : "",
-    mgrs.length ? `<span class="pm-tag pm-tag-m"><i class="bi bi-person-badge"></i>${esc(mgrs.join(" · "))}</span>` : ""
-  ].join("");
-  const head = `<div class="pm-head">
-      <div class="pm-av">${av}</div>
-      <div class="pm-id"><div class="pm-name"><span class="kd-tag kd-tag-rep"><i class="bi bi-person-badge"></i>${esc(t("المندوب"))}</span><b>${esc(first.repName)}</b>${tags}</div>
-        <div class="kd-visit-line"><span class="kd-tag kd-tag-doc"><i class="bi bi-person-vcard"></i>${esc(t("الدكتور"))}</span><span class="kd-av kd-av-doc" data-nt>${esc(iniDoc)}</span><b class="kd-nm">${esc(first.doctorName)}</b><span class="kd-sub2">${esc([first.specialty, d && d.area].filter(Boolean).join(" · "))}</span></div>
-        ${d && d.address ? `<div class="pm-sub">${esc(d.address)}</div>` : ""}</div>
-      <div class="pm-cnt"><b>${at.length}</b><span>${esc(t("زيارة"))}</span></div>
-    </div>
-    <div class="pm-stats">
-      <div><span>${esc(t("آخر زيارة"))}</span><b>${esc(fmtShortDate(last.dayKey))} · ${fmtTime(last.deviceTime)}</b></div>
-      <div><span>${esc(t("الموقع"))}</span><b>${chip(last)}</b></div>
-      <div><span>${esc(t("النوع"))}</span><b>${esc(t(VISIT_KIND[last.kind] || ""))}</b></div>
-      <div><span>${esc(t("الشك في الموقع"))}</span><b>${riskPill(riskOf(last)) || `<span style="color:var(--mut)">${esc(riskOf(last).level === "unknown" ? t("مفيش بيانات موقع") : t("سليم"))}</span>`}</b></div>
-    </div>`;
-  const list = at.map(v => {
-    const seq = order.get(v.id);
-    const prods = (v.products || []).map(x => `<span class="pm-tag">${esc(x)}</span>`).join("");
-    const samples = (v.samples || []).map(x => `<span class="pm-tag pm-tag-g">${esc(x)}</span>`).join("");
-    return `<div class="pm-row">
-      <div class="pm-when"><b>${esc(fmtShortDate(v.dayKey))}</b><span>${fmtTime(v.deviceTime)}</span>${seq ? `<span class="pm-seq">${seq}/${order.size}</span>` : ""}</div>
-      <div class="pm-body">
-        <div class="pm-line">${chip(v)}${v.lowAccuracy ? ` <span class="pm-tag pm-tag-d">${esc(t("دقة ضعيفة"))}</span>` : ""} <span class="pm-kind">${esc(t(VISIT_KIND[v.kind] || ""))}</span></div>
-        ${riskLine(v)}
-        ${prods ? `<div class="pm-line"><small>${esc(t("المنتجات"))}:</small> ${prods}</div>` : ""}
-        ${samples ? `<div class="pm-line"><small>${esc(t("العينات"))}:</small> ${samples}</div>` : ""}
-        ${v.notes ? `<div class="pm-note">${esc(v.notes)}</div>` : ""}
-      </div>
-      <div class="pm-act"><button class="btn btn-soft btn-sm" data-vid="${v.id}">${esc(t("تفاصيل الزيارة"))}</button></div>
-    </div>`;
-  }).join("");
-  const api = modal(esc(t("تفاصيل الموقع")), head + `<div class="kd-bar no-print"><button class="btn btn-soft btn-sm" id="pm-print"><i class="bi bi-printer ms-1"></i>${esc(t("طباعة / PDF"))}</button><button class="btn btn-navy btn-sm" id="pm-xls"><i class="bi bi-file-earmark-excel ms-1"></i>${esc(t("تصدير Excel"))}</button></div><div class="pm-list">${list}</div>`, {
-    size: "modal-lg",
-    onMount: (wrap) => {
-      const part = { name: "زيارات المكان",
-        headers: ["التاريخ", "الوقت", "المندوب", "الطبيب", "المنطقة", "نوع الزيارة", "حالة الموقع", "دقة GPS (م)", "المسافة (م)", "الملاحظات"],
-        rows: at.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area || "", VISIT_KIND[v.kind] || "", LOC_STATUS[v.locationStatus]?.label || "", v.accuracy ?? "", v.refDistance != null ? Math.round(v.refDistance) : "", v.notes || ""]) };
-      wrap.querySelector("#pm-print").onclick = () => printReport({ title: "تفاصيل المكان", sub: `${first.doctorName} · ${d && d.area ? d.area : ""}`, meta: [L(`${at.length} زيارة`, `${at.length} visits`), L(`المندوب: ${first.repName}`, `Rep: ${first.repName}`)], parts: [part], brand: state.branding });
-      wrap.querySelector("#pm-xls").onclick = () => exportParts({ filename: `${L("زيارات","visits")}-${first.doctorName}.xlsx`, parts: [part] });
-      wrap.querySelectorAll("[data-vid]").forEach(b => {
-        b.onclick = () => { const v = at.find(x => x.id === b.dataset.vid); if (v) { api.close(); setTimeout(() => visitDetail(v), 250); } };
-      });
-    }
-  });
-}
 
 export default {
   title: "خريطة المتابعة",
@@ -131,40 +34,22 @@ export default {
       <div class="rep-strip" id="m-reps"></div>
       <div class="card-x">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-          <div class="legend">
-            <span><i class="lip" style="background:${C.ok}"></i>داخل المنطقة</span>
-            <span><i class="lip" style="background:${C.bad}"></i>خارج المنطقة</span>
-            <span><i class="lip" style="background:${C.noref}"></i>بدون موقع مرجعي</span>
-            <span><i class="lip" style="background:${C.bad}"></i>⚠ <span dir="ltr">Fake GPS visit</span></span>
-          </div>
           <small class="text-secondary">نقاط مرقمة من الزيارات المسجلة. الخط يربط النقاط بالترتيب، وليس تتبعًا مباشرًا.</small>
         </div>
         <div class="tracking-layout">${trackingControls()}<div class="map-wrap"><div id="map"></div>
-          <div class="map-lock" id="map-lock"><span class="ml-b"><i class="bi bi-hand-index-thumb"></i><b>الخريطة مقفولة</b><span>اضغط عليها عشان تتحرك فيها</span></span></div>
-          <button type="button" class="map-unlock-btn" id="map-unlock-btn" hidden><i class="bi bi-lock-fill ms-1"></i>قفل الخريطة</button>
+
         </div></div></div>`;
     bindFilters(host, f, () => this.render(host), t, weekStartOf);
     $("#m-manager", host).onchange = e => { managerFilter = e.target.value; this.render(host); };
     const my = ++token;
     if (map) { map.remove(); map = null; }
-    // v1.53: الخريطة مقفولة — ما بتزومش وما بتتحركش بالماوس غير لما يضغط عليها بنفسه
-    map = Leaflet().map("map", { scrollWheelZoom: false, dragging: false, touchZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false }).setView([27.2579, 33.8116], 6);
-    { const lockEl = $("#map-lock", host), unlockBtn = $("#map-unlock-btn", host);
-      const setMapLive = (on) => {
-        if (!map) return;
-        ["scrollWheelZoom", "dragging", "touchZoom", "doubleClickZoom", "boxZoom", "keyboard"].forEach((k) => { const h = map[k]; if (h && h.enable && h.disable) { if (on) h.enable(); else h.disable(); } });
-        if (lockEl) lockEl.hidden = on;
-        if (unlockBtn) unlockBtn.hidden = !on;
-      };
-      if (lockEl) lockEl.onclick = () => setMapLive(true);
-      if (unlockBtn) unlockBtn.onclick = () => setMapLive(false);
-    }
+    map = Leaflet().map("map", { scrollWheelZoom: false }).setView([27.2579, 33.8116], 6);
     const osm = Leaflet().tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "tl-osm" });
     const sat = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
     const satLabels = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
     const hybrid = Leaflet().layerGroup([sat, satLabels]);
     osm.addTo(map);
-    Leaflet().control.layers({ "خريطة": osm, "قمر صناعي": sat, "هجين (قمر + أسماء)": hybrid }, null, { position: "topleft" }).addTo(map);
+    Leaflet().control.layers({ "Street map": osm, "Satellite": sat, "Satellite with labels": hybrid }, null, { position: "topleft" }).addTo(map);
 
     const base = await visitsRange(f.from, f.to);
     if (my !== token || !map) return;
@@ -172,7 +57,6 @@ export default {
     if (f.rep) focusRep = f.rep;
     else if (!vs.some(v => v.repId === focusRep)) focusRep = "";
     const shown = vs.filter(v => !focusRep || v.repId === focusRep);
-    allVisits = shown;
 
     // شريط ملخص يشرح الخريطة
     const matched = shown.filter(v => v.locationStatus === "matched").length;
@@ -195,7 +79,7 @@ export default {
     let tracking;
     const draw = () => { tracking = drawTracking(Leaflet(), map, shown, appearance, {
       layer: tracking?.layer, repName: id => state.reps.get(id)?.name,
-      onVisit: (v, number) => openPlace([v], new Map([[v.id, number]]))
+      onVisit: openMapVisitDetails
     }); };
     bindTrackingControls(host, appearance, draw);
     draw();

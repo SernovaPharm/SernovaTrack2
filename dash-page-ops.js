@@ -1,4 +1,5 @@
-import { trackingStyle, trackingControls, bindTrackingControls, drawTracking } from "./shared-visit-tracking.js";
+import { openMapVisitDetails } from "./dash-map-visit-details.js";
+import { trackingStyle, trackingControls, bindTrackingControls, drawTracking, namedRepMarker } from "./shared-visit-tracking.js";
 import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
@@ -164,7 +165,7 @@ export const visitsLogPage = (() => {
       const pointCount = `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits`;
       tiles.on("tileerror", () => { status.textContent = `${pointCount}. Some base map tiles could not load.`; }).addTo(map);
       let track;
-      updateAppearance = () => { track = drawTracking(L, map, points, appearance, { layer: track?.layer, repName: id => state.reps.get(id)?.name }); };
+      updateAppearance = () => { track = drawTracking(L, map, points, appearance, { layer: track?.layer, repName: id => state.reps.get(id)?.name, onVisit: openMapVisitDetails }); };
       updateAppearance();
       status.textContent = pointCount;
     } catch (e) {
@@ -335,10 +336,12 @@ export const movementPage = (() => {
       g.pts.forEach((v, i) => {
         bounds.push([v.lat, v.lng]);
         L.marker([v.lat, v.lng], { icon: L.divIcon({ className: "", html: `<span class="mv-pin" style="background:${color}">${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) })
-          .addTo(map).bindPopup(`<b>${esc(g.name)}</b><br>${esc(v.doctorName || "")} · ${esc(v.area || "")}<br>${esc(fmtTime(visitTime(v)))}`);
+          .addTo(map).on("click", e => openMapVisitDetails(v, i + 1, e.target.getElement()));
       });
+      const index = g.pts.length - 1, latest = g.pts[index];
+      if (latest) namedRepMarker(L, [latest.lat, latest.lng], g.name, { lifted: true, onClick: origin => openMapVisitDetails(latest, index + 1, origin) }).addTo(map);
     });
-    try { map.fitBounds(bounds, { padding: [26, 26] }); } catch (e) {}
+    try { map.fitBounds(bounds, { padding: [44, 75], maxZoom: 16 }); } catch (e) {}
   }
 
   return {

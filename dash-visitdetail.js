@@ -1,3 +1,5 @@
+import { ensureLeaflet } from "./shared-libs.js";
+import { namedRepMarker } from "./shared-visit-tracking.js";
 import { dateLoc, t } from "./shared-i18n.js";
 import { modal, locBadge, toast } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, fmtDist, mapsLink, toDate } from "./shared-utils.js";
@@ -7,6 +9,7 @@ import { riskForVisit, visitSource } from "./shared-risk.js";
 import { printReport, kvPart, exportParts } from "./shared-reportkit.js";
 import { L } from "./dash-common.js";
 
+const en = (english, arabic) => L(arabic, english);
 const ini = s => (s || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
 
 export function visitDetail(v, onDone) {
@@ -26,23 +29,24 @@ export function visitDetail(v, onDone) {
       ? `<div class="risk-banner info"><div class="rb-h"><i class="bi bi-info-circle"></i> مفيش بيانات موقع مفصّلة للزيارة دي</div><div class="risk-note">الزيارة اتسجلت قبل ما يتفعّل كاشف الفيك لوكيشن، فمفيش قراءة كاملة (ارتفاع/سرعة/وقت القراءة) نحكم منها. المسافة عن العيادة لسه متاحة تحت.</div></div>`
       : (rvNow ? `<div class="mb-3">${rvNow}</div>` : "");
   const attempts = v.attempts || 1;
-  const gpsTxt = `${v.accuracy} م (${attempts} ${attempts >= 3 && attempts <= 10 ? "محاولات" : "محاولة"})`;
+  const gpsTxt = en(`${v.accuracy} m (${attempts} ${attempts === 1 ? "attempt" : "attempts"})`, `${v.accuracy} م (${attempts} ${attempts >= 3 && attempts <= 10 ? "محاولات" : "محاولة"})`);
+  const limit = en(`limit ${v.radius || 150} m`, `الحد ${v.radius || 150} م`);
   const rows = [
     ["المندوب", v.repName],
     ["كود المندوب", v.repCode || "—"],
     ["الطبيب", v.doctorName + (v.specialty ? " (" + v.specialty + ")" : "")],
     ["المنطقة", v.area],
     ["العنوان", v.address || "—"],
-    ["نوع الزيارة", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.visitType === "double" ? (v.withManager ? " — مع المدير: " + v.withManager : "") : "")],
+    ["نوع الزيارة", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.visitType === "double" ? (v.withManager ? en(" · With manager: ", " · مع المدير: ") + v.withManager : "") : "")],
     ["حالة الزيارة", VISIT_KIND[v.kind] || ""],
     ["التاريخ والوقت", `${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`],
     ["وقت السيرفر", v.serverTime ? toDate(v.serverTime).toLocaleString(dateLoc()) : "—"],
     ...(LOC_STATUS[v.locationStatus]?.label ? [["حالة الموقع", LOC_STATUS[v.locationStatus].label]] : []),
     ["الشك في الموقع", risk.level === "unknown" ? "مفيش بيانات موقع" : `${risk.label}${risk.score ? ` — درجة ${risk.score} من 100` : ""}`],
-    ["المسافة عن العيادة", `${fmtDist(v.refDistance)} (الحد ${v.radius || 150} م)`],
+    ["المسافة عن العيادة", `${fmtDist(v.refDistance)} (${limit})`],
     ["مصدر التسجيل", visitSource(v).label + (v.geo && v.geo.mock && v.geo.mock.model ? ` — ${v.geo.mock.model}` : "")],
     ...(v.geo && v.geo.mock ? [["تطبيقات تغيير الموقع", (v.geo.mock.apps || []).length ? (v.geo.mock.apps || []).join("، ") : "مفيش"]] : []),
-    ["دقة GPS", gpsTxt + (v.lowAccuracy ? " — دقة ضعيفة" : "")],
+    ["دقة GPS", gpsTxt + (v.lowAccuracy ? en(" · Low accuracy", " · دقة ضعيفة") : "")],
     ["خط العرض / الطول", `${v.lat}, ${v.lng}`],
     ["المنتجات", (v.products || []).join("، ") || "—"],
     ["العينات", (v.samples || []).join("، ") || "—"],
@@ -66,18 +70,19 @@ export function visitDetail(v, onDone) {
       </div>
       <div class="kd-visit-foot">
         ${locBadge(v)} <span class="badge-soft b-navy">${esc(VISIT_KIND[v.kind] || "")}</span>
-        <span class="badge-soft b-gold">${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" && v.withManager ? " مع " + esc(v.withManager) : ""}</span>
+        <span class="badge-soft b-gold">${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" && v.withManager ? en(" with ", " مع ") + esc(v.withManager) : ""}</span>
       </div>
     </div>
     <div class="row g-3"><div class="col-md-6"><table class="table table-sm"><tbody>
       <tr><th>المندوب</th><td>${esc(v.repName)}</td></tr><tr><th>الطبيب</th><td>${esc(v.doctorName)} ${v.specialty ? "(" + esc(v.specialty) + ")" : ""}</td></tr>
-      <tr><th>المنطقة</th><td>${esc(v.area)}</td></tr><tr><th>نوع الزيارة</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? (v.withManager ? " — مع المدير: " + esc(v.withManager) : "") : ""}</td></tr><tr><th>التاريخ والوقت</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
+      <tr><th>المنطقة</th><td>${esc(v.area)}</td></tr><tr><th>نوع الزيارة</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? (v.withManager ? en(" · With manager: ", " · مع المدير: ") + esc(v.withManager) : "") : ""}</td></tr><tr><th>التاريخ والوقت</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
       <tr><th>وقت السيرفر</th><td>${v.serverTime ? toDate(v.serverTime).toLocaleString(dateLoc()) : "—"}</td></tr>
-      <tr><th>المسافة عن العيادة</th><td>${fmtDist(v.refDistance)} (الحد ${v.radius || 150} م)</td></tr><tr><th>دقة GPS</th><td>${esc(gpsTxt)}${v.lowAccuracy ? ' <span class="badge-soft b-gold">دقة ضعيفة</span>' : ""}</td></tr>
+      <tr><th>المسافة عن العيادة</th><td>${fmtDist(v.refDistance)} (${limit})</td></tr><tr><th>دقة GPS</th><td>${esc(gpsTxt)}${v.lowAccuracy ? ' <span class="badge-soft b-gold">دقة ضعيفة</span>' : ""}</td></tr>
       <tr><th>المنتجات</th><td>${esc((v.products || []).join("، ") || "—")}</td></tr><tr><th>العينات</th><td>${esc((v.samples || []).join("، ") || "—")}</td></tr>
       <tr><th>الملاحظات</th><td>${esc(v.notes)}</td></tr></tbody></table>
-      <a class="btn btn-navy w-100" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-geo-alt ms-1"></i> فتح في Google Maps</a></div>
-      <div class="col-md-6"><div id="vd-map" style="height:300px;border-radius:14px"></div></div></div>`,
+      ${mapsLink(v.lat, v.lng) ? `<button type="button" class="btn btn-navy w-100" data-vd-view-map><i class="bi bi-geo-alt" aria-hidden="true"></i> View on Sernova map</button>
+      <a class="btn btn-link btn-sm" target="_blank" rel="noopener" href="${esc(mapsLink(v.lat, v.lng))}">Open in Google Maps</a>` : ""}</div>
+      <div class="col-md-6"><div id="vd-map" tabindex="-1" aria-label="Recorded visit on the Sernova map" style="height:300px;border-radius:14px"></div></div></div>`,
     {
       size: "modal-xl",
       footer: `${flagged ? `<button class="btn btn-soft" id="vd-confirm"><i class="bi bi-geo-alt ms-1"></i> تأكيد الموقع</button>
@@ -101,24 +106,34 @@ export function visitDetail(v, onDone) {
         const bc = w.querySelector("#vd-confirm"), ba = w.querySelector("#vd-approve");
         if (bc) bc.onclick = () => doReview("confirmed");
         if (ba) ba.onclick = () => doReview("approved");
+        w.querySelector("[data-vd-view-map]")?.addEventListener("click", () => {
+          const box = w.querySelector("#vd-map"); box.scrollIntoView({ block: "nearest" }); box.focus({ preventScroll: true });
+        });
         const part = kvPart("بيانات الزيارة", rows);
         w.querySelector("#vd-print").onclick = () => printReport({ title: "تفاصيل الزيارة", sub: `${v.doctorName} · ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [L(`المندوب: ${v.repName}`, `Rep: ${v.repName}`), v.area || ""], parts: [part], brand: state.branding });
         w.querySelector("#vd-xls").onclick = () => exportOne(v, rows);
-        w.addEventListener("shown.bs.modal", () => {
-          const m = L.map(w.querySelector("#vd-map")).setView([v.lat, v.lng], 16);
-          L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
+        w.addEventListener("shown.bs.modal", async () => {
+          const box = w.querySelector("#vd-map");
+          if (!Number.isFinite(v.lat) || !Number.isFinite(v.lng)) { box.textContent = "No visit location was recorded."; return; }
+          const ready = await ensureLeaflet();
+          if (!box.isConnected || !w.classList.contains("show")) return;
+          if (!ready || !window.L) { box.textContent = "The map could not load."; return; }
+          const Leaflet = window.L;
+          const m = Leaflet.map(box).setView([v.lat, v.lng], 16);
+          Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
           const col = v.locationStatus === "mismatch" ? "#C62F3E" : v.locationStatus === "reference" ? "#C9A24B" : "#1E8E5A";
           const pts = [[v.lat, v.lng]];
-          L.circleMarker([v.lat, v.lng], { radius: 9, color: "#fff", weight: 2, fillColor: col, fillOpacity: 1 }).addTo(m).bindPopup("موقع تسجيل الزيارة");
-          L.circle([v.lat, v.lng], { radius: v.accuracy, color: col, weight: 1, fillOpacity: .08 }).addTo(m);
+          namedRepMarker(Leaflet, [v.lat, v.lng], v.repName || state.reps.get(v.repId)?.name || "Rep").addTo(m);
+          Leaflet.circle([v.lat, v.lng], { radius: Number.isFinite(v.accuracy) ? v.accuracy : 0, color: col, weight: 1, fillOpacity: .08 }).addTo(m);
           if (ref && v.locationStatus !== "reference") {
             pts.push([ref.lat, ref.lng]);
-            L.circleMarker([ref.lat, ref.lng], { radius: 9, color: "#fff", weight: 2, fillColor: "#C9A24B", fillOpacity: 1 }).addTo(m).bindPopup("الموقع المرجعي للعيادة");
-            L.circle([ref.lat, ref.lng], { radius: v.radius || 150, color: "#C9A24B", dashArray: "5", fillOpacity: .05 }).addTo(m);
-            L.polyline(pts, { color: "#888", dashArray: "4" }).addTo(m);
+            Leaflet.circleMarker([ref.lat, ref.lng], { radius: 9, color: "#fff", weight: 2, fillColor: "#C9A24B", fillOpacity: 1 }).addTo(m).bindPopup("Clinic reference location");
+            Leaflet.circle([ref.lat, ref.lng], { radius: v.radius || 150, color: "#C9A24B", dashArray: "5", fillOpacity: .05 }).addTo(m);
+            Leaflet.polyline(pts, { color: "#888", dashArray: "4" }).addTo(m);
           }
           if (pts.length > 1) m.fitBounds(pts, { padding: [40, 40] });
           m.invalidateSize();
+          w.addEventListener("hidden.bs.modal", () => m.remove(), { once: true });
         });
       }
     });
