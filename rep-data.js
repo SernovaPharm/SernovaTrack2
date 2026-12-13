@@ -57,6 +57,8 @@ function lockFail(c) {
 }
 const lockReset = c => { try { localStorage.removeItem(LKEY(c)); } catch (e) {} };
 
+// القيمة القديمة الافتراضية — بتُستخدم فقط لكشف الحسابات القديمة اللي لسه على نفس الباسورد
+// وإجبارها تغيّره عند أول دخول. مفيش أي حساب جديد بيتعمل بيها (بقى عشوائي من لوحة التحكم).
 export const DEFAULT_PIN = "12345678";
 let pinIsDefault = false;
 // علاmة على الجهاز: الحساب ده دخل بالباسورد الافتراضي ولسه mغيّرهاش.
@@ -157,11 +159,11 @@ async function performLogin(code, pin) {
     linkedFail = true;
     return "nolink";
   };
+  // v2.70: مفيش قراءة لفهرس الدخول قبل تسجيل الدخول (بقى مقروء لصاحبه بعد الدخول بس).
+  // بريد الحساب دايمًا مشتق من الكود، فبنجرّب اللواحق 2..6 زي شاشة التجهيز بالظبط.
   for (const v of codeVariants(c)) {
     if (await attempt(repEmail(v)) === "ok") return;
-    const idx = await getDoc(doc(db, "loginIndex", v)).catch(() => null);
-    if (idx && idx.exists() && idx.data().email) { if (await attempt(idx.data().email) === "ok") return; }
-    for (let i = 2; i <= 4; i++) { if (await attempt(repEmail(v, String(i))) === "ok") return; }
+    for (let i = 2; i <= 6; i++) { if (await attempt(repEmail(v, String(i))) === "ok") return; }
   }
   // مفيش حساب دخول بالكود ده → نعمله في اللحظة وندخل (من غير أي تدخل من الأدمن)
   try {

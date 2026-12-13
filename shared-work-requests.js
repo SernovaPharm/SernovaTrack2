@@ -71,6 +71,8 @@ export async function readRequestFiles(input) {
     const { file, name } = pic ? await shrinkPhoto(original) : { file: original, name: original.name.slice(0, 150) };
     if (file.size > MAX_REQUEST_FILE) throw new Error("PDF and document files must be 225 KiB or smaller.");
     const type = /^[a-z0-9.+/-]+$/i.test(file.type || "") ? file.type : "application/octet-stream";
+    // v2.70 (أمني): صور أو PDF فقط — مفيش أي نوع تاني يترفع
+    if (!pic && type !== "application/pdf") throw new Error("Attachments must be a photo (JPG, PNG, WebP) or a PDF.");
     const data = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));

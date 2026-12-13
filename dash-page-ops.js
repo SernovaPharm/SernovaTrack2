@@ -58,7 +58,7 @@ const statusBadge = (r) => {
 
 /* ================= ملفات ================= */
 const filesHtml = (label = "Attachments") => `<label class="form-label small">${label}</label>
-  <input class="form-control" type="file" id="rq-files" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx">
+  <input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
   <div class="ff-hint">Up to ${MAX_FILES} files, ${Math.round(MAX_FILE / 1024)} KB each.</div>`;
 function readFiles(input) {
   return new Promise((resolve) => {

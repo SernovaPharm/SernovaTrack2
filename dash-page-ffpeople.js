@@ -11,8 +11,9 @@ import {
 import { openTeamForm } from "./dash-page-ffteams.js";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-const DEFAULT_PW = "123456";            // حساب المدير (لوحة التحكم)
-const DEFAULT_PIN = "12345678";         // كود المندوب 8 أرقام حسب قاعدة التطبيق
+// v2.70 (أمني): مفيش باسورد افتراضي. كل حساب جديد بياخد باسورد/PIN عشوائي يظهر للمدير مرة واحدة.
+const genPin = () => String(Math.floor(10000000 + Math.random() * 90000000));
+const genPw = (n = 10) => { const c = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789"; let o = ""; const a = new Uint32Array(n); try { globalThis.crypto.getRandomValues(a); } catch (e) { for (let i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 1e9); } for (let i = 0; i < n; i++) o += c[a[i] % c.length]; return o; };
 const PIN_LEN = 8;                       // طول كود المندوب
 // بيانات الدخول اللي المدير بيسلّمها للموظف/المدير بعد الإضافة
 function credsBox(name, code, isMgr, pw, retry) {
@@ -27,7 +28,7 @@ function credsBox(name, code, isMgr, pw, retry) {
   const showBtn = document.getElementById("pt-creds-show");
   if (showBtn) showBtn.onclick = () => {
     const i = document.getElementById("pt-creds-pw");
-    if (i) i.value = pw || (isMgr ? DEFAULT_PW : DEFAULT_PIN);
+    if (i) i.value = pw || "";
     showBtn.remove();
   };
 }
@@ -197,14 +198,14 @@ export function ffPeoplePage(kind) {
           if (!f.name) { toast("Full name is required", "err"); b.disabled = false; return; }
           if (!f.title) { toast("Job title is required", "err"); b.disabled = false; return; }
           if (!f.hiredAt) { toast("Hiring date is required", "err"); b.disabled = false; return; }
-          // الباسورد الافتراضي بيتكتب أوتوماتيك: الموظف 12345678 والمدير 123456
-          if (!isEdit) f.pw = isMgr ? DEFAULT_PW : DEFAULT_PIN;
+          // باسورد عشوائي لكل حساب جديد، بيظهر للمدير مرة واحدة في نافذة بيانات الدخول
+          if (!isEdit) f.pw = isMgr ? genPw() : genPin();
           // النافذة والرسالة والكود بيظهروا فورًا، والكتابة على السيرفر بتحصل بعدها
           api.close();
           // في الإضافة النافذة اللي بتظهر هي نفسها التأكيد، فمفيش توست فوقها
           const makeLogin = () => isMgr
-            ? createSupervisor({ name: f.name, email: String(f.code || "").toLowerCase() + "@pharmatrack.local", password: f.pw || DEFAULT_PW })
-            : createRep({ name: f.name, code: f.code, pin: f.pw || DEFAULT_PIN, area: f.area, phone: "" });
+            ? createSupervisor({ name: f.name, email: String(f.code || "").toLowerCase() + "@pharmatrack.local", password: f.pw || genPw() })
+            : createRep({ name: f.name, code: f.code, pin: f.pw || genPin(), area: f.area, phone: "" });
           if (isEdit) toast("Saved", "ok"); else credsBox(f.name, f.code, isMgr, f.pw, makeLogin);
           refresh();
           saveEmployee(kind, f, row ? row.id : null)

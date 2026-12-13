@@ -47,7 +47,7 @@ const balanceOf = (rows, row) => {
 const empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} — ${esc(e.code || "")}</option>`).join("");
 
 function filesHtml() {
-  return `<input class="form-control" type="file" id="rq-files" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx">
+  return `<input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
     <div class="ff-hint">Up to ${MAX_FILES} files, ${Math.round(MAX_FILE / 1024)} KB each. They are stored inside the request.</div>
     <div id="rq-file-list" class="rq-files"></div>`;
 }

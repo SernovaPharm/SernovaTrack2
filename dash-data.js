@@ -198,7 +198,7 @@ export async function createRep(f) {
   b.set(doc(db, "users", uid), { name, code, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, createdAt: serverTimestamp() });
   b.set(doc(db, "profiles", uid), { role: "rep", repId: uid });
   // البريد العادي مشتق من الكود، فمفيش مستند فهرسة. الفهرسة بتبقى للحسابات اللي بريدها مختلف بس.
-  if (legacy) b.set(doc(db, "loginIndex", code), { email, repId: uid, legacy: true });
+  if (legacy) b.set(doc(db, "loginIndex", code), { email, repId: uid, uid, legacy: true });
   await b.commit(); log("create_rep", { repId: uid, code });
   return uid;
 }
@@ -220,7 +220,7 @@ export async function resetPin(rep, pin) {
   const b = writeBatch(db);
   b.set(doc(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete(doc(db, "profiles", rep.authUid));
-  b.set(doc(db, "loginIndex", rep.code), { email, repId: rep.id, legacy: true });
+  b.set(doc(db, "loginIndex", rep.code), { email, repId: rep.id, uid, legacy: true });
   b.update(doc(db, "users", rep.id), { authUid: uid, pinResetAt: serverTimestamp() });
   await b.commit(); log("reset_pin", { repId: rep.id });
 }
@@ -228,7 +228,16 @@ export async function resetPin(rep, pin) {
 /* ---------- v2.26: تجهيز حسابات الدخول من سجلات الموظفين (employees) ---------- */
 // نفس الأسلوب اللي بيستخدمه resetPin/createRep: حساب الدخول بيتعمل من Firebase REST
 // فجلسة المدير اللي فاتح الداشبورد ما تتغيّرش، وبعدها بنكتب profiles + users + loginIndex.
-export const DEFAULT_LOGIN_PIN = "12345678";
+// v2.70 (أمني): مفيش PIN افتراضي في الكود. كل حساب جديد بياخد PIN عشوائي يظهر للمدير مرة واحدة.
+export const randomPin = () => String(Math.floor(10000000 + Math.random() * 90000000));
+export const randomPassword = (n = 10) => {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const a = new Uint32Array(n);
+  try { (globalThis.crypto || {}).getRandomValues ? globalThis.crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 1e9); }); }
+  catch (e) { a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 1e9); }); }
+  let out = ""; for (let i = 0; i < n; i++) out += chars[a[i] % chars.length];
+  return out;
+};
 const normName = (v) => String(v == null ? "" : v).trim().toLowerCase();
 const readAll = async (c) => (await getDocs(collection(db, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
 
@@ -249,7 +258,7 @@ export function loginStateOf(code, users, profiles) {
 export async function prepareRepLogin(o) {
   const code = normCode(o && o.code);
   if (!code) throw new Error("This employee record has no rep code.");
-  const pin = String((o && o.pin) || DEFAULT_LOGIN_PIN);
+  const pin = String((o && o.pin) || randomPin());
   if (!pinOk(pin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
   const users = (o && o.users) || (await readAll("users"));
   const profiles = (o && o.profiles) || (await readAll("profiles"));
@@ -284,17 +293,17 @@ export async function prepareRepLogin(o) {
   } else {
     b.set(doc(db, "users", uid), { ...base, name: empName || code.toUpperCase(), area: empArea, createdAt: serverTimestamp() });
   }
-  b.set(doc(db, "loginIndex", code), { email, repId });
+  b.set(doc(db, "loginIndex", code), { email, repId, uid });
   await b.commit();
   log("prepare_login", { repId, code });
-  return { status: "prepared", code, uid, email, repId };
+  return { status: "prepared", code, uid, email, repId, pin };
 }
 
 // تجهيز كل الحسابات مرة واحدة: كل موظف عنده كود ومفيش له حساب شغّال.
 // فشل واحد ما بيوقفش الباقي، وفي الآخر ملخّص: اتعمل / اتخطّى / فشل (بالكود والسبب).
 export async function prepareAllLogins(o = {}) {
-  const pin = String(o.pin || DEFAULT_LOGIN_PIN);
-  if (!pinOk(pin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+  const fixedPin = o.pin ? String(o.pin) : "";
+  if (fixedPin && !pinOk(fixedPin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
   const [users, profiles, emps] = await Promise.all([readAll("users"), readAll("profiles"), readAll("employees")]);
   // اسم المدير في سجل الموظف → uid المدير (من profiles + users) عشان managerId يتحفظ صح
   const mgrByName = new Map();
@@ -315,8 +324,9 @@ export async function prepareAllLogins(o = {}) {
     if (o.onProgress) { try { o.onProgress({ ...out, index: i + 1, code }); } catch (err) {} }
     if (loginStateOf(code, users, profiles).working) { out.skipped.push({ code, name: e.name }); continue; }
     try {
+      const pin = fixedPin || randomPin();
       const r = await prepareRepLogin({ code, name: e.name, area: e.area, employeeId: e.id, managerId: mgrByName.get(normName(e.manager)) || "", pin, users, profiles });
-      out.prepared.push({ code, name: e.name, email: r.email, uid: r.uid, repId: r.repId });
+      out.prepared.push({ code, name: e.name, email: r.email, uid: r.uid, repId: r.repId, pin: r.pin || pin });
       // بنحدّث الذاكرة المحلية عشان نفس الكود ما يتكررش في نفس التشغيل
       const ex = users.find((x) => x.id === r.repId);
       if (ex) { ex.authUid = r.uid; ex.code = code.toUpperCase(); ex.status = "active"; }
@@ -348,6 +358,31 @@ export async function migrateLoginIndex(onStep = () => {}) {
       else { await setDoc(ref, { legacy: true }, { merge: true }); out.kept++; }
     } catch (e) { out.errors++; }
   }
+  return out;
+}
+
+// v2.70 (أمني): ربط فهرس الدخول بحساب Firebase نفسه (uid).
+// لازم يتشغّل قبل نشر القواعد الجديدة: بعد النشر، المندوب يقدر يقرأ سطر الفهرس بتاعه فقط،
+// والقواعد بتسمح له يربط نفسه بالمندوب اللي الـuid بتاعه مكتوب في السطر.
+export async function linkLoginIndexUids(onStep = () => {}) {
+  const out = { linked: 0, created: 0, skipped: 0, errors: 0 };
+  const [users, profiles, idx] = await Promise.all([readAll("users"), readAll("profiles"), readAll("loginIndex")]);
+  const byCode = new Map(idx.map((d) => [normCode(d.id), d]));
+  const reps = users.filter((u) => normCode(u.code));
+  for (let i = 0; i < reps.length; i++) {
+    const u = reps[i], code = normCode(u.code), uid = String(u.authUid || u.id || "");
+    onStep(`(${i + 1}/${reps.length}) ${code}`);
+    if (!uid) { out.skipped++; continue; }
+    try {
+      const ref = doc(db, "loginIndex", code), had = byCode.get(code);
+      if (had) { await setDoc(ref, { uid, repId: u.id, email: S(had.email) || repEmail(code) }, { merge: true }); out.linked++; }
+      else if (!profiles.some((p) => p.id === uid && String(p.role || "").trim().toLowerCase() === "rep")) {
+        // حساب قديم محتاج فهرس عشان يقدر يربط نفسه: ننشئه ومكتوب فيه الـuid
+        await setDoc(ref, { uid, repId: u.id, email: repEmail(code), legacy: true }, { merge: true }); out.created++;
+      } else out.skipped++;
+    } catch (e) { out.errors++; }
+  }
+  log("link_login_index", { linked: out.linked, created: out.created, skipped: out.skipped, errors: out.errors });
   return out;
 }
 

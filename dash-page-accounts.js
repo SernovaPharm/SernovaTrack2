@@ -1,7 +1,7 @@
 // Login accounts — كل حسابات الدخول، مع تفعيل/إيقاف وتصفير PIN وإصلاح أي حساب مش مربوط.
 // v2.26: الصفحة بتعرض سجلات الموظفين (employees) كمان، وأي موظف عنده كود ومفيش له حساب
 // بيظهر بحالة "No login yet" مع زر تجهيز، وزرار واحد "جهّز كل الحسابات" بيعملهم كلهم مرة واحدة.
-import { state, subscribe as stateSub, setRepStatus, resetPin, prepareRepLogin, prepareAllLogins, errText, DEFAULT_LOGIN_PIN } from "./dash-data.js";
+import { state, subscribe as stateSub, setRepStatus, resetPin, prepareRepLogin, prepareAllLogins, errText, randomPin, linkLoginIndexUids } from "./dash-data.js";
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, setDoc, serverTimestamp } from "./shared-fb.js";
 import { $, $$, toast, confirmBox, modal } from "./dash-ui.js";
@@ -9,7 +9,6 @@ import { esc, normCode, repEmail } from "./shared-utils.js";
 import { ff, startFF, onFF } from "./shared-ff.js";
 import { PIN_LENGTH } from "./shared-constants.js";
 
-const DEF_PIN = DEFAULT_LOGIN_PIN;
 const nm = (v) => String(v == null ? "" : v).trim().toLowerCase();
 const BLOCKED = new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted"]);
 const isBlocked = (d) => { if (!d) return false; if (d.active === false) return true; const st = nm(d.status); return !!st && BLOCKED.has(st); };
@@ -33,6 +32,7 @@ export default {
         <div><h6 class="mb-1">Login accounts</h6><p class="small text-secondary mb-0">Every rep who can sign in to the rep app, taken from the login accounts and from the employee records. An employee with a code and no login yet shows <b>No login yet</b>. Activate or stop an account, or set a new PIN.</p></div>
         <div class="d-flex gap-2 flex-wrap">
           <button class="btn btn-gold btn-sm" id="ac-all" title="Set up all accounts"><i class="bi bi-lightning-charge-fill me-1"></i>Prepare all logins</button>
+          <button class="btn btn-soft btn-sm" id="ac-link" title="Security step: link every login code to its own account"><i class="bi bi-shield-lock me-1"></i>Link codes to accounts</button>
           <button class="btn btn-soft btn-sm" id="ac-refresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
         </div>
       </div>
@@ -134,7 +134,7 @@ export default {
 
     const pinModal = (r, intro, run) => {
       modal("PIN", `<p class="small mb-2">${intro}</p>
-        <label class="form-label">PIN (${PIN_LENGTH} digits)</label><input id="ac-pin" class="form-control" inputmode="numeric" autocomplete="off" maxlength="${PIN_LENGTH}" value="${DEF_PIN}">
+        <label class="form-label">PIN (${PIN_LENGTH} digits)</label><input id="ac-pin" class="form-control" inputmode="numeric" autocomplete="off" maxlength="${PIN_LENGTH}" value="${randomPin()}">
         <div id="ac-pin-msg" class="mt-2"></div>`,
         {
           footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="ac-pin-ok">Save</button>`,
@@ -157,14 +157,13 @@ export default {
       const todo = rows().filter((r) => r.kind === "emp" || (r.user && !isLinked(r.user)));
       if (!todo.length) { toast("Every employee with a code already has a working login.", "inf"); return; }
       const ok = await confirmBox(
-        `Prepare ${todo.length} login(s) now?<br><span class="small">Each employee with a code and no working login gets a login account, a rep profile and a login record, with the default PIN <b>${DEF_PIN}</b>. Accounts that already work are skipped. One failure does not stop the rest.</span>`,
+        `Prepare ${todo.length} login(s) now?<br><span class="small">Each employee with a code and no working login gets a login account, a rep profile and a login record, each with its own random PIN (shown once when it finishes). Accounts that already work are skipped. One failure does not stop the rest.</span>`,
         "Prepare now", false);
       if (!ok) return;
       btn.disabled = true;
       sum.innerHTML = `<div class="alert alert-info py-2 small mb-2" id="ac-prog">Starting…</div>`;
       try {
         const res = await prepareAllLogins({
-          pin: DEF_PIN,
           onProgress: (p) => {
             const el = $("#ac-prog", host);
             if (el) el.innerHTML = `Preparing… ${p.index} / ${p.total}${p.code ? " — <b>" + esc(p.code) + "</b>" : ""} · done ${p.prepared.length} · skipped ${p.skipped.length} · failed ${p.failed.length}`;
@@ -177,13 +176,36 @@ export default {
           : "";
         sum.innerHTML = `<div class="alert ${res.failed.length ? "alert-warning" : "alert-success"} py-2 mb-2">
           <b>Done.</b> Prepared ${res.prepared.length} · Skipped ${res.skipped.length} · Failed ${res.failed.length}
-          <div class="small mt-1">${res.prepared.length ? `Default PIN for the prepared accounts: <b>${DEF_PIN}</b>.` : ""}</div>
+          <div class="small mt-1">${res.prepared.length ? `Each new account has its own PIN. Hand each one to its rep — it is shown here only once.` : ""}</div>
+          ${res.prepared.length ? `<div class="table-responsive mt-2"><table class="table table-sm mb-0"><thead><tr><th>Code</th><th>Name</th><th>PIN</th></tr></thead><tbody>
+            ${res.prepared.map((p) => `<tr><td><b>${esc(String(p.code || "").toUpperCase())}</b></td><td>${esc(p.name || "—")}</td><td><b>${esc(String(p.pin || ""))}</b></td></tr>`).join("")}
+          </tbody></table></div>` : ""}
           ${failRows}</div>`;
         await loadProfs();
         draw();
         toast(`Prepared ${res.prepared.length} · skipped ${res.skipped.length} · failed ${res.failed.length}`, res.failed.length ? "err" : "ok", 6000);
       } catch (e) {
         sum.innerHTML = `<div class="alert alert-danger py-2 mb-2">Prepare stopped: ${esc(errText(e))}</div>`;
+      } finally { btn.disabled = false; }
+    };
+
+    // v2.70 (أمني): ربط أكواد الدخول بالحسابات — لازم يتشغّل قبل نشر القواعد الجديدة.
+    const linkCodes = async () => {
+      const sum = $("#ac-sum", host), btn = $("#ac-link", host);
+      const ok = await confirmBox(
+        `Link every login code to its own account now?<br><span class="small">This writes the account id inside each code record. Run it once, <b>before</b> the new security rules are published. Nothing is deleted and no PIN changes.</span>`,
+        "Link now", false);
+      if (!ok) return;
+      btn.disabled = true;
+      sum.innerHTML = `<div class="alert alert-info py-2 small mb-2" id="ac-prog">Linking…</div>`;
+      try {
+        const res = await linkLoginIndexUids((step) => { const el = $("#ac-prog", host); if (el) el.textContent = "Linking… " + step; });
+        sum.innerHTML = `<div class="alert ${res.errors ? "alert-warning" : "alert-success"} py-2 mb-2">
+          <b>Done.</b> Linked ${res.linked} · Created ${res.created} · Skipped ${res.skipped} · Failed ${res.errors}
+          <div class="small mt-1">Every code now points at its own account. Publish the new rules after this step.</div></div>`;
+        toast(`Codes linked: ${res.linked + res.created}`, res.errors ? "err" : "ok", 5000);
+      } catch (e) {
+        sum.innerHTML = `<div class="alert alert-danger py-2 mb-2">Linking stopped: ${esc(errText(e))}</div>`;
       } finally { btn.disabled = false; }
     };
 
@@ -196,7 +218,7 @@ export default {
           const code = normCode(r.code || "");
           if (!code || idx.has(code)) continue;
           if (r.authUid && r.authUid === r.id) continue;   // حسابه متخزن بنفس uid → مش محتاج خريطة
-          await setDoc(doc(db, "loginIndex", code), { email: repEmail(code), repId: r.id, legacy: true, createdAt: serverTimestamp() }, { merge: true });
+          await setDoc(doc(db, "loginIndex", code), { email: repEmail(code), repId: r.id, uid: String(r.authUid || r.id || ""), legacy: true, createdAt: serverTimestamp() }, { merge: true });
         }
       } catch (e) { /* مش مشكلة لو القواعد رفضت: الدخول هيشتغل للحسابات العادية */ }
     };
@@ -208,6 +230,7 @@ export default {
     draw();
     syncIndex();
     $("#ac-refresh", host).onclick = async () => { await loadProfs(); draw(); toast("Refreshed", "ok"); };
+    $("#ac-link", host).onclick = linkCodes;
     $("#ac-all", host).onclick = prepareAll;
   }
 };
