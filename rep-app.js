@@ -1,9 +1,9 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
-import { forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
+import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
-forceLang("en");
+applyDir();
 import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js";
 import { inApp } from "./rep-install.js";
 import { setPref, effective } from "./shared-theme.js";
@@ -154,14 +154,14 @@ function openNotifs() {
   markNotifsRead();
 }
 function pushBlockHtml() {
-  if (inApp()) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill ms-1"></i>Android notifications are on for this app</small>
+  if (inApp()) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Android notifications are on for this app</small>
     <small class="text-secondary d-block mt-1">They arrive as phone notifications while the app is open or in the background.</small>`;
   if (!pushConfigured()) return `<small class="text-secondary d-block">${esc(t("Notifications are not enabled in this version yet (no push key)."))}</small>`;
   if (!pushSupported()) return `<small class="text-secondary d-block">${esc(t("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app."))}</small>`;
   if (pushPermission() === "granted") {
-    if (state.push && state.push.ok) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill ms-1"></i>Notifications are connected to the server</small>
+    if (state.push && state.push.ok) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Notifications are connected to the server</small>
       <small class="text-secondary d-block mt-1">${esc(t("Notifications work on this device"))}</small>`;
-    return `<small class="text-warning d-block fw-bold"><i class="bi bi-exclamation-circle-fill ms-1"></i>Notifications are enabled on this device but not connected to the server.</small>
+    return `<small class="text-warning d-block fw-bold"><i class="bi bi-exclamation-circle-fill me-1"></i>Notifications are enabled on this device but not connected to the server.</small>
       <button class="btn btn-soft w-100 mt-2" data-pushsync><i class="bi bi-arrow-repeat ms-1"></i> Reconnect</button>`;
   }
   return `<button class="btn btn-gold w-100" data-push><i class="bi bi-bell ms-1"></i> ${esc(t("Enable phone notifications"))}</button>

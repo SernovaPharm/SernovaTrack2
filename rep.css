@@ -30,7 +30,7 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .btn-navy:active{background:var(--navy2)}
 .btn-soft{background:var(--soft);color:var(--title);font-weight:700;border:0;border-radius:11px}
 .btn-soft:active{background:var(--soft)}
-.vitem{display:flex;align-items:center;gap:12px;padding:13px;border-radius:12px;border:1px solid var(--line);margin-bottom:8px;background:var(--card);width:100%;text-align:right}
+.vitem{display:flex;align-items:center;gap:12px;padding:13px;border-radius:12px;border:1px solid var(--line);margin-bottom:8px;background:var(--card);width:100%;text-align:start}
 .vitem:active{background:var(--soft)}
 .vitem .av{width:40px;height:40px;border-radius:11px;background:var(--soft);color:var(--title);display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex:none}
 .vitem.done .av{background:var(--t-ok);color:var(--ok)}
@@ -179,7 +179,7 @@ html[data-theme=light] .note-bg.mpop{background:rgba(15,27,51,.35)}
 .rep-tools .btn{font-size:.8rem;padding:.35rem .6rem}
 
 /* ===== الطباعة (A4) — نفس أسلوب لوحة التحكم ===== */
-#print-root{display:none;font-family:'Cairo',sans-serif;color:#000;line-height:1.45;direction:rtl;box-sizing:border-box}
+#print-root{display:none;font-family:'Cairo',sans-serif;color:#000;line-height:1.45;direction:ltr;box-sizing:border-box}
 #print-root *{box-sizing:border-box}
 #print-root *{line-height:1.45}
 @media print{
@@ -198,8 +198,9 @@ html[data-theme=light] .note-bg.mpop{background:rgba(15,27,51,.35)}
 #print-root h3{font-size:11pt;font-weight:800;color:#0F1B33;border-right:4px solid #C9962B;padding-right:8px;margin:14px 0 6px}
 #print-root .pr-tbl{width:100%;border-collapse:collapse;font-size:9pt;border:1px solid #333}
 #print-root .pr-tbl thead{display:table-header-group}
-#print-root .pr-tbl th{background:#e8e8e8;font-weight:800;border:1px solid #333;padding:4px 6px;text-align:right}
-#print-root .pr-tbl td{border:1px solid #777;padding:3px 6px;text-align:right;vertical-align:top}
+#print-root .pr-tbl th{background:#e8e8e8;font-weight:800;border:1px solid #333;padding:4px 6px;text-align:left}
+#print-root .pr-tbl td{border:1px solid #777;padding:3px 6px;text-align:left;vertical-align:top}
+#print-root .pr-tbl td.n,#print-root .pr-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
 #print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}
 #print-root .pr-tbl tbody tr:nth-child(even) td{background:#f4f4f4}
 #print-root .pr-tbl.pr-wide{font-size:7.8pt}

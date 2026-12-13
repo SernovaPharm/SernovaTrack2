@@ -63,7 +63,7 @@ export default {
       <h6 class="mb-2">Reset data (start clean)</h6>
       <p class="small text-secondary mb-2">Deletes every doctor, visit, weekly plan, notification and old login account. Keeps the employee records, the admin account you are signed in with, and any account that matches an employee by the same code and name. Nothing is deleted until you press the delete button and type DELETE.</p>
       <div class="d-flex gap-2 align-items-center flex-wrap">
-        <button class="btn btn-soft" id="rs-scan"><i class="bi bi-list-check ms-1"></i>Show counts</button>
+        <button class="btn btn-soft" id="rs-scan"><i class="bi bi-list-check me-1"></i>Show counts</button>
         <span class="small text-secondary" id="rs-note">Nothing has been read yet.</span>
       </div>
       <div id="rs-out" class="mt-3"></div>
@@ -95,7 +95,7 @@ export default {
         : "";
       $("#rs-out", host).innerHTML = `${doneMsg}${rowsHtml(plan)}
         <div class="alert alert-warning py-2 small mb-2">This cannot be undone. ${total} document(s) will be deleted from Firebase.</div>
-        <button class="btn btn-danger" id="rs-go" ${total ? "" : "disabled"}><i class="bi bi-trash3 ms-1"></i>${total ? "Delete everything" : "Nothing to delete"}</button>
+        <button class="btn btn-danger" id="rs-go" ${total ? "" : "disabled"}><i class="bi bi-trash3 me-1"></i>${total ? "Delete everything" : "Nothing to delete"}</button>
         <div class="small text-secondary mt-2" id="rs-prog"></div>`;
       const go = $("#rs-go", host);
       if (go) go.onclick = () => confirmRun(total);

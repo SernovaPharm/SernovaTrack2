@@ -80,12 +80,16 @@ const ADMIN_NAV = [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
+  { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
+    { key: "acc-perms", label: "Accounts", icon: "bi-person-gear", soon: true }
+  ] },
   { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
 const ADMIN_SOON = (() => { const s = new Set(); ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { if (i.soon) s.add(i.key); }); else if (n.soon) s.add(n.key); }); return s; })();
 // الصفحات اللي لسه مش مبنية: بند في القائمة + صفحة توضيح (مش وظيفة وهمية)
-ADMIN_SOON.forEach(k => { if (!PAGES[k]) PAGES[k] = [soonPage(ADMIN_LABELS[k]), "bi-hourglass"]; });
+const ADMIN_NOTES = { "acc-perms": "This screen is reserved for account permissions. Its content will be defined next; nothing here reads or changes data yet." };
+ADMIN_SOON.forEach(k => { if (!PAGES[k]) PAGES[k] = [soonPage(ADMIN_LABELS[k], ADMIN_NOTES[k]), "bi-hourglass"]; });
 const adminNavHtml = () => {
   const allowed = new Set(Object.keys(PAGES).filter(canPage));
   let i = 0;
@@ -111,9 +115,8 @@ const LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-prod
 const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object.keys(PAGES).find((k) => canPage(k)) || "overview";
 
 function renderLogin(err = "", notice = "") {
-  // شاشة الدخول مشتركة: ترجع لتفضيل اللغة المحفوظ (الأدمن بس اللي بيتحوّل إنجليزي بعد الدخول)
-  try { forceLang(localStorage.getItem("pt-lang") === "en" ? "en" : "ar"); } catch (e) { forceLang("ar"); }
-  document.title = "سيرنوفا تراك | لوحة التحكم";
+  applyDir();
+  document.title = "Sernova Track | Dashboard";
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "login-logo login-logo-img mx-auto mb-3") || `<div class="login-logo mx-auto mb-3">PT</div>`;
   const lamp = `<svg viewBox="0 0 240 420" class="lp-svg" aria-hidden="true"><defs><linearGradient id="lpS" x1="0" x2="1"><stop offset="0" stop-color="#6b4a2a"/><stop offset=".5" stop-color="#f2c98a"/><stop offset="1" stop-color="#6b4a2a"/></linearGradient></defs>
@@ -125,11 +128,11 @@ function renderLogin(err = "", notice = "") {
   $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
     <button type="button" class="lp-lamp" id="lp-lamp" title="💡">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4">لوحة تحكم المدير</p>
+    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4">Manager dashboard</p>
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
-    <label class="form-label fw-bold">كلمة المرور</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
+    <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
-    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">دخول</button><div class="mt-3 d-flex justify-content-center">${langSegHtml()}</div></form></div>`;
+    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button><div class="mt-3 d-flex justify-content-center">${langSegHtml()}</div></form></div>`;
   $("#lp-lamp").onclick = () => $("#lpw").classList.toggle("lp-on");
   bindLangSeg($("#lf"), () => translateTree($("#app")));
   translateTree($("#app"));
@@ -143,12 +146,12 @@ function renderShell() {
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
   const admin = !isSup();
-  if (admin) { forceLang("en"); document.title = "Sernova Track | Dashboard"; }
+  document.title = "Sernova Track | Dashboard";
   // مجموعات القائمة الجانبية (زي الريل): بند رئيسي، ثم المتابعة، ثم الإدارة
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
-    { label: "المتابعة", keys: ["reps", "managers", "doctors", "plans", "visits", "map"] },
-    { label: "الإدارة", keys: ["reports", "settings", "perms"] }
+    { label: "Follow-up", keys: ["reps", "managers", "doctors", "plans", "visits", "map"] },
+    { label: "Administration", keys: ["reports", "settings", "perms"] }
   ];
   const allowed = Object.keys(PAGES).filter(canPage);
   const used = new Set();
@@ -163,17 +166,17 @@ function renderShell() {
   const navHtml = admin ? adminNavHtml() : legacyNav;
   const min = (() => { try { return localStorage.getItem("pt-side-min") === "1"; } catch (e) { return false; } })();
   document.body.classList.toggle("side-min", min);
-  $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="تصغير القائمة" title="تصغير القائمة"><i class="bi bi-chevron-double-left"></i></button>
+  $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t">${esc(state.branding.name)}</span></div>
     <nav>${navHtml}</nav>
-    ${admin ? "" : `<div class="foot"><div class="foot-segs">${langSegHtml()}</div></div>`}</aside>
+    <div class="foot"><div class="foot-segs">${langSegHtml()}</div></div></aside>
     <div class="backdrop" id="bd"></div>
     <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
       <div class="tb-tools">
         <button class="btn btn-soft" id="theme-btn" type="button" aria-pressed="false" title="Dark mode"><i class="bi bi-moon-stars"></i></button>
-        <button class="btn btn-soft" id="bell" title="إشعارات الهاتف"><i class="bi bi-bell"></i></button>
-        <div class="tb-acct"><span class="tb-mail" title="${esc(state.me.email)}">${esc(state.me.email)}</span><button class="btn btn-soft btn-sm" id="out" title="تسجيل الخروج"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">تسجيل الخروج</span></button></div>
-        <span class="tb-date"><i class="bi bi-calendar3 ms-1"></i>${esc(new Date().toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
+        <button class="btn btn-soft" id="bell" title="Phone notifications"><i class="bi bi-bell"></i></button>
+        <div class="tb-acct"><span class="tb-mail" title="${esc(state.me.email)}">${esc(state.me.email)}</span><button class="btn btn-soft btn-sm" id="out" title="Sign out"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">Sign out</span></button></div>
+        <span class="tb-date"><i class="bi bi-calendar3 me-1"></i>${esc(new Date().toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
       </div></div><div class="page" id="page"></div></div>`;
   $("#out").onclick = logout;
   // زر واحد للمظهر: كل ضغطة بتبدّل بين الفاتح والداكن (مفيش قايمة ولا وضع تلقائي من هنا)
@@ -182,7 +185,7 @@ function renderShell() {
     const t = effective(), toDark = t !== "dark";
     const ic = thBtn.querySelector("i");
     if (ic) ic.className = "bi " + (t === "dark" ? "bi-sun" : "bi-moon-stars");
-    const lbl = toDark ? (admin ? "Dark mode" : "الوضع الداكن") : (admin ? "Light mode" : "الوضع الفاتح");
+    const lbl = toDark ? "Dark mode" : "Light mode";
     thBtn.setAttribute("title", lbl);
     thBtn.setAttribute("aria-label", lbl);
     thBtn.setAttribute("aria-pressed", String(t === "dark"));
@@ -193,14 +196,14 @@ function renderShell() {
   thBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTheme(); } });
   paintTheme();
   window.addEventListener("pt-theme", paintTheme);
-  if (!admin) bindLangSeg($(".side .foot"));
+  bindLangSeg($(".side .foot"));
   translateTree($("#app"));
   // زر طي/فتح الشريط الجانبي (يتحفظ الاختيار)
   const tgl = $("#side-tgl");
   const paintTgl = () => {
     const on = document.body.classList.contains("side-min");
-    tgl.setAttribute("aria-label", on ? "توسيع القائمة" : "تصغير القائمة");
-    tgl.setAttribute("title", on ? "توسيع القائمة" : "تصغير القائمة");
+    tgl.setAttribute("aria-label", on ? "Expand menu" : "Collapse menu");
+    tgl.setAttribute("title", on ? "Expand menu" : "Collapse menu");
     tgl.setAttribute("aria-expanded", String(!on));
   };
   paintTgl();
@@ -284,7 +287,7 @@ window.addEventListener("pt-perms", () => {
   if (j === lastPerms || !signedIn) return;
   lastPerms = j;
   renderShell();
-  toast("تم تحديث صلاحياتك", "inf", 3000);
+  toast("Your permissions were updated", "inf", 3000);
 });
 // مدى التواريخ: نفحص كل دقيقة لو صلاحية بدأت أو انتهت (تتشال لوحدها)
 setInterval(() => { try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {} }, 60000);

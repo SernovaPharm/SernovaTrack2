@@ -20,11 +20,11 @@ const repColor = new Map();
 function colorOf(rid) { if (!repColor.has(rid)) repColor.set(rid, PALETTE[repColor.size % PALETTE.length]); return repColor.get(rid); }
 
 export default {
-  title: "خريطة المتابعة",
+  title: "Tracking map",
   async render(host) {
     if (!isReady("reps", "doctors", "visits", "plans")) { host.innerHTML = skeleton(2); return; }
     // الخريطة بتتحمّل أول مرة تفتح الشاشة بس
-    if (!(await ensureLeaflet())) { host.innerHTML = `<div class="alert alert-danger">تعذر تحميل مكتبة الخريطة. تأكد من الإنترنت وأعد المحاولة.</div>`; return; }
+    if (!(await ensureLeaflet())) { host.innerHTML = `<div class="alert alert-danger">Could not load the map library. Check your connection and try again.</div>`; return; }
     const t = today();
     const manager = state.managers.find(m => managerValue(m) === managerFilter);
     if (!manager) managerFilter = "";
@@ -34,7 +34,7 @@ export default {
       <div class="rep-strip" id="m-reps"></div>
       <div class="card-x">
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-          <small class="text-secondary">نقاط مرقمة من الزيارات المسجلة. الخط يربط النقاط بالترتيب، وليس تتبعًا مباشرًا.</small>
+          <small class="text-secondary">Numbered visits are connected in order. This is not live tracking.</small>
         </div>
         <div class="sernova-map-layout"><div class="map-wrap">${mapLegend()}<div id="map"></div><small id="m-map-status" role="status"></small>
 
@@ -55,18 +55,18 @@ export default {
     const matched = shown.filter(v => v.locationStatus === "matched").length;
     const activeReps = new Set(shown.map(v => v.repId)).size;
     $("#m-sum", host).innerHTML = `
-      <div class="ms"><b>${shown.length}</b><span>زيارة في الفترة</span></div>
-      <div class="ms"><b>${matched}</b><span>داخل المنطقة</span></div>
-      <div class="ms"><b>${shown.length - matched}</b><span>تحتاج مراجعة</span></div>
-      <div class="ms"><b>${activeReps}</b><span>مندوب نشط</span></div>`;
+      <div class="ms"><b>${shown.length}</b><span>visits in period</span></div>
+      <div class="ms"><b>${matched}</b><span>Inside zone</span></div>
+      <div class="ms"><b>${shown.length - matched}</b><span>Needs review</span></div>
+      <div class="ms"><b>${activeReps}</b><span>Active rep</span></div>`;
 
     // شريط المناديب للتركيز
     const repIds = [...new Set(vs.map(v => v.repId))];
     const repsInFilter = repsList().filter(r => !f.rep || r.id === f.rep);
     $("#m-reps", host).innerHTML = repIds.length
       ? repIds.map(rid => { const r = state.reps.get(rid); const cnt = vs.filter(v => v.repId === rid).length;
-          return `<button class="rep-chip ${focusRep === rid ? "on" : ""}" data-r="${rid}"><span class="dot" style="background:${colorOf(rid)}"></span>${esc(r?.name || rid)}<small>${cnt} زيارة</small></button>`; }).join("")
-      : `<small class="text-secondary">لا توجد زيارات في هذه الفترة${repsInFilter.length ? "" : ""}.</small>`;
+          return `<button class="rep-chip ${focusRep === rid ? "on" : ""}" data-r="${rid}"><span class="dot" style="background:${colorOf(rid)}"></span>${esc(r?.name || rid)}<small>${cnt} Visit</small></button>`; }).join("")
+      : `<small class="text-secondary">No visits in this period${repsInFilter.length ? "" : ""}.</small>`;
     $("#m-reps", host).onclick = e => { const c = e.target.closest("[data-r]"); if (!c) return; focusRep = focusRep === c.dataset.r ? "" : c.dataset.r; this.render(host); };
 
     let tracking;

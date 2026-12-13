@@ -15,7 +15,7 @@ const script = (src) => new Promise((res, rej) => {
   const s = document.createElement("script");
   s.src = src; s.async = true;
   s.onload = () => res(true);
-  s.onerror = () => rej(new Error("تعذر تحميل " + src));
+  s.onerror = () => rej(new Error("Could not load " + src));
   document.head.appendChild(s);
 });
 const css = (href) => { if (document.querySelector(`link[data-lib="${href}"]`)) return; const l = document.createElement("link"); l.rel = "stylesheet"; l.href = href; l.dataset.lib = href; document.head.appendChild(l); };

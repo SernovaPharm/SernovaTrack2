@@ -400,7 +400,7 @@ export async function saveDoctor(form, existingId) {
   let ex = null;
   try { ex = await Promise.race([getDoc(doc(db, "doctors", key)), new Promise(r => setTimeout(() => r(null), 2000))]); } catch (e) { throw new Error("This doctor already exists in the same area"); }
   if (ex && ex.exists()) throw new Error("This doctor already exists in the same area");
-  await fast(setDoc(doc(db, "doctors", key), { ...base, repId: state.repId, repName: state.rep.name, managerId: state.rep.managerId || "", source: "المندوب", refLocation: null, createdAt: serverTimestamp() }));
+  await fast(setDoc(doc(db, "doctors", key), { ...base, repId: state.repId, repName: state.rep.name, managerId: state.rep.managerId || "", source: "Rep", refLocation: null, createdAt: serverTimestamp() }));
   addLog("add_doctor", { doctorId: key });
   return key;
 }
@@ -413,7 +413,7 @@ export async function importMyDoctors(items, onProgress = () => {}) {
       if (ex === "deny" || (ex && ex.exists())) { skipped++; }
       else {
         await setDoc(doc(db, "doctors", i.id), { name: i.name, area: i.area, key: i.id, specialty: i.specialty, address: i.address, phone: i.phone,
-          repId: state.repId, repName: state.rep.name, managerId: state.rep.managerId || "", source: "المندوب (إكسل)", refLocation: null, createdAt: serverTimestamp() });
+          repId: state.repId, repName: state.rep.name, managerId: state.rep.managerId || "", source: "Rep (Excel)", refLocation: null, createdAt: serverTimestamp() });
         saved++;
       }
     } catch (e) { skipped++; }

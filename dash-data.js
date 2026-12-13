@@ -26,12 +26,12 @@ const notify = () => subs.forEach(f => f());
 
 export function errText(e) {
   const c = e.code || "";
-  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "البريد أو كلمة المرور غير صحيحة";
-  if (c.includes("too-many-requests")) return "محاولات كثيرة. انتظر قليلًا";
-  if (c.includes("email-already-in-use")) return "هذا الكود مستخدم بالفعل في حساب دخول";
-  if (c.includes("permission-denied")) return "لا تملك صلاحية (تحقق من نشر قواعد Firestore ومن ملف المدير profiles)";
-  if (c.includes("network")) return "لا يوجد اتصال بالإنترنت";
-  return e.message || "حدث خطأ غير متوقع";
+  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "Incorrect email or password";
+  if (c.includes("too-many-requests")) return "Too many attempts. Wait a bit";
+  if (c.includes("email-already-in-use")) return "This code is already used by a sign-in account";
+  if (c.includes("permission-denied")) return "No permission (check Firestore rules are published and the manager profile in profiles)";
+  if (c.includes("network")) return "No internet connection";
+  return e.message || "Unexpected error";
 }
 
 /* ---------- الصلاحيات ---------- */
@@ -63,14 +63,14 @@ export function watchAuth(onUser, onNone, onError) {
         const email = u.email || "";
         const isRep = p.exists() && role === "rep";
         pendingNotice = isRep
-          ? `الحساب ${email} مسجّل على الجهاز كحساب مندوب، ولوحة التحكم بتفتح بحساب المدير. ادخل ببريد المدير وكلمة المرور.`
+          ? `Account ${email} is signed in on this device as a rep account, and the dashboard opens with a manager account. Sign in with the manager email and password.`
           : p.exists()
-            ? `الحساب ${email} دوره "${p.data().role ?? "فارغ"}" — دخول لوحة التحكم يحتاج حساب مدير.`
-            : `الحساب ${email} مش مربوط بحساب مدير. ادخل بحساب المدير.`;
+            ? `Account ${email} has role "${p.data().role ?? "empty"}" — dashboard sign-in needs a manager account.`
+            : `Account ${email} is not linked to a manager account. Sign in with the manager account.`;
         await signOut(auth); stop();
         return onNone();
       }
-      pendingNotice = ""; state.uid = u.uid; state.me = { email: u.email, name: p.data().name || (role === "supervisor" ? "المشرف" : "المدير"), role };
+      pendingNotice = ""; state.uid = u.uid; state.me = { email: u.email, name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"), role };
       start(); onUser(state.me);
 
     } catch (e) { stop(); onError(e); }
@@ -177,8 +177,8 @@ const pinOk = p => new RegExp(`^\\d{${PIN_LENGTH}}$`).test(p);
 
 export async function createRep(f) {
   const code = normCode(f.code), name = f.name.trim();
-  if (!name || !code) throw new Error("الاسم والكود مطلوبان");
-  if (!pinOk(f.pin)) throw new Error(`الرقم السري المبدئي يجب أن يكون ${PIN_LENGTH} أرقام`);
+  if (!name || !code) throw new Error("Name and code are required");
+  if (!pinOk(f.pin)) throw new Error(`The initial PIN must be ${PIN_LENGTH} digits`);
   // الكود مستخدم فقط لو فيه مندوب حالي بنفس الكود (فهرس قديم متبقي من مندوب محذوف لا يمنع)
   if ([...state.reps.values()].some(r => normCode(r.code) === code)) throw new Error("Rep code is already used");
   let email = repEmail(code), uid, legacy = false;
@@ -209,7 +209,7 @@ export async function updateRep(id, f) {
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
 export async function resetPin(rep, pin) {
-  if (!pinOk(pin)) throw new Error(`الرقم السري يجب أن يكون ${PIN_LENGTH} أرقام`);
+  if (!pinOk(pin)) throw new Error(`The PIN must be ${PIN_LENGTH} digits`);
   let email = "", uid = "";
   for (let i = 2; i <= 6; i++) {
     const em = repEmail(rep.code, String(i));
@@ -433,9 +433,9 @@ async function writeSupervisor(uid, mode, values = {}) {
 }
 export async function createSupervisor({ name, email, password }) {
   const nm = (name || "").trim(), em = (email || "").trim();
-  if (!nm || nm.length > 120) throw new Error("اسم المشرف مطلوب");
-  if (!em) throw new Error("البريد الإلكتروني مطلوب");
-  if (!password || password.length < 6) throw new Error("كلمة المرور 6 أحرف على الأقل");
+  if (!nm || nm.length > 120) throw new Error("Manager name required");
+  if (!em) throw new Error("Email required");
+  if (!password || password.length < 6) throw new Error("Password, at least 6 characters");
   const uid = await createAuthUser(em, password);
   await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active" });
   log("create_supervisor", { uid });
@@ -443,12 +443,12 @@ export async function createSupervisor({ name, email, password }) {
 }
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
-  if (!nm || nm.length > 120) throw new Error("اسم المشرف مطلوب");
+  if (!nm || nm.length > 120) throw new Error("Manager name required");
   await writeSupervisor(uid, "rename", { name: nm });
   log("rename_supervisor", { uid });
 }
 export async function deleteSupervisor(uid) {
-  if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("هذا المشرف له مناديب. انقلهم لمشرف آخر أولًا من زر الفريق.");
+  if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("This manager still has reps. Move them to another manager first from the Team button.");
   await writeSupervisor(uid, "delete");
   log("delete_supervisor", { uid });
 }
@@ -471,13 +471,13 @@ async function setRepManager(repId, mid) {
 /* ---------- الأطباء ---------- */
 export async function saveDoctor(f, existingId) {
   const name = stripDr(f.name), area = f.area.trim();
-  if (!name || !area) throw new Error("اسم الطبيب والمنطقة مطلوبان");
+  if (!name || !area) throw new Error("Doctor name and area are required");
   const key = doctorId(name, area);
-  if ([...state.doctors.values()].some(d => d.id !== existingId && (d.key || d.id) === key)) throw new Error("الطبيب موجود بالفعل في نفس المنطقة");
+  if ([...state.doctors.values()].some(d => d.id !== existingId && (d.key || d.id) === key)) throw new Error("Doctor already exists in this area");
   const rep = f.repId ? state.reps.get(f.repId) : null;
   const base = { name, area, key, specialty: f.specialty.trim(), address: f.address.trim(), phone: f.phone.trim(), repId: f.repId || null, repName: rep?.name || "", managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : "") };
   if (existingId) { await fast(updateDoc(doc(db, "doctors", existingId), base)); log("edit_doctor", { doctorId: existingId }); return existingId; }
-  await fast(setDoc(doc(db, "doctors", key), { ...base, source: "المدير", refLocation: null, createdAt: serverTimestamp() }));
+  await fast(setDoc(doc(db, "doctors", key), { ...base, source: "Manager", refLocation: null, createdAt: serverTimestamp() }));
   log("add_doctor", { doctorId: key }); return key;
 }
 async function refsWhere(col, field, val) {
@@ -527,7 +527,7 @@ export async function importDoctors(items, defaultRepId, onProgress = () => {}) 
       const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty, address: i.address, phone: i.phone,
-        repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || "", source: "استيراد Excel",
+        repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || "", source: "Import Excel",
         refLocation: null, createdAt: serverTimestamp()
       });
     });
@@ -691,21 +691,21 @@ async function pushOut(repId, title, body, kind = "note", link = "") {
 /* ---------- الخطط ---------- */
 async function notifyRep(repId, text, kind = "note") {
   await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp() });
-  await pushOut(repId, kind === "plan" ? "خطة أسبوعية" : "رسالة من المدير", text, kind);
+  await pushOut(repId, kind === "plan" ? "Weekly plan" : "Message from manager", text, kind);
 }
 export async function approvePlan(id) {
   await guardAction();
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid });
   log("approve_plan", { planId: id });
-  if (p) await notifyRep(p.repId, `اعتمد المدير خطتك لأسبوع ${id.split("_")[1] || ""}. يمكنك تنفيذها الآن.`, "plan");
+  if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan");
 }
 export async function reopenPlan(id) {
   await guardAction();
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid });
   log("reopen_plan", { planId: id });
-  if (p) await notifyRep(p.repId, "أعاد المدير فتح خطتك للتعديل. راجعها وأعد إرسالها.", "plan");
+  if (p) await notifyRep(p.repId, "The manager reopened your plan for editing. Review and resend it.", "plan");
 }
 export async function deletePlan(id) { await fast(deleteDoc(doc(db, "plans", id))); log("delete_plan", { planId: id }); }
 
@@ -724,9 +724,9 @@ export async function deleteVisit(id) { await fast(deleteDoc(doc(db, "visits", i
 /* ---------- إشعارات المندوب ---------- */
 export async function sendNote(repId, text) {
   const t = (text || "").trim();
-  if (!t) throw new Error("اكتب نص الملاحظة");
+  if (!t) throw new Error("Write the note text");
   await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t, kind: "note", read: false, serverTime: serverTimestamp() });
-  await pushOut(repId, "رسالة من المدير", t, "note");
+  await pushOut(repId, "Message from manager", t, "note");
   log("send_note", { repId });
 }
 
@@ -736,12 +736,12 @@ export async function listPerms() {
   return new Map(s.docs.map((d) => [d.id, d.data()]));
 }
 export async function savePerms(uid, data) {
-  if (!uid) throw new Error("اختر مستخدمًا أولًا");
+  if (!uid) throw new Error("Select a user first");
   await setDoc(doc(db, "perms", uid), { ...data, updatedAt: serverTimestamp(), updatedBy: state.uid }, { merge: true });
   log("save_perms", { uid });
 }
 export async function clearPerms(uid) {
-  if (!uid) throw new Error("اختر مستخدمًا أولًا");
+  if (!uid) throw new Error("Select a user first");
   await deleteDoc(doc(db, "perms", uid));
   log("clear_perms", { uid });
 }
@@ -749,7 +749,7 @@ export async function clearPerms(uid) {
 /* ---------- المنتجات ---------- */
 export async function saveProduct(name, id) {
   const n = (name || "").trim();
-  if (!n || n.length > 80) throw new Error("اسم المنتج مطلوب (حتى 80 حرفًا)");
+  if (!n || n.length > 80) throw new Error("Product name required (up to 80 chars)");
   if (id) { await fast(updateDoc(doc(db, "products", id), { name: n, updatedAt: serverTimestamp() })); }
   else await fast(setDoc(doc(collection(db, "products")), { name: n, createdAt: serverTimestamp() }));
   log("save_product", { name: n });
@@ -823,10 +823,10 @@ export async function removeOrphanRep(rep) {
 // تنظيف البيانات اليتيمة: كل ما لا ينتمي لمندوب أو طبيب موجود الآن
 export async function cleanupData(onStep = () => {}) {
   const ids = async col => new Set((await getDocs(collection(db, col))).docs.map(d => d.id));
-  onStep("قراءة المناديب والأطباء...");
+  onStep("Reading reps and doctors...");
   const reps = await ids("users"), docs = await ids("doctors");
   const counts = { plans: 0, plansFixed: 0, visits: 0, notifs: 0, logs: 0 };
-  onStep("الخطط...");
+  onStep("Plans...");
   const dels = [], ups = [];
   (await getDocs(collection(db, "plans"))).docs.forEach(x => {
     const p = x.data();
@@ -836,12 +836,12 @@ export async function cleanupData(onStep = () => {}) {
     if (!hit) return;
     if (hasItems(days)) { ups.push([doc(db, "plans", x.id), days]); counts.plansFixed++; } else { dels.push(doc(db, "plans", x.id)); counts.plans++; }
   });
-  onStep("الزيارات...");
+  onStep("Visits...");
   (await getDocs(collection(db, "visits"))).docs.forEach(x => { const v = x.data(); if (!reps.has(v.repId) || !docs.has(v.doctorId)) { dels.push(doc(db, "visits", x.id)); counts.visits++; } });
-  onStep("الإشعارات والسجل...");
+  onStep("Notifications and log...");
   (await getDocs(collection(db, "notifs"))).docs.forEach(x => { if (!reps.has(x.data().repId)) { dels.push(doc(db, "notifs", x.id)); counts.notifs++; } });
   (await getDocs(collection(db, "logs"))).docs.forEach(x => { dels.push(doc(db, "logs", x.id)); counts.logs++; });
-  onStep("جاري المسح...");
+  onStep("Cleaning...");
   await commitDeletes(dels);
   for (const [r, days] of ups) await updateDoc(r, { days });
   return counts;

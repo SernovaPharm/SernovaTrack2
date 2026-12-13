@@ -32,8 +32,8 @@ export default {
       <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
         <div><h6 class="mb-1">Login accounts</h6><p class="small text-secondary mb-0">Every rep who can sign in to the rep app, taken from the login accounts and from the employee records. An employee with a code and no login yet shows <b>No login yet</b>. Activate or stop an account, or set a new PIN.</p></div>
         <div class="d-flex gap-2 flex-wrap">
-          <button class="btn btn-gold btn-sm" id="ac-all" title="جهّز كل الحسابات"><i class="bi bi-lightning-charge-fill ms-1"></i>Prepare all logins</button>
-          <button class="btn btn-soft btn-sm" id="ac-refresh"><i class="bi bi-arrow-clockwise ms-1"></i>Refresh</button>
+          <button class="btn btn-gold btn-sm" id="ac-all" title="Set up all accounts"><i class="bi bi-lightning-charge-fill me-1"></i>Prepare all logins</button>
+          <button class="btn btn-soft btn-sm" id="ac-refresh"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
         </div>
       </div>
       <div id="ac-sum"></div>

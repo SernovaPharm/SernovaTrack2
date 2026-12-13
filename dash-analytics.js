@@ -74,6 +74,6 @@ export function byRep(reps, plans, visits, from, to, today, f = {}) {
   });
 }
 export function byArea(visits) {
-  const m = new Map(); visits.forEach(v => m.set(v.area || "غير محدد", (m.get(v.area || "غير محدد") || 0) + 1));
+  const m = new Map(); visits.forEach(v => m.set(v.area || "Not set", (m.get(v.area || "Not set") || 0) + 1));
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }

@@ -23,14 +23,14 @@ const CSS = `
 #print-root .pr-head h2{margin:0;color:#0F1B33;font-size:16pt;font-weight:800;padding-inline-end:2px}
 #print-root .pr-head h4{margin:2px 0;color:#8a6410;font-size:12pt;font-weight:700}
 #print-root .pr-sub{color:#444;font-size:9.5pt;white-space:nowrap}
-#print-root h3{font-size:11pt;font-weight:800;color:#0F1B33;border-right:4px solid #C9962B;padding-right:8px;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
+#print-root h3{font-size:11pt;font-weight:800;color:#0F1B33;border-left:4px solid #C9962B;padding-left:8px;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
 #print-root .pr-tbl{width:100%;border-collapse:collapse;font-size:9.5pt;border:1px solid #b9c1cd;table-layout:auto}
 #print-root .pr-tbl thead{display:table-header-group}
-#print-root .pr-tbl th{background:#e6ebf2;color:#0F1B33;font-weight:800;border:1px solid #b9c1cd;border-bottom:2px solid #0F1B33;padding:6px 8px;text-align:right;vertical-align:middle;white-space:nowrap}
-#print-root .pr-tbl td{border:1px solid #cfd5df;padding:5px 8px;text-align:right;vertical-align:middle;overflow-wrap:break-word}
+#print-root .pr-tbl th{background:#e6ebf2;color:#0F1B33;font-weight:800;border:1px solid #b9c1cd;border-bottom:2px solid #0F1B33;padding:6px 8px;text-align:left;vertical-align:middle;white-space:nowrap}
+#print-root .pr-tbl td{border:1px solid #cfd5df;padding:5px 8px;text-align:left;vertical-align:middle;overflow-wrap:break-word}
 #print-root .pr-tbl td.nw{white-space:nowrap}
-#print-root .pr-tbl td.n{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
-#print-root .pr-tbl th.n{text-align:center}
+#print-root .pr-tbl td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#print-root .pr-tbl th.n{text-align:right}
 #print-root .pr-tbl td.w{min-width:34mm}
 #print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}
 #print-root .pr-tbl tbody tr:nth-child(even) td{background:#f5f7fa}
@@ -49,9 +49,10 @@ function ensureRoot() {
   let root = document.getElementById("print-root");
   if (!root) {
     root = document.createElement("div");
-    root.id = "print-root"; root.dir = "rtl";
+    root.id = "print-root";
     document.body.appendChild(root);
   }
+  root.setAttribute("dir", "ltr");
   if (!document.getElementById("pr-kit-css")) {
     const s = document.createElement("style"); s.id = "pr-kit-css"; s.textContent = CSS;
     document.head.appendChild(s);
@@ -66,7 +67,7 @@ const bidi = s2 => String(s2).replace(/\d{4}-\d{2}-\d{2}/g, m => "\u2066" + m + 
 const NUM = /^[+-]?[\d\u0660-\u0669.,]+\s?%?$/;
 const SHORT = /^[\d\u0660-\u0669:\/\-.\s]*(?:[صمPAMpam]{1,2})?$/;
 // سطر الفترة للورق: يوم واحد = تاريخ واحد، وإلا من - إلى (سطر واحد نظيف)
-export function periodLine(from, to) { return from === to || !to ? `الفترة: ${from}` : `الفترة: من ${from} إلى ${to}`; }
+export function periodLine(from, to) { return from === to || !to ? `Period: ${from}` : `Period: from ${from} to ${to}`; }
 
 function tableHtml(part, widths) {
   const nc = part.headers.length;
@@ -82,7 +83,7 @@ function tableHtml(part, widths) {
   const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
   const body = part.rows.length
     ? part.rows.map(rw => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt(c, kind[i])}</td>`).join("")}</tr>`).join("")
-    : `<tr><td colspan="${nc}" style="text-align:center;color:#777">لا توجد بيانات</td></tr>`;
+    : `<tr><td colspan="${nc}" style="text-align:center;color:#777">No data</td></tr>`;
   const cls = (nc >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
@@ -117,7 +118,7 @@ export function printReport({ title, sub = "", meta = [], parts = [], brand = {}
     </div>
     ${parts.map(p => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
-    <div class="pr-foot">${esc(br.name)} — ${esc(lang === "en" ? "Rep tracking" : t("نظام متابعة المناديب"))} · ${esc(issued)}</div>`;
+    <div class="pr-foot">${esc(br.name)} — ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} · ${esc(issued)}</div>`;
   // لو التقرير بيسع صفحة واحدة، نثبّت التذييل في آخر الورقة بدل ما يسيب فراغ تحته
   root.classList.remove("pr-fit");
   root.style.width = (page || dir || widths) ? (wide ? "275mm" : "184mm") : (wide ? "277mm" : "186mm");
@@ -131,7 +132,7 @@ export function printReport({ title, sub = "", meta = [], parts = [], brand = {}
 
 // جدول بندين (البند / القيمة) للطباعة — مناسب لتفاصيل زيارة أو ملف مندوب
 export function kvPart(name, pairs) {
-  return { name, headers: ["البند", "القيمة"], rows: pairs.filter(p => p && p[1] !== undefined) };
+  return { name, headers: ["Item", "Value"], rows: pairs.filter(p => p && p[1] !== undefined) };
 }
 
 function csvDownload(filename, headers, rows) {
@@ -145,7 +146,7 @@ function csvDownload(filename, headers, rows) {
 }
 
 function loadXlsx() { return ensureXlsx(); }
-// يصدّر Excel. لو المكتبة غير متاحة (بدون إنترنت) ينزل CSV يفتح في إكسل.
+// يصدّر Excel. لو المكتبة غير متاحة (None إنترنت) ينزل CSV يفتح في إكسل.
 export async function exportParts({ filename, parts, dir = "" }) {
   const ok = await loadXlsx();
   if (!ok) { csvDownload(filename, parts[0].headers.map(h => tExact(h)), parts[0].rows.map(r => r.map(c => tExact(c)))); return "csv"; }
@@ -163,7 +164,7 @@ export async function exportParts({ filename, parts, dir = "" }) {
 export const exportSheet = opts => exportParts({ filename: opts.filename, parts: [{ name: opts.sheet || "البيانات", headers: opts.headers, rows: opts.rows }] });
 
 // زرّان جاهزان (طباعة + تصدير) لأي شاشة
-export const printButtons = (printId, xlsId, labels = ["طباعة / PDF", "تصدير Excel"]) => `
+export const printButtons = (printId, xlsId, labels = ["Print / PDF", "Export Excel"]) => `
   <div class="d-flex gap-2 no-print">
     <button class="btn btn-soft" id="${printId}"><i class="bi bi-printer ms-1"></i> ${esc(labels[0])}</button>
     <button class="btn btn-navy" id="${xlsId}"><i class="bi bi-file-earmark-excel ms-1"></i> ${esc(labels[1])}</button>
