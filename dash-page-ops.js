@@ -596,8 +596,12 @@ export const carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Ad
   { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "—")}</b>`, val: (r) => S(r.employeeName) },
   { t: "Code", render: (r) => esc(r.code || "—"), val: (r) => S(r.code) },
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
+  { t: "From", render: (r) => esc(r.from || "—"), val: (r) => S(r.from) },
+  { t: "To", render: (r) => esc(r.to || "—"), val: (r) => S(r.to) },
   { t: "Distance", cls: "text-end", render: (r) => `${num(r.km).toLocaleString("en-US")} km`, val: (r) => num(r.km) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
+  decisionCol,
+  toolsCol,
 ], (onDone, row) => expenseForm("carexpense", onDone, row), "Approved total (EGP)");
 
 /* ======================================================================
