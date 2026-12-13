@@ -253,7 +253,7 @@ export function viewPlan(el) {
       </div>
       ${locked ? (saved.status === "approved"
         ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your plan is approved by the manager. Follow it as is, and ask him to reopen it if you need a change..</div>`
-        : `<div class="alert alert-warning py-2 small">Your plan was sent and is waiting for the manager's approval. It cannot be edited now..</div>`) : ""}
+        : `<div class="alert alert-warning py-2 small"><span lang="ar" dir="rtl" data-nt>الخطة اتقفلت بعد الإرسال. التعديل متاح بعد مراجعة المدير.</span></div>`) : ""}
       <div class="daytabs">${DAYS.map((d, i) => `<button class="daytab ${pv.day === d.key ? "active" : ""}" data-d="${d.key}">${d.name}<small>${esc(fmtShortDate(planDayKey(ws, i)))} <span class="cnt">${pv.days[d.key].length}</span></small></button>`).join("")}</div>
       <div class="row g-2 my-2">${["AM", "PM"].map(shift => `<fieldset class="col-12 col-sm-6"><div class="plan-shift"><legend>${shift} <small>${list.filter(x => x.shift === shift).length} visits</small></legend><div class="row g-2">${shiftFields.map(([key, label, type]) => `<div class="col-6"><label class="form-label small mb-1" for="pl-${shift}-${key}">${label}</label><input class="form-control form-control-sm" id="pl-${shift}-${key}" data-shift-field="${shift}:${key}" type="${type}" ${type === "text" ? 'maxlength="160"' : ''} value="${esc(pv.shifts[pv.day][shift][key] || "")}" ${locked ? "readonly" : ""}></div>`).join("")}</div></div></fieldset>`).join("")}</div>
       <div class="d-flex justify-content-between align-items-center mb-2"><b style="color:var(--title)">Visits ${DAYS.find(d => d.key === pv.day).name}</b><span class="badge-soft b-navy">${list.length} visits</span></div>
@@ -299,7 +299,7 @@ export function viewPlan(el) {
   const doSave = async submit => {
     if (submit) {
       if (!total) return toast("Add at least one visit before sending.", "err");
-      if (!(await confirmBox("The plan will be sent to the manager for approval, and you cannot edit it until he approves or reopens it. Continue?", "Send for approval"))) return;
+      if (!(await confirmBox("Send the plan to the manager? You cannot change or recall it. Only the manager can return it for editing.", "Send for approval"))) return;
     }
     try { await savePlan(ws, pv.days, submit, pv.shifts); pv.dirty = false; pv.days = null; toast(submit ? "The plan was sent to the manager for approval" : "Draft saved", "ok"); }
     catch (e) { toast(authErrorText(e), "err"); }

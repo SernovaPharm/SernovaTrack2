@@ -45,7 +45,7 @@ export default {
       { t: "وقت الإرسال", render: x => x.p?.submittedAt ? fmtTime(x.p.submittedAt) : "—", val: x => toDate(x.p?.submittedAt)?.getTime() || 0 },
       { t: "", render: x => { if (!x.p) return ""; const id = x.p.id;
         let b = `<button class="btn btn-soft btn-sm" data-v="${id}">عرض</button> `;
-        if (x.p.status === "submitted") b += `<button class="btn btn-gold btn-sm" data-a="${id}"><i class="bi bi-check2-circle ms-1"></i>اعتماد</button> `;
+        if (x.p.status === "submitted") b += `<button class="btn btn-gold btn-sm" data-a="${id}"><i class="bi bi-check2-circle ms-1"></i>اعتماد</button> <button class="btn btn-soft btn-sm" data-o="${id}">إرجاع للتعديل</button> `;
         if (x.p.status === "approved") b += `<button class="btn btn-soft btn-sm text-warning-emphasis" data-o="${id}">إعادة فتح</button> `;
         if (state.me?.role !== "supervisor") b += `<button class="btn btn-soft btn-sm text-danger" data-d="${id}" data-n="${esc(x.r.name)}"><i class="bi bi-trash"></i></button>`;
         return b; } }
@@ -54,7 +54,9 @@ export default {
       const v = e.target.closest("[data-v]"), a = e.target.closest("[data-a]"), o = e.target.closest("[data-o]"), d = e.target.closest("[data-d]");
       if (v) show(state.plans.get(v.dataset.v));
       if (a) { const p = state.plans.get(a.dataset.a); if (await confirmBox(`اعتماد خطة ${esc(p.repName)}؟ سيصله إشعار فوري بأن خطته معتمدة.`, "اعتماد")) { try { await approvePlan(p.id); toast("تم اعتماد الخطة وإشعار المندوب", "ok"); } catch (x) { toast(errText(x), "err"); } } }
-      if (o) { const p = state.plans.get(o.dataset.o); if (await confirmBox(`إعادة فتح خطة ${esc(p.repName)} للتعديل؟ ستعود مسودة عند المندوب وسيصله إشعار.`, "إعادة فتح")) { try { await reopenPlan(p.id); toast("تمت إعادة فتح الخطة", "ok"); } catch (x) { toast(errText(x), "err"); } } }
+      if (o) { const p = state.plans.get(o.dataset.o); if (!p || !["submitted", "approved"].includes(p.status)) return;
+        const action = p.status === "submitted" ? "إرجاع" : "إعادة فتح";
+        if (await confirmBox(`${action} خطة ${esc(p.repName)} للتعديل؟ ستعود مسودة عند المندوب وسيصله إشعار.`, action)) { try { await reopenPlan(p.id); toast("الخطة متاحة للتعديل عند المندوب", "ok"); } catch (x) { toast(errText(x), "err"); } } }
       if (d) { if (await confirmBox(`حذف خطة ${esc(d.dataset.n)} نهائيًا؟ لا يمكن التراجع.`, "حذف", true)) { try { await deletePlan(d.dataset.d); toast("تم حذف الخطة", "ok"); } catch (x) { toast(errText(x), "err"); } } }
     });
   }

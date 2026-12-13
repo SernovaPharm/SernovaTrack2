@@ -4,6 +4,7 @@ import { state, authErrorText } from "./rep-data.js";
 import { $, openSheet, toast } from "./rep-ui.js";
 import { dayKeyOf, esc } from "./shared-utils.js";
 import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles } from "./shared-work-requests.js";
+import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { ensureLeaflet } from "./shared-libs.js";
 
 export const WORK_FORMS = [["leave", "Leaves"], ["timeoff", "Time Off Territory"], ["expense", "Expenses"], ["carexpense", "Car Expenses"], ["crequest", "Customer Request"], ["event", "Events"]];
@@ -29,18 +30,25 @@ export function openWorkRequest(kind, enabled = () => true) {
   if (kind === "expense") fields = date("wr-date", "Date *", today) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today) + desc + point("wr-from", "From *") + point("wr-to", "To *") + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required') + money("wr-cost", "Total Cost (EGP) *", "required");
   if (kind === "crequest") fields = pick("wr-doctor", "Customer Name *", '<option value="">Select a doctor</option>' + doctorOptions, "required") + date("wr-date", "Date *", today) + pick("wr-type", "Type", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile", 'type="tel" maxlength="40"') + desc + text("wr-target", "Target Date", 'type="date"') + money("wr-cost", "Budgetary Cost (EGP)");
-  if (kind === "event") fields = date("wr-date", "Date *", today) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + pick("wr-invitees", "Invitees", doctorOptions, 'multiple size="4"') + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)");
+  if (kind === "event") fields = date("wr-date", "Date *", today) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
     const form = $("form", sheet);
     const val = id => $(`#wr-${id}`, form)?.value.trim() || "";
-    const selected = () => [...($("#wr-invitees", form)?.selectedOptions || [])].map(o => state.doctors.get(o.value)).filter(Boolean);
-    const compute = () => { $("#wr-count", form).value = selected().length; if (val("per")) $("#wr-cost", form).value = (selected().length * Number(val("per"))).toFixed(2); };
-    if (kind === "event") { $("#wr-invitees", form).onchange = compute; $("#wr-per", form).oninput = compute; }
+    let invitees;
+    if (kind === "event") {
+      const compute = rows => {
+        $("#wr-count", form).value = rows.length;
+        $("#wr-cost", form).value = (rows.length * Number(val("per"))).toFixed(2);
+      };
+      invitees = mountDoctorPicker($("[data-doctor-picker]", form), doctors, { onChange: compute });
+      $("#wr-per", form).oninput = () => compute(invitees.values());
+    }
+    const selected = () => invitees?.values() || [];
     if (kind === "leave" || kind === "timeoff") $("#wr-es", form).value = "PM";
     if (kind === "crequest") $("#wr-doctor", form).onchange = () => { $("#wr-mobile", form).value = state.doctors.get(val("doctor"))?.phone || ""; };
     form.querySelectorAll("[data-map-point]").forEach(b => b.onclick = () => {
       const input = $(`#${b.dataset.mapPoint}`, form);
-      openExpensePoint(input.value, value => { input.value = value; });
+      openExpensePoint(b.dataset.mapPoint === "wr-from" ? "trip start" : "trip end", input.value, value => { input.value = value; });
     });
     const fileInput = $("#wr-files", form), fileStatus = $("#wr-file-status", form);
     let preparation = Promise.resolve([]);
@@ -59,6 +67,7 @@ export function openWorkRequest(kind, enabled = () => true) {
       const customer = state.doctors.get(val("doctor"));
       if (kind === "crequest" && !customer) return toast("Choose a doctor from your list.", "err");
       if (kind === "event" && !val("title")) return toast("Enter the title.", "err");
+      if (kind === "event" && Number(val("cost")) > 99999999) return toast("Total cost exceeds the allowed amount.", "err");
       if (kind === "event" && selected().length > 150) return toast("Select 150 invitees or fewer.", "err");
       const rep = state.rep, uid = state.uid, repId = state.repId;
       submit.disabled = true;
@@ -83,20 +92,88 @@ export function openWorkRequest(kind, enabled = () => true) {
   });
 }
 
-function openExpensePoint(previous, onPick) {
-  openSheet(`<h5 class="mb-2">Choose a point</h5><div class="work-point-map" aria-label="Choose a map location"></div><p class="small my-2" data-point-help>Tap the map to select a point.</p><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button type="button" class="btn btn-gold flex-fill" disabled data-use>Use point</button></div>`, async (sheet, close) => {
-    const ready = await ensureLeaflet(), box = $(".work-point-map", sheet);
-    if (!box.isConnected) return;
-    if (!ready || !window.L) { $("[data-point-help]", sheet).textContent = "Map unavailable. Check your connection."; return; }
-    const L = window.L, prev = previous ? previous.split(",").map(Number) : null;
-    const map = L.map(box, { scrollWheelZoom: false }).setView(prev || [26.7, 30.3], prev ? 14 : 6);
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Tiles &copy; Esri, HERE, Garmin, USGS" }).addTo(map);
-    let marker, value;
-    const select = ll => { if (marker) marker.setLatLng(ll); else marker = L.circleMarker(ll, { radius: 8 }).addTo(map); value = `${ll.lat.toFixed(6)}, ${ll.lng.toFixed(6)}`; $("[data-point-help]", sheet).textContent = value; $("[data-use]", sheet).disabled = false; };
-    map.on("click", e => select(e.latlng));
-    if (prev) select(L.latLng(prev));
-    const cleanup = new MutationObserver(() => { if (!box.isConnected) { cleanup.disconnect(); map.remove(); } });
+function openExpensePoint(title, previous, onPick) {
+  openSheet(`<h5 class="mb-2">Choose ${title}</h5>
+    <div class="work-point-map" aria-label="Choose a map location"></div>
+    <div class="work-point-meta">
+      <div><div class="work-point-label">Point to save</div><output class="work-point-coords" data-point-coords dir="ltr">No point selected</output></div>
+      <button type="button" class="btn btn-soft work-point-locate" data-point-locate><i class="bi bi-crosshair" aria-hidden="true"></i> Use my location</button>
+    </div>
+    <p class="small mb-2 work-point-status" role="status" data-point-help>Finding your location…</p>
+    <p class="small mb-2 work-point-status" role="status" data-point-tiles hidden>Map tiles could not load. Check your connection before choosing a point visually.</p>
+    <div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button type="button" class="btn btn-gold flex-fill" disabled data-use>Use point</button></div>`, (sheet, close) => {
+    const box = $(".work-point-map", sheet), help = $("[data-point-help]", sheet), coords = $("[data-point-coords]", sheet);
+    const locateButton = $("[data-point-locate]", sheet), use = $("[data-use]", sheet), mapStatus = $("[data-point-tiles]", sheet);
+    const [lat, lng] = previous.split(",").map(v => v.trim() === "" ? NaN : Number(v));
+    let selected = previous && Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180 ? [lat, lng] : null;
+    let map, L, pin, accuracyCircle, gpsDot, fix, deadline, request = 0, manual = 0, mapError = false, manualAtFix = 0, centerOnFix = false;
+    const pinText = "Tap the map or drag the pin to adjust.";
+    const renderSelected = () => {
+      coords.textContent = selected ? selected.map(n => n.toFixed(6)).join(", ") : "No point selected";
+      use.disabled = !selected;
+      if (!map || !selected) return;
+      if (pin) { pin.setLatLng(selected); return; }
+      const icon = L.divIcon({ className: "work-point-marker", iconSize: [34, 44], iconAnchor: [17, 42], html: '<svg viewBox="0 0 34 44" width="34" height="44" aria-hidden="true"><path d="M17 42 C15 38 2 25 2 17 A15 15 0 0 1 32 17 C32 25 19 38 17 42Z" fill="#0B1F3A" stroke="#fff" stroke-width="2"/><circle cx="17" cy="17" r="6" fill="#E8BD55"/></svg>' });
+      pin = L.marker(selected, { icon, draggable: true, title: "Selected point", alt: "Selected point", zIndexOffset: 500 }).addTo(map);
+      pin.on("dragend", () => updateFromMap(pin.getLatLng()));
+    };
+    const updateFromMap = ll => {
+      const p = ll.wrap(); manual++; selected = [p.lat, p.lng]; renderSelected();
+    };
+    const renderFix = (center = false) => {
+      if (!map || !fix) return;
+      const [a, o, radius] = fix;
+      if (accuracyCircle) accuracyCircle.remove();
+      if (gpsDot) gpsDot.remove();
+      if (radius > 0) accuracyCircle = L.circle([a, o], { radius, color: "#125BC4", fillColor: "#4389EB", weight: 2, fillOpacity: .18, interactive: false }).addTo(map);
+      gpsDot = L.circleMarker([a, o], { radius: 5, color: "#fff", weight: 2, fillColor: "#125BC4", fillOpacity: 1, interactive: false }).addTo(map);
+      if (center) map.setView([a, o], radius > 250 ? 15 : 17, { animate: false });
+    };
+    const locate = (explicit = false) => {
+      clearTimeout(deadline);
+      const id = ++request, editedAtStart = manual;
+      locateButton.disabled = true; help.textContent = "Finding your location…";
+      const finish = (p, error) => {
+        if (!box.isConnected || id !== request) return;
+        request++; clearTimeout(deadline); locateButton.disabled = false;
+        if (!p) {
+          help.textContent = `${error === 1 ? "Location permission is off. Allow location for this app or site, then retry." : "Could not get your location. Turn on Location and retry."}${mapError ? "" : " You can also select a point on the map."}`;
+          return;
+        }
+        const { latitude: a, longitude: o, accuracy } = p.coords;
+        fix = [a, o, Number.isFinite(accuracy) && accuracy > 0 ? accuracy : 0];
+        const untouched = manual === editedAtStart;
+        manualAtFix = manual; centerOnFix = untouched && (!previous || explicit);
+        if (untouched && (!selected || explicit)) selected = [a, o];
+        renderFix(centerOnFix); renderSelected();
+        const metres = fix[2] > 0 ? ` (±${Math.max(1, Math.round(fix[2]))} m)` : "";
+        help.textContent = `Current location found${metres}.${mapError ? "" : ` ${pinText}`}`;
+      };
+      if (!navigator.geolocation) { finish(null, 2); return; }
+      deadline = setTimeout(() => finish(null, 3), 8500);
+      try {
+        navigator.geolocation.getCurrentPosition(p => finish(p), e => finish(null, e.code), { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
+      } catch (e) { finish(null, 2); }
+    };
+    const cleanup = new MutationObserver(() => { if (!box.isConnected) { cleanup.disconnect(); clearTimeout(deadline); map?.remove(); } });
     cleanup.observe(sheet.parentElement.parentElement, { childList: true });
-    $("[data-use]", sheet).onclick = () => { onPick(value); close(); };
+    locateButton.onclick = () => locate(true);
+    use.onclick = () => { if (selected) { onPick(selected.map(n => n.toFixed(6)).join(", ")); close(); } };
+    renderSelected(); locate();
+    ensureLeaflet().then(ready => {
+      if (!box.isConnected) return;
+      if (!ready || !window.L) { mapError = true; mapStatus.hidden = false; mapStatus.textContent = "Map unavailable. If location is available, you can still use its coordinates."; return; }
+      L = window.L;
+      map = L.map(box, { scrollWheelZoom: false, maxZoom: 19 }).setView(selected || [26.7, 30.3], selected ? 17 : 6);
+      const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Tiles &copy; Esri, HERE, Garmin, USGS" });
+      let tileWorks = false;
+      tiles.on("loading", () => { tileWorks = false; });
+      tiles.on("tileload", () => { tileWorks = true; mapStatus.hidden = true; });
+      tiles.on("load", () => { mapStatus.hidden = tileWorks || !!box.querySelector(".leaflet-tile-loaded"); });
+      tiles.addTo(map);
+      map.on("click", e => updateFromMap(e.latlng));
+      renderFix(centerOnFix && manual === manualAtFix); renderSelected();
+      requestAnimationFrame(() => { if (box.isConnected) map.invalidateSize({ pan: false }); });
+    });
   });
 }

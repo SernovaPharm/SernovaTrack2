@@ -213,7 +213,7 @@ async function drawPlan(host, empId) {
       </div>
       <div class="rh-act">
         ${S(plan?.status) === "submitted" ? `<button class="btn btn-gold btn-sm" data-approve="${esc(plan.id)}"><i class="bi bi-check2-circle"></i> Approve plan</button>` : ""}
-        ${S(plan?.status) === "approved" ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> Reopen</button>` : ""}
+        ${["submitted", "approved"].includes(S(plan?.status)) ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> ${plan.status === "submitted" ? "Return for editing" : "Reopen"}</button>` : ""}
         ${plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan2="${esc(plan.id)}"><i class="bi bi-trash"></i> Delete plan</button>` : ""}
         <button class="btn btn-soft btn-sm" data-back="1"><i class="bi bi-arrow-left"></i> All plans</button>
       </div>
@@ -268,9 +268,10 @@ async function drawPlan(host, empId) {
   });
   $("[data-reopen]", host)?.addEventListener("click", async () => {
     if (busy) return;
-    if (!(await confirmBox(`Reopen ${esc(e.name)}'s plan for editing? It goes back to the rep.`, "Reopen"))) return;
+    const action = plan.status === "submitted" ? "Return" : "Reopen";
+    if (!(await confirmBox(`${action} ${esc(e.name)}'s plan for editing? It goes back to the rep.`, action))) return;
     busy = true;
-    try { await updateDoc(doc(db, COL, plan.id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "draft", approvedVisits: null }); toast("Plan reopened", "ok"); }
+    try { await updateDoc(doc(db, COL, plan.id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "draft", approvedVisits: null }); toast(action === "Return" ? "Plan returned for editing" : "Plan reopened", "ok"); }
     catch (x) { toast(x.message || String(x), "err"); }
     busy = false; drawPlan(host, empId);
   });

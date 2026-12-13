@@ -430,7 +430,7 @@ export async function savePlan(weekStart, days, submit, shifts = {}) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving your plan.");
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
-  if (old && old.status !== "draft") throw new Error("The plan is approved and cannot be edited. Ask the manager to reopen it..");
+  if (old && old.status !== "draft") throw new Error("This plan is locked. Ask the manager to return or reopen it for editing.");
   const clean = {};
   Object.entries(days).forEach(([k, arr]) => clean[k] = arr.map(x => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...(x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {}) })));
   const data = {

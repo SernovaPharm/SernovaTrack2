@@ -214,7 +214,7 @@ html[data-theme=light] .note-bg.mpop{background:rgba(15,27,51,.35)}
 .plan-shift legend small { margin-inline-start:.3rem; font-size:.75em; font-weight:500; }
 .work-request-form { display:grid; gap:.7rem; }
 .work-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
-.work-point-map { height:min(46vh,360px); min-height:220px; border:1px solid var(--line); border-radius:8px; z-index:1; }
+.work-point-map { height:clamp(185px, 39dvh, 350px); min-height:185px; border:1px solid var(--line); border-radius:8px; z-index:1; }
 
 .rep-sync{display:flex;align-items:center;justify-content:space-between;gap:.45rem;margin:0 0 .6rem;padding:.35rem .5rem .35rem .65rem;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:.76rem;color:var(--mut)}
 .rep-sync span[data-status=cache]{color:var(--gold-ink);font-weight:800}
@@ -227,3 +227,9 @@ html[data-theme=light] .note-bg.mpop{background:rgba(15,27,51,.35)}
 .rep-tab-enter{will-change:opacity,transform}@media(prefers-reduced-motion:reduce){.rep-tab-enter{will-change:auto}}
 
 body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:has(.bnav) #pt-toasts.above-inst{bottom:calc(168px + env(safe-area-inset-bottom))}
+.work-point-meta { display:flex; justify-content:space-between; gap:6px 12px; align-items:center; flex-wrap:wrap; margin:12px 0 8px; }
+.work-point-label { font-size:.75rem; font-weight:700; }
+.work-point-coords { display:block; font-variant-numeric:tabular-nums; font-size:.96rem; font-weight:700; white-space:nowrap; }
+.work-point-locate { min-height:40px; font-size:.83rem; white-space:nowrap; }
+.work-point-status { line-height:1.35; }
+.work-point-marker { background:transparent; border:0; filter:drop-shadow(0 2px 2px #0006); }

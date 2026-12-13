@@ -623,7 +623,7 @@ export async function approvePlan(id) {
 export async function reopenPlan(id) {
   await guardAction();
   const p = state.plans.get(id);
-  await updateDoc(doc(db, "plans", id), { status: "draft", reopenedAt: serverTimestamp(), reopenedBy: state.uid });
+  await updateDoc(doc(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid });
   log("reopen_plan", { planId: id });
   if (p) await notifyRep(p.repId, "أعاد المدير فتح خطتك للتعديل. راجعها وأعد إرسالها.", "plan");
 }

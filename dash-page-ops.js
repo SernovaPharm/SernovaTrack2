@@ -4,6 +4,7 @@ import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
 import { state, visitsRange, areaAllowed } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
+import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { managerRequestRows } from "./shared-work-requests.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { ensureLeaflet } from "./shared-libs.js";
@@ -605,9 +606,9 @@ function eventForm(onDone, row) {
       <div class="col-6 col-md-2"><label class="form-label small">To</label><input class="form-control" type="time" id="x-to"></div>
       <div class="col-12 col-md-5"><label class="form-label small">Venue</label><input class="form-control" id="x-venue" placeholder="Hurghada — Sernova hall"></div>
       <div class="col-6 col-md-4"><label class="form-label small">Cost per doctor (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-cpd"></div>
-      <div class="col-6 col-md-4"><label class="form-label small">Total cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-total"></div>
+      <div class="col-6 col-md-4"><label class="form-label small">Total cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-total" readonly></div>
       <div class="col-12 col-md-4"><label class="form-label small"># invitees</label><input class="form-control" id="x-count" readonly value="0"></div>
-      <div class="col-12"><label class="form-label small">Invitees (one name per line)</label><textarea class="form-control" id="x-inv" rows="3" placeholder="Dr. Ahmed Sabry&#10;Dr. Mona Kamal"></textarea></div>
+      <div class="col-12">${doctorPickerHtml("x-inv")}</div>
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml()}</div>
     </div>`;
@@ -620,23 +621,24 @@ function eventForm(onDone, row) {
         set("#rq-emp", row.employeeId || ""); set("#x-title", row.title || ""); set("#x-date", row.date || "");
         set("#x-type", row.type || EVENT_TYPES[0]); set("#x-target", row.targetDate || "");
         set("#x-from", row.timeFrom || ""); set("#x-to", row.timeTo || ""); set("#x-venue", row.venue || "");
-        set("#x-cpd", row.costPerDoctor != null ? row.costPerDoctor : ""); set("#x-total", row.amount != null ? row.amount : "");
-        set("#x-inv", Array.isArray(row.invitees) ? row.invitees.join("\n") : ""); set("#x-desc", row.description || "");
+        set("#x-cpd", row.costPerDoctor != null ? row.costPerDoctor : ""); set("#x-desc", row.description || "");
       }
-      const inv = () => ($("#x-inv", w).value || "").split("\n").map((s) => s.trim()).filter(Boolean);
-      const calc = () => {
-        const n = inv().length;
-        $("#x-count", w).value = n;
-        const cpd = num($("#x-cpd", w).value);
-        if (cpd) $("#x-total", w).value = Math.round(n * cpd * 100) / 100;
+      const calc = rows => {
+        $("#x-count", w).value = rows.length;
+        $("#x-total", w).value = (rows.length * num($("#x-cpd", w).value)).toFixed(2);
       };
-      $("#x-inv", w).oninput = calc;
-      $("#x-cpd", w).oninput = calc;
+      const picker = mountDoctorPicker($("[data-doctor-picker]", w), [...state.doctors.values()].filter(d => areaAllowed(d.area)), {
+        initialNames: Array.isArray(row?.invitees) ? row.invitees : [], onChange: calc
+      });
+      const inv = () => picker.values().map(d => d.name);
+      $("#x-cpd", w).oninput = () => calc(picker.values());
       $("#x-save", w).onclick = async () => {
         const emp = empOf($("#rq-emp", w).value);
         const title = ($("#x-title", w).value || "").trim();
         if (!emp) return toast("Pick an employee", "err");
         if (!title) return toast("Title is required", "err");
+        const per = $("#x-cpd", w);
+        if (!per.checkValidity() || inv().length > 150 || num($("#x-total", w).value) > 99999999) return toast("Check the invitee count and event costs.", "err");
         const btn = $("#x-save", w); btn.disabled = true;
         try {
           const files = await readFiles($("#rq-files", w));

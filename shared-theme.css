@@ -29,3 +29,16 @@ html[data-theme=dark] .table{--bs-table-bg:transparent;--bs-table-color:var(--in
 .pt-toast i{font-size:.95rem;line-height:1;flex:0 0 auto}
 .pt-toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 @media print{.pt-toasts{display:none!important}}
+/* Shared Events invitee picker */
+.doctor-picker { min-width:0; padding:0; margin:0; }
+.doctor-picker legend { float:none; width:auto; font-size:.9rem; font-weight:700; margin-bottom:5px; }
+.doctor-picker-results { margin-top:6px; max-height:180px; overflow:auto; overscroll-behavior:contain; border:1px solid var(--line,#8190a7); border-radius:9px; }
+.doctor-picker-row { display:flex; align-items:center; gap:10px; min-height:44px; padding:7px 10px; cursor:pointer; }
+.doctor-picker-row + .doctor-picker-row { border-top:1px solid var(--line,#8190a7); }
+.doctor-picker-row input { width:18px; height:18px; accent-color:#B58727; flex:none; }
+.doctor-picker-row small,.doctor-picker-chip small { display:block; font-size:.78em; opacity:.82; }
+.doctor-picker-count { font-size:.8rem; font-weight:700; margin-top:8px; }
+.doctor-picker-selected { display:flex; gap:6px; flex-wrap:wrap; max-height:116px; overflow:auto; margin-top:5px; }
+.doctor-picker-chip { color:inherit; background:transparent; border:1px solid var(--line,#8190a7); border-radius:10px; padding:5px 8px; min-height:36px; font-size:.8rem; line-height:1.15; overflow-wrap:anywhere; text-align:start; }
+.doctor-picker-chip span { margin-inline-start:6px; font-size:1.1em; font-weight:700; }
+.doctor-picker-empty { padding:10px; margin:0; font-size:.85rem; }
