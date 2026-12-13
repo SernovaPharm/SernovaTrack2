@@ -9,11 +9,12 @@ import { drName, stripDr, drDays, normCode, repEmail, doctorId, evalLocation, da
 import { geoOf, computeRisk } from "./shared-risk.js";
 import { nativeMockFacts } from "./rep-gps.js";
 import { MATCH_RADIUS_M } from "./shared-constants.js";
+import { REQUEST_COLLECTION } from "./shared-work-requests.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
 import { pushPermission, existingToken } from "./shared-push.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -308,6 +309,12 @@ function startListeners() {
     state.products = state.productsReady ? currentProducts(s.docs.map(d => ({ ...d.data(), id: d.id }))).map(p => p.name) : [];
     notify();
   }, () => { state.products = []; state.productsReady = false; notify(); }));
+  // طلبات المندوب (إجازات/مصاريف/…) بقت live: أي اعتماد أو رفض من المدير بيظهر فورًا
+  state.listeners.push(onSnapshot(query(collection(db, REQUEST_COLLECTION), where("repId", "==", rid)), s => {
+    state.requests = s.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    notify();
+  }, e => { state.requests = []; console.error("requests", e); }));
   state.listeners.push(onSnapshot(query(collection(db, "notifs"), where("repId", "==", rid)), s => {
     const prev = new Set((state.notifs || []).map((n) => n.id));
     state.notifs = s.docs.map(d => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) }))
@@ -340,11 +347,19 @@ const DATA_COLLECTIONS = { d: "doctors", p: "plans", v: "visits" };
 const DATA_PROPS = { d: "doctors", p: "plans", v: "visits" };
 let dataSession = 0;
 const repQuery = (key, rid) => query(collection(db, DATA_COLLECTIONS[key]), where("repId", "==", rid));
+// المندوب ميشوفش علامة الفيك لوكيشن نهائيًا: نشيل risk و mock من أي زيارة قبل ما توصل للواجهة
+function repVisit(x) {
+  const o = { ...x };
+  delete o.risk;
+  if (o.geo && typeof o.geo === "object") { const g = { ...o.geo }; delete g.mock; o.geo = g; }
+  return o;
+}
+
 function acceptData(key, snap) {
   const docs = snap.docs;
   if (key === "d") state.doctors = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }]; }));
   if (key === "p") state.plans = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, repId: S(x.repId), status: S(x.status), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", days: drDays(x.days), _pending: d.metadata.hasPendingWrites }]; }));
-  if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...x, id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
+  if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
   if (Object.keys(DATA_COLLECTIONS).every(k => state.sources[k] === "server")) state.lastSynced = Date.now();
@@ -379,7 +394,7 @@ function stopListeners() {
   state.sources = {}; state.refreshing = false; state.lastSynced = null;
   state.perms = null;
   state.listeners.forEach(u => u()); state.listeners = [];
-  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.managerDirectoryReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
+  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.requests = []; state.managers = []; state.managerDirectoryReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
 }
 
 export function addLog(action, details) {} // History mتوقف: لا تخزين في Firestore

@@ -302,3 +302,10 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .plan-ctrls{display:flex;flex:1 1 100%;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;margin-top:4px}
 .plan-ctrls .btn{flex:0 0 auto;padding:.2rem .35rem;line-height:1}
 .plan-shift-sel{flex:0 0 auto;width:64px;min-width:64px;font-size:.72rem;padding:.2rem 1.1rem .2rem .35rem;background-position:right .3rem center}
+
+/* ===== v2.66: طلباتي — قايمة حية تحت فورم الطلب ===== */
+.work-mine{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+.work-mine-h{font-size:.78rem;font-weight:800;color:var(--title);margin-bottom:8px}
+.work-mine-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--card)}
+.work-mine-row b{display:block;font-size:.82rem;color:var(--title)}
+.work-mine-row small{display:block;font-size:.72rem;color:var(--mut)}

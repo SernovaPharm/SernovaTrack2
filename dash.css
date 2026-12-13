@@ -1084,3 +1084,10 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .mv-act .btn{padding:.1rem .35rem;line-height:1}
 .plan-doc{display:inline-flex;align-items:center;gap:5px;max-width:100%}
 .plan-doc .plan-mini-x{padding:0 .28rem;line-height:1.2}
+
+/* ===== v2.64: اسم التطبيق والسبب للفيك لوكيشن (جوه الزيارة نفسها) ===== */
+.risk-app{font-size:.72rem;color:var(--bad);font-weight:800;margin-top:3px}
+html[data-theme=dark] .risk-app{color:#f2707b}
+.mv-risk{display:block;color:var(--bad);font-weight:800;margin-top:2px}
+html[data-theme=dark] .mv-risk{color:#f2707b}
+.mv-risk .mv-why{display:block;color:var(--mut);font-weight:600;font-size:.68rem}

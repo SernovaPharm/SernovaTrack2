@@ -5,7 +5,7 @@ import { state, can } from "./dash-data.js";
 import { modal, toast } from "./dash-ui.js";
 import { esc, toDate, validDayKey, stripDr, mapsLink } from "./shared-utils.js";
 import { exportParts, printReport } from "./shared-reportkit.js";
-import { visitSource } from "./shared-risk.js";
+import { visitSource, riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
 
 const kinds = { planned: "Planned", unplanned: "Unplanned", late: "Late planned visit" };
 const locations = { matched: "Matches reference", mismatch: "Outside reference area", reference: "Reference point recorded", missing: "No location recorded" };
@@ -47,6 +47,19 @@ export function openMapVisitDetails(visit, number, origin) {
         ${address ? `<p dir="auto" data-nt><i class="bi bi-geo-alt" aria-hidden="true"></i> ${esc(address)}</p>` : ""}
       </div>
     </div>
+    ${(() => {
+      // معلومات الفيك لوكيشن جوه الزيارة نفسها: الحالة + اسم التطبيق + المزوّد + السبب
+      const risk = visit._risk || riskForVisit(visit, state.visits || [], doctor?.refLocation);
+      if (!risk || !["suspect", "check"].includes(risk.level)) return "";
+      const app = fakeAppOf(visit), prov = fakeProviderOf(visit), why = riskWhy(risk, visit);
+      return `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
+        <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
+        ${app ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> App: <b>${esc(app)}</b>${prov ? ` · Provider: ${esc(prov)}` : ""}</div>` : ""}
+        <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
+        ${why && !(risk.flags || []).some(f => f.label === why) ? `<div class="risk-why">${esc(why)}</div>` : ""}
+        <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>
+      </div>`;
+    })()}
     <dl class="track-detail-summary">${summary.map(item).join("")}</dl>
     <div class="track-detail-columns"><div class="track-detail-record"><h6>Visit details</h6><dl>${fields.map(item).join("")}</dl></div>
     ${googleLink ? `<section class="track-detail-map mt-3" data-track-map><h6>Recorded visit location</h6><div class="track-mini-map" aria-label="Recorded visit on the Sernova map"></div><div class="small text-secondary mt-1" role="status" data-track-map-status></div></section>` : ""}

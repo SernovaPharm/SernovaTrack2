@@ -1,4 +1,4 @@
-import { riskForVisit } from "./shared-risk.js";
+import { riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
 import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js";
 import { openMapVisitDetails } from "./dash-map-visit-details.js";
@@ -8,7 +8,7 @@ import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-r
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js";
-import { state, visitsRange, areaAllowed, can, deleteVisit } from "./dash-data.js";
+import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { managerRequestRows, carPoints, pointOf } from "./shared-work-requests.js";
@@ -44,6 +44,10 @@ async function decide(row, status) {
   const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} this ${row.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row.employeeName)}?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
   await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "" });
+  if (row.repId) {
+    const what = row.kind === "carexpense" ? "car expense" : row.kind === "expense" ? "expense" : row.kind === "leave" ? "leave request" : row.kind === "timeoff" ? "time off request" : "request";
+    await notifyRep(row.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row.type ? ` (${row.type})` : ""}${row.date ? ` for ${row.date}` : row.from ? ` from ${row.from}` : ""}.`, "note", { requestId: row.id }).catch(() => {});
+  }
   toast(status === "approved" ? "Approved" : "Rejected", status === "approved" ? "ok" : "err");
   return true;
 }
@@ -284,7 +288,11 @@ export const visitsLogPage = (() => {
     const allowDelete = state.me?.role === "manager";
     const cols = titles.map((t, i) => ({ t, render: v => {
       const value = visitValues(v)[i];
-      if (i === 0 && ["suspect", "check"].includes(v._risk.level)) return `<span class="badge-soft b-danger">${esc(value)}</span>`;
+      if (i === 0 && ["suspect", "check"].includes(v._risk.level)) {
+        // اسم التطبيق/المزوّد والسبب اللي الـAPK سجّلهم مع الزيارة
+        const app = fakeAppOf(v), prov = fakeProviderOf(v), why = riskWhy(v._risk, v);
+        return `<span class="badge-soft ${v._risk.level === "suspect" ? "b-danger" : "b-gold"}">${esc(value)}</span>${app ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(app)}</div>` : ""}${prov ? `<div class="risk-app">${esc(prov)}</div>` : ""}${why ? `<div class="risk-why">${esc(why)}</div>` : ""}`;
+      }
       return `<span title="${esc(value)}">${esc(value || "—")}</span>`;
     }, val: v => i === 0 ? (v._risk.score || 0) * 1e13 + (visitTime(v)?.getTime() || 0) : i === 1 ? v.dayKey : i === 2 ? visitTime(v) : visitValues(v)[i] }));
     cols.push({ t: "Actions", render: v => `<div class="rq-act"><button type="button" class="btn btn-soft btn-sm" title="View visit" aria-label="View visit" data-viewv="${esc(v.id)}"><i class="bi bi-eye"></i></button>${allowDelete ? `<button type="button" class="btn btn-soft btn-sm" title="Delete visit" aria-label="Delete visit" data-delv="${esc(v.id)}"><i class="bi bi-trash"></i></button>` : ""}</div>` });
@@ -328,7 +336,11 @@ export const movementPage = (() => {
   const COLORS = ["#1755af"];
   async function load() {
     loaded = false; draw();
-    try { rows = (await visitsRange(day, day)).filter(accessibleVisit); } catch (e) { rows = []; }
+    try {
+      // بنحسب كشف الفيك لوكيشن وقت العرض كمان (مش بس المخزّن مع الزيارة) عشان الزيارات القديمة تتفحص برضه
+      rows = (await visitsRange(day, day)).filter(accessibleVisit)
+        .map(v => ({ ...v, _risk: v._risk || riskForVisit(v, state.visits || [], state.doctors.get(v.doctorId)?.refLocation) }));
+    } catch (e) { rows = []; }
     loaded = true; draw();
   }
   // كل مندوب له خط سيره الخاص — بنجمّع النقاط بالمندوب
@@ -363,7 +375,8 @@ export const movementPage = (() => {
             ${g.pts.map((v, i) => {
               const prev = i ? g.pts[i - 1] : null;
               const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 60000) : null;
-              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span>${isAdmin() ? `<span class="mv-act"><button class="btn btn-soft btn-sm text-danger" data-mvdel="${esc(v.id)}" title="Delete this point"><i class="bi bi-trash"></i></button></span>` : ""}</div>`;
+              const vApp = fakeAppOf(v), vProv = fakeProviderOf(v), vWhy = riskWhy(v._risk, v);
+              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "—")} · ${esc(v.area || "—")}</small>${v._risk?.level === "suspect" ? `<small class="mv-risk"><i class="bi bi-exclamation-triangle-fill"></i> Fake GPS${vApp ? ` · App: ${esc(vApp)}` : ""}${vProv ? ` · ${esc(vProv)}` : ""}${vWhy ? `<span class="mv-why">${esc(vWhy)}</span>` : ""}</small>` : ""}</div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span>${isAdmin() ? `<span class="mv-act"><button class="btn btn-soft btn-sm text-danger" data-mvdel="${esc(v.id)}" title="Delete this point"><i class="bi bi-trash"></i></button></span>` : ""}</div>`;
             }).join("")}`).join(""))}</div></div>
         </div>
       </div>`;

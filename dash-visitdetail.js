@@ -6,7 +6,7 @@ import { modal, locBadge, toast } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, fmtDist, mapsLink, toDate } from "./shared-utils.js";
 import { VISIT_KIND, VISIT_TYPE, LOC_STATUS, REVIEW_STATUS } from "./shared-constants.js";
 import { state, reviewVisit, errText } from "./dash-data.js";
-import { riskForVisit, visitSource } from "./shared-risk.js";
+import { riskForVisit, visitSource, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
 import { printReport, kvPart, exportParts } from "./shared-reportkit.js";
 import { L } from "./dash-common.js";
 
@@ -22,7 +22,9 @@ export function visitDetail(v, onDone) {
   const riskBanner = flagged
     ? `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
         <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
+        ${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> App: <b>${esc(fakeAppOf(v))}</b>${fakeProviderOf(v) ? ` · Provider: ${esc(fakeProviderOf(v))}` : ""}</div>` : ""}
         <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
+        ${riskWhy(risk, v) && !(risk.flags || []).some(f => f.label === riskWhy(risk, v)) ? `<div class="risk-why">${esc(riskWhy(risk, v))}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>
         ${rvNow ? `<div class="risk-meta">${rvNow}${v.review.at ? `<span>${toDate(v.review.at).toLocaleString(dateLoc())}</span>` : ""}</div>` : ""}
       </div>`

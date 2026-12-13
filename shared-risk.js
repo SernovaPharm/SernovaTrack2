@@ -119,6 +119,27 @@ export function visitSource(v) {
   return { app: false, type: ty || "web", label: ty === "ios" ? "iPhone browser" : ty === "android" ? "Android browser" : "Browser" };
 }
 
+// اسم تطبيق/مزوّد الموقع المزوّر اللي الـAPK سجّله مع الزيارة
+export function fakeAppOf(v) {
+  const m = v && v.geo && v.geo.mock;
+  if (!m) return "";
+  if (m.app) return String(m.app);
+  const apps = Array.isArray(m.apps) ? m.apps.filter(Boolean).map(String) : [];
+  return apps.slice(0, 2).join(", ");
+}
+export function fakeProviderOf(v) {
+  const m = v && v.geo && v.geo.mock;
+  return m && m.provider ? String(m.provider) : "";
+}
+// أهم سببين للعلامة، مع نص السبب اللي الـAPK بيبعته لو موجود
+export function riskWhy(risk, v) {
+  const m = v && v.geo && v.geo.mock;
+  if (m && m.reason) return String(m.reason);
+  const flags = (risk && risk.flags) || [];
+  if (!flags.length) return "";
+  return flags.slice().sort((a, b) => b.weight - a.weight).map(f => f.label).slice(0, 2).join(" · ");
+}
+
 // أقصر سبب يظهر في الجدول
 export function riskShort(risk) {
   if (!risk || !risk.flags || !risk.flags.length) return risk && risk.level === "unknown" ? "No location data" : "";

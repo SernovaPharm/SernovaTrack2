@@ -5,7 +5,7 @@ import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, t
 import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js";
 import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js";
 import { t as tr } from "./shared-i18n.js";
-import { riskForVisit, riskShort } from "./shared-risk.js";
+import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
 import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { printReport, exportParts, periodLine } from "./shared-reportkit.js";
@@ -53,7 +53,7 @@ export default {
           (!q || normText([v.doctorName, v.notes, (v.products || []).join(" "), v.repName].join(" ")).includes(q)));
       dataTable($("#v-tbl", host), [
         { t: "Risk", render: v => v._risk.level === "suspect"
-            ? `<span class="row-flag" title="${esc(riskShort(v._risk))}"><i class="bi bi-exclamation-triangle-fill"></i></span>`
+            ? `<span class="row-flag" title="${esc(riskWhy(v._risk, v) || riskShort(v._risk))}"><i class="bi bi-exclamation-triangle-fill"></i></span>${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(fakeAppOf(v))}</div>` : ""}${fakeProviderOf(v) ? `<div class="risk-app">${esc(fakeProviderOf(v))}</div>` : ""}${riskWhy(v._risk, v) ? `<div class="risk-why">${esc(riskWhy(v._risk, v))}</div>` : ""}`
             : v._risk.level === "check" ? `<span class="row-flag warn" title="${esc(riskShort(v._risk))}"><i class="bi bi-exclamation-circle-fill"></i></span>` : "",
           val: v => (v._risk.level === "suspect" ? 2 : v._risk.level === "check" ? 1 : 0) * 1e15 + (Date.parse(v.deviceTime || "") || 0) },
         { t: "Date", render: v => esc(fmtShortDate(v.dayKey)), val: v => v.dayKey + (v.deviceTime || "") },

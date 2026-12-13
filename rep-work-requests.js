@@ -1,7 +1,7 @@
 import { setupMapStyle } from "./shared-map-style.js";
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, setDoc, serverTimestamp } from "./shared-fb.js";
-import { state, authErrorText } from "./rep-data.js";
+import { state, authErrorText, subscribe } from "./rep-data.js";
 import { $, openSheet, toast } from "./rep-ui.js";
 import { dayKeyOf, esc } from "./shared-utils.js";
 import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles, pointOf } from "./shared-work-requests.js";
@@ -32,7 +32,23 @@ export function openWorkRequest(kind, enabled = () => true) {
   if (kind === "carexpense") fields = date("wr-date", "Date *", today) + desc + point("wr-from", "From *") + point("wr-to", "To *") + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required') + money("wr-cost", "Total Cost (EGP) *", "required");
   if (kind === "crequest") fields = pick("wr-doctor", "Customer Name *", '<option value="">Select a doctor</option>' + doctorOptions, "required") + date("wr-date", "Date *", today) + pick("wr-type", "Type", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile", 'type="tel" maxlength="40"') + desc + text("wr-target", "Target Date", 'type="date"') + money("wr-cost", "Budgetary Cost (EGP)");
   if (kind === "event") fields = date("wr-date", "Date *", today) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
-  openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
+  openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
+    // طلباتي بقت live: أي اعتماد/رفض من المدير يظهر هنا فورًا بدون تحديث
+    const mineBox = $("#wr-mine", sheet);
+    const paintMine = () => {
+      if (!mineBox || !mineBox.isConnected) return;
+      const mine = (state.requests || []).filter(r => r.kind === kind).slice(0, 6);
+      if (!mine.length) { mineBox.innerHTML = ""; return; }
+      const badge = st => st === "approved" ? `<span class="badge-soft b-success">Approved</span>` : st === "rejected" ? `<span class="badge-soft b-danger">Rejected</span>` : `<span class="badge-soft b-gold">Pending</span>`;
+      mineBox.innerHTML = `<div class="work-mine-h">My recent ${esc(String(name).toLowerCase())}</div>${mine.map(r => {
+        const when = r.from ? `${esc(r.from)}${r.to && r.to !== r.from ? ` → ${esc(r.to)}` : ""}${r.startShift ? ` · ${esc(r.startShift)}–${esc(r.endShift || "")}` : ""}` : esc(r.date || "");
+        return `<div class="work-mine-row"><div><b>${esc(r.type || name)}</b><small>${when}</small></div>${badge(r.status)}</div>`;
+      }).join("")}`;
+    };
+    paintMine();
+    const unMine = subscribe(paintMine);
+    const watcher = new MutationObserver(() => { if (!sheet.isConnected) { try { unMine(); } catch (e) {} watcher.disconnect(); } });
+    try { watcher.observe(document.body, { childList: true }); } catch (e) {}
     const form = $("form", sheet);
     const val = id => $(`#wr-${id}`, form)?.value.trim() || "";
     let invitees;

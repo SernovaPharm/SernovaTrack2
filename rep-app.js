@@ -159,6 +159,7 @@ function notifTargetGone(n) {
     return false;
   }
   if (t.visitId) return !(state.visits || []).some(v => v.id === String(t.visitId));
+  if (t.requestId) return !(state.requests || []).some(r => r.id === String(t.requestId));
   const m = String(n.text || "").match(/week (\d{4}-\d{2}-\d{2})/);
   if (m && n.kind === "plan") return !state.plans.get(`${state.repId}_${m[1]}`);
   return false;
