@@ -1,9 +1,11 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { initUpdate } from "./shared-updater.js";
 import { effective, setPref } from "./shared-theme.js";
-import { applyDir, translateTree, langSegHtml, bindLangSeg, dateLoc, registerNames, forceLang } from "./shared-i18n.js";
+import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js";
+import { initTitleAnim } from "./shared-title.js";
 import { soonPage } from "./dash-page-soon.js";
 applyDir();
+initTitleAnim();
 import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js";
 import { $, $$, toast } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
@@ -116,8 +118,7 @@ const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object
 
 function renderLogin(err = "", notice = "") {
   applyDir();
-  document.title = "Sernova Track Dashboard";
-  if (!notice) notice = peekNotice();
+    if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "login-logo login-logo-img mx-auto mb-3") || `<div class="login-logo mx-auto mb-3">PT</div>`;
   const lamp = `<svg viewBox="0 0 240 420" class="lp-svg" aria-hidden="true"><defs><linearGradient id="lpS" x1="0" x2="1"><stop offset="0" stop-color="#6b4a2a"/><stop offset=".5" stop-color="#f2c98a"/><stop offset="1" stop-color="#6b4a2a"/></linearGradient></defs>
     <g stroke="#b98d55" stroke-width="3" stroke-linecap="round" fill="none"><path d="M120 150 L52 400"/><path d="M120 150 L188 400"/><path d="M120 150 L120 405"/></g>
@@ -132,9 +133,8 @@ function renderLogin(err = "", notice = "") {
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
-    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button><div class="mt-3 d-flex justify-content-center">${langSegHtml()}</div></form></div>`;
+    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button></form></div>`;
   $("#lp-lamp").onclick = () => $("#lpw").classList.toggle("lp-on");
-  bindLangSeg($("#lf"), () => translateTree($("#app")));
   translateTree($("#app"));
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-b"); b.disabled = true;
@@ -146,8 +146,7 @@ function renderShell() {
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
   const admin = !isSup();
-  document.title = "Sernova Track Dashboard";
-  // مجموعات القائمة الجانبية (زي الريل): بند رئيسي، ثم المتابعة، ثم الإدارة
+    // مجموعات القائمة الجانبية (زي الريل): بند رئيسي، ثم المتابعة، ثم الإدارة
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
     { label: "Follow-up", keys: ["reps", "managers", "doctors", "plans", "visits", "map"] },
@@ -169,7 +168,7 @@ function renderShell() {
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
     <nav>${navHtml}</nav>
-    <div class="foot"><div class="foot-segs">${langSegHtml()}</div></div></aside>
+    </aside>
     <div class="backdrop" id="bd"></div>
     <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
       <div class="tb-tools">
@@ -196,7 +195,6 @@ function renderShell() {
   thBtn.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleTheme(); } });
   paintTheme();
   window.addEventListener("pt-theme", paintTheme);
-  bindLangSeg($(".side .foot"));
   translateTree($("#app"));
   // زر طي/فتح الشريط الجانبي (يتحفظ الاختيار)
   const tgl = $("#side-tgl");

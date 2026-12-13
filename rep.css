@@ -244,9 +244,10 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .sheet .leaflet-control button {min-height:0}
 @media(prefers-reduced-motion:reduce){.sheet,.sheet-bg{animation:none}}
 
-/* اسم التطبيق في الهيدر: لمعة ناعمة بتمر مرة كل دورة، وبتتوقف مع prefers-reduced-motion */
-.app-name{background:linear-gradient(100deg,currentColor 20%,#C9962B 45%,currentColor 70%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:stShimmer 7s ease-in-out infinite;display:inline-block}
-@keyframes stShimmer{0%{background-position:120% 0}55%{background-position:-60% 0}100%{background-position:-60% 0}}
-@media (prefers-reduced-motion: reduce){.app-name{animation:none;background:none;-webkit-text-fill-color:currentColor;color:inherit}}
 
 .brand .app-name{font-size:.95rem;letter-spacing:.2px}
+
+/* اسم التطبيق في الهيدر: لمعة ذهبية واضحة بتعدي كل ~3.6 ثانية */
+.app-name{background:linear-gradient(100deg,currentColor 0%,currentColor 32%,#E7C46A 48%,#FFF3CF 52%,#E7C46A 58%,currentColor 74%,currentColor 100%);background-size:260% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:stShimmer 3.6s ease-in-out infinite;display:inline-block;will-change:background-position}
+@keyframes stShimmer{0%{background-position:180% 0}70%{background-position:-80% 0}100%{background-position:-80% 0}}
+@media (prefers-reduced-motion: reduce){.app-name{animation:none;background:none;-webkit-text-fill-color:currentColor;color:inherit}}

@@ -2,8 +2,10 @@ import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
+import { initTitleAnim } from "./shared-title.js";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
 applyDir();
+initTitleAnim();
 import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js";
 import { inApp } from "./rep-install.js";
 import { setPref, effective } from "./shared-theme.js";

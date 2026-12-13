@@ -180,9 +180,11 @@ export async function exportXlsx(filename, sheets) {
 const charts = new Map();
 export function chart(id, cfg) {
   const c = document.getElementById(id); if (!c) return;
+  // لو مكتبة الرسوم ما اتحملتش (إنترنت مقطوع أو CDN محجوب) الصفحة تكمل من غير رسم
+  if (typeof window.Chart !== "function") return;
   if (charts.get(id)) charts.get(id).destroy();
-  { const dk = document.documentElement.dataset.theme === "dark"; Chart.defaults.color = dk ? "#93A2B8" : "#6B7686"; Chart.defaults.borderColor = dk ? "#22314A" : "#E9EDF3"; }
-  Chart.defaults.font.family = "Cairo"; Chart.defaults.locale = dateLoc();
+  { const dk = document.documentElement.dataset.theme === "dark"; if (Chart.defaults) { Chart.defaults.color = dk ? "#93A2B8" : "#6B7686"; Chart.defaults.borderColor = dk ? "#22314A" : "#E9EDF3"; } }
+  if (Chart.defaults && Chart.defaults.font) { Chart.defaults.font.family = "Cairo"; Chart.defaults.locale = dateLoc(); }
   { const T = x => (typeof x === "string" ? t(x) : x); if (cfg.data) { if (cfg.data.labels) cfg.data = { ...cfg.data, labels: cfg.data.labels.map(T) }; if (cfg.data.datasets) cfg.data = { ...cfg.data, datasets: cfg.data.datasets.map(ds => ({ ...ds, label: T(ds.label) })) }; } }
   charts.set(id, new Chart(c, { ...cfg, options: { responsive: true, maintainAspectRatio: false, ...(cfg.options || {}) } }));
 }

@@ -3,7 +3,6 @@ import { sectionEnabled } from "./shared-sections.js";
 import { openWorkRequest } from "./rep-work-requests.js";
 import { state, subscribe, getPlan, savePlan, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
-import { langSegHtml, bindLangSeg } from "./shared-i18n.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
 import { getValidPosition } from "./rep-gps.js";
 
@@ -269,7 +268,7 @@ export function viewPlan(el) {
       </div>
       ${locked ? (saved.status === "approved"
         ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your manager approved this plan. Ask them to reopen it if you need to make changes.</div>`
-        : `<div class="alert alert-warning py-2 small"><span lang="ar" dir="rtl" data-nt>The plan is locked after sending. Editing is available after the manager reviews it.</span></div>`) : ""}
+        : `<div class="alert alert-warning py-2 small"><span>The plan is locked after sending. Editing is available after the manager reviews it.</span></div>`) : ""}
       <div class="daytabs">${DAYS.map((d, i) => `<button class="daytab ${pv.day === d.key ? "active" : ""}" data-d="${d.key}">${d.name}<small>${esc(fmtShortDate(planDayKey(ws, i)))} <span class="cnt">${pv.days[d.key].length}</span></small></button>`).join("")}</div>
       <div class="row g-2 my-2">${["AM", "PM"].map(shift => `<fieldset class="col-12 col-sm-6"><div class="plan-shift"><legend>${shift} <small>${list.filter(x => x.shift === shift).length} visits</small></legend><div class="row g-2">${shiftFields.map(([key, label, type]) => `<div class="col-6"><label class="form-label small mb-1" for="pl-${shift}-${key}">${label}</label><input class="form-control form-control-sm" id="pl-${shift}-${key}" data-shift-field="${shift}:${key}" type="${type}" ${type === "text" ? 'maxlength="160"' : ''} value="${esc(pv.shifts[pv.day][shift][key] || "")}" ${locked ? "readonly" : ""}></div>`).join("")}</div></div></fieldset>`).join("")}</div>
       <div class="d-flex justify-content-between align-items-center mb-2"><b style="color:var(--title)">Visits ${DAYS.find(d => d.key === pv.day).name}</b><span class="badge-soft b-navy">${list.length} visits</span></div>
@@ -458,8 +457,7 @@ const MORE_SECTIONS = { leave: "b-leaves", timeoff: "b-timeoff", expense: "b-exp
 const enabledMoreGroups = () => MORE_GROUPS.map(([title, entries]) => [title, entries.filter(([key]) => sectionEnabled(MORE_SECTIONS[key]))]).filter(([, entries]) => entries.length);
 export const moreAvailable = () => enabledMoreGroups().length > 0;
 export function viewMore(el) {
-  el.innerHTML = `<div class="pcard rep-more"><div class="rep-more-head"><h1>More</h1>${langSegHtml()}</div>${enabledMoreGroups().map(([group, links]) => `<section><h2>${group}</h2><div class="rep-more-list">${links.map(([key, title, icon]) => `<button type="button" data-work-form="${key}"><span class="rep-more-icon" aria-hidden="true"><i class="bi ${icon}"></i></span><span class="rep-more-name">${title}</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join("")}</div></section>`).join("")}</div>`;
-  bindLangSeg(el);
+  el.innerHTML = `<div class="pcard rep-more"><h1>More</h1>${enabledMoreGroups().map(([group, links]) => `<section><h2>${group}</h2><div class="rep-more-list">${links.map(([key, title, icon]) => `<button type="button" data-work-form="${key}"><span class="rep-more-icon" aria-hidden="true"><i class="bi ${icon}"></i></span><span class="rep-more-name">${title}</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join("")}</div></section>`).join("")}</div>`;
   $$("[data-work-form]", el).forEach(b => b.onclick = () => { if (sectionEnabled(MORE_SECTIONS[b.dataset.workForm])) openWorkRequest(b.dataset.workForm, () => sectionEnabled(MORE_SECTIONS[b.dataset.workForm])); });
 }
 
