@@ -1,3 +1,4 @@
+import { WORK_FORMS, openWorkRequest } from "./rep-work-requests.js";
 import { state, subscribe, getPlan, savePlan, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
@@ -215,19 +216,26 @@ function openVisitSheet(doctor, kind, planDate) {
 }
 
 /* ===================== Weekly planning ===================== */
-const pv = { week: "cur", day: "sat", days: null, key: null, dirty: false };
+const pv = { week: "cur", day: "sat", days: null, key: null, dirty: false, shifts: {} };
 export function viewPlan(el) {
   if (!state.ready.p || !state.ready.d) { el.innerHTML = skeleton(5); return; }
   const today = dayKeyOf(), cur = weekStartOf(today), ws = pv.week === "cur" ? cur : addDays(cur, 7);
   const saved = getPlan(ws), locked = saved && saved.status !== "draft";
   if (pv.key !== ws || (!pv.dirty && !pv.days) || locked) {
     pv.key = ws; pv.dirty = false;
-    pv.days = {}; DAYS.forEach(d => pv.days[d.key] = (saved?.days?.[d.key] || []).map(x => ({ ...x })));
+    pv.days = {}; pv.shifts = {};
+    DAYS.forEach(({ key }) => {
+      const visits = saved?.days?.[key];
+      pv.days[key] = Array.isArray(visits) ? visits.map(x => ({ ...x })) : [];
+      pv.shifts[key] = {};
+      for (const shift of ["AM", "PM"]) pv.shifts[key][shift] = { ...(saved?.shifts?.[key]?.[shift] || {}) };
+    });
   }
   const dayDoctorCount = {}; // لتحذير التكرار
   DAYS.forEach(d => pv.days[d.key].forEach(x => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
   const total = DAYS.reduce((s, d) => s + pv.days[d.key].length, 0);
   const list = pv.days[pv.day];
+  const shiftFields = [["startTime", "Start time", "time"], ["startPoint", "Start point", "text"]];
   el.innerHTML = `
     <div class="pcard">
       <div class="seg"><button data-w="cur" class="${pv.week === "cur" ? "active" : ""}">This week</button><button data-w="next" class="${pv.week === "next" ? "active" : ""}">Next week</button></div>
@@ -243,10 +251,11 @@ export function viewPlan(el) {
         ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your plan is approved by the manager. Follow it as is, and ask him to reopen it if you need a change..</div>`
         : `<div class="alert alert-warning py-2 small">Your plan was sent and is waiting for the manager's approval. It cannot be edited now..</div>`) : ""}
       <div class="daytabs">${DAYS.map((d, i) => `<button class="daytab ${pv.day === d.key ? "active" : ""}" data-d="${d.key}">${d.name}<small>${esc(fmtShortDate(planDayKey(ws, i)))} <span class="cnt">${pv.days[d.key].length}</span></small></button>`).join("")}</div>
+      <div class="row g-2 my-2">${["AM", "PM"].map(shift => `<fieldset class="col-12 col-sm-6"><div class="plan-shift"><legend>${shift} <small>${list.filter(x => x.shift === shift).length} visits</small></legend><div class="row g-2">${shiftFields.map(([key, label, type]) => `<div class="col-6"><label class="form-label small mb-1" for="pl-${shift}-${key}">${label}</label><input class="form-control form-control-sm" id="pl-${shift}-${key}" data-shift-field="${shift}:${key}" type="${type}" ${type === "text" ? 'maxlength="160"' : ''} value="${esc(pv.shifts[pv.day][shift][key] || "")}" ${locked ? "readonly" : ""}></div>`).join("")}</div></div></fieldset>`).join("")}</div>
       <div class="d-flex justify-content-between align-items-center mb-2"><b style="color:var(--title)">Visits ${DAYS.find(d => d.key === pv.day).name}</b><span class="badge-soft b-navy">${list.length} visits</span></div>
       <div id="pl-list">${list.length ? list.map((x, i) => `<div class="vitem"><div class="av">${i + 1}</div>
         <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "·" : ""} ${esc(x.area || "")}</small>${dayDoctorCount[x.doctorId] > 1 ? `<br><span class="warn-dup">repeated this week (${dayDoctorCount[x.doctorId]} times)</span>` : ""}</div>
-        ${locked ? "" : `<div class="d-flex gap-1"><button class="btn btn-soft btn-sm" data-up="${i}" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
+        ${locked ? `<span class="small">${esc(x.shift || "—")}${saved?.status === "approved" && saved.approvedVisits && !saved.approvedVisits[pv.day]?.includes(x.doctorId) ? " · Not approved" : ""}</span>` : `<div class="d-flex gap-1 flex-wrap justify-content-end"><select class="form-select form-select-sm w-auto" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
         <button class="btn btn-soft btn-sm" data-dn="${i}" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
         <button class="btn btn-soft btn-sm text-danger" data-rm="${i}"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>
       ${locked ? "" : `<button class="btn btn-navy w-100 mt-2" id="pl-add"><i class="bi bi-plus-lg ms-1"></i> Add a doctor to this day</button>`}
@@ -261,6 +270,12 @@ export function viewPlan(el) {
   $$(".seg button", el).forEach(b => b.onclick = () => { if (pv.dirty && !confirm("You have unsaved changes. Discard them?")) return; pv.week = b.dataset.w; pv.days = null; pv.dirty = false; redraw(); });
   $$(".daytab", el).forEach(b => b.onclick = () => { pv.day = b.dataset.d; redraw(); });
   if (locked) return;
+  $$("[data-shift-field]", el).forEach(input => input.oninput = () => {
+    const [shift, key] = input.dataset.shiftField.split(":"); pv.shifts[pv.day][shift][key] = input.value; pv.dirty = true;
+  });
+  $$("[data-visit-shift]", el).forEach(input => input.onchange = () => {
+    list[Number(input.dataset.visitShift)].shift = input.value; pv.dirty = true; redraw();
+  });
   $("#pl-add", el).onclick = () => {
     const inDay = new Set(list.map(x => x.doctorId));
     const marks = {}; Object.keys(dayDoctorCount).forEach(k => marks[k] = "added this week");
@@ -282,7 +297,7 @@ export function viewPlan(el) {
       if (!total) return toast("Add at least one visit before sending.", "err");
       if (!(await confirmBox("The plan will be sent to the manager for approval, and you cannot edit it until he approves or reopens it. Continue?", "Send for approval"))) return;
     }
-    try { await savePlan(ws, pv.days, submit); pv.dirty = false; pv.days = null; toast(submit ? "The plan was sent to the manager for approval" : "Draft saved", "ok"); }
+    try { await savePlan(ws, pv.days, submit, pv.shifts); pv.dirty = false; pv.days = null; toast(submit ? "The plan was sent to the manager for approval" : "Draft saved", "ok"); }
     catch (e) { toast(authErrorText(e), "err"); }
   };
   $("#pl-draft", el).onclick = () => doSave(false);
@@ -421,10 +436,12 @@ export function openMenu() {
     <input type="file" id="m-photofile" accept="image/*" hidden>
     <div class="small fw-bold mb-1" style="color:var(--title)">Theme</div>${themeSegHtml()}
 
+    ${WORK_FORMS.map(([key, title]) => `<button class="btn btn-soft w-100 mb-2" data-work-form="${key}">${title}</button>`).join("")}
     <button class="btn btn-gold w-100 mb-2" id="m-install"><i class="bi bi-phone ms-1"></i> Install the app on the home screen</button>
     <button class="btn btn-soft w-100 mb-2" id="m-pin"><i class="bi bi-key ms-1"></i> Change PIN</button>
     <button class="btn btn-danger w-100" id="m-out"><i class="bi bi-box-arrow-left ms-1"></i> Sign out</button>`, (sh, close) => {
     bindThemeSeg(sh);
+    $$("[data-work-form]", sh).forEach(b => b.onclick = () => { close(); openWorkRequest(b.dataset.workForm); });
     $("#m-install", sh).onclick = async () => {
       const installEvt = getInstallEvent();
       if (installEvt) { clearInstallEvent(); installEvt.prompt(); await installEvt.userChoice.catch(() => {}); close(); return; }

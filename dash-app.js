@@ -322,7 +322,7 @@ subscribe(() => {
     go();
   }, 500);
 });
-watchAuth(async () => { await initBranding(); signedIn = true; renderShell(); }, () => { signedIn = false; active = null; renderLogin(); }, e => { signedIn = false; active = null; renderLogin(errText(e)); });
+watchAuth(async () => { await initBranding(); signedIn = true; renderShell(); }, () => { signedIn = false; active?.destroy?.(); active = null; renderLogin(); }, e => { signedIn = false; active?.destroy?.(); active = null; renderLogin(errText(e)); });
 window.addEventListener("pt-brand", () => { const b = $("#side-brand"); if (b) b.innerHTML = (brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`) + esc(state.branding.name); });
 
 // تحديث فوري للوحة المدير: نفس آلية التطبيق — تقرأ version.json وتعرض «تم تحديث التطبيق» ثم تحدّث

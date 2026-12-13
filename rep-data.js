@@ -383,14 +383,14 @@ export async function removeDoctor(id) { await fast(deleteDoc(doc(db, "doctors",
 /* ---------- Plans ---------- */
 export function planId(weekStart) { return `${state.repId}_${weekStart}`; }
 export function getPlan(weekStart) { return state.plans.get(planId(weekStart)) || null; }
-export async function savePlan(weekStart, days, submit) {
+export async function savePlan(weekStart, days, submit, shifts = {}) {
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
   if (old && old.status !== "draft") throw new Error("The plan is approved and cannot be edited. Ask the manager to reopen it..");
   const clean = {};
-  Object.entries(days).forEach(([k, arr]) => clean[k] = arr.map(x => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "" })));
+  Object.entries(days).forEach(([k, arr]) => clean[k] = arr.map(x => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...(x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {}) })));
   const data = {
-    repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "", weekStart, days: clean,
+    repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "", weekStart, days: clean, shifts,
     status: submit ? "submitted" : "draft", updatedAt: serverTimestamp(), submittedAt: submit ? serverTimestamp() : null
   };
   const p = setDoc(doc(db, "plans", id), data);

@@ -2,11 +2,13 @@
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
-import { state, visitsRange } from "./dash-data.js";
+import { state, visitsRange, areaAllowed } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
+import { managerRequestRows } from "./shared-work-requests.js";
+import { visitDetail } from "./dash-visitdetail.js";
 import { ensureLeaflet } from "./shared-libs.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
-import { esc, fmtShortDate, fmtTime, haversine, weekStartOf, addDays, mapsLink } from "./shared-utils.js";
+import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink } from "./shared-utils.js";
 
 const COL = "settings";
 const S = (v) => (v == null ? "" : String(v));
@@ -17,6 +19,7 @@ const MAX_FILES = 3;
 const MAX_FILE = 350 * 1024;
 const dayKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const todayKey = () => dayKeyOf(new Date());
+const accessibleVisit = v => areaAllowed(v.area);
 const fmtDay = (k) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(S(k))) return "—"; return new Date(k + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
 const stamp = (v) => { const t = v && v.toDate ? v.toDate() : new Date(v || 0); return t.getTime() || 0; };
 const KIND_EN = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
@@ -24,14 +27,13 @@ const LOC_EN = { mismatch: ["Outside", "b-danger"], reference: ["Reference point
 
 /* ================= تخزين موحّد على settings ================= */
 async function loadKind(kind) {
-  const s = await getDocs(query(collection(db, COL), where("kind", "==", kind)));
-  return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  return (await managerRequestRows(kind, COL)).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
 const saveReq = async (rec) => setDoc(doc(collection(db, COL)), { ...rec, status: rec.status || "pending", createdAt: serverTimestamp(), createdBy: state.uid || "" });
 async function decide(row, status) {
-  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} this ${row.kind === "carexpense" ? "car expense" : "expense"} for ${row.employeeName}?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
+  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} this ${row.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row.employeeName)}?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
-  await updateDoc(doc(db, COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "" });
+  await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "" });
   toast(status === "approved" ? "Approved" : "Rejected", status === "approved" ? "ok" : "err");
   return true;
 }
@@ -63,10 +65,20 @@ function readFiles(input) {
 }
 function attsBtn(r) {
   const n = Array.isArray(r.attachments) ? r.attachments.length : 0;
-  return n ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${n}</button>` : "";
+  return n ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${n}</button>` : "";
+}
+function requestDetails(r) {
+  const fields = [
+    ["Date", fmtDay(r.date)], ["Type", r.type], ["Description", r.description],
+    ...(r.kind === "carexpense" ? [["From", r.from], ["To", r.to], ["Distance (km)", r.km], ["Total Cost", money(r.amount)]] : []),
+    ...(r.kind === "expense" ? [["Amount", money(r.amount)]] : []),
+    ...(r.kind === "crequest" ? [["Customer Name", r.customerName], ["Mobile", r.mobile], ["Target Date", fmtDay(r.targetDate)], ["Budgetary Cost", money(r.amount)]] : []),
+    ...(r.kind === "event" ? [["Title", r.title], ["Event Date", fmtDay(r.eventDate || r.date)], ["Event Time", r.timeFrom], ["Venue", r.venue], ["Invitees", r.invitees?.join(", ")], ["Cost per Doctor", money(r.costPerDoctor)], ["Total Cost", money(r.amount)]] : []),
+  ];
+  modal(esc(r.employeeName || "Employee"), `<dl class="row">${fields.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt class="col-5">${k}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl>${r.attachments?.length ? `<div class="rq-atts">${r.attachments.filter(f => /^data:[^,]*;base64,/.test(f.data || "")).map(f => `<a class="rq-att" href="${esc(f.data)}" download="${esc(f.name)}"><i class="bi bi-paperclip"></i>${esc(f.name)}</a>`).join("")}</div>` : ""}`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
 }
 function attsModal(rows, id) {
-  const row = rows.find((r) => r.id === id); const list = Array.isArray(row?.attachments) ? row.attachments : [];
+  const row = rows.find((r) => (r.rowKey || r.id) === id); const list = Array.isArray(row?.attachments) ? row.attachments : [];
   modal("Attachments", `<div class="rq-atts">${list.map((f) => `<a class="rq-att" href="${esc(f.data || "#")}" download="${esc(f.name)}" target="_blank" rel="noopener"><i class="bi bi-paperclip"></i><span>${esc(f.name)}</span><small>${Math.round((f.size || 0) / 1024)} KB</small></a>`).join("")}</div>`,
     { footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button>` });
 }
@@ -76,26 +88,99 @@ const empSelect = (id = "rq-emp", sel = "") => `<select class="form-select" id="
 const empOf = (id) => (ff.employees || []).find((e) => e.id === id) || null;
 const empBlock = (sel = "") => `<div class="form-sec">Employee</div><div class="row g-2 mb-2"><div class="col-12">${empSelect("rq-emp", sel)}</div></div>`;
 
+// Movement Log and this map both use visits as the GPS source; do not duplicate points.
+const gpsPoint = (v) => Number.isFinite(v.lat) && Number.isFinite(v.lng) && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
+const visitTime = (v) => toDate(v.deviceTime) || toDate(v.serverTime);
+const chronological = (a, b) => (visitTime(a)?.getTime() ?? Infinity) - (visitTime(b)?.getTime() ?? Infinity) || S(a.id).localeCompare(S(b.id));
+const trackingPeople = (rows) => {
+  const byId = new Map([...state.reps].map(([id, r]) => [id, { id, name: r.name, code: r.code }]));
+  for (const v of rows) if (v.repId && !byId.has(v.repId)) byId.set(v.repId, { id: v.repId, name: v.repName, code: v.repCode });
+  return [...byId.values()].sort((a, b) => S(a.name).localeCompare(S(b.name)) || a.id.localeCompare(b.id));
+};
+
 /* ======================================================================
    1) Visits Log
    ====================================================================== */
 export const visitsLogPage = (() => {
-  let host = null, rows = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", q = "", loaded = false;
+  let host = null, rows = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", q = "", loaded = false, tableError = false;
+  let map = null, mapDay = todayKey(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
+  let cachedMapDay = "", cachedMapRows = [];
   async function load() {
-    loaded = false; draw();
-    try { rows = await visitsRange(from, to); } catch (e) { rows = []; }
-    loaded = true; draw();
+    const generation = ++tableGeneration;
+    loaded = false; tableError = false; draw();
+    try {
+      const data = from && to && from <= to ? await visitsRange(from, to) : [];
+      if (generation !== tableGeneration) return;
+      rows = data.filter(accessibleVisit);
+    } catch (e) { if (generation !== tableGeneration) return; rows = []; tableError = true; }
+    loaded = true; drawTable();
+  }
+  function updateRepSelect(select, people, current, prompt) {
+    select.replaceChildren(new Option(prompt, ""));
+    people.forEach((e) => select.add(new Option(`${e.name || e.code || e.id}${e.name && e.code ? ` (${e.code})` : ""}`, e.id)));
+    select.value = current;
+  }
+  async function paintMap() {
+    const generation = ++mapGeneration;
+    const panel = host?.querySelector("#v-tracking");
+    if (!panel) return;
+    const el = $("#v-track-map", panel), status = $("#v-track-status", panel);
+    const selector = $("#v-track-rep", panel);
+    if (map) { map.remove(); map = null; }
+    el.hidden = true;
+    status.textContent = "Loading visit locations…";
+    try {
+      const useCache = cachedMapDay === mapDay && state.cacheFrom && mapDay < state.cacheFrom;
+      const daily = (useCache ? cachedMapRows : await visitsRange(mapDay, mapDay)).filter(accessibleVisit);
+      if (generation !== mapGeneration || !panel.isConnected) return;
+      if (state.cacheFrom && mapDay < state.cacheFrom) { cachedMapDay = mapDay; cachedMapRows = daily; }
+      const people = trackingPeople(daily);
+      if (!people.some((e) => e.id === mapRep)) mapRep = "";
+      if (!mapRep) mapRep = daily.find((v) => gpsPoint(v) && v.repId)?.repId || people[0]?.id || "";
+      updateRepSelect(selector, people, mapRep, "Select an employee");
+      const points = daily.filter((v) => mapRep && v.repId === mapRep && gpsPoint(v)).sort(chronological);
+      if (!points.length) {
+        status.textContent = state.errors.visits ? "Visit locations could not be loaded." : !state.ready.visits && mapDay >= state.cacheFrom ? "Waiting for visit locations…" : "No GPS points for this employee on this date.";
+        return;
+      }
+      const ready = await ensureLeaflet();
+      if (generation !== mapGeneration || !panel.isConnected) return;
+      if (!ready || !window.L) { status.textContent = "The map could not be loaded. Reload the page to try again."; return; }
+      const L = window.L;
+      const coords = points.map((v) => [v.lat, v.lng]);
+      el.hidden = false;
+      map = L.map(el, { scrollWheelZoom: false });
+      if (points.length === 1) map.setView(coords[0], 15);
+      else map.fitBounds(coords, { padding: [34, 34], maxZoom: 16 });
+      const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
+        maxZoom: 19, maxNativeZoom: 18, attribution: 'Tiles &copy; Esri, HERE, Garmin, USGS'
+      });
+      const pointCount = `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits`;
+      tiles.on("tileerror", () => { status.textContent = `${pointCount}. Some base map tiles could not load.`; }).addTo(map);
+      if (coords.length > 1) L.polyline(coords, { color: "#176be3", weight: 4, opacity: 0.87 }).addTo(map);
+      points.forEach((v, i) => {
+        const label = `${i + 1}. ${v.doctorName || "Visit"} · ${fmtTime(visitTime(v))}`;
+        const tooltip = document.createElement("span"); tooltip.textContent = label;
+        const popup = document.createElement("div"); popup.textContent = `${label}${v.area ? ` · ${v.area}` : ""}`;
+        L.marker(coords[i], { title: label, alt: label, icon: L.divIcon({ className: "v-track-icon", html: `<span>${i + 1}</span>`, iconSize: [27, 27], iconAnchor: [13, 13] }) })
+          .addTo(map).bindTooltip(tooltip, { direction: "top", offset: [0, -11] }).bindPopup(popup);
+      });
+      status.textContent = pointCount;
+    } catch (e) {
+      if (generation === mapGeneration && panel.isConnected) { if (map) { map.remove(); map = null; } el.hidden = true; status.textContent = "Visit locations could not be loaded."; }
+    }
   }
   function draw() {
     if (!host) return;
-    const list = rows.filter((v) => (!rep || v.repId === rep || nc(v.repName) === nc(rep)) && (!q || `${v.repName} ${v.doctorName} ${v.area}`.toLowerCase().includes(q)));
+    if ($("#v-tracking", host)) return;
+    if (map) { map.remove(); map = null; }
     host.innerHTML = `
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
             <div><label class="hint d-block">From</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
             <div><label class="hint d-block">To</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
-            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="v-rep" style="min-width:190px"><option value="">All employees</option>${(ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select></div>
+            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="v-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
           </div>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="v-q" placeholder="Search doctor or area" style="max-width:220px" value="${esc(q)}">
@@ -103,13 +188,34 @@ export const visitsLogPage = (() => {
           </div>
         </div>
         <div id="v-tbl"></div>
-      </div>`;
+      </div>
+      <section class="card-x v-tracking mt-3" id="v-tracking" aria-labelledby="v-track-title">
+        <div class="v-track-head mb-3">
+          <div><h6 class="mb-1" id="v-track-title"><i class="bi bi-signpost-split"></i> Visit tracking map</h6><div class="hint">Numbered visit locations in time order. Tap a point to see its time.</div></div>
+          <div class="v-track-filters">
+            <div><label class="hint d-block" for="v-track-day">Date</label><input class="form-control form-control-sm" type="date" id="v-track-day" value="${esc(mapDay)}"></div>
+            <div><label class="hint d-block" for="v-track-rep">Employee</label><select class="form-select form-select-sm" id="v-track-rep"><option value="">Select an employee</option></select></div>
+          </div>
+        </div>
+        <div id="v-track-map" aria-label="Recorded visit locations" hidden></div>
+        <div class="hint mt-2" id="v-track-status" role="status"></div>
+      </section>`;
     $("#v-from", host).onchange = (e) => { from = e.target.value; load(); };
     $("#v-to", host).onchange = (e) => { to = e.target.value; load(); };
-    $("#v-rep", host).onchange = (e) => { rep = e.target.value; draw(); };
-    $("#v-q", host).oninput = (e) => { q = e.target.value.trim().toLowerCase(); draw(); };
+    $("#v-rep", host).onchange = (e) => { rep = e.target.value; if (rep) { mapRep = rep; paintMap(); } drawTable(); };
+    $("#v-q", host).oninput = (e) => { q = e.target.value.trim().toLowerCase(); drawTable(); };
     $("#v-print", host).onclick = () => window.print();
-    if (!loaded) { $("#v-tbl", host).innerHTML = skeleton(2); return; }
+    $("#v-track-day", host).onchange = (e) => { mapDay = e.target.value || todayKey(); e.target.value = mapDay; paintMap(); };
+    $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; paintMap(); };
+    drawTable(); paintMap();
+  }
+  function drawTable() {
+    if (!host) return;
+    const tbl = $("#v-tbl", host); if (!tbl) return;
+    updateRepSelect($("#v-rep", host), trackingPeople(rows), rep, "All employees");
+    const list = rows.filter((v) => (!rep || v.repId === rep) && (!q || `${v.repName} ${v.doctorName} ${v.area}`.toLowerCase().includes(q)));
+    if (!loaded) { tbl.innerHTML = skeleton(2); return; }
+    if (tableError || state.errors.visits) { tbl.innerHTML = empty("bi-exclamation-triangle", "Visits could not be loaded."); return; }
     if (!list.length) { $("#v-tbl", host).innerHTML = empty("bi-clipboard2-check", "No visits in this range."); return; }
     dataTable($("#v-tbl", host), [
       { t: "Employee", render: (v) => `<b>${esc(v.repName || "—")}</b>`, val: (v) => S(v.repName) },
@@ -121,22 +227,34 @@ export const visitsLogPage = (() => {
       { t: "Status", render: (v) => `<span class="badge-soft ${v.kind === "unplanned" ? "b-gold" : v.kind === "late" ? "b-danger" : "b-secondary"}">${KIND_EN[v.kind] || "—"}</span>`, val: (v) => S(v.kind) },
       { t: "Location", cls: "text-end", render: (v) => {
         const lc = LOC_EN[v.locationStatus];
-        const pin = (v.lat || v.lng) ? `<a class="btn btn-soft btn-sm" href="${esc(mapsLink(v.lat, v.lng))}" target="_blank" rel="noopener" title="Open the pin"><i class="bi bi-geo-alt"></i></a>` : "";
+        const pin = gpsPoint(v) ? `<a class="btn btn-soft btn-sm" href="${esc(mapsLink(v.lat, v.lng))}" target="_blank" rel="noopener" title="Open the pin"><i class="bi bi-geo-alt"></i></a>` : "";
         return `<div class="rq-act">${lc ? `<span class="badge-soft ${lc[1]}">${lc[0]}</span>` : ""}${pin}<button class="btn btn-soft btn-sm rq-rej" data-delv="${esc(v.id)}" title="Delete visit"><i class="bi bi-trash"></i></button></div>`;
       } },
-    ], list, { pageSize: 50 });
+    ], list, { pageSize: 50, onRow: v => visitDetail(v, () => load()) });
     $$("[data-delv]", host).forEach((b) => {
       b.onclick = async () => {
-        const v = list.find((x) => x.id === b.dataset.delv);
-        if (!(await confirmBox(`Delete the visit to ${v.doctorName || "this doctor"} on ${fmtDay(v.dayKey)}? This cannot be undone.`, "Delete", true))) return;
-        try { await deleteDoc(doc(db, "visits", v.id)); toast("Visit deleted", "ok"); rows = rows.filter((x) => x.id !== v.id); draw(); }
+        const v = list.find((x) => (x.rowKey || x.id) === b.dataset.delv);
+        if (!(await confirmBox(`Delete the visit to ${esc(v.doctorName || "this doctor")} on ${fmtDay(v.dayKey)}? This cannot be undone.`, "Delete", true))) return;
+        try { await deleteDoc(doc(db, "visits", v.id)); toast("Visit deleted", "ok"); rows = rows.filter((x) => x.id !== v.id); cachedMapDay = ""; drawTable(); paintMap(); }
         catch (e) { toast(e.message || String(e), "err"); }
       };
     });
   }
   return {
     title: "Visits Log",
-    render(h) { host = h; load(); },
+    render(h) {
+      host = h;
+      const existing = $("#v-tracking", host);
+      if (!existing) { loaded = false; draw(); }
+      else paintMap();
+      load();
+    },
+    destroy() {
+      ++mapGeneration; ++tableGeneration;
+      if (map) map.remove();
+      map = null; host = null; rows = []; mapRep = ""; rep = ""; q = "";
+      mapDay = todayKey(); cachedMapDay = ""; cachedMapRows = [];
+    },
   };
 })();
 
@@ -148,31 +266,31 @@ export const movementPage = (() => {
   const COLORS = ["#C9962B", "#3CC58C", "#7EA6FF", "#F2707B", "#B98AFF", "#E8D5A3"];
   async function load() {
     loaded = false; draw();
-    try { rows = await visitsRange(day, day); } catch (e) { rows = []; }
+    try { rows = (await visitsRange(day, day)).filter(accessibleVisit); } catch (e) { rows = []; }
     loaded = true; draw();
   }
   // كل مندوب له خط سيره الخاص — بنجمّع النقاط بالمندوب
   const groups = () => {
     const m = new Map();
-    rows.filter((v) => v.lat && v.lng && (!rep || v.repId === rep)).forEach((v) => {
+    rows.filter((v) => gpsPoint(v) && (!rep || v.repId === rep)).forEach((v) => {
       const k = S(v.repId) || S(v.repName);
       if (!m.has(k)) m.set(k, { name: S(v.repName) || "—", pts: [] });
       m.get(k).pts.push(v);
     });
-    return [...m.values()].map((g) => ({ ...g, pts: g.pts.sort((a, b) => S(a.deviceTime).localeCompare(S(b.deviceTime))) }));
+    return [...m.values()].map((g) => ({ ...g, pts: g.pts.sort(chronological) }));
   };
   const dist = (pts) => (pts.length > 1 ? pts.reduce((n, v, i) => (i ? n + haversine(pts[i - 1].lat, pts[i - 1].lng, v.lat, v.lng) / 1000 : 0), 0) : 0);
 
   function draw() {
     if (!host) return;
     const gs = loaded ? groups() : [];
-    const all = gs.flatMap((g) => g.pts).sort((a, b) => S(a.deviceTime).localeCompare(S(b.deviceTime)));
+    const all = gs.flatMap((g) => g.pts).sort(chronological);
     host.innerHTML = `
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
             <div><label class="hint d-block">Date</label><input class="form-control form-control-sm" type="date" id="m-day" value="${esc(day)}"></div>
-            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="m-rep" style="min-width:190px"><option value="">All employees</option>${(ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name)}</option>`).join("")}</select></div>
+            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="m-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
           </div>
           <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "—"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "—"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "—"}</b></span></div>
         </div>
@@ -182,35 +300,35 @@ export const movementPage = (() => {
             <div class="mv-rep"><span class="mv-dot" style="background:${COLORS[gi % COLORS.length]}"></span><b>${esc(g.name)}</b><small>${g.pts.length} points · ${dist(g.pts).toFixed(1)} km</small></div>
             ${g.pts.map((v, i) => {
               const prev = i ? g.pts[i - 1] : null;
-              const leg = prev ? Math.round((new Date(v.deviceTime) - new Date(prev.deviceTime)) / 60000) : null;
-              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(v.deviceTime))}</b><small>${esc(v.doctorName || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span></div>`;
+              const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 60000) : null;
+              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(v.doctorName || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span></div>`;
             }).join("")}`).join(""))}</div></div>
         </div>
       </div>`;
     $("#m-day", host).onchange = (e) => { day = e.target.value; load(); };
     $("#m-rep", host).onchange = (e) => { rep = e.target.value; draw(); };
+    if (map) { map.remove(); map = null; }
     if (!loaded || !all.length) return;
-    drawMap(gs);
+    drawMap(gs, $("#m-map", host));
   }
 
-  async function drawMap(gs) {
+  async function drawMap(gs, el) {
     try { await ensureLeaflet(); } catch (e) { return; }
     const L = window.L; if (!L) return;
-    const el = $("#m-map", host); if (!el) return;
+    if (!el?.isConnected || el !== host?.querySelector("#m-map")) return;
     if (map) { map.remove(); map = null; }
     const all = gs.flatMap((g) => g.pts);
     map = L.map(el, { scrollWheelZoom: false }).setView([all[0].lat, all[0].lng], 12);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "tl-osm" }).addTo(map);
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Tiles © Esri, HERE, Garmin, USGS", className: "tl-osm" }).addTo(map);
     const bounds = [];
     gs.forEach((g, gi) => {
       const color = COLORS[gi % COLORS.length];
-      const line = L.polyline(g.pts.map((v) => [v.lat, v.lng]), { color, weight: 3, opacity: 0.9, dashArray: "6 6" }).addTo(map);
+      L.polyline(g.pts.map((v) => [v.lat, v.lng]), { color, weight: 3, opacity: 0.9, dashArray: "6 6" }).addTo(map);
       g.pts.forEach((v, i) => {
         bounds.push([v.lat, v.lng]);
         L.marker([v.lat, v.lng], { icon: L.divIcon({ className: "", html: `<span class="mv-pin" style="background:${color}">${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) })
-          .addTo(map).bindPopup(`<b>${esc(g.name)}</b><br>${esc(v.doctorName || "")} · ${esc(v.area || "")}<br>${esc(fmtTime(v.deviceTime))}`);
+          .addTo(map).bindPopup(`<b>${esc(g.name)}</b><br>${esc(v.doctorName || "")} · ${esc(v.area || "")}<br>${esc(fmtTime(visitTime(v)))}`);
       });
-      try { if (g.pts.length > 1) bounds.push(...line.getBounds().toBBoxString ? [] : []); } catch (e) {}
     });
     try { map.fitBounds(bounds, { padding: [26, 26] }); } catch (e) {}
   }
@@ -218,6 +336,7 @@ export const movementPage = (() => {
   return {
     title: "Movement Log",
     render(h) { host = h; load(); },
+    destroy() { if (map) map.remove(); map = null; host = null; },
   };
 })();
 
@@ -228,67 +347,73 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
   let host = null, rows = [], loaded = false, err = null, q = "";
   const reload = async () => { try { rows = await loadKind(kind); err = null; } catch (e) { err = e; } loaded = true; draw(); };
   function draw() {
-    if (!host) return;
-    const list = rows.filter((r) => !q || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q));
+    if (!host || !host.isConnected) return;
+    const isCar = kind === "carexpense";
     const total = rows.filter((r) => r.status === "approved").reduce((n, r) => n + num(r.amount), 0);
     const pend = rows.filter((r) => !r.status || r.status === "pending").length;
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The records did not load. Check the connection and try again.</div>` : ""}
-      <div class="row g-3 mb-3">
+      ${isCar ? "" : `<div class="row g-3 mb-3">
         <div class="col-6 col-lg-3"><div class="kpi gd"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><b>${pend}</b><span>Pending approval</span></div></div></div>
         <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${rows.filter((r) => r.status === "approved").length}</b><span>Approved</span></div></div></div>
         <div class="col-6 col-lg-3"><div class="kpi bad"><div class="ic"><i class="bi bi-x-circle"></i></div><div><b>${rows.filter((r) => r.status === "rejected").length}</b><span>Rejected</span></div></div></div>
         <div class="col-6 col-lg-3"><div class="kpi"><div class="ic"><i class="bi bi-cash-coin"></i></div><div><b>${Math.round(total).toLocaleString("en-US")}</b><span>${totals || "Approved total (EGP)"}</span></div></div></div>
-      </div>
+      </div>`}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
-            <input class="form-control form-control-sm" id="e-q" placeholder="Search employee or type" style="max-width:220px">
-            <button class="btn btn-gold btn-sm" id="e-add"><i class="bi bi-plus-lg"></i> ${addLabel}</button>
+            <input class="form-control form-control-sm" id="e-q" value="${esc(q)}" placeholder="Search employee or type" style="max-width:220px">
+            
           </div>
         </div>
         <div id="e-tbl"></div>
       </div>`;
     const bindRowTools = () => {
-      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => r.id === b.dataset.edit)); });
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
       $$("[data-del]", host).forEach((b) => {
         b.onclick = async () => {
-          const r = rows.find((x) => x.id === b.dataset.del);
-          if (!(await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${r.employeeName}? This cannot be undone.`, "Delete", true))) return;
-          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
+          if (!(await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true))) return;
+          try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };
       });
     };
-    $("#e-add", host).onclick = () => form(() => { reload(); });
     bindRowTools();
     const s = $("#e-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
+      const list = rows.filter(r => !q || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q));
       if (!loaded) { $("#e-tbl", host).innerHTML = skeleton(2); return; }
-      if (!list.length) { $("#e-tbl", host).innerHTML = empty("bi-wallet2", "No records yet. Use Add to create one."); return; }
-      dataTable($("#e-tbl", host), cols(rows), list, { pageSize: 50 });
+      if (!list.length) { $("#e-tbl", host).innerHTML = empty("bi-wallet2", "No records submitted yet."); return; }
+      dataTable($("#e-tbl", host), cols(rows), list, { pageSize: 50, onRow: requestDetails });
       $$("[data-att]", host).forEach((b) => { b.onclick = () => attsModal(rows, b.dataset.att); });
-      $$("[data-ok]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows.find((r) => r.id === b.dataset.ok), "approved")) reload(); }; });
-      $$("[data-no]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows.find((r) => r.id === b.dataset.no), "rejected")) reload(); }; });
+      $("#e-tbl", host).onclick = async event => {
+        const b = event.target.closest("[data-ok],[data-no]"); if (!b || b.disabled) return;
+        const row = rows.find(r => r.rowKey === (b.dataset.ok || b.dataset.no)); if (!row) return;
+        b.disabled = true;
+        try { if (await decide(row, b.dataset.ok ? "approved" : "rejected")) reload(); }
+        catch (e) { toast(e.message || String(e), "err"); } finally { b.disabled = false; }
+      };
       bindRowTools();
     };
     paint();
   }
-  return { title, render(h) { host = h; if (!loaded) { draw(); reload(); } else draw(); } };
+  onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
+  return { title, render(h) { host = h; if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; } };
 }
 
 const decisionCol = {
   t: "", cls: "text-end", render: (r) => {
     const act = !r.status || r.status === "pending"
-      ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.id)}"><i class="bi bi-x"></i> Reject</button>`
-      : `<span class="hint">Decided</span>`;
+      ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.rowKey || r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.rowKey || r.id)}"><i class="bi bi-x"></i> Reject</button>`
+      : statusBadge(r);
     return `<div class="rq-act">${attsBtn(r)}${act}</div>`;
   },
 };
 
 const toolsCol = {
-  t: "", cls: "text-end", render: (r) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>`,
+  t: "", cls: "text-end", render: (r) => r.source !== COL ? "" : `<div class="rq-act"><button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>`,
 };
 
 function expenseForm(kind, onDone, row) {
@@ -341,7 +466,7 @@ function expenseForm(kind, onDone, row) {
             to: isCar ? ($("#x-to", w).value || "").trim() : "",
             attachments: files.filter((f) => f.data),
           };
-          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
@@ -355,8 +480,7 @@ export const expensesPageObj = expensesPage("expense", "Expenses", "Add expense"
   { t: "Code", render: (r) => esc(r.code || "—"), val: (r) => S(r.code) },
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
   { t: "Type", render: (r) => esc(r.type || "—"), val: (r) => S(r.type) },
-  { t: "Amount", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "Status", render: statusBadge, val: (r) => S(r.status) },
+  { t: "Amount (EGP)", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
   decisionCol,
   toolsCol,
 ], (onDone, row) => expenseForm("expense", onDone, row), "Approved total (EGP)");
@@ -367,9 +491,6 @@ export const carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Ad
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
   { t: "Distance", cls: "text-end", render: (r) => `${num(r.km).toLocaleString("en-US")} km`, val: (r) => num(r.km) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "Status", render: statusBadge, val: (r) => S(r.status) },
-  decisionCol,
-  toolsCol,
 ], (onDone, row) => expenseForm("carexpense", onDone, row), "Approved total (EGP)");
 
 /* ======================================================================
@@ -379,43 +500,43 @@ function marketingPage(kind, title, addLabel, cols, form) {
   let host = null, rows = [], loaded = false, err = null, q = "";
   const reload = async () => { try { rows = await loadKind(kind); err = null; } catch (e) { err = e; } loaded = true; draw(); };
   function draw() {
-    if (!host) return;
-    const list = rows.filter((r) => !q || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q));
+    if (!host || !host.isConnected) return;
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The records did not load. Check the connection and try again.</div>` : ""}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
-            <input class="form-control form-control-sm" id="k-q" placeholder="Search" style="max-width:220px">
-            <button class="btn btn-gold btn-sm" id="k-add"><i class="bi bi-plus-lg"></i> ${addLabel}</button>
+            <input class="form-control form-control-sm" id="k-q" value="${esc(q)}" placeholder="Search" style="max-width:220px">
+            
           </div>
         </div>
         <div id="k-tbl"></div>
       </div>`;
     const bindTools = () => {
-      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => r.id === b.dataset.edit)); });
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
       $$("[data-del]", host).forEach((b) => {
         b.onclick = async () => {
-          const r = rows.find((x) => x.id === b.dataset.del);
+          const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
           if (!(await confirmBox("Delete this record? This cannot be undone.", "Delete", true))) return;
-          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };
       });
     };
-    $("#k-add", host).onclick = () => form(() => reload());
     const s = $("#k-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
+      const list = rows.filter(r => !q || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q));
       if (!loaded) { $("#k-tbl", host).innerHTML = skeleton(2); return; }
-      if (!list.length) { $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records yet. Use Add to create one."); return; }
-      dataTable($("#k-tbl", host), cols(rows), list, { pageSize: 50 });
+      if (!list.length) { $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records submitted yet."); return; }
+      dataTable($("#k-tbl", host), cols(rows), list, { pageSize: 50, onRow: requestDetails });
       $$("[data-att]", host).forEach((b) => { b.onclick = () => attsModal(rows, b.dataset.att); });
       bindTools();
     };
     paint();
   }
-  return { title, render(h) { host = h; if (!loaded) { draw(); reload(); } else draw(); } };
+  onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
+  return { title, render(h) { host = h; if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; } };
 }
 
 const REQ_TYPES = ["AV action", "Conference", "Participation", "SAM", "Engagement", "ROI activity"];
@@ -462,7 +583,7 @@ function requestForm(onDone, row) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
           };
-          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
@@ -530,7 +651,7 @@ function eventForm(onDone, row) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
           };
-          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
@@ -545,19 +666,21 @@ export const requestsPageObj = marketingPage("crequest", "Customer Requests", "A
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay(r.targetDate)), val: (r) => S(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>` },
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
 ], (onDone, row) => requestForm(onDone, row));
+
+const teamOf = (r) => r.team || ff.employees.find(e => nc(e.code) === nc(r.code))?.team || "";
 
 export const eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Title", render: (r) => `<b>${esc(r.title || "—")}</b>${r.venue ? `<div class="hint">${esc(r.venue)}</div>` : ""}`, val: (r) => S(r.title) },
   { t: "Type", render: (r) => `<span class="badge-soft b-secondary">${esc(r.type || "—")}</span>`, val: (r) => S(r.type) },
-  { t: "Event date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
+  { t: "Event date", render: (r) => esc(fmtDay(r.eventDate || r.date)), val: (r) => S(r.eventDate || r.date) },
   { t: "Employee", render: (r) => esc(r.employeeName || "—"), val: (r) => S(r.employeeName) },
-  { t: "Team", render: (r) => esc(r.team || "—"), val: (r) => S(r.team) },
+  { t: "Team", render: (r) => esc(teamOf(r) || "—"), val: (r) => S(teamOf(r)) },
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num(r.inviteeCount)}</b>`, val: (r) => num(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>` },
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
 ], (onDone, row) => eventForm(onDone, row));
 
 // إعادة الرسم لما سجلات Field Force توصل

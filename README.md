@@ -8,6 +8,12 @@
 | لوحة تحكم المدير | `/dashboard/` | المدير (بريد وكلمة مرور) |
 | تطبيق المندوب (PWA) | `/rep-app/` | المندوب (كود المندوب + PIN من 6 أرقام) |
 
+## الإصدار 2.27
+- قبل رفع ملفات الموقع: انشر ملف `firestore.rules` الكامل في Firebase Console > Firestore Database > Rules > Publish. أضفنا قواعد `employeeRequests` لطلبات المندوب فقط. تسجيل الدخول وإعداد الحسابات لم يتغيرا.
+- بعد الرفع: المندوب يفتح القائمة ☰ لتقديم Leaves أو Time Off Territory أو Expenses أو Car Expenses أو Customer Request أو Events. المدير العام يراجع الجداول؛ Approve/Reject في Leaves وTime Off Territory وExpenses فقط.
+- خريطة يوم ومندوب تحت Visits Log، مصدرها مواقع الزيارات المسجلة نفسها التي يستخدمها Movement Log. لا يوجد تتبّع في الخلفية.
+- خطة الأسبوع تحفظ AM/PM (وقت ونقطة البداية). يستطيع المدير تحديد يوم كامل أو زيارات منفردة قبل الاعتماد.
+
 ## الجديد في الإصدار 1.81
 - القائمة الجانبية بقت زي الخريطة المرقّمة بالترتيب ومن غير أرقام: Field Force (Employees · Managers · Team · Products) ← Customers (Doctors · Hospitals · Pharmacies) ← Planning (Visits Plans · Leaves · Time Off Territory) ← Visits (Visits Log · Movement Log) ← Expenses ← Marketing (Customer Request · Events) ← Reports.
 - الشاشات الجاهزة للشغل: الأربع شاشات في Field Force وشاشة Doctors بس. باقي البنود بتفتح فاضية تمامًا: مفيش عنوان داخلي ولا نص ولا بيانات ولا أزرار. الصفحات القديمة وبياناتها ومساراتها كلها موجودة زي ما هي.

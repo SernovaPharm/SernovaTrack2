@@ -159,21 +159,27 @@ function arrSlotHtml(list) {
     ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${names.map((x) => `<span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x)}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
     ${st}</div>`;
 }
-const dayCell = (d) => (Array.isArray(d) ? arrSlotHtml(d) : slotHtml("AM", d, true) + slotHtml("PM", d, false));
+const dayCell = (d, shifts) => {
+  const visits = Array.isArray(d) ? d : [];
+  const unassigned = visits.filter(x => x.shift !== "AM" && x.shift !== "PM");
+  return ["AM", "PM"].map(label => {
+    const prefix = label.toLowerCase();
+    const legacy = Array.isArray(d) ? {} : { startTime: d?.[prefix + "Start"], startPoint: d?.[prefix + "StartPoint"] };
+    const fields = shifts?.[label] || legacy;
+    const list = visits.filter(x => x.shift === label);
+    return slotHtml(label, fields, list, num(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]));
+  }).join("") + (unassigned.length ? arrSlotHtml(unassigned) : "");
+};
 
-function slotHtml(label, d, am) {
-  const start = S(am ? d?.amStart : d?.pmStart);
-  const end = S(am ? d?.amEnd : d?.pmEnd);
-  const n = am ? num(d?.amVisits) : num(d?.pmVisits);
-  const planned = !!(start || end || n);
-  const set = !!(start && end);
-  const st = !planned ? `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`
-    : set ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Confirmed</div>`
-    : `<div class="ws-st pend"><i class="bi bi-clock-history"></i> Pending</div>`;
+function slotHtml(label, fields, visits, legacyCount) {
+  const n = visits.length || legacyCount;
+  const planned = n || Object.values(fields).some(Boolean);
   return `<div class="wslot${planned ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">${label}</span></div>
-    <div class="ws-se"><span>Start <b>${esc(start || "—")}</b></span><span>End <b>${esc(end || "—")}</b></span></div>
-    <div class="ws-cnt">${planned ? n : "—"} <small>visits</small></div>${st}</div>`;
+    <div class="ws-top"><span class="ws-p">${label}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
+    <div class="ws-se" style="flex-direction:column;align-items:flex-start;gap:.28rem">
+      ${[["Start time", "startTime"], ["Start point", "startPoint"]].map(([name, key]) => `<span>${name}: <b>${esc(fields[key] || "—")}</b></span>`).join("")}
+      ${visits.map(x => `<span>${esc(x.doctorName || x.name || "")}</span>`).join("")}
+    </div></div>`;
 }
 
 async function drawPlan(host, empId) {
@@ -186,6 +192,12 @@ async function drawPlan(host, empId) {
   const pending = pendingDays(plan);
   const total = visitsOf(plan);
   const st = stOf(plan);
+  const selecting = S(plan?.status) === "submitted";
+  const approvalFields = (key) => {
+    const list = dayOf(plan, key);
+    if (!Array.isArray(list) || !list.length || (!selecting && !plan?.approvedVisits)) return "";
+    return `<div class="plan-review" data-review-day="${key}">${selecting ? `<label><input type="checkbox" class="form-check-input" data-review-all> Select whole day</label>` : ""}${list.map(x => `<label><input type="checkbox" class="form-check-input" data-review-visit value="${esc(x.doctorId)}" ${selecting ? "" : "disabled"} ${!selecting && plan.approvedVisits[key]?.includes(x.doctorId) ? "checked" : ""}> ${esc(x.doctorName)}</label>`).join("")}</div>`;
+  };
 
   host.innerHTML = `
   <a class="back-link" href="#/b-plans"><i class="bi bi-arrow-left"></i> Back to Visits Plans</a>
@@ -222,7 +234,7 @@ async function drawPlan(host, empId) {
       <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Planned</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
     </div>
     <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key))}</div>`).join("")}
+      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[d.key])}${approvalFields(d.key)}</div>`).join("")}
     </div>
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
       <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
@@ -231,11 +243,21 @@ async function drawPlan(host, empId) {
   </div>`;
 
   $("[data-back]", host)?.addEventListener("click", () => { location.hash = "#/b-plans"; });
+  $$('[data-review-day]', host).forEach(box => {
+    const all = $('[data-review-all]', box), parts = $$('[data-review-visit]', box);
+    if (!all) return;
+    all.onchange = () => parts.forEach(p => { p.checked = all.checked; });
+    parts.forEach(p => p.onchange = () => { all.checked = parts.every(x => x.checked); all.indeterminate = !all.checked && parts.some(x => x.checked); });
+  });
   $("[data-approve]", host)?.addEventListener("click", async () => {
     if (busy) return;
-    if (!(await confirmBox(`Approve ${e.name}'s plan for this week?`, "Approve"))) return;
+    const days = $$('[data-review-day]', host);
+    const approvedVisits = Object.fromEntries(days.map(box => [box.dataset.reviewDay, $$('[data-review-visit]:checked', box).map(p => p.value)]));
+    const chosen = Object.values(approvedVisits).reduce((n, v) => n + v.length, 0);
+    if (days.length && !chosen) return toast("Select a day or at least one visit to approve.", "err");
+    if (!(await confirmBox(`Approve ${days.length ? chosen + " selected visit(s) in" : ""} ${esc(e.name)}'s plan for this week?`, "Approve"))) return;
     busy = true;
-    try { await updateDoc(doc(db, COL, plan.id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "approved", approvedAt: new Date() }); toast("Plan approved", "ok"); }
+    try { await updateDoc(doc(db, COL, plan.id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid || "", ...(days.length ? { approvedVisits } : {}) }); plans.set(S(rep.id), { ...plan, status: "approved", approvedAt: new Date(), ...(days.length ? { approvedVisits } : {}) }); toast("Plan approved", "ok"); }
     catch (x) { toast(x.message || String(x), "err"); }
     busy = false; drawPlan(host, empId);
   });
@@ -246,9 +268,9 @@ async function drawPlan(host, empId) {
   });
   $("[data-reopen]", host)?.addEventListener("click", async () => {
     if (busy) return;
-    if (!(await confirmBox(`Reopen ${e.name}'s plan for editing? It goes back to the rep.`, "Reopen"))) return;
+    if (!(await confirmBox(`Reopen ${esc(e.name)}'s plan for editing? It goes back to the rep.`, "Reopen"))) return;
     busy = true;
-    try { await updateDoc(doc(db, COL, plan.id), { status: "draft", reopenedAt: serverTimestamp(), reopenedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "draft" }); toast("Plan reopened", "ok"); }
+    try { await updateDoc(doc(db, COL, plan.id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "draft", approvedVisits: null }); toast("Plan reopened", "ok"); }
     catch (x) { toast(x.message || String(x), "err"); }
     busy = false; drawPlan(host, empId);
   });
@@ -257,7 +279,7 @@ async function drawPlan(host, empId) {
 /* ===================== page ===================== */
 let cur = { host: null, arg: undefined };
 function draw() {
-  if (!cur.host) return;
+  if (!cur.host?.isConnected) return;
   if (cur.arg) drawPlan(cur.host, cur.arg); else drawList(cur.host, cur.arg);
 }
 
@@ -267,7 +289,9 @@ subscribe(() => { if (cur.host && !cur.arg) draw(); });
 
 export default {
   title: "Visits Plans",
+  destroy() { cur = { host: null, arg: undefined }; },
   render(host, arg) {
+    if (arg && cur.host === host && cur.arg === arg && host.querySelector(".wk")) return;
     cur = { host, arg };
     if (!ws) ws = weekStartOf();
     draw();   // v2.16: لازم نرسم فورًا حتى لو البيانات محمّلة، وإلا شاشة الخطة تفتح فاضية

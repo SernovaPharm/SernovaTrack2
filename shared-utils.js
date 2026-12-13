@@ -95,7 +95,10 @@ export function planItems(plan) {
   if (!plan || !plan.days || !validDayKey(plan.weekStart)) return [];
   const out = [];
   DAYS.forEach((d, i) => {
-    (Array.isArray(plan.days[d.key]) ? plan.days[d.key] : []).forEach((it, order) => out.push({ ...it, dayKey: planDayKey(plan.weekStart, i), order, planId: plan.id }));
+    (Array.isArray(plan.days[d.key]) ? plan.days[d.key] : []).forEach((it, order) => {
+      if (plan.status === "approved" && plan.approvedVisits && !plan.approvedVisits[d.key]?.includes(it.doctorId)) return;
+      out.push({ ...it, dayKey: planDayKey(plan.weekStart, i), order, planId: plan.id });
+    });
   });
   return out;
 }

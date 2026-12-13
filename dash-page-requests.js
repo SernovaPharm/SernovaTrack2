@@ -7,6 +7,7 @@ import { ff, onFF, ffReady } from "./shared-ff.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { state } from "./dash-data.js";
+import { managerRequestRows } from "./shared-work-requests.js";
 
 const COL = "settings";
 const LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of…"];
@@ -30,8 +31,7 @@ const yearOf = (k) => Number(S(k).slice(0, 4)) || new Date().getFullYear();
 
 // كل الطلبات من نفس النوع (leave / timeoff)
 async function loadAll(kind) {
-  const s = await getDocs(query(collection(db, COL), where("kind", "==", kind)));
-  return s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => {
+  return (await managerRequestRows(kind, COL)).sort((a, b) => {
     const ta = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
     const tb = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
     return tb - ta;
@@ -43,7 +43,7 @@ const usedAnnual = (rows, code, year) => rows.filter((r) => r.kind === "leave" &
 const balanceOf = (rows, row) => {
   if (row.kind !== "leave" || S(row.type) !== "Annual") return null;
   const y = yearOf(row.from);
-  return ALLOWANCE - usedAnnual(rows.filter((r) => r.id !== row.id), row.code, y);
+  return ALLOWANCE - usedAnnual(rows.filter((r) => (r.rowKey || r.id) !== (row.rowKey || row.id)), row.code, y);
 };
 
 const empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} — ${esc(e.code || "")}</option>`).join("");
@@ -73,13 +73,20 @@ function readFiles(input) {
 }
 
 async function decide(rows, row, status) {
-  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} ${row.employeeName}'s ${row.type} request?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
+  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} ${esc(row.employeeName)}'s ${esc(row.type)} request?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
-  await updateDoc(doc(db, COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "", decidedByName: state.me?.email || "" });
+  await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "", decidedByName: state.me?.email || "" });
   toast(status === "approved" ? "Request approved" : "Request rejected", status === "approved" ? "ok" : "err");
   return true;
 }
 
+function requestDetails(r) {
+  modal(esc(r.type), `<dl class="row">
+    <dt class="col-4">Employee</dt><dd class="col-8">${esc(r.employeeName)}</dd>
+    <dt class="col-4">From</dt><dd class="col-8">${esc(fmtDay(r.from))} ${esc(r.startShift || r.startTime || "")}</dd>
+    <dt class="col-4">To</dt><dd class="col-8">${esc(fmtDay(r.to || r.from))} ${esc(r.endShift || r.endTime || "")}</dd>
+    <dt class="col-4">Description</dt><dd class="col-8 text-break">${esc(r.description || "—")}</dd></dl>`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+}
 function attachmentsModal(row) {
   const list = Array.isArray(row.attachments) ? row.attachments : [];
   modal("Attachments", list.length
@@ -199,7 +206,7 @@ function makePage(kind) {
             };
             if (row) {
               const { status, createdAt, createdBy, ...rest } = rec;
-              await updateDoc(doc(db, COL, row.id), { ...rest, updatedAt: serverTimestamp(), updatedBy: state.uid || "" });
+              await updateDoc(doc(db, row.source || COL, row.id), { ...rest, updatedAt: serverTimestamp(), updatedBy: state.uid || "" });
             } else {
               await setDoc(doc(collection(db, COL)), rec);
             }
@@ -213,7 +220,7 @@ function makePage(kind) {
   }
 
   function draw() {
-    if (!host) return;
+    if (!host || !host.isConnected) return;
     if (!ffReady("employees")) { host.innerHTML = skeleton(4); return; }
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The requests did not load. Check the connection and try again.</div>` : ""}
@@ -223,45 +230,49 @@ function makePage(kind) {
           <h6 class="mb-0">${isLeave ? "Leave requests" : "Time off territory requests"}</h6>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
-            <button class="btn btn-gold btn-sm" id="rq-add"><i class="bi bi-plus-lg"></i> Add ${isLeave ? "leave" : "time off"}</button>
+
           </div>
         </div>
         <div id="rq-tbl"></div>
       </div>`;
 
-    $("#rq-add", host).onclick = () => formModal();
     let q = "";
     const paint = () => {
       const list = rows.filter((r) => !q || `${r.employeeName} ${r.code}`.toLowerCase().includes(q));
       if (!loaded) { $("#rq-tbl", host).innerHTML = skeleton(2); return; }
-      if (!list.length) { $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests yet. Use Add to create one."); return; }
+      if (!list.length) { $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet."); return; }
       dataTable($("#rq-tbl", host), [
         { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "—")}</b>`, val: (r) => S(r.employeeName) },
         { t: "Code", render: (r) => esc(r.code || "—"), val: (r) => S(r.code) },
         { t: "Type", render: (r) => esc(r.type || "—"), val: (r) => S(r.type) },
-        { t: "From", render: (r) => esc(fmtDay(r.from)), val: (r) => S(r.from) },
-        { t: "To", render: (r) => esc(fmtDay(r.to || r.from)), val: (r) => S(r.to || r.from) },
-        { t: "Balance", render: (r) => { const b = balanceOf(rows, r); return b == null ? (isLeave ? "—" : `<span class="hint">${r.days || 1} day${(r.days || 1) === 1 ? "" : "s"}</span>`) : `<b>${b}</b> <span class="hint">days</span>`; }, val: (r) => { const b = balanceOf(rows, r); return b == null ? -1 : b; } },
+        { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(r.startTime)}` : ""}`, val: (r) => S(r.from) },
+        { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S(r.to || r.from) },
+        { t: "Balance", render: (r) => { const b = balanceOf(rows, r); return b == null ? (isLeave ? "—" : "—") : `<b>${b}</b> <span class="hint">days</span>`; }, val: (r) => { const b = balanceOf(rows, r); return b == null ? -1 : b; } },
         { t: "Status", render: (r) => { const s2 = st(r); return `<span class="badge-soft ${s2.c}">${s2.t}</span>`; }, val: (r) => S(r.status) },
         { t: "", cls: "text-end", render: (r) => {
-          const atts = Array.isArray(r.attachments) && r.attachments.length ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${r.attachments.length}</button>` : "";
+          const atts = Array.isArray(r.attachments) && r.attachments.length ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${r.attachments.length}</button>` : "";
           const act = r.status === "pending" || !r.status
-            ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.id)}"><i class="bi bi-x"></i> Reject</button>`
+            ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.rowKey || r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.rowKey || r.id)}"><i class="bi bi-x"></i> Reject</button>`
             : `<span class="hint">Decided</span>`;
-          const tools = `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>`;
+          const tools = r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : "";
           return `<div class="rq-act">${atts}${act}${tools}</div>`;
         } },
-      ], list, { pageSize: 50 });
+      ], list, { pageSize: 50, onRow: requestDetails });
 
-      $$("[data-ok]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows, rows.find((r) => r.id === b.dataset.ok), "approved")) reload(); }; });
-      $$("[data-no]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows, rows.find((r) => r.id === b.dataset.no), "rejected")) reload(); }; });
-      $$("[data-att]", host).forEach((b) => { b.onclick = () => attachmentsModal(rows.find((r) => r.id === b.dataset.att)); });
-      $$("[data-edit]", host).forEach((b) => { b.onclick = () => formModal(rows.find((r) => r.id === b.dataset.edit)); });
+      $("#rq-tbl", host).onclick = async event => {
+        const b = event.target.closest("[data-ok],[data-no],[data-att]"); if (!b || b.disabled) return;
+        const row = rows.find(r => r.rowKey === (b.dataset.ok || b.dataset.no || b.dataset.att)); if (!row) return;
+        if (b.dataset.att) return attachmentsModal(row);
+        b.disabled = true;
+        try { if (await decide(rows, row, b.dataset.ok ? "approved" : "rejected")) reload(); }
+        catch (e) { toast(e.message || String(e), "err"); } finally { b.disabled = false; }
+      };
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => formModal(rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
       $$("[data-del]", host).forEach((b) => {
         b.onclick = async () => {
-          const r = rows.find((x) => x.id === b.dataset.del);
-          if (!(await confirmBox(`Delete ${r.employeeName}'s ${r.type} request? This cannot be undone.`, "Delete", true))) return;
-          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
+          if (!(await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true))) return;
+          try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };
       });
@@ -276,8 +287,9 @@ function makePage(kind) {
     render(h) {
       host = h;
       LIVE.add(draw);
-      if (!loaded) { draw(); reload(); } else draw();
+      if (!$("#rq-tbl", host)) { draw(); reload(); }
     },
+    destroy() { host = null; LIVE.delete(draw); },
   };
 }
 
