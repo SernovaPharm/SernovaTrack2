@@ -1,11 +1,11 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v2.36";
+const VERSION = "pt-sernova-v2.37";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",
   "./shared-sections.js", "./shared-doctor-picker.js", "./shared-manager-roster.js", "./shared-visit-tracking.js", "./shared-map-style.js", "./shared-map-config.js", "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
   "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js",
-  "./shared-reportkit.js", "./shared-updater.js", "./shared-toast.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-catalog.js", "./shared-i18n-data.js",
+  "./shared-reportkit.js", "./shared-updater.js", "./shared-toast.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-catalog.js", "./shared-i18n-data.js", "./shared-build.js", "./version.json",
   "./shared-ff.js", "./shared-bulk.js", "./shared-perms.js", "./shared-push.js",
   "./rep.css", "./rep-app.js", "./rep-data.js", "./rep-gps.js", "./rep-ui.js", "./rep-views.js", "./rep-work-requests.js", "./shared-work-requests.js", "./rep-install.js",
   "./dash-page-bplans.js", "./dash-page-requests.js", "./dash-page-ops.js", "./dash-map-visit-details.js", "./dash.css", "./dash-app.js", "./dash-data.js", "./dash-ui.js", "./dash-common.js",
