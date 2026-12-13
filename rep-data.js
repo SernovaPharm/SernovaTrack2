@@ -2,7 +2,7 @@ import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
 import {
   collection, doc, getDoc, getDocFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
-  signInWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
 } from "./shared-fb.js";
 import { drName, stripDr, drDays, normCode, repEmail, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
 import { geoOf, computeRisk } from "./shared-risk.js";
@@ -75,6 +75,32 @@ const codeVariants = (c) => {
   return out;
 };
 
+// دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
+function enterApp(uid, repId, d) {
+  try { stopListeners(); } catch (e) {}
+  pendingNotice = "";
+  state.uid = uid;
+  state.repId = repId;
+  state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase() };
+  startListeners();
+}
+
+// v2.22: دخول ذاتي بالكامل — لو مفيش حساب دخول للكود، التطبيق ينشئه ويكتب سجله بنفسه
+async function selfProvision(c, pin) {
+  const email = repEmail(c);
+  const cred = await createUserWithEmailAndPassword(auth, email, pin);
+  const uid = cred.user.uid;
+  const codeUp = String(c).toUpperCase();
+  // 1) سجل المندوب (الاسم المؤقت = الكود لحد ما المدير يعدّله من Employees)
+  await setDoc(doc(db, "users", uid), {
+    name: codeUp, code: codeUp, phone: "", area: "", email: "", status: "active",
+    authUid: uid, selfCreated: true, createdAt: serverTimestamp()
+  });
+  // 2) ملف الدور — القواعد بتستخدمه عشان تسمح له يقرا بياناته
+  await setDoc(doc(db, "profiles", uid), { role: "rep", repId: uid });
+  return uid;
+}
+
 export async function login(code, pin) {
   await guardAction();
   const c = normCode(code);
@@ -96,10 +122,28 @@ export async function login(code, pin) {
   };
   // محاولة واحدة: باسورد صح بس الحساب مش مربوط بمندوب = linkedFail (رسالة مختلفة)
   let linkedFail = false;
+  const enterFromCurrent = async () => {
+    const u = auth.currentUser; if (!u) return false;
+    const { snap } = await repDocOf(u);
+    if (!snap) return false;
+    enterApp(u.uid, snap.id, snap.data() || {});
+    return true;
+  };
   const attempt = async (em) => {
     try { await signInWithEmailAndPassword(auth, em, pin); }
     catch (e) { if (badCred(e)) return "bad"; throw e; }
-    if (await linked()) { finish(); return "ok"; }
+    if (await linked()) { finish(); await enterFromCurrent(); return "ok"; }
+    // v2.23: الحساب موجود في Firebase بس مش مربوط — نربطه بسجله القديم عن طريق loginIndex
+    // (loginIndex بيتكتب من الداشبورد، والقواعد بتسمح لأي مستخدم مسجّل يقراه)
+    try {
+      const u = auth.currentUser;
+      const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
+      const rid = idx && idx.exists() && idx.data() ? idx.data().repId : "";
+      if (u && rid) {
+        await setDoc(doc(db, "profiles", u.uid), { role: "rep", repId: rid, code: c });
+        if (await linked()) { finish(); await enterFromCurrent(); return "ok"; }
+      }
+    } catch (e) { /* القواعد رفضت الربط: نكمل عادي */ }
     await signOut(auth);
     linkedFail = true;
     return "nolink";
@@ -110,10 +154,24 @@ export async function login(code, pin) {
     if (idx && idx.exists() && idx.data().email) { if (await attempt(idx.data().email) === "ok") return; }
     for (let i = 2; i <= 4; i++) { if (await attempt(repEmail(v, String(i))) === "ok") return; }
   }
+  // مفيش حساب دخول بالكود ده → نعمله في اللحظة وندخل (من غير أي تدخل من الأدمن)
+  try {
+    const uid = await selfProvision(c, pin);
+    const snap = await getDoc(doc(db, "users", uid)).catch(() => null);
+    const d = snap && snap.exists() ? (snap.data() || {}) : { code: String(c).toUpperCase(), status: "active" };
+    finish();
+    enterApp(uid, uid, d);
+    return;
+  } catch (e) {
+    const ec = String((e && e.code) || "");
+    if (/email-already-in-use/.test(ec)) { lockFail(c); throw new Error("Rep code or PIN is incorrect"); }
+    if (/permission-denied|insufficient/i.test(ec + " " + String(e && e.message || ""))) {
+      throw new Error("This code is not set up yet. Ask the manager to add it.");
+    }
+    throw e;
+  }
   lockFail(c);
-  throw new Error(linkedFail
-    ? "This code has no login on the server yet. Ask the manager to fix it from Login accounts."
-    : "Rep code or PIN is incorrect");
+  throw new Error(linkedFail ? "Rep code or PIN is incorrect" : "Rep code or PIN is incorrect");
 }
 export function logout() { stopListeners(); return signOut(auth); }
 export function authErrorText(e) {

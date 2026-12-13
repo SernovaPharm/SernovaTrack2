@@ -1,7 +1,7 @@
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, serverTimestamp } from "./shared-fb.js";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
 import { state, visitsRange } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { ensureLeaflet } from "./shared-libs.js";
@@ -122,10 +122,17 @@ export const visitsLogPage = (() => {
       { t: "Location", cls: "text-end", render: (v) => {
         const lc = LOC_EN[v.locationStatus];
         const pin = (v.lat || v.lng) ? `<a class="btn btn-soft btn-sm" href="${esc(mapsLink(v.lat, v.lng))}" target="_blank" rel="noopener" title="Open the pin"><i class="bi bi-geo-alt"></i></a>` : "";
-        return `<div class="rq-act">${lc ? `<span class="badge-soft ${lc[1]}">${lc[0]}</span>` : ""}${pin}</div>`;
+        return `<div class="rq-act">${lc ? `<span class="badge-soft ${lc[1]}">${lc[0]}</span>` : ""}${pin}<button class="btn btn-soft btn-sm rq-rej" data-delv="${esc(v.id)}" title="Delete visit"><i class="bi bi-trash"></i></button></div>`;
       } },
     ], list, { pageSize: 50 });
-    $$("[data-att]", host).forEach(() => {});
+    $$("[data-delv]", host).forEach((b) => {
+      b.onclick = async () => {
+        const v = list.find((x) => x.id === b.dataset.delv);
+        if (!(await confirmBox(`Delete the visit to ${v.doctorName || "this doctor"} on ${fmtDay(v.dayKey)}? This cannot be undone.`, "Delete", true))) return;
+        try { await deleteDoc(doc(db, "visits", v.id)); toast("Visit deleted", "ok"); rows = rows.filter((x) => x.id !== v.id); draw(); }
+        catch (e) { toast(e.message || String(e), "err"); }
+      };
+    });
   }
   return {
     title: "Visits Log",
@@ -243,7 +250,19 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
         </div>
         <div id="e-tbl"></div>
       </div>`;
+    const bindRowTools = () => {
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => r.id === b.dataset.edit)); });
+      $$("[data-del]", host).forEach((b) => {
+        b.onclick = async () => {
+          const r = rows.find((x) => x.id === b.dataset.del);
+          if (!(await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${r.employeeName}? This cannot be undone.`, "Delete", true))) return;
+          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          catch (e) { toast(e.message || String(e), "err"); }
+        };
+      });
+    };
     $("#e-add", host).onclick = () => form(() => { reload(); });
+    bindRowTools();
     const s = $("#e-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
       if (!loaded) { $("#e-tbl", host).innerHTML = skeleton(2); return; }
@@ -252,6 +271,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
       $$("[data-att]", host).forEach((b) => { b.onclick = () => attsModal(rows, b.dataset.att); });
       $$("[data-ok]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows.find((r) => r.id === b.dataset.ok), "approved")) reload(); }; });
       $$("[data-no]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows.find((r) => r.id === b.dataset.no), "rejected")) reload(); }; });
+      bindRowTools();
     };
     paint();
   }
@@ -267,7 +287,11 @@ const decisionCol = {
   },
 };
 
-function expenseForm(kind, onDone) {
+const toolsCol = {
+  t: "", cls: "text-end", render: (r) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>`,
+};
+
+function expenseForm(kind, onDone, row) {
   const isCar = kind === "carexpense";
   const body = `
     ${empBlock()}
@@ -284,10 +308,19 @@ function expenseForm(kind, onDone) {
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="600"></textarea></div>
       <div class="col-12">${filesHtml("Attachment")}</div>
     </div>`;
-  modal(`Add ${isCar ? "car expense" : "expense"}`, body, {
+  modal(`${row ? "Edit" : "Add"} ${isCar ? "car expense" : "expense"}`, body, {
     size: "modal-lg",
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="x-save">Submit</button>`,
     onMount: (w, api) => {
+      if (row) {
+        const set = (sel, v) => { const el = $(sel, w); if (el && v != null) el.value = v; };
+        set("#rq-emp", row.employeeId || "");
+        set("#x-date", row.date || "");
+        set("#x-amount", row.amount != null ? row.amount : "");
+        set("#x-desc", row.description || "");
+        if (isCar) { set("#x-km", row.km != null ? row.km : ""); set("#x-from", row.from || ""); set("#x-to", row.to || ""); }
+        else set("#x-type", row.type || "Meal");
+      }
       $("#x-save", w).onclick = async () => {
         const emp = empOf($("#rq-emp", w).value);
         const date = $("#x-date", w).value;
@@ -298,7 +331,7 @@ function expenseForm(kind, onDone) {
         const btn = $("#x-save", w); btn.disabled = true;
         try {
           const files = await readFiles($("#rq-files", w));
-          await saveReq({
+          const data = {
             kind, employeeId: emp.id, employeeName: emp.name, code: nc(emp.code), team: emp.team || "",
             date, type: isCar ? "Car" : $("#x-type", w).value,
             description: ($("#x-desc", w).value || "").trim(),
@@ -307,8 +340,10 @@ function expenseForm(kind, onDone) {
             from: isCar ? ($("#x-from", w).value || "").trim() : "",
             to: isCar ? ($("#x-to", w).value || "").trim() : "",
             attachments: files.filter((f) => f.data),
-          });
-          api.close(); toast("Saved", "ok"); onDone();
+          };
+          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          else await saveReq(data);
+          api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
       };
     },
@@ -323,7 +358,8 @@ export const expensesPageObj = expensesPage("expense", "Expenses", "Add expense"
   { t: "Amount", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
   { t: "Status", render: statusBadge, val: (r) => S(r.status) },
   decisionCol,
-], (onDone) => expenseForm("expense", onDone), "Approved total (EGP)");
+  toolsCol,
+], (onDone, row) => expenseForm("expense", onDone, row), "Approved total (EGP)");
 
 export const carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Add car expense", () => [
   { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "—")}</b>`, val: (r) => S(r.employeeName) },
@@ -333,7 +369,8 @@ export const carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Ad
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
   { t: "Status", render: statusBadge, val: (r) => S(r.status) },
   decisionCol,
-], (onDone) => expenseForm("carexpense", onDone), "Approved total (EGP)");
+  toolsCol,
+], (onDone, row) => expenseForm("carexpense", onDone, row), "Approved total (EGP)");
 
 /* ======================================================================
    5+6) Marketing — Customer Request و Events
@@ -356,6 +393,17 @@ function marketingPage(kind, title, addLabel, cols, form) {
         </div>
         <div id="k-tbl"></div>
       </div>`;
+    const bindTools = () => {
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => r.id === b.dataset.edit)); });
+      $$("[data-del]", host).forEach((b) => {
+        b.onclick = async () => {
+          const r = rows.find((x) => x.id === b.dataset.del);
+          if (!(await confirmBox("Delete this record? This cannot be undone.", "Delete", true))) return;
+          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          catch (e) { toast(e.message || String(e), "err"); }
+        };
+      });
+    };
     $("#k-add", host).onclick = () => form(() => reload());
     const s = $("#k-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
@@ -363,6 +411,7 @@ function marketingPage(kind, title, addLabel, cols, form) {
       if (!list.length) { $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records yet. Use Add to create one."); return; }
       dataTable($("#k-tbl", host), cols(rows), list, { pageSize: 50 });
       $$("[data-att]", host).forEach((b) => { b.onclick = () => attsModal(rows, b.dataset.att); });
+      bindTools();
     };
     paint();
   }
@@ -372,7 +421,7 @@ function marketingPage(kind, title, addLabel, cols, form) {
 const REQ_TYPES = ["AV action", "Conference", "Participation", "SAM", "Engagement", "ROI activity"];
 const EVENT_TYPES = ["RTD", "SAM", "International", "SA"];
 
-function requestForm(onDone) {
+function requestForm(onDone, row) {
   const body = `
     ${empBlock()}
     <div class="form-sec">Customer request</div>
@@ -386,10 +435,16 @@ function requestForm(onDone) {
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml()}</div>
     </div>`;
-  modal("Add customer request", body, {
+  modal(`${row ? "Edit" : "Add"} customer request`, body, {
     size: "modal-lg",
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="x-save">Submit</button>`,
     onMount: (w, api) => {
+      if (row) {
+        const set = (sel, v) => { const el = $(sel, w); if (el && v != null) el.value = v; };
+        set("#rq-emp", row.employeeId || ""); set("#x-cust", row.customerName || ""); set("#x-mobile", row.mobile || "");
+        set("#x-date", row.date || ""); set("#x-type", row.type || REQ_TYPES[0]); set("#x-target", row.targetDate || "");
+        set("#x-cost", row.amount != null ? row.amount : ""); set("#x-desc", row.description || "");
+      }
       $("#x-save", w).onclick = async () => {
         const emp = empOf($("#rq-emp", w).value);
         const cust = ($("#x-cust", w).value || "").trim();
@@ -398,7 +453,7 @@ function requestForm(onDone) {
         const btn = $("#x-save", w); btn.disabled = true;
         try {
           const files = await readFiles($("#rq-files", w));
-          await saveReq({
+          const data = {
             kind: "crequest", employeeId: emp.id, employeeName: emp.name, code: nc(emp.code), team: emp.team || "",
             customerName: cust, mobile: ($("#x-mobile", w).value || "").trim(),
             date: $("#x-date", w).value, type: $("#x-type", w).value,
@@ -406,15 +461,17 @@ function requestForm(onDone) {
             amount: num($("#x-cost", w).value),
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
-          });
-          api.close(); toast("Saved", "ok"); onDone();
+          };
+          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          else await saveReq(data);
+          api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
       };
     },
   });
 }
 
-function eventForm(onDone) {
+function eventForm(onDone, row) {
   const body = `
     ${empBlock()}
     <div class="form-sec">Event</div>
@@ -433,10 +490,18 @@ function eventForm(onDone) {
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml()}</div>
     </div>`;
-  modal("Add event", body, {
+  modal(`${row ? "Edit" : "Add"} event`, body, {
     size: "modal-lg",
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="x-save">Submit</button>`,
     onMount: (w, api) => {
+      if (row) {
+        const set = (sel, v) => { const el = $(sel, w); if (el && v != null) el.value = v; };
+        set("#rq-emp", row.employeeId || ""); set("#x-title", row.title || ""); set("#x-date", row.date || "");
+        set("#x-type", row.type || EVENT_TYPES[0]); set("#x-target", row.targetDate || "");
+        set("#x-from", row.timeFrom || ""); set("#x-to", row.timeTo || ""); set("#x-venue", row.venue || "");
+        set("#x-cpd", row.costPerDoctor != null ? row.costPerDoctor : ""); set("#x-total", row.amount != null ? row.amount : "");
+        set("#x-inv", Array.isArray(row.invitees) ? row.invitees.join("\n") : ""); set("#x-desc", row.description || "");
+      }
       const inv = () => ($("#x-inv", w).value || "").split("\n").map((s) => s.trim()).filter(Boolean);
       const calc = () => {
         const n = inv().length;
@@ -454,7 +519,7 @@ function eventForm(onDone) {
         const btn = $("#x-save", w); btn.disabled = true;
         try {
           const files = await readFiles($("#rq-files", w));
-          await saveReq({
+          const data = {
             kind: "event", employeeId: emp.id, employeeName: emp.name, code: nc(emp.code), team: emp.team || "",
             title, date: $("#x-date", w).value, type: $("#x-type", w).value,
             targetDate: $("#x-target", w).value || "",
@@ -464,8 +529,10 @@ function eventForm(onDone) {
             costPerDoctor: num($("#x-cpd", w).value), amount: num($("#x-total", w).value),
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
-          });
-          api.close(); toast("Saved", "ok"); onDone();
+          };
+          if (row) await updateDoc(doc(db, COL, row.id), { ...data, updatedAt: serverTimestamp() });
+          else await saveReq(data);
+          api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
       };
     },
@@ -478,8 +545,8 @@ export const requestsPageObj = marketingPage("crequest", "Customer Requests", "A
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay(r.targetDate)), val: (r) => S(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}</div>` },
-], (onDone) => requestForm(onDone));
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>` },
+], (onDone, row) => requestForm(onDone, row));
 
 export const eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Title", render: (r) => `<b>${esc(r.title || "—")}</b>${r.venue ? `<div class="hint">${esc(r.venue)}</div>` : ""}`, val: (r) => S(r.title) },
@@ -490,8 +557,8 @@ export const eventsPageObj = marketingPage("event", "Events", "Add event", () =>
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num(r.inviteeCount)}</b>`, val: (r) => num(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}</div>` },
-], (onDone) => eventForm(onDone));
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>` },
+], (onDone, row) => eventForm(onDone, row));
 
 // إعادة الرسم لما سجلات Field Force توصل
 onFF(() => {});

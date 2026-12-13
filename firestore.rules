@@ -45,14 +45,38 @@ service cloud.firestore {
     match /profiles/{uid} {
       allow get: if isManager() || (signedIn() && request.auth.uid == uid);
       allow list: if isFull();
-      allow create, update, delete: if isFull();
+      // v2.23: المندوب يقدر ينشئ ملفه بنفسه أول مرة (دور rep فقط) — إما لسجله هو (repId == uid)
+      // أو لسجل قديم موجود، بشرط إن الربط ييجي من loginIndex اللي الإدارة هي اللي بتكتبه.
+      allow create: if isFull() || (signedIn() && request.auth.uid == uid
+        && request.resource.data.role == 'rep'
+        && (
+          request.resource.data.repId == uid
+          || (
+            request.resource.data.get('code', '') is string
+            && request.resource.data.get('code', '').size() > 0
+            && request.resource.data.get('code', '').size() <= 40
+            && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
+            && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.repId == request.resource.data.repId
+          )
+        ));
+      allow update, delete: if isFull();
     }
 
     // بيانات المناديب
     match /users/{id} {
-      allow read: if isFull() || mine() || (hasProf() && prof().repId == id);
+      // v2.23: المستخدم المسجّل يقدر يقرأ سجله هو (قبل ما يكون فيه profile)
+      allow read: if isFull() || mine() || (hasProf() && prof().repId == id)
+        || (signedIn() && request.auth.uid == id);
+      // v2.23: أول دخول — يقدر ينشئ سجله هو فقط، بحالة active وكود نصي
+      allow create: if isFull() || (signedIn() && request.auth.uid == id
+        && request.resource.data.code is string
+        && request.resource.data.code.size() > 0
+        && request.resource.data.code.size() <= 40
+        && request.resource.data.status == 'active'
+        && request.resource.data.get('name', '') is string
+        && request.resource.data.get('name', '').size() <= 120);
       // المدير العام يدير كل البيانات، والمندوب يغيّر صورته الشخصية فقط في ملفه
-      allow create, update: if isFull()
+      allow update: if isFull()
         || (isRep() && repId() == id
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['photo'])
             && request.resource.data.photo is string
@@ -73,7 +97,8 @@ service cloud.firestore {
     match /loginIndex/{code} {
       // الحسابات العادية بريدها مشتق من الكود نفسه، فمفيش حاجة تتقري.
       // مستند الفهرسة بيتبقى بس للحسابات اللي أُعيد تعيين رقمها السري (legacy)، والمدير العام.
-      allow get: if isFull() || resource.data.get('legacy', false) == true;
+      // v2.23: أي مستخدم مسجّل يقدر يقرأ خريطة الكود → سجل المندوب (مفيش فيها أي بيانات حساسة)
+      allow get: if isFull() || signedIn();
       allow list: if isFull();
       allow create, update, delete: if isFull();
     }

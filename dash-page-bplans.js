@@ -1,7 +1,7 @@
 // Planning — Visits Plans: the weekly plan list, and the plan screen (week grid Saturday → Thursday).
 // Data: plans/{repId}_{weekStart} (the collection the rep app already writes). Manager screens only.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, getDocs, query, where, updateDoc, serverTimestamp } from "./shared-fb.js";
+import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
 import { ff, onFF, ffReady, ffError } from "./shared-ff.js";
 import { $, $$, toast, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
 import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js";
@@ -134,10 +134,17 @@ function drawList(host, arg) {
     { t: "Status", render: (x) => badge(x.plan), val: (x) => S(x.plan?.status || "none") },
     { t: "Visits count", render: (x) => (hasPlan(x.plan) ? `<b>${visitsOf(x.plan)}</b>` : "—"), val: (x) => visitsOf(x.plan) },
     { t: "Submitted at", render: (x) => esc(fmtDT(x.plan?.submittedAt)), val: (x) => toDate(x.plan?.submittedAt)?.getTime() || 0 },
-    { t: "", cls: "text-end", render: (x) => `<button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>` },
+    { t: "", cls: "text-end", render: (x) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>${x.plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` },
   ], list, { pageSize: 50 });
 
   $$("[data-view]", host).forEach((b) => { b.onclick = () => { location.hash = `#/b-plans/${b.dataset.view}`; }; });
+  $$("[data-delplan]", host).forEach((b) => {
+    b.onclick = async () => {
+      if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
+      try { await deleteDoc(doc(db, COL, b.dataset.delplan)); toast("Plan deleted", "ok"); await reload(host); }
+      catch (e) { toast(e.message || String(e), "err"); }
+    };
+  });
 }
 
 /* ===================== plan screen ===================== */
@@ -195,6 +202,7 @@ async function drawPlan(host, empId) {
       <div class="rh-act">
         ${S(plan?.status) === "submitted" ? `<button class="btn btn-gold btn-sm" data-approve="${esc(plan.id)}"><i class="bi bi-check2-circle"></i> Approve plan</button>` : ""}
         ${S(plan?.status) === "approved" ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> Reopen</button>` : ""}
+        ${plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan2="${esc(plan.id)}"><i class="bi bi-trash"></i> Delete plan</button>` : ""}
         <button class="btn btn-soft btn-sm" data-back="1"><i class="bi bi-arrow-left"></i> All plans</button>
       </div>
     </div>
@@ -230,6 +238,11 @@ async function drawPlan(host, empId) {
     try { await updateDoc(doc(db, COL, plan.id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid || "" }); plans.set(S(rep.id), { ...plan, status: "approved", approvedAt: new Date() }); toast("Plan approved", "ok"); }
     catch (x) { toast(x.message || String(x), "err"); }
     busy = false; drawPlan(host, empId);
+  });
+  $("[data-delplan2]", host)?.addEventListener("click", async () => {
+    if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
+    try { await deleteDoc(doc(db, COL, plan.id)); toast("Plan deleted", "ok"); location.hash = "#/b-plans"; }
+    catch (e) { toast(e.message || String(e), "err"); }
   });
   $("[data-reopen]", host)?.addEventListener("click", async () => {
     if (busy) return;

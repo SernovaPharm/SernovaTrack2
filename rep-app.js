@@ -54,7 +54,7 @@ function renderLogin(err = "", notice = "") {
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-btn"); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-    try { await login($("#l-code").value, $("#l-pin").value); }
+    try { await login($("#l-code").value, $("#l-pin").value); if (state.rep) { signedIn = true; renderShell(); } }
     // v2.19: سطر واحد قصير في شريط الإشعارات الصغير تحت — مفيش بلوك أحمر ومفيش كلام كتير
     catch (x) { b.disabled = false; b.textContent = "Sign in"; try { toast(authErrorText(x), "err"); } catch (e) {} }
   };

@@ -1,9 +1,9 @@
 // Login accounts — كل حسابات الدخول، مع تفعيل/إيقاف وتصفير PIN وإصلاح أي حساب مش مربوط.
 import { state, subscribe as stateSub, setRepStatus, resetPin, errText } from "./dash-data.js";
 import { db } from "./shared-firebase-config.js";
-import { collection, getDocs } from "./shared-fb.js";
+import { collection, doc, getDocs, setDoc, serverTimestamp } from "./shared-fb.js";
 import { $, $$, toast, confirmBox, modal } from "./dash-ui.js";
-import { esc, normCode } from "./shared-utils.js";
+import { esc, normCode, repEmail } from "./shared-utils.js";
 import { ff } from "./shared-ff.js";
 import { PIN_LENGTH } from "./shared-constants.js";
 
@@ -20,8 +20,8 @@ export default {
     host.dataset.built = "1";
     host.innerHTML = `<div class="card-x">
       <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-        <div><h6 class="mb-1">Login accounts</h6><p class="small text-secondary mb-0">Every account that can sign in to the rep app. Activate or stop it, set a new PIN, or fix an account whose login is not linked yet.</p></div>
-        <div class="d-flex gap-2"><button class="btn btn-soft btn-sm" id="ac-refresh"><i class="bi bi-arrow-clockwise ms-1"></i>Refresh</button><button class="btn btn-gold btn-sm" id="ac-fixall" hidden><i class="bi bi-wrench-adjustable ms-1"></i>Fix all broken</button></div>
+        <div><h6 class="mb-1">Login accounts</h6><p class="small text-secondary mb-0">Every account that can sign in to the rep app. Activate or stop it, or set a new PIN. The rep links everything by himself at first sign-in.</p></div>
+        <div class="d-flex gap-2"><button class="btn btn-soft btn-sm" id="ac-refresh"><i class="bi bi-arrow-clockwise ms-1"></i>Refresh</button></div>
       </div>
       <div id="ac-tb"></div>
     </div>`;
@@ -45,9 +45,6 @@ export default {
       const box = $("#ac-tb", host);
       if (!box) { if (unsub) unsub(); return; }
       const list = [...state.reps.values()].sort((a, b) => String(a.code || "").localeCompare(String(b.code || "")));
-      const broken = list.filter((r) => !isLinked(r));
-      const fa = $("#ac-fixall", host);
-      if (fa) { fa.hidden = !broken.length; fa.innerHTML = `<i class="bi bi-wrench-adjustable ms-1"></i>Fix all broken (${broken.length})`; }
       if (!list.length) { box.innerHTML = '<div class="text-secondary small">No login accounts yet.</div>'; return; }
       box.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>
         <th>Code</th><th>Account name</th><th>Employee record</th><th>Status</th><th>Login link</th><th class="text-end">Actions</th></tr></thead><tbody>
@@ -58,12 +55,11 @@ export default {
           <td>${badge(r)}</td>
           <td>${linkBadge(r)}</td>
           <td class="text-end">
-            ${isLinked(r) ? "" : `<button class="btn btn-sm btn-gold" data-fix="1">Fix login</button>`}
             <button class="btn btn-sm ${isBlocked(r) ? "btn-gold" : "btn-soft"}" data-act="${isBlocked(r) ? "on" : "off"}">${isBlocked(r) ? "Activate" : "Stop"}</button>
             <button class="btn btn-sm btn-soft" data-pin="1">Reset PIN</button>
           </td></tr>`).join("")}
       </tbody></table></div>
-      <p class="small text-secondary mt-2 mb-0">"Needs fix" = the account can sign in to Firebase but is not linked to a rep record, so the rep app cannot open. Press <b>Fix login</b> and give the rep the PIN.</p>`;
+      <p class="small text-secondary mt-2 mb-0">The rep signs in with the code and PIN; the app links everything by itself on first sign-in. "Needs fix" here just means the link was not created yet (it is created automatically at the next rep sign-in).</p>`;
 
       $$("[data-act]", box).forEach((b) => b.onclick = async () => {
         const tr = b.closest("tr"), id = tr.dataset.id, r = state.reps.get(id);
@@ -72,16 +68,6 @@ export default {
         b.disabled = true;
         try { await setRepStatus(id, on ? "active" : "suspended"); toast(on ? "Account activated" : "Account stopped", "ok"); draw(); }
         catch (e) { toast(errText(e), "err"); b.disabled = false; }
-      });
-
-      $$("[data-fix]", box).forEach((b) => b.onclick = () => {
-        const tr = b.closest("tr"), r = state.reps.get(tr.dataset.id);
-        pinModal(r, `Fix the login for <b>${esc(r.name || "")} ${esc(r.code || "")}</b>. This creates a fresh login for the code and links it to the rep record.`, async (pin) => {
-          await resetPin(r, pin);
-          await loadProfs();
-          draw();
-          toast(`Login fixed for ${r.code || r.name} — PIN ${pin}`, "ok");
-        });
       });
 
       $$("[data-pin]", box).forEach((b) => b.onclick = () => {
@@ -114,21 +100,24 @@ export default {
         });
     };
 
+    // v2.23: خريطة الكود → سجل المندوب (loginIndex) عشان المندوب يقدر يتربط بسجله القديم من شاشة الدخول.
+    // بتتكتب مرة واحدة للحسابات القديمة اللي سجلها مش متخزن بنفس uid الحساب. مفيش أي لمس للـPIN ولا للحسابات.
+    const syncIndex = async () => {
+      try {
+        const idx = new Set((await getDocs(collection(db, "loginIndex"))).docs.map((d) => d.id));
+        for (const r of [...state.reps.values()]) {
+          const code = normCode(r.code || "");
+          if (!code || idx.has(code)) continue;
+          if (r.authUid && r.authUid === r.id) continue;   // حسابه متخزن بنفس uid → مش محتاج خريطة
+          await setDoc(doc(db, "loginIndex", code), { email: repEmail(code), repId: r.id, legacy: true, createdAt: serverTimestamp() }, { merge: true });
+        }
+      } catch (e) { /* مش مشكلة لو القواعد رفضت: الدخول هيشتغل للحسابات العادية */ }
+    };
+
     const unsub = stateSub(draw);
     await loadProfs();
     draw();
+    syncIndex();
     $("#ac-refresh", host).onclick = async () => { await loadProfs(); draw(); toast("Refreshed", "ok"); };
-    $("#ac-fixall", host).onclick = async () => {
-      const list = [...state.reps.values()].filter((r) => !isLinked(r));
-      if (!list.length) return;
-      if (!(await confirmBox(`Fix ${list.length} login(s)? Each one gets a new login with PIN ${DEF_PIN}.`, "Fix all", false))) return;
-      let n = 0, bad = 0;
-      for (const r of list) {
-        try { await resetPin(r, DEF_PIN); n += 1; } catch (e) { bad += 1; }
-      }
-      await loadProfs();
-      draw();
-      toast(`Fixed ${n} login(s)${bad ? ", " + bad + " failed" : ""} — PIN ${DEF_PIN}`, n ? "ok" : "err");
-    };
   }
 };

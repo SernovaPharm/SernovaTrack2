@@ -2,7 +2,7 @@
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة (المدير العام يقرأ ويكتب).
 // كل طلب مستند مستقل بحقل kind = "leave" أو "timeoff"، فمفيش مجموعة جديدة ومفيش نشر قواعد.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, serverTimestamp } from "./shared-fb.js";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
@@ -117,7 +117,7 @@ function makePage(kind) {
     </div>`;
   }
 
-  function formModal() {
+  function formModal(row) {
     const body = `
       <div class="form-sec">Employee</div>
       <div class="row g-2 mb-2">
@@ -138,10 +138,22 @@ function makePage(kind) {
         <div class="col-12"><label class="form-label small">Attachments</label>${filesHtml()}</div>
         <div class="col-12"><div class="rq-bal" id="rq-bal"></div></div>
       </div>`;
-    modal(`Add ${isLeave ? "leave" : "time off"} request`, body, {
+    modal(`${row ? "Edit" : "Add"} ${isLeave ? "leave" : "time off"} request`, body, {
       size: "modal-lg",
       footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="rq-save">Submit</button>`,
       onMount: (w, api) => {
+        if (row) {
+          const set = (sel, v) => { const el = $(sel, w); if (el && v != null) el.value = v; };
+          set("#rq-emp", row.employeeId || "");
+          set("#rq-type", row.type || types[0]);
+          set("#rq-from", row.from || "");
+          set("#rq-to", row.to || row.from || "");
+          set("#rq-sshift", row.startShift || "AM");
+          set("#rq-eshift", row.endShift || "PM");
+          set("#rq-stime", row.startTime || "");
+          set("#rq-etime", row.endTime || "");
+          set("#rq-desc", row.description || "");
+        }
         const paintBal = () => {
           const e = (ff.employees || []).find((x) => x.id === $("#rq-emp", w).value);
           const type = $("#rq-type", w).value;
@@ -153,7 +165,7 @@ function makePage(kind) {
           const bal = type === "Annual" ? ALLOWANCE - usedAnnual(rows, e.code, yearOf(from)) : null;
           box.innerHTML = `<span class="hint">${n ? `${n} day${n === 1 ? "" : "s"}` : "Pick the dates"}${bal != null ? ` · annual balance before this request: <b>${bal}</b> day${bal === 1 ? "" : "s"}` : ""}</span>`;
         };
-        if ($("#rq-from", w)) $("#rq-from", w).value = dayKeyOf(new Date());
+        if (!row && $("#rq-from", w)) $("#rq-from", w).value = dayKeyOf(new Date());
         ["#rq-emp", "#rq-type", "#rq-from", "#rq-to", "#rq-stime", "#rq-etime"].forEach((s) => { const el = $(s, w); if (el) el.addEventListener("input", paintBal); });
         paintBal();
         $("#rq-save", w).onclick = async () => {
@@ -185,9 +197,14 @@ function makePage(kind) {
               status: "pending",
               createdAt: serverTimestamp(), createdBy: state.uid || "",
             };
-            await setDoc(doc(collection(db, COL)), rec);
+            if (row) {
+              const { status, createdAt, createdBy, ...rest } = rec;
+              await updateDoc(doc(db, COL, row.id), { ...rest, updatedAt: serverTimestamp(), updatedBy: state.uid || "" });
+            } else {
+              await setDoc(doc(collection(db, COL)), rec);
+            }
             api.close();
-            toast(bad.length ? `Request saved. ${bad.length} file(s) were too big and were skipped.` : "Request submitted", "ok");
+            toast(bad.length ? `Request saved. ${bad.length} file(s) were too big and were skipped.` : (row ? "Request updated" : "Request submitted"), "ok");
             reload();
           } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
         };
@@ -231,13 +248,23 @@ function makePage(kind) {
           const act = r.status === "pending" || !r.status
             ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.id)}"><i class="bi bi-x"></i> Reject</button>`
             : `<span class="hint">Decided</span>`;
-          return `<div class="rq-act">${atts}${act}</div>`;
+          const tools = `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>`;
+          return `<div class="rq-act">${atts}${act}${tools}</div>`;
         } },
       ], list, { pageSize: 50 });
 
       $$("[data-ok]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows, rows.find((r) => r.id === b.dataset.ok), "approved")) reload(); }; });
       $$("[data-no]", host).forEach((b) => { b.onclick = async () => { if (await decide(rows, rows.find((r) => r.id === b.dataset.no), "rejected")) reload(); }; });
       $$("[data-att]", host).forEach((b) => { b.onclick = () => attachmentsModal(rows.find((r) => r.id === b.dataset.att)); });
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => formModal(rows.find((r) => r.id === b.dataset.edit)); });
+      $$("[data-del]", host).forEach((b) => {
+        b.onclick = async () => {
+          const r = rows.find((x) => x.id === b.dataset.del);
+          if (!(await confirmBox(`Delete ${r.employeeName}'s ${r.type} request? This cannot be undone.`, "Delete", true))) return;
+          try { await deleteDoc(doc(db, COL, r.id)); toast("Deleted", "ok"); reload(); }
+          catch (e) { toast(e.message || String(e), "err"); }
+        };
+      });
     };
     const s2 = $("#rq-search", host);
     if (s2) s2.oninput = () => { q = s2.value.trim().toLowerCase(); paint(); };
