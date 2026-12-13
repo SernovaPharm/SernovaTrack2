@@ -1,3 +1,4 @@
+import { setupMapStyle } from "./shared-map-style.js";
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, setDoc, serverTimestamp } from "./shared-fb.js";
 import { state, authErrorText } from "./rep-data.js";
@@ -108,13 +109,18 @@ function openExpensePoint(title, previous, onPick) {
     let selected = previous && Number.isFinite(lat) && Math.abs(lat) <= 90 && Number.isFinite(lng) && Math.abs(lng) <= 180 ? [lat, lng] : null;
     let map, L, pin, accuracyCircle, gpsDot, fix, deadline, request = 0, manual = 0, mapError = false, manualAtFix = 0, centerOnFix = false;
     const pinText = "Tap the map or drag the pin to adjust.";
+    let mapStyle = { visit: "circle", color: "#1755af" };
+    const pointIcon = () => {
+      const color = mapStyle.color;
+      const glyph = mapStyle.visit === "diamond" ? '<path d="M17 2 33 18 17 35 1 18Z"/>' : mapStyle.visit === "rounded" ? '<rect x="2" y="2" width="30" height="32" rx="7"/>' : '<circle cx="17" cy="18" r="15"/>';
+      return L.divIcon({ className: "work-point-marker", iconSize: [34, 36], iconAnchor: [17, 18], html: `<svg viewBox="0 0 34 36" width="34" height="36" aria-hidden="true"><g fill="${color}" stroke="#fff" stroke-width="2">${glyph}</g><circle cx="17" cy="18" r="4" fill="#fff"/></svg>` });
+    };
     const renderSelected = () => {
       coords.textContent = selected ? selected.map(n => n.toFixed(6)).join(", ") : "No point selected";
       use.disabled = !selected;
       if (!map || !selected) return;
       if (pin) { pin.setLatLng(selected); return; }
-      const icon = L.divIcon({ className: "work-point-marker", iconSize: [34, 44], iconAnchor: [17, 42], html: '<svg viewBox="0 0 34 44" width="34" height="44" aria-hidden="true"><path d="M17 42 C15 38 2 25 2 17 A15 15 0 0 1 32 17 C32 25 19 38 17 42Z" fill="#0B1F3A" stroke="#fff" stroke-width="2"/><circle cx="17" cy="17" r="6" fill="#E8BD55"/></svg>' });
-      pin = L.marker(selected, { icon, draggable: true, title: "Selected point", alt: "Selected point", zIndexOffset: 500 }).addTo(map);
+      pin = L.marker(selected, { icon: pointIcon(), draggable: true, title: "Selected point", alt: "Selected point", zIndexOffset: 500 }).addTo(map);
       pin.on("dragend", () => updateFromMap(pin.getLatLng()));
     };
     const updateFromMap = ll => {
@@ -165,12 +171,10 @@ function openExpensePoint(title, previous, onPick) {
       if (!ready || !window.L) { mapError = true; mapStatus.hidden = false; mapStatus.textContent = "Map unavailable. If location is available, you can still use its coordinates."; return; }
       L = window.L;
       map = L.map(box, { scrollWheelZoom: false, maxZoom: 19 }).setView(selected || [26.7, 30.3], selected ? 17 : 6);
-      const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Tiles &copy; Esri, HERE, Garmin, USGS" });
-      let tileWorks = false;
-      tiles.on("loading", () => { tileWorks = false; });
-      tiles.on("tileload", () => { tileWorks = true; mapStatus.hidden = true; });
-      tiles.on("load", () => { mapStatus.hidden = tileWorks || !!box.querySelector(".leaflet-tile-loaded"); });
-      tiles.addTo(map);
+      setupMapStyle(L, map, sheet, { draw: style => { mapStyle = style; if (pin) pin.setIcon(pointIcon()); },
+        onError: message => { mapStatus.hidden = false; mapStatus.textContent = message || "Map tiles could not load. Check your connection."; },
+        onReady: () => { mapStatus.hidden = true; }
+      });
       map.on("click", e => updateFromMap(e.latlng));
       renderFix(centerOnFix && manual === manualAtFix); renderSelected();
       requestAnimationFrame(() => { if (box.isConnected) map.invalidateSize({ pan: false }); });

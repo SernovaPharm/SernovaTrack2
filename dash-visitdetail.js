@@ -1,3 +1,4 @@
+import { setupMapStyle } from "./shared-map-style.js";
 import { ensureLeaflet } from "./shared-libs.js";
 import { namedRepMarker } from "./shared-visit-tracking.js";
 import { dateLoc, t } from "./shared-i18n.js";
@@ -120,10 +121,10 @@ export function visitDetail(v, onDone) {
           if (!ready || !window.L) { box.textContent = "The map could not load."; return; }
           const Leaflet = window.L;
           const m = Leaflet.map(box).setView([v.lat, v.lng], 16);
-          Leaflet.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(m);
           const col = v.locationStatus === "mismatch" ? "#C62F3E" : v.locationStatus === "reference" ? "#C9A24B" : "#1E8E5A";
           const pts = [[v.lat, v.lng]];
-          namedRepMarker(Leaflet, [v.lat, v.lng], v.repName || state.reps.get(v.repId)?.name || "Rep").addTo(m);
+          let mark;
+          setupMapStyle(Leaflet, m, w, { draw: style => { mark?.remove(); mark = namedRepMarker(Leaflet, [v.lat, v.lng], v.repName || state.reps.get(v.repId)?.name || "Rep", { shape: style.rep, names: style.names }).addTo(m); } });
           Leaflet.circle([v.lat, v.lng], { radius: Number.isFinite(v.accuracy) ? v.accuracy : 0, color: col, weight: 1, fillOpacity: .08 }).addTo(m);
           if (ref && v.locationStatus !== "reference") {
             pts.push([ref.lat, ref.lng]);

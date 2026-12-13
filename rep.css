@@ -233,3 +233,12 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .work-point-locate { min-height:40px; font-size:.83rem; white-space:nowrap; }
 .work-point-status { line-height:1.35; }
 .work-point-marker { background:transparent; border:0; filter:drop-shadow(0 2px 2px #0006); }
+/* Rep form sheets: a visible frame, inner scroll, and actions within thumb reach. */
+.sheet-bg {padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));}
+.sheet-bg .sheet {max-width:min(560px,100%);max-height:calc(100dvh - 16px - env(safe-area-inset-bottom));margin-inline:auto;border:3px solid #fff;border-radius:19px;padding:14px;scroll-padding-bottom:74px;overscroll-behavior:contain;box-shadow:0 0 0 1px #6b778b,0 12px 45px #0008;}
+.sheet .sheet-close,.sheet .form-control,.sheet .form-select,.sheet button.btn {min-height:44px}
+.sheet .form-control,.sheet .form-select {font-size:16px}
+.sheet .rep-sheet-action {position:sticky;bottom:-14px;z-index:4;background:var(--card);padding-top:7px;padding-bottom:6px;box-shadow:0 -8px 12px var(--card);}
+.sheet button.rep-sheet-action {background:var(--gold);color:#131a23;}
+.sheet .leaflet-control button {min-height:0}
+@media(prefers-reduced-motion:reduce){.sheet,.sheet-bg{animation:none}}

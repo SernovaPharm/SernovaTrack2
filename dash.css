@@ -916,14 +916,6 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .plan-review input { flex:none; }
 
 #v-track-map .leaflet-popup-content-wrapper, #v-track-map .leaflet-popup-tip { background:#fff; color:#172136; }
-.tracking-layout { display:grid; grid-template-columns:minmax(155px, 205px) minmax(0, 1fr); gap:10px; align-items:start; }
-.tracking-controls { border:1px solid var(--line); border-radius:9px; background:var(--card); color:var(--ink); }
-.tracking-controls summary { padding:12px; font-weight:750; cursor:pointer; }
-.tracking-controls-body { padding:0 12px 12px; display:grid; gap:10px; }
-.tracking-controls-body label { font-size:.84rem; font-weight:600; }
-.tracking-controls-body select { margin-top:3px; }
-.tracking-color { display:flex; align-items:center; gap:6px; justify-content:space-between; }
-.tracking-color input { width:34px; height:27px; padding:2px; border:1px solid var(--line); border-radius:4px; background:transparent; }
 .tracking-visit-icon span,.tracking-rep-icon span { box-sizing:border-box; display:grid; place-items:center; box-shadow:0 1px 4px #0007; text-align:center; border-radius:50%; }
 .tracking-visit-icon span { width:30px; height:30px; border:2px solid #fff; background:var(--tracking-color,#1755af); color:#fff; font-size:13px; text-shadow:0 1px 2px #000; }
 .tracking-visit-icon.tracking-diamond span { transform:rotate(45deg) scale(.83); border-radius:5px; }
@@ -931,7 +923,6 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .tracking-rep-icon span { width:57px; height:57px; margin-inline:auto; border:2px solid #a57c25; background:#fffaf0; color:#14223b; font-size:10px; overflow:hidden; padding:3px; line-height:1; overflow-wrap:anywhere; }
 .tracking-rep-icon b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
 .tracking-rounded span { border-radius:8px; }
-@media(max-width:700px){.tracking-layout{grid-template-columns:minmax(0,1fr)}.tracking-controls-body{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .track-visit-detail-dialog { max-width:700px; direction:ltr; }
 .track-visit-detail-modal .m-x { left:auto; right:12px; }
 .track-visit-detail-modal .modal-header { justify-content:flex-start; padding-right:54px; text-align:left; }
@@ -970,3 +961,13 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .tracking-rep-icon span { width:60px; height:60px; font-size:11px; }
 .track-mini-map {height:220px;width:100%;border:1px solid var(--line);border-radius:9px;z-index:1}
 .track-detail-actions a.btn-link {align-self:center;color:var(--ink);text-decoration:underline}
+.track-visit-detail-dialog.track-visit-detail-wide {max-width:960px}
+.track-detail-columns { display:grid;grid-template-columns:1fr minmax(0,.95fr);gap:12px;align-items:start; }
+.track-detail-columns .track-detail-map {margin-top:0!important;min-width:0}
+.track-detail-columns .track-mini-map {height:265px;margin-top:5px}
+@media(max-width:690px){.track-detail-columns{grid-template-columns:minmax(0,1fr)}.track-detail-columns .track-mini-map{height:200px}}
+
+#v-tbl .dt th {white-space:normal;font-size:.69rem;line-height:1.25}
+#v-tbl .dt td {font-size:.78rem;line-height:1.35;padding:8px 6px}
+#v-tbl .dt th {padding:7px 6px}
+#v-tbl .dt td:nth-last-child(1) {white-space:nowrap}

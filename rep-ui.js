@@ -39,14 +39,18 @@ export function openSheet(html, onMount) {
   const root = $("#sheet-root");
   const bg = document.createElement("div");
   bg.className = "sheet-bg";
-  bg.innerHTML = `<div class="sheet"><div class="grab"></div>${html}</div>`;
+  bg.innerHTML = `<section class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</section>`;
+  const panel = $(".sheet", bg), heading = panel.querySelector("h5, h4");
+  if (heading) { heading.id ||= `rep-sheet-${Math.random().toString(36).slice(2)}`; panel.setAttribute("aria-labelledby", heading.id); }
+  const primary = panel.querySelector('#f-save,#df-save,#im-ok,#p-ok,[data-use],.work-request-form button[type="submit"]');
+  if (primary) (primary.parentElement === panel ? primary : primary.parentElement).classList.add("rep-sheet-action");
   root.appendChild(bg);
   translateTree(bg);
   document.body.style.overflow = "hidden";
   const close = () => { bg.remove(); if (!root.children.length) document.body.style.overflow = ""; };
   bg.addEventListener("mousedown", e => { if (e.target === bg) close(); });
   bg.addEventListener("click", e => { if (e.target.closest("[data-close]")) close(); });
-  onMount && onMount($(".sheet", bg), close);
+  onMount && onMount(panel, close);
   return close;
 }
 

@@ -262,7 +262,7 @@ export function bindPicker(root, id, onChange) {
   const setVal = (v) => { hid.value = v; inp.value = labelOf(v); };
   const filter = () => {
     const q = norm(inp.value); let n = 0;
-    items.forEach(it => { const ok = !q || norm(it.textContent).includes(q); it.hidden = !ok; if (ok) n++; });
+    items.forEach(it => { const ok = !q || norm(it.textContent).includes(q) || norm(t(it.textContent)).includes(q); it.hidden = !ok; if (ok) n++; });
     let emp = list.querySelector(".pk-emp");
     if (!n) { if (!emp) { emp = document.createElement("div"); emp.className = "pk-emp"; emp.textContent = "مفيش نتائج"; list.appendChild(emp); } }
     else if (emp) emp.remove();

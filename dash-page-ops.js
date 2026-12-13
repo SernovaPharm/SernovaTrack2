@@ -1,18 +1,21 @@
+import { riskForVisit } from "./shared-risk.js";
+import { printReport, exportParts } from "./shared-reportkit.js";
+import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js";
 import { openMapVisitDetails } from "./dash-map-visit-details.js";
-import { trackingStyle, trackingControls, bindTrackingControls, drawTracking, namedRepMarker } from "./shared-visit-tracking.js";
+import { drawTracking, visitSequence } from "./shared-visit-tracking.js";
 import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
-import { state, visitsRange, areaAllowed } from "./dash-data.js";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js";
+import { state, visitsRange, areaAllowed, can } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { managerRequestRows } from "./shared-work-requests.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { ensureLeaflet } from "./shared-libs.js";
-import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
-import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink } from "./shared-utils.js";
+import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js";
+import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink, normText, stripDr } from "./shared-utils.js";
 
 const COL = "settings";
 const S = (v) => (v == null ? "" : String(v));
@@ -107,15 +110,14 @@ const trackingPeople = (rows) => {
    ====================================================================== */
 export const visitsLogPage = (() => {
   let host = null, rows = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter = "", q = "", loaded = false, tableError = false;
-  const appearance = trackingStyle();
-  let updateAppearance = () => {};
+  let area = "", locFilter = "", riskFilter = "", typeFilter = "", quick = "week";
   let map = null, mapDay = todayKey(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
-  let cachedMapDay = "", cachedMapRows = [];
+  let cachedMapDay = "", cachedMapRows = [], lastMapKey = "";
   async function load() {
     const generation = ++tableGeneration;
     loaded = false; tableError = false; draw();
     try {
-      const data = from && to && from <= to ? await visitsRange(from, to) : [];
+      const data = quick === "all" ? await visitsRange("0001-01-01", todayKey()) : from && to && from <= to ? await visitsRange(from, to) : [];
       if (generation !== tableGeneration) return;
       rows = data.filter(accessibleVisit);
     } catch (e) { if (generation !== tableGeneration) return; rows = []; tableError = true; }
@@ -132,10 +134,7 @@ export const visitsLogPage = (() => {
     if (!panel) return;
     const el = $("#v-track-map", panel), status = $("#v-track-status", panel);
     const selector = $("#v-track-rep", panel);
-    if (map) { map.remove(); map = null; }
-    updateAppearance = () => {};
-    el.hidden = true;
-    status.textContent = "Loading visit locations…";
+    if (!map) status.textContent = "Loading visit locations…";
     try {
       const useCache = cachedMapDay === mapDay && state.cacheFrom && mapDay < state.cacheFrom;
       const daily = (useCache ? cachedMapRows : await visitsRange(mapDay, mapDay)).filter(accessibleVisit);
@@ -146,28 +145,25 @@ export const visitsLogPage = (() => {
       if (!mapRep) mapRep = daily.find((v) => gpsPoint(v) && v.repId)?.repId || people[0]?.id || "";
       updateRepSelect(selector, people, mapRep, "Select an employee");
       const points = daily.filter((v) => mapRep && v.repId === mapRep && gpsPoint(v)).sort(chronological);
-      if (!points.length) {
-        status.textContent = state.errors.visits ? "Visit locations could not be loaded." : !state.ready.visits && mapDay >= state.cacheFrom ? "Waiting for visit locations…" : "No GPS points for this employee on this date.";
-        return;
-      }
+      const key = JSON.stringify([mapDay, mapRep, points.map(v => [v.id, v.lat, v.lng, v.locationStatus])]);
+      if (map && lastMapKey === key && map.getContainer() === el) return;
+      if (map) { map.remove(); map = null; }
+      lastMapKey = key;
+      const latest = mapRep && state.visits.find(v => v.repId === mapRep && accessibleVisit(v) && gpsPoint(v));
       const ready = await ensureLeaflet();
       if (generation !== mapGeneration || !panel.isConnected) return;
       if (!ready || !window.L) { status.textContent = "The map could not be loaded. Reload the page to try again."; return; }
       const L = window.L;
       const coords = points.map((v) => [v.lat, v.lng]);
       el.hidden = false;
-      map = L.map(el, { scrollWheelZoom: false });
-      if (points.length === 1) map.setView(coords[0], 15);
-      else map.fitBounds(coords, { padding: [65, 76], maxZoom: 16 });
-      const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
-        maxZoom: 19, maxNativeZoom: 18, attribution: 'Tiles &copy; Esri, HERE, Garmin, USGS'
-      });
-      const pointCount = `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits`;
-      tiles.on("tileerror", () => { status.textContent = `${pointCount}. Some base map tiles could not load.`; }).addTo(map);
+      map = L.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+      setTrackingViewport(map, `visits:${mapDay}:${mapRep || "all"}`, coords, latest ? [latest.lat, latest.lng] : null);
+      const pointCount = points.length ? `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits` : latest ? "No visits in this view. Centered on the rep's last recorded visit." : "No recorded GPS points for this selection.";
       let track;
-      updateAppearance = () => { track = drawTracking(L, map, points, appearance, { layer: track?.layer, repName: id => state.reps.get(id)?.name, onVisit: openMapVisitDetails }); };
-      updateAppearance();
-      status.textContent = pointCount;
+      setupMapStyle(L, map, panel, {
+        draw: appearance => { track = drawTracking(L, map, points, appearance, { layer: track?.layer, repName: id => state.reps.get(id)?.name, onVisit: openMapVisitDetails }); },
+        onError: message => { status.textContent = `${pointCount} · ${message || "Map tiles could not load."}`; }, onReady: () => { status.textContent = pointCount; }
+      });
     } catch (e) {
       if (generation === mapGeneration && panel.isConnected) { if (map) { map.remove(); map = null; } el.hidden = true; status.textContent = "Visit locations could not be loaded."; }
     }
@@ -180,16 +176,21 @@ export const visitsLogPage = (() => {
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
-            <div><label class="hint d-block">From</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
-            <div><label class="hint d-block">To</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
-            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="v-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
+            <div><label class="hint d-block">Rep</label><div id="v-picker"></div></div>
+            <div><label class="hint d-block" for="v-area">Area</label><select class="form-select form-select-sm" id="v-area"></select></div>
+            <div><label class="hint d-block" for="v-from">From date</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
+            <div><label class="hint d-block" for="v-to">To date</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
+            <div><label class="hint d-block" for="v-quick">Quick range</label><select class="form-select form-select-sm" id="v-quick">${[["", "Custom"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]].map(([v,l]) => `<option value="${v}" ${v === quick ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+            <div><label class="hint d-block" for="v-loc">Location status</label><select class="form-select form-select-sm" id="v-loc"><option value="">All</option><option value="reference">Reference location</option><option value="matched">Matches reference</option><option value="mismatch">Outside reference area</option><option value="missing">No location</option></select></div>
+            <div><label class="hint d-block" for="v-risk">Location risk</label><select class="form-select form-select-sm" id="v-risk"><option value="">All</option><option value="flagged">Flagged only</option><option value="suspect">Suspected</option><option value="check">Needs review</option><option value="unknown">No detailed data</option></select></div>
+            <div><label class="hint d-block" for="v-type">Visit type</label><select class="form-select form-select-sm" id="v-type"><option value="">All</option><option value="single">Single</option><option value="double">Double</option></select></div>
             <div><label class="hint d-block" for="v-manager">Accompanying manager</label><select class="form-select form-select-sm" id="v-manager"></select></div>
           </div>
-          <div class="d-flex gap-2 align-items-center">
-            <input class="form-control form-control-sm" id="v-q" placeholder="Search doctor or area" style="max-width:220px" value="${esc(q)}">
-            <button class="btn btn-soft btn-sm" id="v-print"><i class="bi bi-printer"></i> Print</button>
-          </div>
         </div>
+        <label class="hint d-block" for="v-q">Search (doctor / notes / product)</label><input class="form-control form-control-sm mb-3" id="v-q" value="${esc(q)}">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h6 id="v-title" class="mb-0">Visits Log</h6><div class="d-flex gap-2">
+          ${can("actions", "print") ? '<button class="btn btn-soft btn-sm" id="v-print"><i class="bi bi-printer"></i> Print / PDF</button>' : ""}
+          ${can("actions", "export") ? '<button class="btn btn-navy btn-sm" id="v-export"><i class="bi bi-file-earmark-spreadsheet"></i> Export Excel</button>' : ""}</div></div>
         <div id="v-tbl"></div>
       </div>
       <section class="card-x v-tracking mt-3" id="v-tracking" aria-labelledby="v-track-title">
@@ -200,55 +201,104 @@ export const visitsLogPage = (() => {
             <div><label class="hint d-block" for="v-track-rep">Employee</label><select class="form-select form-select-sm" id="v-track-rep"><option value="">Select an employee</option></select></div>
           </div>
         </div>
-        <div class="tracking-layout">${trackingControls()}<div id="v-track-map" aria-label="Recorded visit locations" hidden></div></div>
+        <div class="sernova-map-layout"><div>${mapLegend()}<div id="v-track-map" aria-label="Recorded visit locations" hidden></div></div></div>
         <div class="hint mt-2" id="v-track-status" role="status"></div>
       </section>`;
-    bindTrackingControls(host, appearance, () => updateAppearance());
-    $("#v-from", host).onchange = (e) => { from = e.target.value; load(); };
-    $("#v-to", host).onchange = (e) => { to = e.target.value; load(); };
-    $("#v-rep", host).onchange = (e) => { rep = e.target.value; mapRep = rep; paintMap(); drawTable(); };
+    function datesChanged() { quick = ""; $("#v-quick", host).value = ""; load(); }
+    $("#v-from", host).onchange = (e) => { from = e.target.value; datesChanged(); };
+    $("#v-to", host).onchange = (e) => { to = e.target.value; datesChanged(); };
+    $("#v-quick", host).onchange = e => {
+      quick = e.target.value; if (!quick) return;
+      to = todayKey(); from = quick === "today" ? to : quick === "month" ? to.slice(0, 8) + "01" : quick === "all" ? "" : weekStartOf(to);
+      $("#v-from", host).value = from; $("#v-to", host).value = to; load();
+    };
+    repPickerKey = "";
+    $("#v-area", host).onchange = e => { area = e.target.value; drawTable(); };
+    for (const [id, setter, current] of [["v-loc", v => locFilter = v, locFilter], ["v-risk", v => riskFilter = v, riskFilter], ["v-type", v => typeFilter = v, typeFilter]]) {
+      const el = $("#" + id, host); el.value = current; el.onchange = e => { setter(e.target.value); drawTable(); };
+    }
     $("#v-manager", host).onchange = e => { managerFilter = e.target.value; drawTable(); };
-    $("#v-q", host).oninput = (e) => { q = e.target.value.trim().toLowerCase(); drawTable(); };
-    $("#v-print", host).onclick = () => window.print();
+    $("#v-q", host).oninput = e => { q = e.target.value; drawTable(); };
+    const print = $("#v-print", host), excel = $("#v-export", host);
+    if (print) print.onclick = () => {
+      const part = visitExport(visibleRows);
+      printReport({ title: "Visits Log", meta: [`${quick === "all" ? "All dates" : `${from} to ${to}`} · ${visibleRows.length} visits`], parts: [part], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5,6,4,7,8,6,6,7,10,5,5,5,7,5,14] });
+    };
+    if (excel) excel.onclick = async () => { try { await exportParts({ filename: `visits-${to}.xlsx`, parts: [visitExport(visibleRows)], dir: "ltr" }); } catch (e) { toast("Could not export visits. Try again.", "err"); } };
     $("#v-track-day", host).onchange = (e) => { mapDay = e.target.value || todayKey(); e.target.value = mapDay; paintMap(); };
-    $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; rep = mapRep; drawTable(); paintMap(); };
+    $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; rep = mapRep; if (repPicker) repPicker.value = rep; drawTable(); paintMap(); };
     drawTable(); paintMap();
   }
+  const titles = ["Risk", "Date", "Time", "Rep", "Doctor", "Area", "Status", "Single / Double", "Location", "GPS accuracy", "Distance from clinic", "Review", "Products", "Samples", "Notes"];
+  const visitLocation = v => ({ matched:"Matches reference", reference:"Reference location", mismatch:"Outside reference area" }[v.locationStatus] || "No location");
+  const locationText = v => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" · ");
+  const riskText = v => ({ suspect:"Suspected", check:"Needs review", unknown:"No detailed data", ok:"No flag" }[v._risk?.level] || "No flag");
+  const reviewText = v => ({ approved:"Approved", rejected:"Rejected", confirmed:"Confirmed" }[v.review?.status] || "—");
+  const visitValues = v => [riskText(v), fmtDay(v.dayKey), fmtTime(visitTime(v)), v.repName, stripDr(v.doctorName), v.area, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" · ") : "Single", locationText(v), Number.isFinite(v.accuracy) ? `${v.accuracy} m` : "—", Number.isFinite(v.refDistance ?? v.distance) ? `${Math.round(v.refDistance ?? v.distance)} m` : "—", reviewText(v), (v.products || []).join(", "), (v.samples || []).join(", "), v.notes || ""];
+  const openRow = (v, target) => { if (v) openMapVisitDetails(v, visitSequence(rows, v), target); };
+  const visitExport = list => ({ name: "Visits Log", headers: titles, rows: list.map(visitValues) });
+  let visibleRows = [], repPickerKey = "", repPicker;
+  const remove = async list => {
+    const failed = new Set(), successful = new Set();
+    for (let offset = 0; offset < list.length; offset += 400) {
+      const part = list.slice(offset, offset + 400), batch = writeBatch(db);
+      for (const row of part) batch.delete(doc(db, "visits", row.id));
+      try { await batch.commit(); part.forEach(v => successful.add(v.id)); } catch (e) { part.forEach(v => failed.add(v.id)); }
+    }
+    rows = rows.filter(v => !successful.has(v.id)); cachedMapDay = "";
+    if (failed.size) { drawTable(); paintMap(); throw Error(`Deleted ${successful.size}; ${failed.size} could not be deleted.`); }
+    paintMap();
+  };
   function drawTable() {
     if (!host) return;
     const tbl = $("#v-tbl", host); if (!tbl) return;
-    updateRepSelect($("#v-rep", host), trackingPeople(rows), rep, "All employees");
+    const repList = trackingPeople([...rows, ...state.visits]);
+    const key = JSON.stringify(repList.map(p => [p.id, p.name, p.code]));
+    const pickerHost = $("#v-picker", host);
+    if (pickerHost && key !== repPickerKey) {
+      repPickerKey = key;
+      pickerHost.innerHTML = picker({id: "v-rep-search", value: rep, allLabel: "All reps", placeholder: "Search rep name or code", items: repList.map(e => ({v:e.id, label:e.name || e.code || e.id, sub:e.code || ""}))});
+      repPicker = bindPicker(host, "v-rep-search", value => { rep = value; mapRep = value; paintMap(); drawTable(); });
+    }
+    const areaSelect = $("#v-area", host);
+    const areas = [...new Set([...rows.map(v => v.area), ...[...state.reps.values()].map(r => r.area)].filter(Boolean))].sort();
+    areaSelect.innerHTML = `<option value="">All areas</option>${areas.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join("")}`;
+    if (area && !areas.includes(area)) areaSelect.add(new Option(area, area)); areaSelect.value = area;
     const manager = state.managers.find(m => managerValue(m) === managerFilter);
     if (!manager) managerFilter = "";
     $("#v-manager", host).innerHTML = managerOptions(state.managers, managerFilter);
-    const list = rows.filter((v) => (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!q || `${v.repName} ${v.doctorName} ${v.area}`.toLowerCase().includes(q)));
+    const needle = normText(q);
+    const list = rows.filter(v => (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!area || v.area === area)
+      && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter)
+      && (!needle || normText([v.doctorName, v.notes, ...(v.products || [])].join(" ")).includes(needle)))
+      .map(v => ({ ...v, _risk: riskForVisit(v, rows, state.doctors.get(v.doctorId)?.refLocation) }))
+      .filter(v => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
+    visibleRows = loaded && !tableError && !state.errors.visits ? list : [];
+    for (const selector of ["#v-print", "#v-export"]) { const btn = $(selector, host); if (btn) btn.disabled = !visibleRows.length; }
+    $("#v-title", host).textContent = `Visits Log (${visibleRows.length})`;
     if (!loaded) { tbl.innerHTML = skeleton(2); return; }
     if (tableError || state.errors.visits) { tbl.innerHTML = empty("bi-exclamation-triangle", "Visits could not be loaded."); return; }
-    if (!list.length) { $("#v-tbl", host).innerHTML = empty("bi-clipboard2-check", "No visits in this range."); return; }
-    dataTable($("#v-tbl", host), [
-      { t: "Employee", render: (v) => `<b>${esc(v.repName || "—")}</b>`, val: (v) => S(v.repName) },
-      { t: "Doctor", render: (v) => esc(v.doctorName || "—"), val: (v) => S(v.doctorName) },
-      { t: "Accompanying manager", render: v => esc(v.withManager || "—"), val: v => S(v.withManager) },
-      { t: "Area", render: (v) => esc(v.area || "—"), val: (v) => S(v.area) },
-      { t: "Date", render: (v) => esc(fmtDay(v.dayKey)), val: (v) => S(v.dayKey) },
-      { t: "Start", render: (v) => esc(fmtTime(v.deviceTime || v.serverTime)), val: (v) => S(v.deviceTime) },
-      { t: "End", render: (v) => (v.endTime ? esc(fmtTime(v.endTime)) : "—"), val: (v) => S(v.endTime) },
-      { t: "Status", render: (v) => `<span class="badge-soft ${v.kind === "unplanned" ? "b-gold" : v.kind === "late" ? "b-danger" : "b-secondary"}">${KIND_EN[v.kind] || "—"}</span>`, val: (v) => S(v.kind) },
-      { t: "Location", cls: "text-end", render: (v) => {
-        const lc = LOC_EN[v.locationStatus];
-        const pin = gpsPoint(v) ? `<a class="btn btn-soft btn-sm" href="${esc(mapsLink(v.lat, v.lng))}" target="_blank" rel="noopener" title="Open the pin"><i class="bi bi-geo-alt"></i></a>` : "";
-        return `<div class="rq-act">${lc ? `<span class="badge-soft ${lc[1]}">${lc[0]}</span>` : ""}${pin}<button class="btn btn-soft btn-sm rq-rej" data-delv="${esc(v.id)}" title="Delete visit"><i class="bi bi-trash"></i></button></div>`;
-      } },
-    ], list, { pageSize: 50, onRow: v => visitDetail(v, () => load()) });
-    $$("[data-delv]", host).forEach((b) => {
-      b.onclick = async () => {
-        const v = list.find((x) => (x.rowKey || x.id) === b.dataset.delv);
-        if (!(await confirmBox(`Delete the visit to ${esc(v.doctorName || "this doctor")} on ${fmtDay(v.dayKey)}? This cannot be undone.`, "Delete", true))) return;
-        try { await deleteDoc(doc(db, "visits", v.id)); toast("Visit deleted", "ok"); rows = rows.filter((x) => x.id !== v.id); cachedMapDay = ""; drawTable(); paintMap(); }
-        catch (e) { toast(e.message || String(e), "err"); }
-      };
-    });
+    const allowDelete = state.me?.role === "manager";
+    const cols = titles.map((t, i) => ({ t, render: v => {
+      const value = visitValues(v)[i];
+      if (i === 0 && ["suspect", "check"].includes(v._risk.level)) return `<span class="badge-soft b-danger">${esc(value)}</span>`;
+      return `<span title="${esc(value)}">${esc(value || "—")}</span>`;
+    }, val: v => i === 0 ? (v._risk.score || 0) * 1e13 + (visitTime(v)?.getTime() || 0) : i === 1 ? v.dayKey : i === 2 ? visitTime(v) : visitValues(v)[i] }));
+    cols.push({ t: "Actions", render: v => `<div class="rq-act"><button type="button" class="btn btn-soft btn-sm" title="View visit" aria-label="View visit" data-viewv="${esc(v.id)}"><i class="bi bi-eye"></i></button>${allowDelete ? `<button type="button" class="btn btn-soft btn-sm" title="Delete visit" aria-label="Delete visit" data-delv="${esc(v.id)}"><i class="bi bi-trash"></i></button>` : ""}</div>` });
+    dataTable(tbl, cols, list, { pageSize: 30, sortIdx: 0, sortDir: -1, onRow: v => openRow(v), bulk: allowDelete ? { noun: "visits", confirmNoun: "visits", one: "one visit", warn: "This cannot be undone.", onDelete: remove, reload: drawTable, errText: e => e.message } : null });
+    tbl.onclick = e => {
+      const view = e.target.closest("[data-viewv]");
+      if (view) { openRow(list.find(v => v.id === view.dataset.viewv), view); return; }
+      const b = e.target.closest("[data-delv]"); if (b) deleteOne(b);
+    };
+    const deleteOne = async b => {
+      const v = list.find(r => r.id === b.dataset.delv);
+      if (!v || !(await confirmBox(`Delete this visit to ${esc(v.doctorName || "the doctor")}? This cannot be undone.`, "Delete", true))) return;
+      b.disabled = true;
+      try { await remove([v]); drawTable(); toast("Visit deleted", "ok"); } catch (e) { toast(e.message, "err"); b.disabled = false; }
+    };
   }
+
   return {
     title: "Visits Log",
     render(h) {
@@ -272,7 +322,7 @@ export const visitsLogPage = (() => {
    ====================================================================== */
 export const movementPage = (() => {
   let host = null, map = null, rows = [], rep = "", day = todayKey(), loaded = false;
-  const COLORS = ["#C9962B", "#3CC58C", "#7EA6FF", "#F2707B", "#B98AFF", "#E8D5A3"];
+  const COLORS = ["#1755af"];
   async function load() {
     loaded = false; draw();
     try { rows = (await visitsRange(day, day)).filter(accessibleVisit); } catch (e) { rows = []; }
@@ -304,20 +354,20 @@ export const movementPage = (() => {
           <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "—"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "—"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "—"}</b></span></div>
         </div>
         <div class="row g-3">
-          <div class="col-12 col-lg-7"><div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div></div>
-          <div class="col-12 col-lg-5"><div class="mv-list">${!loaded ? skeleton(2) : (!gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
+          <div class="col-12 col-lg-8"><div class="sernova-map-layout"><div>${mapLegend()}<div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div></div></div></div>
+          <div class="col-12 col-lg-4"><div class="mv-list">${!loaded ? skeleton(2) : (!gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
             <div class="mv-rep"><span class="mv-dot" style="background:${COLORS[gi % COLORS.length]}"></span><b>${esc(g.name)}</b><small>${g.pts.length} points · ${dist(g.pts).toFixed(1)} km</small></div>
             ${g.pts.map((v, i) => {
               const prev = i ? g.pts[i - 1] : null;
               const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 60000) : null;
-              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(v.doctorName || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span></div>`;
+              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span></div>`;
             }).join("")}`).join(""))}</div></div>
         </div>
       </div>`;
     $("#m-day", host).onchange = (e) => { day = e.target.value; load(); };
     $("#m-rep", host).onchange = (e) => { rep = e.target.value; draw(); };
     if (map) { map.remove(); map = null; }
-    if (!loaded || !all.length) return;
+    if (!loaded) return;
     drawMap(gs, $("#m-map", host));
   }
 
@@ -327,21 +377,12 @@ export const movementPage = (() => {
     if (!el?.isConnected || el !== host?.querySelector("#m-map")) return;
     if (map) { map.remove(); map = null; }
     const all = gs.flatMap((g) => g.pts);
-    map = L.map(el, { scrollWheelZoom: false }).setView([all[0].lat, all[0].lng], 12);
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, maxNativeZoom: 18, attribution: "Tiles © Esri, HERE, Garmin, USGS", className: "tl-osm" }).addTo(map);
-    const bounds = [];
-    gs.forEach((g, gi) => {
-      const color = COLORS[gi % COLORS.length];
-      L.polyline(g.pts.map((v) => [v.lat, v.lng]), { color, weight: 3, opacity: 0.9, dashArray: "6 6" }).addTo(map);
-      g.pts.forEach((v, i) => {
-        bounds.push([v.lat, v.lng]);
-        L.marker([v.lat, v.lng], { icon: L.divIcon({ className: "", html: `<span class="mv-pin" style="background:${color}">${i + 1}</span>`, iconSize: [26, 26], iconAnchor: [13, 13] }) })
-          .addTo(map).on("click", e => openMapVisitDetails(v, i + 1, e.target.getElement()));
-      });
-      const index = g.pts.length - 1, latest = g.pts[index];
-      if (latest) namedRepMarker(L, [latest.lat, latest.lng], g.name, { lifted: true, onClick: origin => openMapVisitDetails(latest, index + 1, origin) }).addTo(map);
-    });
-    try { map.fitBounds(bounds, { padding: [44, 75], maxZoom: 16 }); } catch (e) {}
+    map = L.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+    const latest = rep && state.visits.find(v => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
+    setTrackingViewport(map, `movement:${day}:${rep || "all"}`, all.map(v => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
+    let track;
+    setupMapStyle(L, map, host, { draw: appearance => { track = drawTracking(L, map, all, appearance, { layer: track?.layer, repName: id => gs.find(g => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails }); } });
+
   }
 
   return {

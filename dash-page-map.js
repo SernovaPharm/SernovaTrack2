@@ -1,5 +1,6 @@
+import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js";
 import { openMapVisitDetails } from "./dash-map-visit-details.js";
-import { trackingStyle, trackingControls, bindTrackingControls, drawTracking } from "./shared-visit-tracking.js";
+import { drawTracking } from "./shared-visit-tracking.js";
 import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { state, visitsRange } from "./dash-data.js";
 import { visitsIn } from "./dash-analytics.js";
@@ -12,7 +13,6 @@ const Leaflet = () => window.L;   // lazy: المكتبة بتتحمّل عند 
 
 const f = newFilters("today");
 let managerFilter = "";
-const appearance = trackingStyle();
 let focusRep = ""; // المندوب المحدد للتركيز على مساره
 let map = null, token = 0;
 const PALETTE = ["#0d47a1", "#6a1b9a", "#00695c", "#e65100", "#ad1457", "#283593", "#2e7d32", "#00838f", "#4e342e"];
@@ -36,21 +36,14 @@ export default {
         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
           <small class="text-secondary">نقاط مرقمة من الزيارات المسجلة. الخط يربط النقاط بالترتيب، وليس تتبعًا مباشرًا.</small>
         </div>
-        <div class="tracking-layout">${trackingControls()}<div class="map-wrap"><div id="map"></div>
+        <div class="sernova-map-layout"><div class="map-wrap">${mapLegend()}<div id="map"></div><small id="m-map-status" role="status"></small>
 
         </div></div></div>`;
     bindFilters(host, f, () => this.render(host), t, weekStartOf);
     $("#m-manager", host).onchange = e => { managerFilter = e.target.value; this.render(host); };
     const my = ++token;
     if (map) { map.remove(); map = null; }
-    map = Leaflet().map("map", { scrollWheelZoom: false }).setView([27.2579, 33.8116], 6);
-    const osm = Leaflet().tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap", className: "tl-osm" });
-    const sat = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
-    const satLabels = Leaflet().tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19 });
-    const hybrid = Leaflet().layerGroup([sat, satLabels]);
-    osm.addTo(map);
-    Leaflet().control.layers({ "Street map": osm, "Satellite": sat, "Satellite with labels": hybrid }, null, { position: "topleft" }).addTo(map);
-
+    map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
     const base = await visitsRange(f.from, f.to);
     if (my !== token || !map) return;
     const vs = visitsIn(base, f.from, f.to, f).filter(v => !manager || managerOfVisit(manager, v));
@@ -77,14 +70,15 @@ export default {
     $("#m-reps", host).onclick = e => { const c = e.target.closest("[data-r]"); if (!c) return; focusRep = focusRep === c.dataset.r ? "" : c.dataset.r; this.render(host); };
 
     let tracking;
-    const draw = () => { tracking = drawTracking(Leaflet(), map, shown, appearance, {
+    const draw = appearance => { tracking = drawTracking(Leaflet(), map, shown, appearance, {
       layer: tracking?.layer, repName: id => state.reps.get(id)?.name,
       onVisit: openMapVisitDetails
     }); };
-    bindTrackingControls(host, appearance, draw);
-    draw();
-    if (tracking.pins.length) map.fitBounds(tracking.pins, { padding: [68, 80], maxZoom: 16 });
-    else $("#m-reps", host).insertAdjacentHTML("beforeend", '<small class="text-secondary"> No recorded GPS points for this filter.</small>');
+    const points = shown.filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lng)).map(v => [v.lat, v.lng]);
+    const latest = (f.rep || focusRep) && state.visits.find(v => v.repId === (f.rep || focusRep) && Number.isFinite(v.lat) && Number.isFinite(v.lng));
+    setTrackingViewport(map, `dashboard:${f.from}:${f.to}:${f.rep || focusRep || "all"}`, points, latest ? [latest.lat, latest.lng] : null);
+    setupMapStyle(Leaflet(), map, host, { draw, onError: msg => { $("#m-map-status", host).textContent = msg || "Map tiles could not load."; }, onReady: () => { $("#m-map-status", host).textContent = ""; } });
+    if (!points.length) $("#m-reps", host).insertAdjacentHTML("beforeend", `<small class="text-secondary">${latest ? "No points for this period. Centered on the rep's last recorded visit." : "No recorded GPS points for this filter."}</small>`);
 
   },
   destroy() { if (map) { map.remove(); map = null; } }
