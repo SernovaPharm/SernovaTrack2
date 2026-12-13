@@ -293,3 +293,12 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .plan-logged{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .plan-logged>b{display:block;margin-bottom:8px;font-size:.9rem}
 .plan-logged .vitem{margin-bottom:6px}
+
+/* ===== v2.50: كارت الطبيب في شاشة الخطة — الاسم مساحة أكبر والأزرار مضغوطة ===== */
+.vitem .t{flex:1 1 auto;min-width:0}
+.vitem .t b{display:block;line-height:1.25;overflow-wrap:anywhere}
+.vitem.plan-item{flex-wrap:wrap;align-items:flex-start;padding:11px 12px}
+.vitem.plan-item .t{flex:1 1 calc(100% - 52px)}
+.plan-ctrls{display:flex;flex:1 1 100%;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:5px;margin-top:4px}
+.plan-ctrls .btn{flex:0 0 auto;padding:.2rem .35rem;line-height:1}
+.plan-shift-sel{flex:0 0 auto;width:64px;min-width:64px;font-size:.72rem;padding:.2rem 1.1rem .2rem .35rem;background-position:right .3rem center}

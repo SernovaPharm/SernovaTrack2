@@ -110,7 +110,9 @@ const adminNavHtml = () => {
 };
 let lastRaw = "", current = "overview", signedIn = false, timer = null, active = null, watch = null, lastPerms = "";
 // هل تظهر هذه الصفحة لهذا المستخدم؟ (المشرف لا يرى صفحات الإدارة العامة، والصلاحيات تحجب الباقي)
-const canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k);
+// Movement Log للمدير/الأدمن فقط: مش للمشرف ومش للمندوب، ومفيش أي نسخة منه في تطبيق المندوب
+const MANAGER_ONLY = new Set(["b-movement"]);
+const canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager");
 watchSections(() => { if (signedIn) renderShell(); });
 // أول صفحة يفتح عليها الأدمن: شاشات Field Force الجديدة ثم Customers، وبعدها أول صفحة مسموحة
 const LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
