@@ -3,13 +3,15 @@
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
 import { ff, onFF, ffReady, ffError } from "./shared-ff.js";
-import { $, $$, toast, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
+import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./dash-ui.js";
 import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js";
 import { dateLoc } from "./shared-i18n.js";
 import { DAYS } from "./shared-constants.js";
 import { state, subscribe, notifyRep } from "./dash-data.js";
 
 const S = (v) => (v == null ? "" : String(v));
+// الحذف والتعديل للمدير العام (admin) بس — المشرف (sub-manager) له الاعتماد والرفض فقط
+const isAdmin = () => state.me?.role !== "supervisor";
 const nc = (v) => S(v).trim().toUpperCase();
 const DAY_EN = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
 // v2.16: بنقرأ من مجموعة plans الموجودة أصلاً والمسموحة في القواعد اللي عند البشمهندس
@@ -204,7 +206,7 @@ function drawList(host, arg) {
     { t: "Status", render: (x) => badge(x.plan), val: (x) => S(x.plan?.status || "none") },
     { t: "Visits count", render: (x) => (hasPlan(x.plan) ? `<b>${visitsOf(x.plan)}</b>` : "—"), val: (x) => visitsOf(x.plan) },
     { t: "Submitted at", render: (x) => esc(fmtDT(x.plan?.submittedAt)), val: (x) => toDate(x.plan?.submittedAt)?.getTime() || 0 },
-    { t: "", cls: "text-end", render: (x) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>${x.plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` },
+    { t: "", cls: "text-end", render: (x) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>${x.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` },
   ], list, { pageSize: 50 });
 
   // اعتماد أيام محددة من الجدول مباشرة
@@ -256,17 +258,17 @@ function drawList(host, arg) {
 
 /* ===================== plan screen ===================== */
 // خطة بنظام قائمة أطباء اليوم (الشكل اللي المندوب بيحفظه فعلاً)
-function arrSlotHtml(list) {
+function arrSlotHtml(list, dayKey) {
   const n = list.length;
   const names = list.slice(0, 5).map((x) => S(x.doctorName || x.name || "")).filter(Boolean);
   const st = n ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Planned</div>` : `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`;
   return `<div class="wslot${n ? "" : " empty"}">
     <div class="ws-top"><span class="ws-p">DAY</span></div>
     ${n ? `<div class="ws-cnt">${n} <small>${n === 1 ? "visit" : "visits"}</small></div>` : ""}
-    ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${names.map((x) => `<span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x)}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
+    ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${list.slice(0, 5).map((x) => `<span class="plan-doc"><span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x.doctorName || x.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
     ${st}</div>`;
 }
-const dayCell = (d, shifts) => {
+const dayCell = (d, shifts, dayKey) => {
   const visits = Array.isArray(d) ? d : [];
   // يوم فاضي: بلوك قصير بدل شفتين فاضيين — عشان الأيام تبان مختلفة عن بعضها
   if (!visits.length && !Object.values(shifts || {}).some((f) => f && (f.startTime || f.startPoint))) {
@@ -278,18 +280,18 @@ const dayCell = (d, shifts) => {
     const legacy = Array.isArray(d) ? {} : { startTime: d?.[prefix + "Start"], startPoint: d?.[prefix + "StartPoint"] };
     const fields = shifts?.[label] || legacy;
     const list = visits.filter(x => x.shift === label);
-    return slotHtml(label, fields, list, num(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]));
-  }).join("") + (unassigned.length ? arrSlotHtml(unassigned) : "");
+    return slotHtml(label, fields, list, num(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]), dayKey);
+  }).join("") + (unassigned.length ? arrSlotHtml(unassigned, dayKey) : "");
 };
 
-function slotHtml(label, fields, visits, legacyCount) {
+function slotHtml(label, fields, visits, legacyCount, dayKey) {
   const n = visits.length || legacyCount;
   const planned = n || Object.values(fields).some(Boolean);
   return `<div class="wslot${planned ? "" : " empty"}">
     <div class="ws-top"><span class="ws-p">${label}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
     <div class="ws-se" style="flex-direction:column;align-items:flex-start;gap:.28rem">
       ${[["Start time", "startTime"], ["Start point", "startPoint"]].map(([name, key]) => `<span>${name}: <b>${esc(fields[key] || "—")}</b></span>`).join("")}
-      ${visits.map(x => `<span>${esc(x.doctorName || x.name || "")}</span>`).join("")}
+      ${visits.map(x => `<span class="plan-doc"><span>${esc(x.doctorName || x.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}
     </div></div>`;
 }
 
@@ -347,7 +349,7 @@ async function drawPlan(host, empId) {
       <div class="rh-act">
         ${S(plan?.status) === "submitted" ? `<button class="btn btn-gold btn-sm" data-approve="${esc(plan.id)}"><i class="bi bi-check2-circle"></i> Approve plan</button>` : ""}
         ${["submitted", "approved"].includes(S(plan?.status)) ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> ${plan.status === "submitted" ? "Return for editing" : "Reopen"}</button>` : ""}
-        ${plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan2="${esc(plan.id)}"><i class="bi bi-trash"></i> Delete plan</button>` : ""}
+        ${plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan2="${esc(plan.id)}"><i class="bi bi-trash"></i> Delete plan</button>` : ""}
         <button class="btn btn-soft btn-sm" data-back="1"><i class="bi bi-arrow-left"></i> All plans</button>
       </div>
     </div>
@@ -368,7 +370,7 @@ async function drawPlan(host, empId) {
     </div>
     ${dayTbl}
     <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[planDayKey(ws, i)])}${approvalFields(d.key)}</div>`).join("")}
+      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span>${plan && isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-editshift="${esc(d.key)}" title="Edit the AM/PM start time and start point"><i class="bi bi-pencil"></i></button>` : ""}</div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[planDayKey(ws, i)], d.key)}${approvalFields(d.key)}</div>`).join("")}
     </div>
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
       <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
@@ -425,6 +427,45 @@ async function drawPlan(host, empId) {
     });
     if (!days.length && !visits.length) return toast("Select a day or at least one visit to approve.", "err");
     await doApprove(days, visits, "Approve selected");
+  });
+  // تعديل الخطة: شيل دكتور من يوم، أو عدّل وقت ونقطة بداية الشفتات
+  $$("[data-rmdoc]", host).forEach((b) => {
+    b.onclick = async () => {
+      if (!plan) return;
+      if (S(plan.status) === "approved") return toast("Reopen the plan before editing it.", "err");
+      const [dk, docId] = String(b.dataset.rmdoc).split("|");
+      const list = (dayOf(plan, dk) || []).filter((x) => S(x.doctorId) !== docId);
+      if (!(await confirmBox("Remove this doctor from the plan for that day?", "Remove", true))) return;
+      try {
+        await updateDoc(doc(db, COL, plan.id), { days: { ...(plan.days || {}), [dk]: list }, updatedAt: serverTimestamp() });
+        toast("Removed from the plan", "ok");
+        await reload(host);
+      } catch (x) { toast(x.message || String(x), "err"); }
+    };
+  });
+  $$("[data-editshift]", host).forEach((b) => {
+    b.onclick = () => {
+      if (!plan) return;
+      const dk = b.dataset.editshift;
+      const dkDate = planDayKey(ws, DAYS.findIndex((d) => d.key === dk));
+      const cur = plan.shifts?.[dkDate] || {};
+      const row2 = (sh) => `<div class="row g-2 mb-2"><div class="col-12"><div class="form-sec">${sh}</div></div>
+        <div class="col-6"><label class="form-label small">Start time</label><input class="form-control" id="sh-${sh}-time" placeholder="09:00" maxlength="10" value="${esc(cur?.[sh]?.startTime || "")}"></div>
+        <div class="col-6"><label class="form-label small">Start point</label><input class="form-control" id="sh-${sh}-point" maxlength="160" value="${esc(cur?.[sh]?.startPoint || "")}"></div></div>`;
+      modal(`Edit ${esc(DAY_EN[dk] || dk)} start`, `${row2("AM")}${row2("PM")}`, {
+        footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="sh-save">Save</button>`,
+        onMount: (w, api) => {
+          $("#sh-save", w).onclick = async () => {
+            const val = (sh, k) => ($(`#sh-${sh}-${k}`, w).value || "").trim();
+            const shifts = { ...(plan.shifts || {}) };
+            shifts[dkDate] = { AM: { startTime: val("AM", "time"), startPoint: val("AM", "point") }, PM: { startTime: val("PM", "time"), startPoint: val("PM", "point") } };
+            const btn = $("#sh-save", w); btn.disabled = true;
+            try { await updateDoc(doc(db, COL, plan.id), { shifts, updatedAt: serverTimestamp() }); api.close(); toast("Start time saved", "ok"); await reload(host); }
+            catch (x) { btn.disabled = false; toast(x.message || String(x), "err"); }
+          };
+        }
+      });
+    };
   });
   $$("[data-dayok]", host).forEach((b) => { b.onclick = () => doApprove([b.dataset.dayok], [], "Approve this day"); });
   $$("[data-dayno]", host).forEach((b) => { b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day"); });

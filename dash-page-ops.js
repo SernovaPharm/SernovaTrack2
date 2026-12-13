@@ -28,6 +28,8 @@ const MAX_FILE = 350 * 1024;
 const dayKeyOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const todayKey = () => dayKeyOf(new Date());
 const accessibleVisit = v => areaAllowed(v.area);
+// الحذف والتعديل للمدير العام (admin) بس — المشرف له الاعتماد والرفض فقط
+const isAdmin = () => state.me?.role !== "supervisor";
 const fmtDay = (k) => { if (!/^\d{4}-\d{2}-\d{2}$/.test(S(k))) return "—"; return new Date(k + "T00:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }); };
 const stamp = (v) => { const t = v && v.toDate ? v.toDate() : new Date(v || 0); return t.getTime() || 0; };
 const KIND_EN = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
@@ -361,12 +363,23 @@ export const movementPage = (() => {
             ${g.pts.map((v, i) => {
               const prev = i ? g.pts[i - 1] : null;
               const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 60000) : null;
-              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span></div>`;
+              return `<div class="mv-item"><span class="mv-n" style="background:${COLORS[gi % COLORS.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "—")} · ${esc(v.area || "—")}</small></div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span>${isAdmin() ? `<span class="mv-act"><button class="btn btn-soft btn-sm text-danger" data-mvdel="${esc(v.id)}" title="Delete this point"><i class="bi bi-trash"></i></button></span>` : ""}</div>`;
             }).join("")}`).join(""))}</div></div>
         </div>
       </div>`;
     $("#m-day", host).onchange = (e) => { day = e.target.value; load(); };
     $("#m-rep", host).onchange = (e) => { rep = e.target.value; draw(); };
+    // حذف نقطة: النقطة هي الزيارة نفسها
+    $$("[data-mvdel]", host).forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const v = rows.find((x) => x.id === b.dataset.mvdel);
+        if (!v) return;
+        if (!(await confirmBox(`Delete the point at ${esc(fmtTime(visitTime(v)))} (${esc(stripDr(v.doctorName) || "—")})? The visit itself is deleted.`, "Delete", true))) return;
+        try { await deleteDoc(doc(db, "visits", v.id)); toast("Point deleted", "ok"); load(); }
+        catch (x) { toast(x.message || String(x), "err"); }
+      };
+    });
     if (map) { map.remove(); map = null; }
     if (!loaded) return;
     drawMap(gs, $("#m-map", host));
@@ -467,8 +480,9 @@ const decisionCol = {
   },
 };
 
+// الحذف متاح لكل السجلات (القواعد بتسمح للمدير)، والتعديل للسجلات اللي المدير أنشأها (القواعد بتمنع تعديل محتوى طلب المندوب)
 const toolsCol = {
-  t: "", cls: "text-end", render: (r) => r.source !== COL ? "" : `<div class="rq-act"><button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button></div>`,
+  t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin() && r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`,
 };
 
 function expenseForm(kind, onDone, row) {
@@ -760,7 +774,7 @@ export const requestsPageObj = marketingPage("crequest", "Customer Requests", "A
   { t: "Date", render: (r) => esc(fmtDay(r.date)), val: (r) => S(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay(r.targetDate)), val: (r) => S(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin() && r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
 ], (onDone, row) => requestForm(onDone, row));
 
 const teamOf = (r) => r.team || ff.employees.find(e => nc(e.code) === nc(r.code))?.team || "";
@@ -774,7 +788,7 @@ export const eventsPageObj = marketingPage("event", "Events", "Add event", () =>
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num(r.inviteeCount)}</b>`, val: (r) => num(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin() && r.source === COL ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` },
 ], (onDone, row) => eventForm(onDone, row));
 
 // إعادة الرسم لما سجلات Field Force توصل

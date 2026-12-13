@@ -1078,3 +1078,9 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 #bp-tbl .dt td .hint{font-size:.7rem}
 #bp-tbl .rq-act{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;white-space:nowrap}
 #bp-tbl .dt td:last-child,#bp-tbl .dt th:last-child{white-space:nowrap}
+
+/* ===== v2.58: أزرار تعديل/حذف نقطة خط السير + دكتور في الخطة ===== */
+.mv-act{display:flex;gap:4px;flex:0 0 auto;margin-inline-start:6px}
+.mv-act .btn{padding:.1rem .35rem;line-height:1}
+.plan-doc{display:inline-flex;align-items:center;gap:5px;max-width:100%}
+.plan-doc .plan-mini-x{padding:0 .28rem;line-height:1.2}
