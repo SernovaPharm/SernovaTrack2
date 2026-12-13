@@ -83,7 +83,7 @@ export default {
     const ttl = single && f.from === t ? "Today" : "Period";
     const S = summarize(plansSrc, visitsSrc, f.from, f.to, t, f);
     const reps = repsList();
-    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits " + (single && f.from === t ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer ms-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
+    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits · " + (single && f.from === t ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
       <div class="row g-3 mb-3">
         ${kpi("bi-people", reps.filter(r => !f.rep || r.id === f.rep).length, "Total reps", "", "reps")}
         ${kpi("bi-person-check", S.activeReps, `Active reps · ${lbl}`, "ok", "activeReps")}

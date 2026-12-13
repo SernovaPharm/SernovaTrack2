@@ -116,7 +116,7 @@ const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object
 
 function renderLogin(err = "", notice = "") {
   applyDir();
-  document.title = "Sernova Track | Dashboard";
+  document.title = "Sernova Track Dashboard";
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "login-logo login-logo-img mx-auto mb-3") || `<div class="login-logo mx-auto mb-3">PT</div>`;
   const lamp = `<svg viewBox="0 0 240 420" class="lp-svg" aria-hidden="true"><defs><linearGradient id="lpS" x1="0" x2="1"><stop offset="0" stop-color="#6b4a2a"/><stop offset=".5" stop-color="#f2c98a"/><stop offset="1" stop-color="#6b4a2a"/></linearGradient></defs>
@@ -128,7 +128,7 @@ function renderLogin(err = "", notice = "") {
   $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
     <button type="button" class="lp-lamp" id="lp-lamp" title="💡">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4">Manager dashboard</p>
+    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Track Dashboard</p>
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
@@ -146,7 +146,7 @@ function renderShell() {
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
   const admin = !isSup();
-  document.title = "Sernova Track | Dashboard";
+  document.title = "Sernova Track Dashboard";
   // مجموعات القائمة الجانبية (زي الريل): بند رئيسي، ثم المتابعة، ثم الإدارة
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
@@ -167,7 +167,7 @@ function renderShell() {
   const min = (() => { try { return localStorage.getItem("pt-side-min") === "1"; } catch (e) { return false; } })();
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
-    <div class="brand" id="side-brand">${smark}<span class="brand-t">${esc(state.branding.name)}</span></div>
+    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
     <nav>${navHtml}</nav>
     <div class="foot"><div class="foot-segs">${langSegHtml()}</div></div></aside>
     <div class="backdrop" id="bd"></div>

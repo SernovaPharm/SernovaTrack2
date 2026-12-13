@@ -70,7 +70,7 @@ function renderShell() {
   paintedTab = null;
   const tabs = tabsNow();
   $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
-      <div class="brand">${brandMark(state.branding, "brand-logo-tb") || '<i class="bi bi-capsule-pill fs-4"></i>'}<div>${esc(state.branding.name)}<div class="sub d-flex align-items-center gap-1">${avatarHtml(state.rep, 22)} ${esc(state.rep.name)}</div></div></div>
+      <div class="brand">${brandMark(state.branding, "brand-logo-tb") || '<i class="bi bi-capsule-pill fs-4"></i>'}<div><span class="app-name">Sernova Track Dashboard</span><div class="sub d-flex align-items-center gap-1">${avatarHtml(state.rep, 22)} ${esc(state.rep.name)}</div></div></div>
       <div class="d-flex align-items-center gap-2"><span id="net" class="net">Online</span>
       <button class="iconbtn themebtn" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
       <button class="iconbtn bell" id="bell"><i class="bi bi-bell"></i><span class="nbadge" id="nbadge" hidden>0</span></button>

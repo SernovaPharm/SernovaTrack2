@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Sernova Track | Rep</title>
+  <title>Sernova Track Dashboard</title>
   <link rel="manifest" href="rep.webmanifest?v=2">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180-v2.png">
   <link rel="icon" href="icon-192-v2.png">
@@ -26,5 +26,19 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script type="module" src="./rep-app.js"></script>
   <div id="print-root" dir="ltr"></div>
+  <script>
+  // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية
+  setTimeout(function () {
+    var app = document.getElementById("app");
+    var empty = !app || app.children.length === 0 || (app.innerText || "").trim().length < 2;
+    if (!empty || window.__bootOk) return;
+    var d = document.createElement("div");
+    d.setAttribute("dir", "ltr");
+    d.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0F1B33;color:#fff;font:15px/1.5 system-ui,sans-serif;text-align:center;padding:24px";
+    d.innerHTML = '<div style="max-width:420px"><h2 style="font-size:18px;margin:0 0 8px">This screen did not load</h2><p style="margin:0 0 16px;color:#c9d3e4">If you just updated the app, reload to finish. Otherwise check your connection and reload.</p><button id="boot-reload" style="background:#C9962B;color:#0F1B33;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer">Reload</button></div>';
+    document.body.appendChild(d);
+    document.getElementById("boot-reload").onclick = function () { location.reload(); };
+  }, 7000);
+  </script>
 </body>
 </html>
