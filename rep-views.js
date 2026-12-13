@@ -178,7 +178,7 @@ function openVisitSheet(doctor, kind, planDate) {
         const active = state.managers.find(m => managerValue(m) === managerKey);
         if (managerKey && !active) { managerKey = ""; mgrSel.value = ""; mgrSel.classList.remove("pl-ok"); }
         if (active) mgrSel.value = active.name;
-        $("#f-mgr-status", sh).textContent = state.managerRosterReady ? (state.managers.length ? "" : "No active managers or supervisors are available.") : "Current manager list is unavailable. Ask the general manager to refresh it.";
+        $("#f-mgr-status", sh).textContent = state.managerDirectoryReady ? (state.managers.length ? "" : "No active managers or supervisors are available.") : "Current manager list is unavailable. Check your connection.";
         $("#f-product-status", sh).textContent = state.productsReady ? (state.products.length ? "" : "No active products are available.") : "Current product list is unavailable.";
         if (document.activeElement === mgrSel) managerList.refresh();
         prod.refresh();

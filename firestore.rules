@@ -87,10 +87,24 @@ service cloud.firestore {
       allow delete: if isFull();
     }
 
-    // هوية الشركة وقائمة أسماء المديرين: مقروءة، والكتابة للمدير العام فقط
+    // Public branding; other settings are restricted to managers.
     match /settings/{id} {
-      allow read: if id == 'branding' || (id == 'managers' && signedIn()) || isManager();
+      allow read: if id == 'branding' || isManager();
       allow create, update, delete: if isFull();
+    }
+
+    // Directory entries expose only current manager display fields, not profiles or login details.
+    match /managerDirectory/{id} {
+      allow read: if isManager() || isRep();
+      allow create, update: if isFull()
+        && request.resource.data.keys().hasAll(['id', 'name', 'role', 'area', 'active'])
+        && request.resource.data.keys().hasOnly(['id', 'name', 'role', 'area', 'active'])
+        && id.matches('^[a-f0-9]{32}$') && request.resource.data.id == id
+        && isStr(request.resource.data.name, 120)
+        && request.resource.data.role in ['manager', 'supervisor']
+        && request.resource.data.area is string && request.resource.data.area.size() <= 120
+        && request.resource.data.active == true;
+      allow delete: if isFull();
     }
 
     // Rep-submitted forms are isolated from settings and from other reps' records.

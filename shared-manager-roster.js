@@ -1,6 +1,6 @@
 import { esc } from "./shared-utils.js";
 
-export const ROSTER_VERSION = 1;
+export const MANAGER_DIRECTORY = "managerDirectory";
 const roleOf = p => String(p.role || "").trim().toLowerCase();
 const cleanName = v => typeof v === "string" ? v.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
 export const managerNameKey = v => cleanName(v).toLowerCase().replace(/[\s\-‐‑‒–]+/g, "");
@@ -27,24 +27,22 @@ export function currentManagerProfiles(profiles) {
   }
   return groups.map(g => g.row).sort((a, b) => a.name.localeCompare(b.name));
 }
-export async function publicManagerRoster(profiles) {
-  return Promise.all(currentManagerProfiles(profiles).map(async p => {
-    const key = String(p.personId || p.uid);
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`sernova-manager:${key}`));
-    const id = Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
-    return { id, name: p.name };
-  }));
+export async function managerDirectoryId(uid) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`sernova-manager:${uid}`));
+  return Array.from(new Uint8Array(digest).slice(0, 16), byte => byte.toString(16).padStart(2, "0")).join("");
 }
-export function readManagerRoster(data) {
-  if (data?.rosterVersion !== ROSTER_VERSION || !Array.isArray(data.roster)) return null;
-  const ids = new Set(), names = new Set();
-  return data.roster.flatMap(row => {
-    const name = cleanName(row?.name), key = managerNameKey(name);
-    const id = typeof row?.id === "string" && /^[a-f0-9]{32}$/.test(row.id) ? row.id : "";
-    if (!key || name.length > 120 || (id && ids.has(id)) || names.has(key)) return [];
-    if (id) ids.add(id); names.add(key);
-    return [{ id, name }];
-  });
+export async function directoryRecord(profile) {
+  const name = cleanName(profile?.name);
+  if (!isCurrentManager(profile) || !profile.uid || !name || name.length > 120) return null;
+  const id = await managerDirectoryId(profile.uid);
+  return { id, name, role: roleOf(profile), area: cleanName(profile.area).slice(0, 120), active: true };
+}
+export function readManagerDirectory(snapshot) {
+  if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return null;
+  const names = new Set();
+  return snapshot.docs.map(d => d.data()).filter(r => r.active === true && typeof r.name === "string" && !!managerNameKey(r.name))
+    .sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .filter(r => { const key = managerNameKey(r.name); if (names.has(key)) return false; names.add(key); return true; });
 }
 export const managerValue = row => row.id || managerNameKey(row.name);
 export const managerOfVisit = (row, visit) => {

@@ -1,5 +1,5 @@
 import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js";
-import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, syncManagerNames } from "./dash-data.js";
+import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding } from "./dash-data.js";
 import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js";
 import { esc, toDate } from "./shared-utils.js";
 import { compressLogo } from "./shared-branding.js";
@@ -23,7 +23,7 @@ export default {
       <button class="btn btn-gold btn-sm" id="pr-add"><i class="bi bi-plus-lg ms-1"></i> إضافة منتج</button></div>
       <p class="small text-secondary">تظهر هذه المنتجات للمندوب كاقتراحات جاهزة أثناء تسجيل الزيارة.</p><div id="pr-list"></div></div>
       <div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">المديرون (لزيارة Double)</h6>
-      <button type="button" class="btn btn-soft btn-sm" id="mg-sync">Refresh manager list</button></div>
+      </div>
       <p class="small text-secondary">The list is built from current manager and supervisor accounts. It cannot be edited here.</p><div id="mg-list"><div class="text-secondary small">جاري التحميل...</div></div></div>`;
     $("#sections-save", host).onclick = async e => {
       const button = e.currentTarget; button.disabled = true;
@@ -39,18 +39,12 @@ export default {
     };
     const unsub = stateSub(drawProducts);
     drawProducts();
-    const box = $("#mg-list", host), refresh = $("#mg-sync", host);
+    const box = $("#mg-list", host);
     const drawManagers = () => {
       if (!box.isConnected) { unsubscribeManagers(); return; }
-      box.textContent = state.managerRosterReady ? (state.managers.map(m => m.name).join(" · ") || "No active managers.") : "Roster not synced yet.";
+      box.textContent = state.managerDirectoryReady ? (state.managers.map(m => m.name).join(" · ") || "No active managers.") : "Waiting for the current manager directory.";
     };
     const unsubscribeManagers = stateSub(drawManagers); drawManagers();
-    refresh.onclick = async () => {
-      refresh.disabled = true;
-      try { const roster = await syncManagerNames(); toast(`Manager list updated (${roster.length})`, "ok"); }
-      catch (e) { toast(errText(e), "err"); }
-      finally { refresh.disabled = false; }
-    };
     $("#pr-add", host).onclick = () => modal("إضافة منتج", `<label class="form-label">اسم المنتج *</label><input id="pn" class="form-control" maxlength="80"><div id="pn-msg" class="mt-2"></div>`,
       { footer: `<button class="btn btn-soft" data-bs-dismiss="modal">إلغاء</button><button class="btn btn-gold px-4" id="pn-ok">حفظ</button>`,
         onMount: (w, api) => $("#pn-ok", w).onclick = async () => {

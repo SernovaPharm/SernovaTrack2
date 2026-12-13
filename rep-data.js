@@ -1,4 +1,4 @@
-import { currentProducts, readManagerRoster, managerValue, productNameKey } from "./shared-manager-roster.js";
+import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js";
 import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
 import {
@@ -13,7 +13,7 @@ import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
 import { pushPermission, existingToken } from "./shared-push.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], managerRosterReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -322,11 +322,11 @@ function startListeners() {
     } catch (e) {}
     notify();
   }, e => console.error("notifs", e)));
-  // قائmة الmديرين (لزيارة Double): يحدّثها الmدير from الإعدادات
-  state.listeners.push(onSnapshot(doc(db, "settings", "managers"), { includeMetadataChanges: true }, s => {
-    const roster = s.metadata.fromCache ? null : readManagerRoster(s.exists() ? s.data() : null);
-    state.managers = roster || []; state.managerRosterReady = roster !== null; notify();
-  }, () => { state.managers = []; state.managerRosterReady = false; notify(); }));
+  // Current server-backed manager display directory. No profile reads or persistent snapshots.
+  state.listeners.push(onSnapshot(collection(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, s => {
+    const directory = readManagerDirectory(s);
+    state.managers = directory || []; state.managerDirectoryReady = directory !== null; notify();
+  }, () => { state.managers = []; state.managerDirectoryReady = false; notify(); }));
 }
 // وسm كل الNotificationات كmقروءة
 export async function markNotifsRead() {
@@ -379,7 +379,7 @@ function stopListeners() {
   state.sources = {}; state.refreshing = false; state.lastSynced = null;
   state.perms = null;
   state.listeners.forEach(u => u()); state.listeners = [];
-  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.managerRosterReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
+  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.managerDirectoryReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
 }
 
 export function addLog(action, details) {} // History mتوقف: لا تخزين في Firestore

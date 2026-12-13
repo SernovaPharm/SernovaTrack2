@@ -1,6 +1,6 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, createSupervisor, authErrText, state, syncManagerNames } from "./dash-data.js";
+import { errText, createRep, createSupervisor, authErrText, state } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode } from "./shared-utils.js";
@@ -69,8 +69,8 @@ export function ffPeoplePage(kind) {
         const mgrs = currentManagerProfiles(ff.managers.map(m => ({ ...m, uid: m.id, role: "manager" }))).map(m => m.name);
         host.innerHTML = pageHead(
           label,
-          "",
-          `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? '<button type="button" class="btn btn-soft ms-2" data-roster-sync data-nt>تحديث قائمة المديرين</button>' : ""}`
+          isMgr ? "These Field Force records do not change login accounts or the rep directory. Use Manager accounts to make those changes." : "",
+          `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/managers">Manager accounts</a>' : ""}`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -99,13 +99,6 @@ export function ffPeoplePage(kind) {
           const v = norm(q.value);
           host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
         };
-        const sync = host.querySelector("[data-roster-sync]");
-        if (sync) sync.onclick = async () => {
-          sync.disabled = true;
-          try { const roster = await syncManagerNames(); toast(`Manager list updated (${roster.length})`, "ok"); }
-          catch (e) { toast(errText(e), "err"); }
-          finally { sync.disabled = false; }
-        };
         const add = host.querySelector("#ff-add");
         if (add) add.onclick = () => form(null, teams, mgrs, draw);
         host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); });
@@ -125,7 +118,7 @@ export function ffPeoplePage(kind) {
               const used = managerUsers(r.name);
               if (used.length) return blockedMsg("Cannot delete manager", `<b>${esc(r.name)}</b> is named by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
             }
-            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes the record only. Nothing else is changed.</span>`, "Delete", true))) return;
+            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">${isMgr ? "This removes only the Field Force record; the login and rep directory do not change." : "This removes the record only."}</span>`, "Delete", true))) return;
             try { await deleteEmployee(kind, r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
           };
         });

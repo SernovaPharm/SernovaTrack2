@@ -1,8 +1,8 @@
 import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js";
-import { ROSTER_VERSION, currentManagerProfiles, publicManagerRoster, readManagerRoster } from "./shared-manager-roster.js";
+import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js";
 import { loadBranding, writeBranding } from "./shared-branding.js";
 import {
-  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, serverTimestamp,
+  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
 import { drName, stripDr, drDays, normCode, repEmail, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
@@ -10,7 +10,7 @@ import { PIN_LENGTH } from "./shared-constants.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
-export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerRosterReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
+export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
 const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
@@ -89,12 +89,17 @@ function start() {
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => { state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())])); mark("doctors"); }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
   state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
-  state.unsubs.push(onSnapshot(doc(db, "settings", "managers"), { includeMetadataChanges: true }, s => {
-    const roster = s.metadata.fromCache ? null : readManagerRoster(s.exists() ? s.data() : null);
-    state.managers = roster || []; state.managerRosterReady = roster !== null; notify();
-  }, () => { state.managers = []; state.managerRosterReady = false; notify(); }));
+  state.unsubs.push(onSnapshot(collection(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, s => {
+    const directory = readManagerDirectory(s);
+    state.managers = directory || []; state.managerDirectoryReady = directory !== null; notify();
+  }, () => { state.managers = []; state.managerDirectoryReady = false; notify(); }));
+  let managerFingerprint;
   if (!sup) state.unsubs.push(onSnapshot(collection(db, "profiles"), { includeMetadataChanges: true }, s => {
-    if (!s.metadata.fromCache && !s.metadata.hasPendingWrites && state.uid === myUid) syncManagerNames().catch(e => console.warn("manager roster", e));
+    if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
+    const fingerprint = JSON.stringify(s.docs.filter(d => ["manager", "supervisor"].includes(roleKey(d.data()))).map(d => [d.id, d.data()]));
+    if (fingerprint === managerFingerprint) return;
+    managerFingerprint = fingerprint;
+    reconcileManagerDirectory().catch(e => { managerFingerprint = undefined; console.warn("manager directory", e); });
   }, e => console.warn("manager profile sync", e)));
   // صلاحيات المستخدم الحالي: تتحدث لحظيًا من غير إعادة تسجيل دخول
   state.unsubs.push(onSnapshot(doc(db, "perms", myUid), s => {
@@ -106,7 +111,7 @@ function start() {
     state.visits = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || "")); mark("visits");
   }, err("visits")));
 }
-function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerRosterReady = false; }
+function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerDirectoryReady = false; }
 
 // زيارات فترة أقدم من الكاش
 export async function visitsRange(from, to) {
@@ -355,25 +360,76 @@ async function fetchManagerProfiles() {
 export async function listSupervisors() {
   return currentManagerProfiles(await fetchManagerProfiles()).filter(p => String(p.role).trim().toLowerCase() === "supervisor");
 }
-let rosterSync = Promise.resolve();
-export function syncManagerNames() {
-  if (!state.uid || state.me?.role !== "manager") return Promise.reject(new Error("Only the general manager can refresh the roster."));
-  const uid = state.uid;
-  const task = rosterSync.catch(() => {}).then(async () => {
-    if (state.uid !== uid || state.me?.role !== "manager") throw new Error("The manager session has ended.");
-    const ref = doc(db, "settings", "managers");
-    const [profiles, snapshot] = await Promise.all([fetchManagerProfiles(), getDocFromServer(ref)]);
-    const roster = await publicManagerRoster(profiles);
-    const previous = snapshot.exists() ? snapshot.data() : null;
-    const names = roster.map(m => m.name);
-    if (state.uid !== uid || state.me?.role !== "manager") throw new Error("The manager session has ended.");
-    if (JSON.stringify(readManagerRoster(previous)) !== JSON.stringify(roster) || JSON.stringify(previous?.names) !== JSON.stringify(names)) {
-      await setDoc(ref, { rosterVersion: ROSTER_VERSION, roster, names, updatedAt: serverTimestamp() });
-    }
-    return roster;
-  });
-  rosterSync = task;
-  return task;
+const directoryRevision = () => doc(db, "settings", "managerDirectoryRevision");
+let pendingDirectorySync = null, directoryRescan = false;
+const roleKey = p => String(p?.role || "").trim().toLowerCase();
+async function directoryView(rev) {
+  const before = (await getDocFromServer(rev)).data()?.revision || "";
+  const [profiles, present] = await Promise.all([fetchManagerProfiles(), getDocsFromServer(collection(db, MANAGER_DIRECTORY))]);
+  return { before, profiles, present };
+}
+async function directoryDiff(profiles, present) {
+  const wanted = (await Promise.all(currentManagerProfiles(profiles).map(directoryRecord))).filter(Boolean);
+  const byId = new Map(present.docs.map(d => [d.id, d.data()]));
+  const expected = new Set(wanted.map(r => r.id));
+  const changes = wanted.filter(r => { const old = byId.get(r.id); return !old || Object.keys(old).length !== 5 || Object.keys(r).some(k => r[k] !== old[k]); }).map(r => ({ id:r.id, record:r }));
+  for (const id of byId.keys()) if (!expected.has(id)) changes.push({ id });
+  if (changes.length > 450) throw new Error("Too many directory changes for one transaction.");
+  return changes;
+}
+function applyDirectoryDiff(tx, changes) {
+  for (const change of changes) {
+    const ref = doc(db, MANAGER_DIRECTORY, change.id);
+    if (change.record) tx.set(ref, change.record); else tx.delete(ref);
+  }
+}
+function reconcileManagerDirectory() {
+  if (pendingDirectorySync) { directoryRescan = true; return pendingDirectorySync; }
+  const session = state.uid;
+  const stillManager = () => session && state.uid === session && state.me?.role === "manager";
+  pendingDirectorySync = (async () => {
+    do {
+      directoryRescan = false;
+      if (!stillManager()) { if (state.uid && state.uid !== session && state.me?.role === "manager") setTimeout(() => reconcileManagerDirectory().catch(e => console.warn("manager directory", e)), 0); return; }
+      const rev = directoryRevision(), { before, profiles, present } = await directoryView(rev);
+      const changes = await directoryDiff(profiles, present);
+      if (!changes.length || !stillManager()) continue;
+      const committed = await runTransaction(db, async tx => {
+        const current = (await tx.get(rev)).data()?.revision || "";
+        if (current !== before || !stillManager()) return false;
+        applyDirectoryDiff(tx, changes); tx.set(rev, { revision: crypto.randomUUID() });
+        return true;
+      });
+      if (!committed && stillManager()) directoryRescan = true;
+    } while (directoryRescan);
+  })().finally(() => { pendingDirectorySync = null; });
+  return pendingDirectorySync;
+}
+async function writeSupervisor(uid, mode, values = {}) {
+  const session = state.uid;
+  const stillManager = () => session && state.uid === session && state.me?.role === "manager";
+  const source = doc(db, "profiles", uid), rev = directoryRevision();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!stillManager()) throw new Error("Only the general manager can manage supervisor accounts.");
+    const { before, profiles, present } = await directoryView(rev);
+    const old = profiles.find(p => p.uid === uid);
+    if (mode === "create" ? old : roleKey(old) !== "supervisor") throw new Error("This supervisor account is no longer available or already exists.");
+    const others = profiles.filter(p => p.uid !== uid);
+    if (mode !== "delete") others.push({ ...old, ...values, uid, updatedAt: Date.now() });
+    const changes = await directoryDiff(others, present);
+    const done = await runTransaction(db, async tx => {
+      const [p, r] = await Promise.all([tx.get(source), tx.get(rev)]);
+      if ((r.data()?.revision || "") !== before || !stillManager()) return false;
+      if (mode === "create" ? p.exists() : !p.exists() || roleKey(p.data()) !== "supervisor") return false;
+      if (mode === "delete") tx.delete(source);
+      else if (mode === "create") tx.set(source, { ...values, createdAt: serverTimestamp() });
+      else tx.update(source, { ...values, updatedAt: serverTimestamp() });
+      applyDirectoryDiff(tx, changes); tx.set(rev, { revision: crypto.randomUUID() });
+      return true;
+    });
+    if (done) return;
+  }
+  throw new Error("Another manager changed the directory. Try again.");
 }
 export async function createSupervisor({ name, email, password }) {
   const nm = (name || "").trim(), em = (email || "").trim();
@@ -381,23 +437,19 @@ export async function createSupervisor({ name, email, password }) {
   if (!em) throw new Error("البريد الإلكتروني مطلوب");
   if (!password || password.length < 6) throw new Error("كلمة المرور 6 أحرف على الأقل");
   const uid = await createAuthUser(em, password);
-  await setDoc(doc(db, "profiles", uid), { role: "supervisor", name: nm, email: em, status: "active", createdAt: serverTimestamp() });
-  // اسمه ينضم تلقائيًا لقائمة المديرين التي يختار منها المندوب في الزيارة المزدوجة
-  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
+  await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active" });
   log("create_supervisor", { uid });
   return uid;
 }
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
   if (!nm || nm.length > 120) throw new Error("اسم المشرف مطلوب");
-  await updateDoc(doc(db, "profiles", uid), { name: nm, updatedAt: serverTimestamp() });
-  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
+  await writeSupervisor(uid, "rename", { name: nm });
   log("rename_supervisor", { uid });
 }
 export async function deleteSupervisor(uid) {
   if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("هذا المشرف له مناديب. انقلهم لمشرف آخر أولًا من زر الفريق.");
-  await deleteDoc(doc(db, "profiles", uid));
-  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
+  await writeSupervisor(uid, "delete");
   log("delete_supervisor", { uid });
 }
 // تعيين فريق المشرف: يحدّث managerId على المندوب وكل سجلاته (أطباء/خطط/زيارات/إشعارات)

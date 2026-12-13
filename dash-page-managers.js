@@ -1,4 +1,4 @@
-import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, errText, syncManagerNames } from "./dash-data.js";
+import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { isReady } from "./dash-common.js";
@@ -13,14 +13,7 @@ export default {
   title: "المديرون",
   render(host) {
     if (!isReady("reps")) { host.innerHTML = skeleton(3); return; }
-    host.innerHTML = pageHead("المديرون", "كل مشرف يدخل بحسابه ويرى فريقه فقط، وأنت تبقى المدير العام فوق الجميع", `<button class="btn btn-gold px-3" id="m-add"><i class="bi bi-person-plus ms-1"></i> إضافة مشرف</button><button type="button" class="btn btn-soft ms-2" data-roster-sync data-nt>تحديث قائمة المديرين</button>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">جاري التحميل...</div></div>`;
-    const sync = $("[data-roster-sync]", host);
-    if (sync) sync.onclick = async () => {
-      sync.disabled = true;
-      try { const roster = await syncManagerNames(); toast(`Manager list updated (${roster.length})`, "ok"); }
-      catch (e) { toast(errText(e), "err"); }
-      finally { sync.disabled = false; }
-    };
+    host.innerHTML = pageHead("المديرون", "كل مشرف يدخل بحسابه ويرى فريقه فقط، وأنت تبقى المدير العام فوق الجميع", `<button class="btn btn-gold px-3" id="m-add"><i class="bi bi-person-plus ms-1"></i> إضافة مشرف</button>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">جاري التحميل...</div></div>`;
     $("#m-add", host).onclick = () => addModal(() => this.render(host));
     draw($("#m-body", host), () => this.render(host));
   }
