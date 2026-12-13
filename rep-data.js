@@ -437,6 +437,9 @@ export async function savePlan(weekStart, days, submit, shifts = {}) {
   const data = {
     repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "", weekStart, days: clean, shifts,
     status: submit ? "submitted" : "draft", updatedAt: serverTimestamp(), submittedAt: submit ? serverTimestamp() : null,
+    // علامات "مرجّع للتعديل" من المدير بتتشال لما المندوب يبعت الخطة تاني
+    rejectedDays: submit ? null : (old && old.rejectedDays ? old.rejectedDays : null),
+    rejectedVisitIds: submit ? null : (old && old.rejectedVisitIds ? old.rejectedVisitIds : null),
     // وقت فتح ملف الخطة ووقت قفله/تسليمه
     openedAt: old && old.openedAt ? old.openedAt : serverTimestamp(),
     closedAt: submit ? serverTimestamp() : (old && old.closedAt ? old.closedAt : null)

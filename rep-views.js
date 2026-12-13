@@ -266,6 +266,7 @@ export function viewPlan(el) {
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(addDays(ws, 5)))} (Friday off)</div>
         ${saved ? (saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.partiallyApproved ? `<span class="badge-soft b-gold">Partially approved${saved.approvedCount ? ` (${saved.approvedCount})` : ""}</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Draft</span>`) : `<span class="badge-soft b-secondary">Not saved</span>`}
       </div>
+      ${saved && ((saved.rejectedDays || []).length || (saved.rejectedVisitIds || []).length) ? `<div class="warn-dup d-block mb-2">Returned for editing: ${esc((saved.rejectedDays || []).map(k => (DAYS.find(d => d.key === k)?.name || k)).join(", ") || "some visits")}. Fix it and submit again.</div>` : ""}
       <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
         <span class="badge-soft b-navy">Opened at ${esc(saved && saved.openedAt ? fmtTime(saved.openedAt) : "—")}</span>
         <span class="badge-soft b-navy">Closed / submitted at ${esc(saved && (saved.closedAt || saved.submittedAt) ? fmtTime(saved.closedAt || saved.submittedAt) : "—")}</span>

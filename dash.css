@@ -1049,3 +1049,32 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .plan-pick input,.plan-visit-ck{width:16px;height:16px;margin:0;accent-color:#c9962b;cursor:pointer;flex:0 0 auto}
 .plan-visit-ck{margin-top:2px}
 .daycol .badge-soft{font-size:.66rem}
+
+/* ===== v2.53: اعتماد الأيام من جدول الخطط + جدول اليوم + فصل واضح بين أيام الأسبوع ===== */
+.plan-day-col{width:64px;text-align:center;white-space:nowrap}
+.plan-day-ck{width:16px;height:16px;margin:0;accent-color:#c9962b;cursor:pointer}
+.plan-day-ck:disabled{cursor:not-allowed;opacity:.45}
+.plan-days-tbl th{font-size:.78rem;color:var(--mut);font-weight:700;white-space:nowrap}
+.plan-days-tbl td{vertical-align:middle}
+.plan-mini{display:flex;gap:4px;flex:0 0 auto;align-items:center;justify-content:flex-end}
+.plan-mini .btn{padding:.18rem .42rem;font-size:.72rem;line-height:1.1;white-space:nowrap}
+/* كل يوم في شبكة الأسبوع بقى بلوك منفصل بمساحة بيضا وإطار فاصل */
+.plan-week-grid{gap:14px 14px}
+.plan-week-grid .daycol{background:var(--card,#fff);border:1px solid var(--line);border-right:3px solid var(--gold);border-radius:10px;padding:12px 13px;box-shadow:0 1px 2px rgb(16 24 40 / .05)}
+.plan-week-grid .daycol + .daycol{margin-top:0}
+@media print{.plan-week-grid .daycol{break-inside:avoid;box-shadow:none}}
+
+/* ===== v2.54: فصل واضح بين أيام الأسبوع + أزرار الرفض الصغيرة ===== */
+.wk{gap:16px 16px}
+.wday{border-right:3px solid var(--gold);box-shadow:0 1px 2px rgb(16 24 40 / .06)}
+@media(max-width:1100px){.wk{gap:12px}}
+.plan-review-row{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.plan-review-row label{flex:1 1 auto;min-width:0}
+.plan-mini-x{padding:.05rem .3rem;font-size:.7rem;line-height:1;flex:0 0 auto}
+
+/* v2.55: جدول الخطط يفضل جوه الإطار مع أعمدة الأيام */
+#bp-tbl .dt th,#bp-tbl .dt td{padding:7px 8px;font-size:.83rem}
+#bp-tbl .dt th.plan-day-col,#bp-tbl .dt td.plan-day-col{width:48px;padding-left:4px;padding-right:4px;text-align:center}
+#bp-tbl .dt td .hint{font-size:.7rem}
+#bp-tbl .rq-act{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;white-space:nowrap}
+#bp-tbl .dt td:last-child,#bp-tbl .dt th:last-child{white-space:nowrap}

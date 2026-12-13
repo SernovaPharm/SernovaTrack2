@@ -7,7 +7,7 @@ import { $, $$, toast, confirmBox, skeleton, empty, dataTable } from "./dash-ui.
 import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js";
 import { dateLoc } from "./shared-i18n.js";
 import { DAYS } from "./shared-constants.js";
-import { state, subscribe } from "./dash-data.js";
+import { state, subscribe, notifyRep } from "./dash-data.js";
 
 const S = (v) => (v == null ? "" : String(v));
 const nc = (v) => S(v).trim().toUpperCase();
@@ -45,6 +45,57 @@ const dayState = (d) => {
 };
 const confirmedDays = (p) => DAYS.filter((d) => dayState(dayOf(p, d.key)) === "ok").length;
 const pendingDays = (p) => DAYS.filter((d) => dayState(dayOf(p, d.key)) === "pend").length;
+
+/* ---- اعتماد أو رفض جزء من الخطة: أيام كاملة أو زيارات محددة ---- */
+const planVisitKeys = (plan) => DAYS.flatMap((d) => {
+  const list = dayOf(plan, d.key);
+  return Array.isArray(list) ? list.map((x) => ({ day: d.key, id: S(x.doctorId) })) : [];
+});
+function approvePatch(plan, { days = [], visits = [] } = {}) {
+  const ad = new Set([...(plan.approvedDays || []), ...days]);
+  const av = new Set([...(plan.approvedVisitIds || []), ...visits]);
+  const map = { ...(plan.approvedVisits || {}) };
+  let approved = 0;
+  DAYS.forEach((d) => {
+    const list = dayOf(plan, d.key);
+    if (!Array.isArray(list) || !list.length) return;
+    const keep = list.map((x) => S(x.doctorId)).filter((id) => ad.has(d.key) || av.has(`${d.key}|${id}`));
+    approved += keep.length;
+    if (keep.length) map[d.key] = keep; else delete map[d.key];
+  });
+  const total = planVisitKeys(plan).length, all = total > 0 && approved >= total;
+  return {
+    patch: {
+      approvedDays: [...ad], approvedVisitIds: [...av], approvedVisits: Object.keys(map).length ? map : null,
+      status: all ? "approved" : "submitted", partiallyApproved: !all && approved > 0, approvedCount: approved,
+      approvedAt: serverTimestamp(), approvedBy: state.uid || ""
+    },
+    approved, total, all
+  };
+}
+function rejectPatch(plan, { days = [], visits = [] } = {}) {
+  const rd = new Set([...(plan.rejectedDays || []), ...days]);
+  const rv = new Set([...(plan.rejectedVisitIds || []), ...visits]);
+  const ad = new Set((plan.approvedDays || []).filter((k) => !rd.has(k)));
+  const av = new Set((plan.approvedVisitIds || []).filter((k) => !rv.has(k)));
+  const map = { ...(plan.approvedVisits || {}) };
+  rd.forEach((k) => { delete map[k]; });
+  rv.forEach((k) => {
+    const [d, id] = k.split("|");
+    if (map[d]) { map[d] = map[d].filter((x) => x !== id); if (!map[d].length) delete map[d]; }
+  });
+  let approved = 0;
+  DAYS.forEach((d) => {
+    const list = dayOf(plan, d.key);
+    if (!Array.isArray(list)) return;
+    approved += list.filter((x) => ad.has(d.key) || av.has(`${d.key}|${S(x.doctorId)}`)).length;
+  });
+  return {
+    rejectedDays: [...rd], rejectedVisitIds: [...rv], approvedDays: [...ad], approvedVisitIds: [...av],
+    approvedVisits: Object.keys(map).length ? map : null, status: "draft",
+    partiallyApproved: approved > 0, approvedCount: approved, reopenedAt: serverTimestamp(), reopenedBy: state.uid || ""
+  };
+}
 
 let ws = weekStartOf();
 let plans = new Map(); // repId -> plan
@@ -114,6 +165,7 @@ function drawList(host, arg) {
   <div class="card-x">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
       ${shellButtons()}
+      <button class="btn btn-soft btn-sm" id="bp-approve-days" disabled title="Tick the days you approve, then press here"><i class="bi bi-check2-square ms-1"></i> Approve selected days</button>
       <span class="small text-secondary">${approved} of ${list.length} plans approved</span>
     </div>
     <div id="bp-tbl"></div>
@@ -131,12 +183,67 @@ function drawList(host, arg) {
     { t: "Employee", render: (x) => `<b>${esc(x.e.name || "—")}</b><div class="hint">${esc(x.e.code || "")}</div>`, val: (x) => S(x.e.name) },
     { t: "Job title", render: (x) => esc(x.e.title || "—"), val: (x) => S(x.e.title) },
     { t: "Manager", render: (x) => esc(x.e.manager || "—"), val: (x) => S(x.e.manager) },
+    // عمود لكل يوم فيه تشيك بوكس: اعتماد أيام محددة من الجدول نفسه
+    ...DAYS.map((d, i) => {
+      const dk = planDayKey(ws, i);
+      return {
+        t: `${(DAY_EN[d.key] || d.key).slice(0, 3)} <span class="hint">${esc(dk.slice(8))}</span>`, cls: "plan-day-col",
+        render: (x) => {
+          const list2 = dayOf(x.plan, d.key);
+          const n = Array.isArray(list2) ? list2.length : 0;
+          if (!x.plan || !n) return '<span class="text-secondary">—</span>';
+          const apprIds = x.plan.approvedVisits?.[d.key] || [];
+          const all = (x.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
+          const can = ["submitted", "approved"].includes(S(x.plan.status));
+          const back = (x.plan.rejectedDays || []).includes(d.key);
+          const title = `${n} visit${n === 1 ? "" : "s"}${all ? " · approved" : ""}${back ? " · returned for editing" : ""}`;
+          return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x.rep?.id || "")}" ${all ? "checked" : ""} ${can ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${esc(DAY_EN[d.key] || d.key)}">`;
+        }
+      };
+    }),
     { t: "Status", render: (x) => badge(x.plan), val: (x) => S(x.plan?.status || "none") },
     { t: "Visits count", render: (x) => (hasPlan(x.plan) ? `<b>${visitsOf(x.plan)}</b>` : "—"), val: (x) => visitsOf(x.plan) },
     { t: "Submitted at", render: (x) => esc(fmtDT(x.plan?.submittedAt)), val: (x) => toDate(x.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x.e.id)}"><i class="bi bi-eye"></i> View</button>${x.plan ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` },
   ], list, { pageSize: 50 });
 
+  // اعتماد أيام محددة من الجدول مباشرة
+  const dayCks = () => $$(".plan-day-ck", host);
+  const bulk = $("#bp-approve-days", host);
+  const syncBulk = () => {
+    if (!bulk) return;
+    const n = dayCks().filter((c) => c.checked).length;
+    bulk.disabled = !n;
+    bulk.textContent = n ? `Approve ${n} selected day${n === 1 ? "" : "s"}` : "Approve selected days";
+  };
+  $("#bp-tbl", host).addEventListener("change", (e) => { if (e.target.closest(".plan-day-ck")) syncBulk(); });
+  if (bulk) bulk.onclick = async () => {
+    const picked = dayCks().filter((c) => c.checked);
+    if (!picked.length) return;
+    const byPlan = new Map();
+    picked.forEach((c) => {
+      if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: new Set(), rep: c.dataset.rep });
+      byPlan.get(c.dataset.plan).days.add(c.dataset.day);
+    });
+    const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+    if (!(await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days"))) return;
+    let done = 0;
+    for (const [pid, info] of byPlan) {
+      const row = list.find((x) => S(x.plan?.id) === S(pid));
+      if (!row) continue;
+      const res = approvePatch(row.plan, { days: [...info.days] });
+      try {
+        await updateDoc(doc(db, COL, pid), res.patch);
+        if (info.rep) {
+          const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
+          await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws}.`, "plan").catch(() => {});
+        }
+        done++;
+      } catch (e) { toast(e.message || String(e), "err"); }
+    }
+    if (done) toast(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
+    await reload(host);
+  };
   $$("[data-view]", host).forEach((b) => { b.onclick = () => { location.hash = `#/b-plans/${b.dataset.view}`; }; });
   $$("[data-delplan]", host).forEach((b) => {
     b.onclick = async () => {
@@ -161,6 +268,10 @@ function arrSlotHtml(list) {
 }
 const dayCell = (d, shifts) => {
   const visits = Array.isArray(d) ? d : [];
+  // يوم فاضي: بلوك قصير بدل شفتين فاضيين — عشان الأيام تبان مختلفة عن بعضها
+  if (!visits.length && !Object.values(shifts || {}).some((f) => f && (f.startTime || f.startPoint))) {
+    return `<div class="wslot empty"><div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan for this day</div></div>`;
+  }
   const unassigned = visits.filter(x => x.shift !== "AM" && x.shift !== "PM");
   return ["AM", "PM"].map(label => {
     const prefix = label.toLowerCase();
@@ -188,6 +299,28 @@ async function drawPlan(host, empId) {
   const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
   const plan = rep ? plans.get(S(rep.id)) || null : null;
   const ini = S(e.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
+  const rejectedDays = new Set(plan?.rejectedDays || []);
+  const rejectedVisits = new Set(plan?.rejectedVisitIds || []);
+  // جدول اليوم: Status / Visits count / Submitted at / Approve or reject
+  const dayStatus = (key) => {
+    const list = dayOf(plan, key);
+    const arr = Array.isArray(list) ? list : [];
+    if (!arr.length) return null;
+    const appr = arr.filter((x) => (plan.approvedDays || []).includes(key) || (plan.approvedVisits?.[key] || []).includes(S(x.doctorId))).length;
+    if (rejectedDays.has(key)) return { t: "Returned for editing", c: "b-danger" };
+    if (appr === arr.length) return { t: "Approved", c: "b-success" };
+    if (appr > 0) return { t: `Partially approved (${appr}/${arr.length})`, c: "b-gold" };
+    if (S(plan?.status) === "draft") return { t: "Draft at rep", c: "b-secondary" };
+    return { t: "Awaiting approval", c: "b-gold" };
+  };
+  const canDecide = ["submitted", "approved"].includes(S(plan?.status));
+  const dayTbl = `<table class="table table-sm plan-days-tbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>${DAYS.map((d, i) => {
+    const st2 = dayStatus(d.key); if (!st2) return "";
+    const n = (dayOf(plan, d.key) || []).length;
+    return `<tr><td><b>${esc(DAY_EN[d.key] || d.key)}</b> <small class="text-secondary">${esc(fmtShortDate(planDayKey(ws, i)))}</small></td>
+      <td><span class="badge-soft ${st2.c}">${st2.t}</span></td><td>${n}</td><td>${esc(fmtDT(plan?.submittedAt))}</td>
+      ${canDecide ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${d.key}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${d.key}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>`;
+  }).join("")}</tbody></table>`;
   const confirmed = confirmedDays(plan);
   const pending = pendingDays(plan);
   const total = visitsOf(plan);
@@ -196,7 +329,7 @@ async function drawPlan(host, empId) {
   const approvalFields = (key) => {
     const list = dayOf(plan, key);
     if (!Array.isArray(list) || !list.length || (!selecting && !plan?.approvedVisits)) return "";
-    return `<div class="plan-review" data-review-day="${key}">${selecting ? `<label><input type="checkbox" class="form-check-input" data-review-all> Select whole day</label>` : ""}${list.map(x => `<label><input type="checkbox" class="form-check-input" data-review-visit value="${esc(x.doctorId)}" ${selecting ? "" : "disabled"} ${!selecting && plan.approvedVisits[key]?.includes(x.doctorId) ? "checked" : ""}> ${esc(x.doctorName)}</label>`).join("")}</div>`;
+    return `<div class="plan-review" data-review-day="${key}">${selecting ? `<label><input type="checkbox" class="form-check-input" data-review-all> Select whole day</label>` : ""}${list.map(x => `<div class="plan-review-row"><label><input type="checkbox" class="form-check-input" data-review-visit value="${esc(x.doctorId)}" ${selecting ? "" : "disabled"} ${!selecting && plan.approvedVisits[key]?.includes(x.doctorId) ? "checked" : ""}> ${esc(x.doctorName)}</label>${selecting ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-vno="${esc(key)}|${esc(x.doctorId)}" title="Reject this visit"><i class="bi bi-x"></i></button>` : ""}</div>`).join("")}</div>`;
   };
 
   host.innerHTML = `
@@ -233,8 +366,9 @@ async function drawPlan(host, empId) {
       <h6 class="mb-0">Week grid · Saturday to Thursday</h6>
       <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Planned</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
     </div>
+    ${dayTbl}
     <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[d.key])}${approvalFields(d.key)}</div>`).join("")}
+      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws, i)))}</span></div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[planDayKey(ws, i)])}${approvalFields(d.key)}</div>`).join("")}
     </div>
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
       <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
@@ -249,18 +383,52 @@ async function drawPlan(host, empId) {
     all.onchange = () => parts.forEach(p => { p.checked = all.checked; });
     parts.forEach(p => p.onchange = () => { all.checked = parts.every(x => x.checked); all.indeterminate = !all.checked && parts.some(x => x.checked); });
   });
+  // اعتماد أو رفض أيام/زيارات محددة
+  const doApprove = async (days = [], visits = [], label = "Approve") => {
+    if (!plan) return toast("No plan to approve yet", "err");
+    if (!days.length && !visits.length) return toast("Select a day or at least one visit first", "err");
+    if (!(await confirmBox(`${label}? The rep gets a notification with what was approved.`, label))) return;
+    const res = approvePatch(plan, { days, visits });
+    busy = true;
+    try {
+      await updateDoc(doc(db, COL, plan.id), res.patch);
+      if (rep) await notifyRep(S(rep.id), res.all
+        ? `The manager approved your whole plan for week ${ws}.`
+        : `The manager approved ${res.approved} of ${res.total} visits in your plan for week ${ws}.`, "plan").catch(() => {});
+      toast(res.all ? "Whole plan approved" : `${res.approved} of ${res.total} visits approved`, "ok");
+    } catch (x) { toast(x.message || String(x), "err"); }
+    busy = false;
+    await reload(host);
+  };
+  const doReject = async (days = [], visits = [], label = "Reject") => {
+    if (!plan) return;
+    if (!days.length && !visits.length) return toast("Select a day or at least one visit first", "err");
+    if (!(await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true))) return;
+    busy = true;
+    try {
+      await updateDoc(doc(db, COL, plan.id), rejectPatch(plan, { days, visits }));
+      const what = days.length ? days.map((k) => DAY_EN[k] || k).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
+      if (rep) await notifyRep(S(rep.id), `The manager returned ${what} in your plan for week ${ws} for editing. Fix it and resend.`, "plan").catch(() => {});
+      toast("Returned to the rep for editing", "ok");
+    } catch (x) { toast(x.message || String(x), "err"); }
+    busy = false;
+    await reload(host);
+  };
   $("[data-approve]", host)?.addEventListener("click", async () => {
     if (busy) return;
-    const days = $$('[data-review-day]', host);
-    const approvedVisits = Object.fromEntries(days.map(box => [box.dataset.reviewDay, $$('[data-review-visit]:checked', box).map(p => p.value)]));
-    const chosen = Object.values(approvedVisits).reduce((n, v) => n + v.length, 0);
-    if (days.length && !chosen) return toast("Select a day or at least one visit to approve.", "err");
-    if (!(await confirmBox(`Approve ${days.length ? chosen + " selected visit(s) in" : ""} ${esc(e.name)}'s plan for this week?`, "Approve"))) return;
-    busy = true;
-    try { await updateDoc(doc(db, COL, plan.id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid || "", ...(days.length ? { approvedVisits } : {}) }); plans.set(S(rep.id), { ...plan, status: "approved", approvedAt: new Date(), ...(days.length ? { approvedVisits } : {}) }); toast("Plan approved", "ok"); }
-    catch (x) { toast(x.message || String(x), "err"); }
-    busy = false; drawPlan(host, empId);
+    const days = [], visits = [];
+    $$("[data-review-day]", host).forEach((box) => {
+      const parts = $$("[data-review-visit]", box);
+      if (!parts.length) return;
+      if ($("[data-review-all]", box)?.checked || parts.every((p) => p.checked)) days.push(box.dataset.reviewDay);
+      else parts.filter((p) => p.checked).forEach((p) => visits.push(`${box.dataset.reviewDay}|${p.value}`));
+    });
+    if (!days.length && !visits.length) return toast("Select a day or at least one visit to approve.", "err");
+    await doApprove(days, visits, "Approve selected");
   });
+  $$("[data-dayok]", host).forEach((b) => { b.onclick = () => doApprove([b.dataset.dayok], [], "Approve this day"); });
+  $$("[data-dayno]", host).forEach((b) => { b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day"); });
+  $$("[data-vno]", host).forEach((b) => { b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit"); });
   $("[data-delplan2]", host)?.addEventListener("click", async () => {
     if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
     try { await deleteDoc(doc(db, COL, plan.id)); toast("Plan deleted", "ok"); location.hash = "#/b-plans"; }

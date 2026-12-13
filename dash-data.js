@@ -689,7 +689,7 @@ async function pushOut(repId, title, body, kind = "note", link = "") {
 }
 
 /* ---------- الخطط ---------- */
-async function notifyRep(repId, text, kind = "note") {
+export async function notifyRep(repId, text, kind = "note") {
   await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: serverTimestamp() });
   await pushOut(repId, kind === "plan" ? "Weekly plan" : "Message from manager", text, kind);
 }
@@ -731,6 +731,35 @@ export async function approvePlanSelection(id, { days = [], visits = [] } = {}) 
     ? `The manager approved your whole plan for week ${id.split("_")[1] || ""}.`
     : `The manager approved ${approved} of ${total} visits in your plan for week ${id.split("_")[1] || ""}.`, "plan");
   return { approved, total, all };
+}
+
+// رفض جزء من الخطة: اليوم أو زيارات معينة ترجع للمندوب للتعديل، والموافقات التانية بتفضل زي ما هي
+export async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
+  await guardAction();
+  const p = state.plans.get(id);
+  if (!p) throw new Error("This plan is no longer available.");
+  const rejDays = new Set([...(p.rejectedDays || []), ...days]);
+  const rejVisits = new Set([...(p.rejectedVisitIds || []), ...visits]);
+  const apprDays = new Set((p.approvedDays || []).filter(d => !rejDays.has(d)));
+  const apprVisits = new Set((p.approvedVisitIds || []).filter(k => !rejVisits.has(k)));
+  let total = 0, approved = 0;
+  for (const dk of Object.keys(p.days || {})) {
+    const list = p.days[dk] || [];
+    total += list.length;
+    if (apprDays.has(dk)) approved += list.length;
+    else approved += list.filter(x => apprVisits.has(`${dk}|${x.doctorId}`)).length;
+  }
+  await updateDoc(doc(db, "plans", id), {
+    rejectedDays: [...rejDays], rejectedVisitIds: [...rejVisits],
+    approvedDays: [...apprDays], approvedVisitIds: [...apprVisits],
+    status: "draft", partiallyApproved: approved > 0, approvedCount: approved,
+    reopenedAt: serverTimestamp(), reopenedBy: state.uid
+  });
+  log("reject_plan_parts", { planId: id, days: days.length, visits: visits.length });
+  const NAMES = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
+  const what = days.length ? days.map(d => NAMES[d] || d).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
+  if (p) await notifyRep(p.repId, `The manager returned ${what} in your plan for week ${id.split("_")[1] || ""} for editing. Fix it and resend.`, "plan");
+  return { approved, total };
 }
 
 export async function reopenPlan(id) {
