@@ -211,6 +211,112 @@ export async function resetPin(rep, pin) {
   await b.commit(); log("reset_pin", { repId: rep.id });
 }
 
+/* ---------- v2.26: تجهيز حسابات الدخول من سجلات الموظفين (employees) ---------- */
+// نفس الأسلوب اللي بيستخدمه resetPin/createRep: حساب الدخول بيتعمل من Firebase REST
+// فجلسة المدير اللي فاتح الداشبورد ما تتغيّرش، وبعدها بنكتب profiles + users + loginIndex.
+export const DEFAULT_LOGIN_PIN = "12345678";
+const normName = (v) => String(v == null ? "" : v).trim().toLowerCase();
+const readAll = async (c) => (await getDocs(collection(db, c))).docs.map((d) => ({ id: d.id, ...d.data() }));
+
+// هل الكود ده له حساب شغّال؟ (users doc + profile بيرجّع لنفس السجل)
+export function loginStateOf(code, users, profiles) {
+  const c = normCode(code);
+  const u = (users || []).find((x) => normCode(x.code) === c) || null;
+  if (!u) return { user: null, working: false, why: "no user record" };
+  const uid = String(u.authUid || "");
+  const prof = uid ? (profiles || []).find((p) => p.id === uid) : null;
+  const role = prof ? String(prof.role || "").trim().toLowerCase() : "";
+  const rid = prof ? String(prof.repId || "") : "";
+  const working = !!(uid && role === "rep" && (rid === u.id || rid === uid));
+  return { user: u, working, why: working ? "ok" : uid ? "no role profile" : "no auth account" };
+}
+
+// تجهيز حساب كود واحد. لو فيه users doc قديم بنستخدمه (مش بنعمل سجل تاني) وبنسجّل عليه الحساب الجديد.
+export async function prepareRepLogin(o) {
+  const code = normCode(o && o.code);
+  if (!code) throw new Error("This employee record has no rep code.");
+  const pin = String((o && o.pin) || DEFAULT_LOGIN_PIN);
+  if (!pinOk(pin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+  const users = (o && o.users) || (await readAll("users"));
+  const profiles = (o && o.profiles) || (await readAll("profiles"));
+  const st = loginStateOf(code, users, profiles);
+  if (st.working) return { status: "skipped", code, repId: st.user.id, uid: String(st.user.authUid || ""), email: "" };
+
+  let email = "", uid = "";
+  for (const em of [repEmail(code), ...[2, 3, 4, 5, 6].map((i) => repEmail(code, String(i)))]) {
+    try { uid = await createAuthUser(em, pin); email = em; break; }
+    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
+  }
+  if (!uid) throw new Error("Every login address for this code is already taken. Use another code or delete the old account in Firebase.");
+
+  const old = st.user;
+  const repId = old ? old.id : uid;
+  const empName = String((o && o.name) || "").trim();
+  const empArea = String((o && o.area) || "").trim();
+  const b = writeBatch(db);
+  b.set(doc(db, "profiles", uid), { role: "rep", repId });
+  if (old && old.authUid && old.authUid !== uid) b.delete(doc(db, "profiles", old.authUid));
+  const base = {
+    code: code.toUpperCase(), status: "active", authUid: uid,
+    ...(o && o.employeeId ? { employeeId: String(o.employeeId) } : {}),
+    ...(o && o.managerId ? { managerId: String(o.managerId) } : {}),
+    updatedAt: serverTimestamp()
+  };
+  if (old) {
+    // سجل موجود: بنحافظ على الاسم والمنطقة اللي فيه، وبنكمّل الناقص من سجل الموظف
+    if (!String(old.name || "").trim() && empName) base.name = empName;
+    if (!String(old.area || "").trim() && empArea) base.area = empArea;
+    b.set(doc(db, "users", old.id), base, { merge: true });
+  } else {
+    b.set(doc(db, "users", uid), { ...base, name: empName || code.toUpperCase(), area: empArea, createdAt: serverTimestamp() });
+  }
+  b.set(doc(db, "loginIndex", code), { email, repId });
+  await b.commit();
+  log("prepare_login", { repId, code });
+  return { status: "prepared", code, uid, email, repId };
+}
+
+// تجهيز كل الحسابات مرة واحدة: كل موظف عنده كود ومفيش له حساب شغّال.
+// فشل واحد ما بيوقفش الباقي، وفي الآخر ملخّص: اتعمل / اتخطّى / فشل (بالكود والسبب).
+export async function prepareAllLogins(o = {}) {
+  const pin = String(o.pin || DEFAULT_LOGIN_PIN);
+  if (!pinOk(pin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+  const [users, profiles, emps] = await Promise.all([readAll("users"), readAll("profiles"), readAll("employees")]);
+  // اسم المدير في سجل الموظف → uid المدير (من profiles + users) عشان managerId يتحفظ صح
+  const mgrByName = new Map();
+  profiles.forEach((p) => {
+    const role = String(p.role || "").trim().toLowerCase();
+    if (role !== "manager" && role !== "supervisor") return;
+    const rid = String(p.repId || p.id);
+    const u = users.find((x) => x.id === rid) || users.find((x) => x.id === p.id);
+    const nm = normName((u && u.name) || p.name);
+    if (nm && !mgrByName.has(nm)) mgrByName.set(nm, p.id);
+  });
+  const out = { prepared: [], skipped: [], failed: [], total: 0 };
+  const list = emps.filter((e) => normCode(e.code));
+  out.total = list.length;
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    const code = normCode(e.code);
+    if (o.onProgress) { try { o.onProgress({ ...out, index: i + 1, code }); } catch (err) {} }
+    if (loginStateOf(code, users, profiles).working) { out.skipped.push({ code, name: e.name }); continue; }
+    try {
+      const r = await prepareRepLogin({ code, name: e.name, area: e.area, employeeId: e.id, managerId: mgrByName.get(normName(e.manager)) || "", pin, users, profiles });
+      out.prepared.push({ code, name: e.name, email: r.email, uid: r.uid, repId: r.repId });
+      // بنحدّث الذاكرة المحلية عشان نفس الكود ما يتكررش في نفس التشغيل
+      const ex = users.find((x) => x.id === r.repId);
+      if (ex) { ex.authUid = r.uid; ex.code = code.toUpperCase(); ex.status = "active"; }
+      else users.push({ id: r.repId, code: code.toUpperCase(), name: e.name, area: e.area || "", authUid: r.uid, status: "active", employeeId: e.id });
+      profiles.push({ id: r.uid, role: "rep", repId: r.repId });
+    } catch (err) {
+      out.failed.push({ code, name: e.name, reason: String((err && (err.message || err.code)) || err) });
+    }
+  }
+  if (o.onProgress) { try { o.onProgress({ ...out, index: list.length, code: "" }); } catch (err) {} }
+  log("prepare_all_logins", { prepared: out.prepared.length, skipped: out.skipped.length, failed: out.failed.length });
+  return out;
+}
+
 // ترحيل فهرس الدخول: الحساب اللي بريده = الكود@الدومين مش محتاج مستند فهرسة (التطبيق بيحسبه بنفسه)،
 // فبنمسحه. أي مستند لبريده مختلف (حساب أُعيد تعيين رقمه السري) بنعلّمه legacy فيفضل شغال.
 export async function migrateLoginIndex(onStep = () => {}) {
