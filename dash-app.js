@@ -26,7 +26,6 @@ import { ffPeoplePage } from "./dash-page-ffpeople.js";
 import ffTeams from "./dash-page-ffteams.js";
 import ffProducts from "./dash-page-ffproducts.js";
 import customersPage from "./dash-page-customers.js";
-import { blankPage } from "./dash-page-blank.js";
 import permsPage from "./dash-page-perms.js";
 import { effSig } from "./shared-perms.js";
 import { openPushPanel, initPush } from "./dash-pushui.js";
@@ -44,11 +43,8 @@ const PAGES = {
   "b-leaves": [leavesPage, "bi-calendar-x"], "b-timeoff": [timeOffPage, "bi-geo-alt"],
   "b-visits": [visitsLogPage, "bi-clipboard2-check"], "b-movement": [movementPage, "bi-signpost-split"],
   "b-expenses": [expensesPageObj, "bi-wallet2"], "b-car": [carExpensesPageObj, "bi-car-front"],
-  "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
+  "b-reports": [reports, "bi-file-earmark-bar-graph"], "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
-// v1.75: شاشات فاضية عن قصد لباقي القوائم (إطار التطبيق بس، بدون أي محتوى داخلي)
-["b-reports"]
-  .forEach((k) => { PAGES[k] = [blankPage(), "bi-dash"]; });
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
 const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "accounts", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
@@ -304,7 +300,7 @@ function regNames() {
     const L = [];
     (state.doctors ? [...state.doctors.values()] : []).forEach((x) => L.push(x.name));
     (state.reps ? [...state.reps.values()] : []).forEach((x) => L.push(x.name));
-    (state.managers || []).forEach((x) => L.push(x));
+    (state.managers || []).forEach((x) => L.push(x.name));
     (state.visits || []).forEach((v) => { L.push(v.doctorName, v.repName); });
     (state.plans ? [...state.plans.values()] : []).forEach((p) => L.push(p.repName));
     registerNames(L.filter(Boolean));

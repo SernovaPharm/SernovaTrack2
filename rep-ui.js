@@ -73,11 +73,11 @@ export function locBadge(v) {
 
 
 // قائmة اختيار قابلة للSearch بأي حرف from الاسm. always=true تبقى Menu ظاهرة,  وإلا تظهر عند التركيز
-export function searchList(inp, getItems, onPick, { always = false, max = 60, emptyText = "No results", icon = "bi-person-badge" } = {}) {
+export function searchList(inp, getItems, onPick, { always = false, max = 60, emptyText = "No results", icon = "bi-person-badge", normalize = normText } = {}) {
   const panel = document.createElement("div"); panel.className = "pl-box"; panel.style.display = always ? "" : "none";
   inp.parentNode.insertBefore(panel, inp.nextSibling);
   const draw = () => {
-    const q = normText(inp.value), all = getItems(), list = all.filter(x => !q || normText(x).includes(q)).slice(0, max);
+    const q = normText(inp.value), all = getItems(), list = all.filter(x => !q || normalize(x).includes(q)).slice(0, max);
     panel.innerHTML = list.length ? list.map((x, i) => `<button type="button" class="pl-it" data-i="${i}"><i class="bi ${icon}"></i><span>${esc(x)}</span></button>`).join("") : `<div class="pl-empty">${all.length ? emptyText : "The list is empty"}</div>`;
     panel._list = list;
   };
@@ -95,21 +95,26 @@ export function searchList(inp, getItems, onPick, { always = false, max = 60, em
 }
 
 // حقل وسوm (fromتجات / عينات)
-export function chipInput(root, { placeholder, suggestionsKey, initial = [], extra = [] }) {
+export function chipInput(root, { placeholder, suggestionsKey, initial = [], extra = [], catalogOnly = false, productKey = String }) {
   const items = [...initial];
-  const sugg = [...new Set([...extra, ...JSON.parse(localStorage.getItem(suggestionsKey) || "[]")])];
-  const id = "dl_" + Math.random().toString(36).slice(2, 7);
+  let saved = [];
+  if (suggestionsKey) { try { saved = JSON.parse(localStorage.getItem(suggestionsKey) || "[]"); } catch {} }
+  const suggestions = () => catalogOnly ? extra() : [...new Set([...extra, ...(Array.isArray(saved) ? saved : [])])];
+  const canAdd = v => !!v && !items.some(item => productKey(item) === productKey(v)) && items.length < 20;
+  const currentValue = v => catalogOnly ? suggestions().find(s => productKey(s) === productKey(v)) : v;
   root.innerHTML = `<div class="chips"></div><div class="input-group"><input class="form-control" autocomplete="off" placeholder="${placeholder}" enterkeyhint="done">
     <button type="button" class="btn btn-soft"><i class="bi bi-plus-lg"></i></button></div>`;
   const box = root.querySelector(".chips"), inp = root.querySelector("input");
   const grp = root.querySelector(".input-group"); const holder = document.createElement("div"); holder.className = "pl-wrap"; grp.parentNode.insertBefore(holder, grp); holder.appendChild(grp);
-  searchList(grp.querySelector("input"), () => sugg.filter(s => !items.includes(s)), v => { if (!items.includes(v)) items.push(v); inp.value = ""; draw(); }, { emptyText: "No results. Type a name and tap +", icon: "bi-capsule" });
+  const list = searchList(inp, () => suggestions().filter(canAdd), v => { const selected = currentValue(v); if (canAdd(selected)) items.push(selected); inp.value = ""; draw(); }, { emptyText: catalogOnly ? "No matching active products" : "No results. Type a name and tap +", normalize: catalogOnly ? productKey : normText, icon: "bi-capsule" });
   const draw = () => {
     box.innerHTML = items.map((t, i) => `<span class="chip">${esc(t)}<button type="button" data-i="${i}">×</button></span>`).join("");
   };
   const add = () => {
     const v = inp.value.replace(/[, ,]+$/, "").trim();
-    if (v && !items.includes(v) && v.length <= 80) items.push(v);
+    const selected = currentValue(v);
+    if (v && catalogOnly && !selected) { list.refresh(); return; }
+    if (canAdd(selected) && selected.length <= 80) items.push(selected);
     inp.value = ""; draw();
   };
   inp.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === ",") { e.preventDefault(); add(); } });
@@ -117,7 +122,8 @@ export function chipInput(root, { placeholder, suggestionsKey, initial = [], ext
   box.addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) { items.splice(+b.dataset.i, 1); draw(); } });
   draw();
   return {
-    get: () => { add(); return [...items]; },
-    remember: () => { const all = [...new Set([...items, ...sugg])].slice(0, 60); localStorage.setItem(suggestionsKey, JSON.stringify(all)); }
+    get: () => { add(); if (catalogOnly && inp.value.trim()) throw new Error("Choose a product from the current list."); return [...items]; },
+    refresh: () => { if (document.activeElement === inp) list.refresh(); },
+    remember: () => { if (suggestionsKey && !catalogOnly) { const all = [...new Set([...items, ...suggestions()])].slice(0, 60); try { localStorage.setItem(suggestionsKey, JSON.stringify(all)); } catch {} } }
   };
 }

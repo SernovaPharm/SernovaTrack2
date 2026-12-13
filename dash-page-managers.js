@@ -13,7 +13,14 @@ export default {
   title: "المديرون",
   render(host) {
     if (!isReady("reps")) { host.innerHTML = skeleton(3); return; }
-    host.innerHTML = pageHead("المديرون", "كل مشرف يدخل بحسابه ويرى فريقه فقط، وأنت تبقى المدير العام فوق الجميع", `<button class="btn btn-gold px-3" id="m-add"><i class="bi bi-person-plus ms-1"></i> إضافة مشرف</button>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">جاري التحميل...</div></div>`;
+    host.innerHTML = pageHead("المديرون", "كل مشرف يدخل بحسابه ويرى فريقه فقط، وأنت تبقى المدير العام فوق الجميع", `<button class="btn btn-gold px-3" id="m-add"><i class="bi bi-person-plus ms-1"></i> إضافة مشرف</button><button type="button" class="btn btn-soft ms-2" data-roster-sync data-nt>تحديث قائمة المديرين</button>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">جاري التحميل...</div></div>`;
+    const sync = $("[data-roster-sync]", host);
+    if (sync) sync.onclick = async () => {
+      sync.disabled = true;
+      try { const roster = await syncManagerNames(); toast(`Manager list updated (${roster.length})`, "ok"); }
+      catch (e) { toast(errText(e), "err"); }
+      finally { sync.disabled = false; }
+    };
     $("#m-add", host).onclick = () => addModal(() => this.render(host));
     draw($("#m-body", host), () => this.render(host));
   }
@@ -22,7 +29,6 @@ export default {
 async function draw(host, refresh) {
   let sups;
   try { sups = await listSupervisors(); } catch (e) { host.innerHTML = `<div class="alert alert-danger">${esc(errText(e))}</div>`; return; }
-  syncManagerNames(sups).catch(e => console.warn("sync managers", e));
   if (!sups.length) { host.innerHTML = `<div class="empty"><i class="bi bi-diagram-3"></i>لا يوجد مشرفون بعد. أضف أول مشرف من الزر بالأعلى.</div>`; return; }
   const teamOf = uid => [...state.reps.values()].filter(r => r.managerId === uid);
   host.innerHTML = `<div class="mb-3">${SEARCH}</div><div class="row g-3" id="m-cards">${sups.map(s => { const team = teamOf(s.uid);

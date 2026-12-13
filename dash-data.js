@@ -1,7 +1,8 @@
 import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js";
+import { ROSTER_VERSION, currentManagerProfiles, publicManagerRoster, readManagerRoster } from "./shared-manager-roster.js";
 import { loadBranding, writeBranding } from "./shared-branding.js";
 import {
-  collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, serverTimestamp,
+  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, serverTimestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
 import { drName, stripDr, drDays, normCode, repEmail, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
@@ -9,7 +10,7 @@ import { PIN_LENGTH } from "./shared-constants.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
-export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), ready: {}, cacheFrom: null, unsubs: [], errors: {} };
+export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerRosterReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
 const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
@@ -71,6 +72,7 @@ export function watchAuth(onUser, onNone, onError) {
       }
       pendingNotice = ""; state.uid = u.uid; state.me = { email: u.email, name: p.data().name || (role === "supervisor" ? "المشرف" : "المدير"), role };
       start(); onUser(state.me);
+
     } catch (e) { stop(); onError(e); }
   });
 }
@@ -87,6 +89,13 @@ function start() {
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => { state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())])); mark("doctors"); }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
   state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
+  state.unsubs.push(onSnapshot(doc(db, "settings", "managers"), { includeMetadataChanges: true }, s => {
+    const roster = s.metadata.fromCache ? null : readManagerRoster(s.exists() ? s.data() : null);
+    state.managers = roster || []; state.managerRosterReady = roster !== null; notify();
+  }, () => { state.managers = []; state.managerRosterReady = false; notify(); }));
+  if (!sup) state.unsubs.push(onSnapshot(collection(db, "profiles"), { includeMetadataChanges: true }, s => {
+    if (!s.metadata.fromCache && !s.metadata.hasPendingWrites && state.uid === myUid) syncManagerNames().catch(e => console.warn("manager roster", e));
+  }, e => console.warn("manager profile sync", e)));
   // صلاحيات المستخدم الحالي: تتحدث لحظيًا من غير إعادة تسجيل دخول
   state.unsubs.push(onSnapshot(doc(db, "perms", myUid), s => {
     state.perms = s.exists() ? s.data() : null;
@@ -97,7 +106,7 @@ function start() {
     state.visits = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || "")); mark("visits");
   }, err("visits")));
 }
-function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); }
+function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerRosterReady = false; }
 
 // زيارات فترة أقدم من الكاش
 export async function visitsRange(from, to) {
@@ -339,14 +348,32 @@ export async function migrateLoginIndex(onStep = () => {}) {
 
 /* ---------- المشرفون (حسابات مديري الفرق) ---------- */
 // كل مشرف حساب دخول مستقل دوره supervisor، ويرى فقط مناديبه وسجلاتهم (managerId)
-export async function listSupervisors() {
-  const s = await getDocs(query(collection(db, "profiles"), where("role", "==", "supervisor")));
-  return s.docs.map(d => ({ uid: d.id, name: S(d.data().name), email: S(d.data().email) }));
+async function fetchManagerProfiles() {
+  const s = await getDocsFromServer(collection(db, "profiles"));
+  return s.docs.map(d => ({ ...d.data(), uid: d.id }));
 }
-// يضمن أن كل أسماء المشرفين موجودة في قائمة المديرين التي يختار منها المندوب (يضيف الناقص فقط)
-export async function syncManagerNames(sups) {
-  const names = await loadManagers(), miss = sups.map(s => (s.name || "").trim()).filter(n => n && n.length <= 120 && !names.includes(n));
-  if (miss.length) await saveManagers([...names, ...miss]);
+export async function listSupervisors() {
+  return currentManagerProfiles(await fetchManagerProfiles()).filter(p => String(p.role).trim().toLowerCase() === "supervisor");
+}
+let rosterSync = Promise.resolve();
+export function syncManagerNames() {
+  if (!state.uid || state.me?.role !== "manager") return Promise.reject(new Error("Only the general manager can refresh the roster."));
+  const uid = state.uid;
+  const task = rosterSync.catch(() => {}).then(async () => {
+    if (state.uid !== uid || state.me?.role !== "manager") throw new Error("The manager session has ended.");
+    const ref = doc(db, "settings", "managers");
+    const [profiles, snapshot] = await Promise.all([fetchManagerProfiles(), getDocFromServer(ref)]);
+    const roster = await publicManagerRoster(profiles);
+    const previous = snapshot.exists() ? snapshot.data() : null;
+    const names = roster.map(m => m.name);
+    if (state.uid !== uid || state.me?.role !== "manager") throw new Error("The manager session has ended.");
+    if (JSON.stringify(readManagerRoster(previous)) !== JSON.stringify(roster) || JSON.stringify(previous?.names) !== JSON.stringify(names)) {
+      await setDoc(ref, { rosterVersion: ROSTER_VERSION, roster, names, updatedAt: serverTimestamp() });
+    }
+    return roster;
+  });
+  rosterSync = task;
+  return task;
 }
 export async function createSupervisor({ name, email, password }) {
   const nm = (name || "").trim(), em = (email || "").trim();
@@ -354,22 +381,23 @@ export async function createSupervisor({ name, email, password }) {
   if (!em) throw new Error("البريد الإلكتروني مطلوب");
   if (!password || password.length < 6) throw new Error("كلمة المرور 6 أحرف على الأقل");
   const uid = await createAuthUser(em, password);
-  await setDoc(doc(db, "profiles", uid), { role: "supervisor", name: nm, email: em, createdAt: serverTimestamp() });
+  await setDoc(doc(db, "profiles", uid), { role: "supervisor", name: nm, email: em, status: "active", createdAt: serverTimestamp() });
   // اسمه ينضم تلقائيًا لقائمة المديرين التي يختار منها المندوب في الزيارة المزدوجة
-  try { const names = await loadManagers(); if (!names.includes(nm)) await saveManagers([...names, nm]); } catch (e) { console.warn("managers list", e); }
+  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
   log("create_supervisor", { uid });
   return uid;
 }
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
   if (!nm || nm.length > 120) throw new Error("اسم المشرف مطلوب");
-  await updateDoc(doc(db, "profiles", uid), { name: nm });
-  try { const names = await loadManagers(); if (!names.includes(nm)) await saveManagers([...names, nm]); } catch (e) { console.warn("managers list", e); }
+  await updateDoc(doc(db, "profiles", uid), { name: nm, updatedAt: serverTimestamp() });
+  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
   log("rename_supervisor", { uid });
 }
 export async function deleteSupervisor(uid) {
   if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("هذا المشرف له مناديب. انقلهم لمشرف آخر أولًا من زر الفريق.");
   await deleteDoc(doc(db, "profiles", uid));
+  try { await syncManagerNames(); } catch (e) { console.warn("managers list", e); }
   log("delete_supervisor", { uid });
 }
 // تعيين فريق المشرف: يحدّث managerId على المندوب وكل سجلاته (أطباء/خطط/زيارات/إشعارات)
@@ -670,7 +698,7 @@ export async function clearPerms(uid) {
 export async function saveProduct(name, id) {
   const n = (name || "").trim();
   if (!n || n.length > 80) throw new Error("اسم المنتج مطلوب (حتى 80 حرفًا)");
-  if (id) { await fast(updateDoc(doc(db, "products", id), { name: n })); }
+  if (id) { await fast(updateDoc(doc(db, "products", id), { name: n, updatedAt: serverTimestamp() })); }
   else await fast(setDoc(doc(collection(db, "products")), { name: n, createdAt: serverTimestamp() }));
   log("save_product", { name: n });
 }
@@ -776,15 +804,4 @@ export async function recentLogs(n = 60) {
 // هوية الشركة
 export async function initBranding() { try { state.branding = await loadBranding(); } catch (e) {} }
 // قائمة أسماء المديرين التي يختار منها المندوب في الزيارة المزدوجة
-export async function loadManagers() {
-  const s = await getDoc(doc(db, "settings", "managers"));
-  const L = s.exists() ? s.data().names : null;
-  return Array.isArray(L) ? [...new Set(L.map(x => S(x).trim()).filter(x => x && x.length <= 120))] : [];
-}
-export async function saveManagers(names) {
-  const clean = [...new Set(names.map(x => S(x).trim()).filter(x => x && x.length <= 120))].slice(0, 50);
-  await setDoc(doc(db, "settings", "managers"), { names: clean });
-  log("save_managers", { count: clean.length });
-  return clean;
-}
 export async function updateBranding(data) { state.branding = await writeBranding(data); log("save_branding", { name: state.branding.name }); return state.branding; }

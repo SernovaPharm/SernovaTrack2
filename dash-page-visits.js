@@ -1,3 +1,4 @@
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { state, visitsRange, deleteVisit, errText, can } from "./dash-data.js";
 import { visitsIn } from "./dash-analytics.js";
 import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, toast, confirmBox, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js";
@@ -9,7 +10,7 @@ import { L, repsList, areasList, newFilters, today, isReady } from "./dash-commo
 import { visitDetail } from "./dash-visitdetail.js";
 import { printReport, exportParts, periodLine } from "./shared-reportkit.js";
 
-const f = newFilters("week"); const x = { text: "", loc: "", kind: "", vt: "", risk: "" };
+const f = newFilters("week"); const x = { text: "", loc: "", kind: "", vt: "", risk: "", manager: "" };
 const riskPill = (r) => r.level === "suspect"
   ? `<span class="risk-pill"><i class="bi bi-exclamation-triangle-fill"></i> <span dir="ltr">Fake GPS visit</span><span class="risk-score">${r.score}</span></span>`
   : r.level === "check"
@@ -25,10 +26,12 @@ export default {
   async render(host) {
     if (!isReady("reps", "visits")) { host.innerHTML = skeleton(4); return; }
     const t = today();
+    if (!state.managers.some(m => managerValue(m) === x.manager)) x.manager = "";
     const extra = `<div><label>حالة الموقع</label><select id="x-loc" class="form-select"><option value="">الكل</option>${["matched", "mismatch", "reference"].filter(k => LOC_STATUS[k].label).map(k => `<option value="${k}" ${x.loc === k ? "selected" : ""}>${LOC_STATUS[k].label}</option>`).join("")}</select></div>
       <div><label>الشك في الموقع</label><select id="x-risk" class="form-select" style="${x.risk ? "border-color:var(--bad);color:var(--bad);font-weight:700" : ""}"><option value="">الكل</option><option value="flagged" ${x.risk === "flagged" ? "selected" : ""}>زيارات مشكوك في موقعها</option><option value="suspect" ${x.risk === "suspect" ? "selected" : ""}>مشكوك فيه فقط</option><option value="check" ${x.risk === "check" ? "selected" : ""}>يحتاج مراجعة</option></select></div>
       <div><label>نوع الزيارة</label><select id="x-kind" class="form-select"><option value="">الكل</option>${Object.entries(VISIT_KIND).map(([k, v]) => `<option value="${k}" ${x.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
       <div><label>فردية / مزدوجة</label><select id="x-vt" class="form-select"><option value="">الكل</option>${Object.entries(VISIT_TYPE).map(([k, v]) => `<option value="${k}" ${x.vt === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+      <div><label for="x-manager">Accompanying manager</label><select id="x-manager" class="form-select">${managerOptions(state.managers, x.manager)}</select></div>
       <div style="flex:2"><label>بحث (طبيب / ملاحظات / منتج)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">سجل الزيارات</h6>
       <div class="d-flex gap-2 no-print">${(state.me?.role !== "supervisor" && can("pages", "map")) ? `<a class="btn btn-soft" id="v-map" href="#/map"><i class="bi bi-map ms-1"></i> ${tr("خريطة المتابعة")}</a>` : ""}<button class="btn btn-soft" id="v-print"><i class="bi bi-printer ms-1"></i> طباعة / PDF</button><button class="btn btn-soft" id="v-exp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> تصدير Excel</button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
@@ -37,14 +40,15 @@ export default {
     $("#x-risk", host).onchange = e => { x.risk = e.target.value; draw(); };
     $("#x-kind", host).onchange = e => { x.kind = e.target.value; draw(); };
     $("#x-vt", host).onchange = e => { x.vt = e.target.value; draw(); };
+    $("#x-manager", host).onchange = e => { x.manager = e.target.value; draw(); };
     $("#x-text", host).oninput = e => { x.text = e.target.value; draw(); };
     const base = await visitsRange(f.from, f.to);
     let rows = [];
     const draw = () => {
-      const q = normText(x.text);
+      const q = normText(x.text), manager = state.managers.find(m => managerValue(m) === x.manager);
       rows = visitsIn(base, f.from, f.to, f)
         .map(v => ({ ...v, _risk: riskForVisit(v, base, state.doctors.get(v.doctorId)?.refLocation) }))
-        .filter(v => (!x.loc || v.locationStatus === x.loc) && (!x.kind || v.kind === x.kind) && (!x.vt || (v.visitType || "single") === x.vt) &&
+        .filter(v => (!manager || managerOfVisit(manager, v)) && (!x.loc || v.locationStatus === x.loc) && (!x.kind || v.kind === x.kind) && (!x.vt || (v.visitType || "single") === x.vt) &&
           (!x.risk || (x.risk === "flagged" ? (v._risk.level === "suspect" || v._risk.level === "check") : v._risk.level === x.risk)) &&
           (!q || normText([v.doctorName, v.notes, (v.products || []).join(" "), v.repName].join(" ")).includes(q)));
       dataTable($("#v-tbl", host), [

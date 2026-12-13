@@ -1,3 +1,4 @@
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { dateLoc } from "./shared-i18n.js";
 import { printReport as kitPrint, periodLine } from "./shared-reportkit.js";
 import { state, visitsRange, plansRange, can } from "./dash-data.js";
@@ -11,7 +12,7 @@ const TYPES = {
   daily: "تقرير يومي", weekly: "تقرير أسبوعي", monthly: "تقرير شهري", rep: "تقرير أداء مندوب", area: "تقرير أداء منطقة",
   mismatch: "تقرير الزيارات غير المطابقة", late: "تقرير الزيارات المتأخرة", doctors: "تقرير الأطباء الذين تمت زيارتهم", plan: "تقرير مقارنة المخطط والمنفذ"
 };
-const st = { type: "daily", date: today(), rep: "", area: "" };
+const st = { type: "daily", date: today(), rep: "", area: "", manager: "" };
 // التقارير المسموحة لهذا المستخدم من شاشة الصلاحيات
 const allowedTypes = () => Object.keys(TYPES).filter((k) => can("reports", k));
 const typesNow = () => { const L = allowedTypes(); return L.length ? L : Object.keys(TYPES); };
@@ -28,8 +29,11 @@ const VH = ["التاريخ", "الوقت", "المندوب", "الطبيب", "�
 
 async function build() {
   const [from, to] = range(), t = today(), f = { rep: st.rep, area: st.area };
-  const vsAll = await visitsRange(from, to);
-  const vs = vsAll.filter(v => repOk(f, v) && (!f.area || v.area === f.area));
+  const mgr = state.managers.find(m => managerValue(m) === st.manager);
+  const base = await visitsRange(from, to);
+  const vsAll = base;
+  const vs = vsAll.filter(v => repOk(f, v) && (!f.area || v.area === f.area) && (!mgr || managerOfVisit(mgr, v)));
+  if (mgr) return { from, to, parts: [{ name: "الزيارات", headers: VH, rows: vs.filter(v => st.type !== "mismatch" || v.locationStatus === "mismatch").map(vrow) }] };
   const plans = await plansRange(from, to);
   const reps = repsList();
   const repSummary = () => byRep(reps, plans, vsAll, from, to, t, f).map(x => [x.rep.name, x.planned, x.executed, x.rate + "%", x.visits, x.overdue, x.mismatch]);
@@ -68,11 +72,22 @@ async function build() {
   }
 }
 
+function refreshManagerFilter(host) {
+  const mode = ["daily", "weekly", "monthly", "rep", "area", "mismatch"].includes(st.type);
+  const el = $("#rp-m", host);
+  if (!el) return;
+  el.closest("[data-manager-filter]").hidden = !mode;
+  if (!mode || !state.managers.some(m => managerValue(m) === st.manager)) st.manager = "";
+  const html = managerOptions(state.managers, st.manager);
+  if (el.dataset.roster !== html) { el.innerHTML = html; el.dataset.roster = html; }
+  el.value = st.manager;
+}
+
 export default {
   title: "مركز التقارير",
   async render(host) {
     if (!isReady("reps", "doctors")) { host.innerHTML = skeleton(2); return; }
-    if (host.dataset.built === "1" && host.querySelector("#rp-out")) return; // لا نعيد رسم التقرير مع كل تحديث للبيانات
+    if (host.dataset.built === "1" && host.querySelector("#rp-out")) { refreshManagerFilter(host); return; } // لا نعيد رسم التقرير مع كل تحديث للبيانات
     if (!typesNow().includes(st.type)) st.type = typesNow()[0];
     host.dataset.built = "1";
     host.innerHTML = `<div class="card-x"><div class="filters">
@@ -80,11 +95,13 @@ export default {
       <div><label>التاريخ</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>المندوب</label>${picker({ id: "rp-r", allLabel: "الكل", value: st.rep || "", placeholder: "اكتب اسم المندوب", items: repsList().map(r => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
       <div><label>المنطقة</label><select id="rp-a" class="form-select"><option value="">الكل</option>${areasList().map(a => `<option ${st.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+      <div data-manager-filter><label for="rp-m">Accompanying manager</label><select id="rp-m" class="form-select"></select></div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> عرض التقرير</button></div></div>
       <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "اختر نوع التقرير ثم اضغط عرض التقرير")}</div>`;
     const hint = () => { const [a, b] = range(); $("#rp-hint", host).textContent = `الفترة: ${a} إلى ${b}`; };
-    hint();
-    ["rp-t", "rp-d", "rp-a"].forEach(id => $("#" + id, host).onchange = () => { st.type = $("#rp-t", host).value; st.date = $("#rp-d", host).value || st.date; st.rep = $("#rp-r", host).value; st.area = $("#rp-a", host).value; hint(); });
+    hint(); refreshManagerFilter(host);
+    $("#rp-m", host).onchange = e => { st.manager = e.target.value; };
+    ["rp-t", "rp-d", "rp-a"].forEach(id => $("#" + id, host).onchange = () => { st.type = $("#rp-t", host).value; st.date = $("#rp-d", host).value || st.date; st.rep = $("#rp-r", host).value; st.area = $("#rp-a", host).value; refreshManagerFilter(host); hint(); });
     bindPicker(host, "rp-r", v => { st.rep = v; hint(); });
     $("#rp-go", host).onclick = async () => {
       const out = $("#rp-out", host); out.innerHTML = skeleton(2);

@@ -1,9 +1,9 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v2.29";
+const VERSION = "pt-sernova-v2.30";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",
-  "./shared-sections.js", "./shared-doctor-picker.js", "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
+  "./shared-sections.js", "./shared-doctor-picker.js", "./shared-manager-roster.js", "./shared-visit-tracking.js", "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
   "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js",
   "./shared-reportkit.js", "./shared-updater.js", "./shared-toast.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-data.js",
   "./shared-ff.js", "./shared-bulk.js", "./shared-perms.js", "./shared-push.js",

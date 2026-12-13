@@ -1,3 +1,5 @@
+import { trackingStyle, trackingControls, bindTrackingControls, drawTracking } from "./shared-visit-tracking.js";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { state, visitsRange } from "./dash-data.js";
 import { visitsIn, doneKeySet } from "./dash-analytics.js";
 import { ensureLeaflet } from "./shared-libs.js";
@@ -13,6 +15,8 @@ import { printReport, exportParts } from "./shared-reportkit.js";
 import { riskForVisit, riskShort, visitSource } from "./shared-risk.js";
 
 const f = newFilters("today");
+let managerFilter = "";
+const appearance = trackingStyle();
 let focusRep = ""; // المندوب المحدد للتركيز على مساره
 let map = null, token = 0;
 let allVisits = [];   // كل زيارات الفترة: محتاجة لحساب الشك في الموقع (تاريخ الزيارات)
@@ -119,7 +123,10 @@ export default {
     // الخريطة بتتحمّل أول مرة تفتح الشاشة بس
     if (!(await ensureLeaflet())) { host.innerHTML = `<div class="alert alert-danger">تعذر تحميل مكتبة الخريطة. تأكد من الإنترنت وأعد المحاولة.</div>`; return; }
     const t = today();
-    host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f }) + `
+    const manager = state.managers.find(m => managerValue(m) === managerFilter);
+    if (!manager) managerFilter = "";
+    const extra = `<div><label for="m-manager">Accompanying manager</label><select id="m-manager" class="form-select">${managerOptions(state.managers, managerFilter)}</select></div>`;
+    host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f, extra }) + `
       <div class="map-sum" id="m-sum"></div>
       <div class="rep-strip" id="m-reps"></div>
       <div class="card-x">
@@ -130,13 +137,14 @@ export default {
             <span><i class="lip" style="background:${C.noref}"></i>بدون موقع مرجعي</span>
             <span><i class="lip" style="background:${C.bad}"></i>⚠ <span dir="ltr">Fake GPS visit</span></span>
           </div>
-          <small class="text-secondary">كل دبوس = موقع سجّله المندوب (بصورته واسمه). اضغط على اسم مندوب بالأعلى للتركيز على مساره.</small>
+          <small class="text-secondary">نقاط مرقمة من الزيارات المسجلة. الخط يربط النقاط بالترتيب، وليس تتبعًا مباشرًا.</small>
         </div>
-        <div class="map-wrap"><div id="map"></div>
+        <div class="tracking-layout">${trackingControls()}<div class="map-wrap"><div id="map"></div>
           <div class="map-lock" id="map-lock"><span class="ml-b"><i class="bi bi-hand-index-thumb"></i><b>الخريطة مقفولة</b><span>اضغط عليها عشان تتحرك فيها</span></span></div>
           <button type="button" class="map-unlock-btn" id="map-unlock-btn" hidden><i class="bi bi-lock-fill ms-1"></i>قفل الخريطة</button>
-        </div></div>`;
+        </div></div></div>`;
     bindFilters(host, f, () => this.render(host), t, weekStartOf);
+    $("#m-manager", host).onchange = e => { managerFilter = e.target.value; this.render(host); };
     const my = ++token;
     if (map) { map.remove(); map = null; }
     // v1.53: الخريطة مقفولة — ما بتزومش وما بتتحركش بالماوس غير لما يضغط عليها بنفسه
@@ -160,17 +168,19 @@ export default {
 
     const base = await visitsRange(f.from, f.to);
     if (my !== token || !map) return;
-    const vs = visitsIn(base, f.from, f.to, f);
-    allVisits = vs;
-    const pts = [];
+    const vs = visitsIn(base, f.from, f.to, f).filter(v => !manager || managerOfVisit(manager, v));
+    if (f.rep) focusRep = f.rep;
+    else if (!vs.some(v => v.repId === focusRep)) focusRep = "";
+    const shown = vs.filter(v => !focusRep || v.repId === focusRep);
+    allVisits = shown;
 
     // شريط ملخص يشرح الخريطة
-    const matched = vs.filter(v => v.locationStatus === "matched").length;
-    const activeReps = new Set(vs.map(v => v.repId)).size;
+    const matched = shown.filter(v => v.locationStatus === "matched").length;
+    const activeReps = new Set(shown.map(v => v.repId)).size;
     $("#m-sum", host).innerHTML = `
-      <div class="ms"><b>${vs.length}</b><span>زيارة في الفترة</span></div>
+      <div class="ms"><b>${shown.length}</b><span>زيارة في الفترة</span></div>
       <div class="ms"><b>${matched}</b><span>داخل المنطقة</span></div>
-      <div class="ms"><b>${vs.length - matched}</b><span>تحتاج مراجعة</span></div>
+      <div class="ms"><b>${shown.length - matched}</b><span>تحتاج مراجعة</span></div>
       <div class="ms"><b>${activeReps}</b><span>مندوب نشط</span></div>`;
 
     // شريط المناديب للتركيز
@@ -182,74 +192,16 @@ export default {
       : `<small class="text-secondary">لا توجد زيارات في هذه الفترة${repsInFilter.length ? "" : ""}.</small>`;
     $("#m-reps", host).onclick = e => { const c = e.target.closest("[data-r]"); if (!c) return; focusRep = focusRep === c.dataset.r ? "" : c.dataset.r; this.render(host); };
 
-    const showV = v => !focusRep || v.repId === focusRep;
-    const docById = id => state.doctors.get(id);
+    let tracking;
+    const draw = () => { tracking = drawTracking(Leaflet(), map, shown, appearance, {
+      layer: tracking?.layer, repName: id => state.reps.get(id)?.name,
+      onVisit: (v, number) => openPlace([v], new Map([[v.id, number]]))
+    }); };
+    bindTrackingControls(host, appearance, draw);
+    draw();
+    if (tracking.pins.length) map.fitBounds(tracking.pins, { padding: [68, 80], maxZoom: 16 });
+    else $("#m-reps", host).insertAdjacentHTML("beforeend", '<small class="text-secondary"> No recorded GPS points for this filter.</small>');
 
-    // زيارات المندوب المحدد فقط (أو الكل) + خط المسار
-    const shown = vs.filter(showV);
-
-    // ترتيب زيارات المندوب المحدد في مساره
-    const order = new Map();
-    if (focusRep) shown.slice().sort((a, b) => (a.deviceTime || "").localeCompare(b.deviceTime || "")).forEach((v, i) => order.set(v.id, i + 1));
-
-    // الزيارات في نفس المكان تُدمج في دبوس واحد (نفس المندوب أو أكثر) مع عدد الزيارات
-    const placeKey = v => `${v.repId}|${v.doctorId}`;
-    const places = new Map();
-    shown.forEach(v => { const k = placeKey(v); if (!places.has(k)) places.set(k, []); places.get(k).push(v); });
-
-    const labelEls = [];
-    places.forEach(arr => {
-      const at = arr.slice().sort((a, b) => (a.deviceTime || "").localeCompare(b.deviceTime || ""));
-      const first = at[0];
-      const repIds = [...new Set(at.map(v => v.repId))];
-      const rr = state.reps.get(repIds[0]);
-      const bad = at.some(v => v.locationStatus === "mismatch"), noref = at.some(v => v.locationStatus === "reference");
-      const col = bad ? C.bad : noref ? C.noref : C.ok;
-      const names = repIds.map(id => state.reps.get(id)?.name || at.find(v => v.repId === id).repName || id);
-      const label = names[0] + (names.length > 1 ? ` +${names.length - 1}` : "");
-      pts.push([first.lat, first.lng]);
-      const placeRisk = at.some(v => riskOf(v).level === "suspect") ? "suspect" : at.some(v => riskOf(v).level === "check") ? "check" : "";
-      const m = Leaflet().marker([first.lat, first.lng], { icon: repPin(col, label, rr && rr.photo, at.length, placeRisk), zIndexOffset: placeRisk === "suspect" ? 900 : at.length > 1 ? 600 : 300 }).addTo(map)
-        .bindTooltip(`${esc(names.join(" · "))}${at.length > 1 ? ` · ${at.length}` : ""}`, { direction: "top", offset: [0, -20] });
-      m.on("click", () => openPlace(at, order));
-      const lbl = m.getElement()?.querySelector(".gpin-n");
-      if (lbl) labelEls.push({ el: lbl, ll: [first.lat, first.lng], n: at.length });
-    });
-
-    // لا نكرر الأسماء فوق بعضها: نخفي اسم الدبوس المتراكم تحته اسم آخر (الأكثر زيارات يظهر)
-    const declutter = () => {
-      if (!map) return;
-      const shownPts = [];
-      labelEls.slice().sort((a, b) => b.n - a.n).forEach(o => {
-        const p = map.latLngToContainerPoint(o.ll);
-        const w = ((o.el.offsetWidth || 70) / 2) + 4;
-        const clash = shownPts.some(q => Math.abs(q.x - p.x) < q.w + w && Math.abs(q.y - p.y) < 28);
-        o.el.style.display = clash ? "none" : "block";
-        if (!clash) shownPts.push({ x: p.x, y: p.y, w });
-      });
-    };
-    map.on("zoomend moveend", declutter);
-    declutter();
-
-    // مسار كل مندوب في كل يوم: خط يربط زياراته بترتيب الوقت، مع نقطة في المنتصف تبيّن المسافة بين الزيارتين
-    {
-      const groups = new Map();
-      shown.forEach(v => { const k = v.repId + "|" + (v.dayKey || ""); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(v); });
-      groups.forEach(arr => {
-        arr.sort((a, b) => (a.deviceTime || "").localeCompare(b.deviceTime || ""));
-        const col = colorOf(arr[0].repId);
-        for (let i = 1; i < arr.length; i++) {
-          const a = arr[i - 1], b = arr[i];
-          Leaflet().polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: "#ffffff", weight: focusRep ? 7 : 5, opacity: .55 }).addTo(map);
-          Leaflet().polyline([[a.lat, a.lng], [b.lat, b.lng]], { color: col, weight: focusRep ? 4 : 3, opacity: .95, dashArray: "8 8" }).addTo(map);
-          const d = haversine(a.lat, a.lng, b.lat, b.lng), mid = [(a.lat + b.lat) / 2, (a.lng + b.lng) / 2];
-          Leaflet().circleMarker(mid, { radius: 5, color: "#fff", weight: 1.5, fillColor: col, fillOpacity: 1 }).addTo(map)
-            .bindTooltip(`${esc(a.doctorName)} ← ${esc(b.doctorName)}: ${fmtDist(d)} · ${fmtTime(a.deviceTime)} إلى ${fmtTime(b.deviceTime)}`, { direction: "top" });
-        }
-      });
-    }
-
-    if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: focusRep ? 15 : 16 });
   },
   destroy() { if (map) { map.remove(); map = null; } }
 };

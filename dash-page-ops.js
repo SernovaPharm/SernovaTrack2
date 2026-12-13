@@ -1,3 +1,5 @@
+import { trackingStyle, trackingControls, bindTrackingControls, drawTracking } from "./shared-visit-tracking.js";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
@@ -103,7 +105,9 @@ const trackingPeople = (rows) => {
    1) Visits Log
    ====================================================================== */
 export const visitsLogPage = (() => {
-  let host = null, rows = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", q = "", loaded = false, tableError = false;
+  let host = null, rows = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter = "", q = "", loaded = false, tableError = false;
+  const appearance = trackingStyle();
+  let updateAppearance = () => {};
   let map = null, mapDay = todayKey(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
   let cachedMapDay = "", cachedMapRows = [];
   async function load() {
@@ -128,6 +132,7 @@ export const visitsLogPage = (() => {
     const el = $("#v-track-map", panel), status = $("#v-track-status", panel);
     const selector = $("#v-track-rep", panel);
     if (map) { map.remove(); map = null; }
+    updateAppearance = () => {};
     el.hidden = true;
     status.textContent = "Loading visit locations…";
     try {
@@ -152,20 +157,15 @@ export const visitsLogPage = (() => {
       el.hidden = false;
       map = L.map(el, { scrollWheelZoom: false });
       if (points.length === 1) map.setView(coords[0], 15);
-      else map.fitBounds(coords, { padding: [34, 34], maxZoom: 16 });
+      else map.fitBounds(coords, { padding: [65, 76], maxZoom: 16 });
       const tiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}", {
         maxZoom: 19, maxNativeZoom: 18, attribution: 'Tiles &copy; Esri, HERE, Garmin, USGS'
       });
       const pointCount = `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits`;
       tiles.on("tileerror", () => { status.textContent = `${pointCount}. Some base map tiles could not load.`; }).addTo(map);
-      if (coords.length > 1) L.polyline(coords, { color: "#176be3", weight: 4, opacity: 0.87 }).addTo(map);
-      points.forEach((v, i) => {
-        const label = `${i + 1}. ${v.doctorName || "Visit"} · ${fmtTime(visitTime(v))}`;
-        const tooltip = document.createElement("span"); tooltip.textContent = label;
-        const popup = document.createElement("div"); popup.textContent = `${label}${v.area ? ` · ${v.area}` : ""}`;
-        L.marker(coords[i], { title: label, alt: label, icon: L.divIcon({ className: "v-track-icon", html: `<span>${i + 1}</span>`, iconSize: [27, 27], iconAnchor: [13, 13] }) })
-          .addTo(map).bindTooltip(tooltip, { direction: "top", offset: [0, -11] }).bindPopup(popup);
-      });
+      let track;
+      updateAppearance = () => { track = drawTracking(L, map, points, appearance, { layer: track?.layer, repName: id => state.reps.get(id)?.name }); };
+      updateAppearance();
       status.textContent = pointCount;
     } catch (e) {
       if (generation === mapGeneration && panel.isConnected) { if (map) { map.remove(); map = null; } el.hidden = true; status.textContent = "Visit locations could not be loaded."; }
@@ -182,6 +182,7 @@ export const visitsLogPage = (() => {
             <div><label class="hint d-block">From</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
             <div><label class="hint d-block">To</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
             <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="v-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
+            <div><label class="hint d-block" for="v-manager">Accompanying manager</label><select class="form-select form-select-sm" id="v-manager"></select></div>
           </div>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="v-q" placeholder="Search doctor or area" style="max-width:220px" value="${esc(q)}">
@@ -192,35 +193,41 @@ export const visitsLogPage = (() => {
       </div>
       <section class="card-x v-tracking mt-3" id="v-tracking" aria-labelledby="v-track-title">
         <div class="v-track-head mb-3">
-          <div><h6 class="mb-1" id="v-track-title"><i class="bi bi-signpost-split"></i> Visit tracking map</h6><div class="hint">Numbered visit locations in time order. Tap a point to see its time.</div></div>
+          <div><h6 class="mb-1" id="v-track-title"><i class="bi bi-signpost-split"></i> Visit tracking map</h6><div class="hint">Numbered recorded visits connected in time order. Lines do not show the roads taken.</div></div>
           <div class="v-track-filters">
             <div><label class="hint d-block" for="v-track-day">Date</label><input class="form-control form-control-sm" type="date" id="v-track-day" value="${esc(mapDay)}"></div>
             <div><label class="hint d-block" for="v-track-rep">Employee</label><select class="form-select form-select-sm" id="v-track-rep"><option value="">Select an employee</option></select></div>
           </div>
         </div>
-        <div id="v-track-map" aria-label="Recorded visit locations" hidden></div>
+        <div class="tracking-layout">${trackingControls()}<div id="v-track-map" aria-label="Recorded visit locations" hidden></div></div>
         <div class="hint mt-2" id="v-track-status" role="status"></div>
       </section>`;
+    bindTrackingControls(host, appearance, () => updateAppearance());
     $("#v-from", host).onchange = (e) => { from = e.target.value; load(); };
     $("#v-to", host).onchange = (e) => { to = e.target.value; load(); };
-    $("#v-rep", host).onchange = (e) => { rep = e.target.value; if (rep) { mapRep = rep; paintMap(); } drawTable(); };
+    $("#v-rep", host).onchange = (e) => { rep = e.target.value; mapRep = rep; paintMap(); drawTable(); };
+    $("#v-manager", host).onchange = e => { managerFilter = e.target.value; drawTable(); };
     $("#v-q", host).oninput = (e) => { q = e.target.value.trim().toLowerCase(); drawTable(); };
     $("#v-print", host).onclick = () => window.print();
     $("#v-track-day", host).onchange = (e) => { mapDay = e.target.value || todayKey(); e.target.value = mapDay; paintMap(); };
-    $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; paintMap(); };
+    $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; rep = mapRep; drawTable(); paintMap(); };
     drawTable(); paintMap();
   }
   function drawTable() {
     if (!host) return;
     const tbl = $("#v-tbl", host); if (!tbl) return;
     updateRepSelect($("#v-rep", host), trackingPeople(rows), rep, "All employees");
-    const list = rows.filter((v) => (!rep || v.repId === rep) && (!q || `${v.repName} ${v.doctorName} ${v.area}`.toLowerCase().includes(q)));
+    const manager = state.managers.find(m => managerValue(m) === managerFilter);
+    if (!manager) managerFilter = "";
+    $("#v-manager", host).innerHTML = managerOptions(state.managers, managerFilter);
+    const list = rows.filter((v) => (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!q || `${v.repName} ${v.doctorName} ${v.area}`.toLowerCase().includes(q)));
     if (!loaded) { tbl.innerHTML = skeleton(2); return; }
     if (tableError || state.errors.visits) { tbl.innerHTML = empty("bi-exclamation-triangle", "Visits could not be loaded."); return; }
     if (!list.length) { $("#v-tbl", host).innerHTML = empty("bi-clipboard2-check", "No visits in this range."); return; }
     dataTable($("#v-tbl", host), [
       { t: "Employee", render: (v) => `<b>${esc(v.repName || "—")}</b>`, val: (v) => S(v.repName) },
       { t: "Doctor", render: (v) => esc(v.doctorName || "—"), val: (v) => S(v.doctorName) },
+      { t: "Accompanying manager", render: v => esc(v.withManager || "—"), val: v => S(v.withManager) },
       { t: "Area", render: (v) => esc(v.area || "—"), val: (v) => S(v.area) },
       { t: "Date", render: (v) => esc(fmtDay(v.dayKey)), val: (v) => S(v.dayKey) },
       { t: "Start", render: (v) => esc(fmtTime(v.deviceTime || v.serverTime)), val: (v) => S(v.deviceTime) },

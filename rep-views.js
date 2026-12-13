@@ -1,3 +1,4 @@
+import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js";
 import { sectionEnabled } from "./shared-sections.js";
 import { openWorkRequest } from "./rep-work-requests.js";
 import { state, subscribe, getPlan, savePlan, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
@@ -151,9 +152,9 @@ function openVisitSheet(doctor, kind, planDate) {
     <div id="f-mgr-wrap" style="display:none">
       <label class="form-label fw-bold">The manager who was with you <span class="text-danger">*</span></label>
       <input id="f-mgr" class="form-control" autocomplete="off" placeholder="Type any part of the manager name, then pick it....">
-      ${state.managers.length ? "" : `<div class="small text-danger mt-1">No manager names yet. Ask the manager to add them from Settings in the dashboard..</div>`}
+      <div id="f-mgr-status" class="small text-secondary mt-1" role="status"></div>
     </div>
-    <label class="form-label fw-bold mt-3">Products presented</label><div id="f-prod"></div>
+    <label class="form-label fw-bold mt-3">Products presented</label><div id="f-prod"></div><div id="f-product-status" class="small text-secondary mt-1" role="status"></div>
     <label class="form-label fw-bold mt-3">Samples given</label><div id="f-samp"></div>
     <label class="form-label fw-bold mt-3">Visit notes <span class="text-danger">*</span></label>
     <textarea id="f-notes" class="form-control" rows="3" maxlength="2000" placeholder="Write a visit summary (required)"></textarea>
@@ -161,14 +162,28 @@ function openVisitSheet(doctor, kind, planDate) {
     <button class="btn btn-gold w-100 mt-3" id="f-save"><i class="bi bi-check2-circle ms-1"></i> Visit done</button>
     <div class="small text-secondary text-center mt-2">Your location is captured only when you tap Locate or save the visit. You are not tracked afterwards. A saved visit cannot be edited..</div>`,
     (sh, close) => {
-      const prod = chipInput($("#f-prod", sh), { placeholder: "Product name, then Enter", suggestionsKey: "pt_products", extra: state.products });
+      const prod = chipInput($("#f-prod", sh), { placeholder: "Search current products", extra: () => state.products, catalogOnly: true, productKey: productNameKey });
       const samp = chipInput($("#f-samp", sh), { placeholder: "Sample and quantity, e.g. Amoxicillin × 3", suggestionsKey: "pt_samples" });
       const btn = $("#f-save", sh), msg = $("#f-msg", sh);
       let vType = "single";
       const mgrWrap = $("#f-mgr-wrap", sh), mgrSel = $("#f-mgr", sh);
-      mgrSel.dataset.val = "";
-      mgrSel.addEventListener("input", () => { if (mgrSel.dataset.val && mgrSel.value !== mgrSel.dataset.val) mgrSel.dataset.val = ""; mgrSel.classList.remove("pl-ok"); });
-      searchList(mgrSel, () => state.managers, n => { mgrSel.value = n; mgrSel.dataset.val = n; mgrSel.classList.add("pl-ok"); mgrSel.dispatchEvent(new Event("pl-pick")); const b = $(".pl-box", mgrWrap); if (b) b.querySelectorAll(".pl-it").forEach(x => x.classList.toggle("sel", x.textContent === n)); }, { max: 100 });
+      let managerKey = "";
+      mgrSel.addEventListener("input", () => { managerKey = ""; mgrSel.classList.remove("pl-ok"); });
+      const managerList = searchList(mgrSel, () => state.managers.map(m => m.name), n => {
+        const picked = state.managers.find(m => m.name === n);
+        if (picked) { managerKey = managerValue(picked); mgrSel.value = picked.name; mgrSel.classList.add("pl-ok"); }
+      }, { max: 100, emptyText: "No matching active managers", normalize: managerNameKey });
+      const updateLists = () => {
+        if (!sh.isConnected) { unlisten(); return; }
+        const active = state.managers.find(m => managerValue(m) === managerKey);
+        if (managerKey && !active) { managerKey = ""; mgrSel.value = ""; mgrSel.classList.remove("pl-ok"); }
+        if (active) mgrSel.value = active.name;
+        $("#f-mgr-status", sh).textContent = state.managerRosterReady ? (state.managers.length ? "" : "No active managers or supervisors are available.") : "Current manager list is unavailable. Ask the general manager to refresh it.";
+        $("#f-product-status", sh).textContent = state.productsReady ? (state.products.length ? "" : "No active products are available.") : "Current product list is unavailable.";
+        if (document.activeElement === mgrSel) managerList.refresh();
+        prod.refresh();
+      };
+      const unlisten = subscribe(updateLists); updateLists();
       $$("#f-type button", sh).forEach(b => b.onclick = () => {
         vType = b.dataset.t;
         $$("#f-type button", sh).forEach(x => x.classList.toggle("active", x === b));
@@ -194,15 +209,15 @@ function openVisitSheet(doctor, kind, planDate) {
       btn.onclick = async () => {
         const notes = $("#f-notes", sh).value.trim();
         if (!notes) { msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">Visit notes are required</div>`; $("#f-notes", sh).focus(); return; }
-        const withManager = vType === "double" ? (mgrSel.dataset.val || (state.managers.includes(mgrSel.value.trim()) ? mgrSel.value.trim() : "")) : "";
-        if (vType === "double" && !withManager) { msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">Pick the manager who was with you on the visit</div>`; mgrSel.focus(); return; }
+        const manager = vType === "double" && (state.managers.find(m => managerValue(m) === managerKey) || state.managers.find(m => managerNameKey(m.name) === managerNameKey(mgrSel.value)));
+        if (vType === "double" && !manager) { msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">Pick a manager from the current list.</div>`; mgrSel.focus(); return; }
         btn.disabled = true; msg.innerHTML = "";
         try {
           const pos = (fix && Date.now() - fixAt < 120000) ? fix : await getValidPosition((i, n, ph) => { btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> ${locPhaseTxt(i, n, ph)}`; });
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const products = prod.get(), samples = samp.get();
-          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManager });
-          prod.remember(); samp.remember();
+          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "" });
+          samp.remember();
           close();
           const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." :
             r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." :

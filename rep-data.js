@@ -1,3 +1,4 @@
+import { currentProducts, readManagerRoster, managerValue, productNameKey } from "./shared-manager-roster.js";
 import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
 import {
@@ -12,7 +13,7 @@ import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
 import { pushPermission, existingToken } from "./shared-push.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], managerRosterReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -302,10 +303,11 @@ function startListeners() {
       snap => { if (session === dataSession) acceptData(key, snap); },
       error => { if (session === dataSession) reportDataError(key, error); }));
   }
-  state.listeners.push(onSnapshot(query(collection(db, "products")), s => {
-    state.products = s.docs.map(d => ({ id: d.id, ...d.data() })).map(x => S(x.name)).filter(Boolean).sort((a, b) => a.localeCompare(b, "ar"));
+  state.listeners.push(onSnapshot(query(collection(db, "products")), { includeMetadataChanges: true }, s => {
+    state.productsReady = !s.metadata.fromCache;
+    state.products = state.productsReady ? currentProducts(s.docs.map(d => ({ ...d.data(), id: d.id }))).map(p => p.name) : [];
     notify();
-  }, e => console.error("products", e)));
+  }, () => { state.products = []; state.productsReady = false; notify(); }));
   state.listeners.push(onSnapshot(query(collection(db, "notifs"), where("repId", "==", rid)), s => {
     const prev = new Set((state.notifs || []).map((n) => n.id));
     state.notifs = s.docs.map(d => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) }))
@@ -321,11 +323,10 @@ function startListeners() {
     notify();
   }, e => console.error("notifs", e)));
   // قائmة الmديرين (لزيارة Double): يحدّثها الmدير from الإعدادات
-  state.listeners.push(onSnapshot(doc(db, "settings", "managers"), s => {
-    const L = s.exists() ? s.data().names : null;
-    state.managers = Array.isArray(L) ? [...new Set(L.map(x => S(x).trim()).filter(x => x && x.length <= 120))] : [];
-    notify();
-  }, e => console.error("managers", e)));
+  state.listeners.push(onSnapshot(doc(db, "settings", "managers"), { includeMetadataChanges: true }, s => {
+    const roster = s.metadata.fromCache ? null : readManagerRoster(s.exists() ? s.data() : null);
+    state.managers = roster || []; state.managerRosterReady = roster !== null; notify();
+  }, () => { state.managers = []; state.managerRosterReady = false; notify(); }));
 }
 // وسm كل الNotificationات كmقروءة
 export async function markNotifsRead() {
@@ -378,7 +379,7 @@ function stopListeners() {
   state.sources = {}; state.refreshing = false; state.lastSynced = null;
   state.perms = null;
   state.listeners.forEach(u => u()); state.listeners = [];
-  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.ready = { d: false, p: false, v: false };
+  state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.managerRosterReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
 }
 
 export function addLog(action, details) {} // History mتوقف: لا تخزين في Firestore
@@ -475,9 +476,14 @@ export function todayItems(today = dayKeyOf()) {
 }
 
 // يSave Visit. kind: planned | late | unplanned و visitType: single | double وwith أي mدير كانت
-export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManager }) {
+export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   await guardAction();
+  const manager = visitType === "double" && state.managers.find(m => managerValue(m) === withManagerKey);
+  if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
+  const current = new Map(state.products.map(name => [productNameKey(name), name]));
+  if (products.some(name => !current.has(productNameKey(name)))) throw new Error("A selected product is no longer available. Choose again from the current list.");
+  products = [...new Set(products.map(name => current.get(productNameKey(name))))];
   const ref = doctor.refLocation && typeof doctor.refLocation.lat === "number" ? doctor.refLocation : null;
   const ev = evalLocation(pos, ref, MATCH_RADIUS_M);
   const vref = doc(collection(db, "visits"));
@@ -496,7 +502,7 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "",
     doctorId: doctor.id, doctorName: doctor.name, specialty: doctor.specialty || "", area: doctor.area, address: doctor.address || "",
     dayKey: dayKeyOf(now), planDate: planDate || null, kind,
-    visitType: visitType === "double" ? "double" : "single", withManager: visitType === "double" ? S(withManager).trim().slice(0, 120) : "",
+    visitType: visitType === "double" ? "double" : "single", withManager: manager ? manager.name : "", ...(manager?.id ? { withManagerId: manager.id } : {}),
     products, samples, notes: notes.trim(),
     lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy), attempts: pos.attempts || 1,
     lowAccuracy: !!pos.lowAccuracy,

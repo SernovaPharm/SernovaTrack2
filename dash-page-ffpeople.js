@@ -1,5 +1,6 @@
+import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, createSupervisor, authErrText, state } from "./dash-data.js";
+import { errText, createRep, createSupervisor, authErrText, state, syncManagerNames } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode } from "./shared-utils.js";
@@ -65,11 +66,11 @@ export function ffPeoplePage(kind) {
         const err = ffError(kind);
         const rows = ff[kind] || [];
         const teams = ff.teams.map((t) => t.name).filter(Boolean);
-        const mgrs = ff.managers.map((m) => m.name).filter(Boolean);
+        const mgrs = currentManagerProfiles(ff.managers.map(m => ({ ...m, uid: m.id, role: "manager" }))).map(m => m.name);
         host.innerHTML = pageHead(
           label,
           "",
-          `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
+          `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? '<button type="button" class="btn btn-soft ms-2" data-roster-sync data-nt>تحديث قائمة المديرين</button>' : ""}`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -97,6 +98,13 @@ export function ffPeoplePage(kind) {
         if (q) q.oninput = () => {
           const v = norm(q.value);
           host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
+        };
+        const sync = host.querySelector("[data-roster-sync]");
+        if (sync) sync.onclick = async () => {
+          sync.disabled = true;
+          try { const roster = await syncManagerNames(); toast(`Manager list updated (${roster.length})`, "ok"); }
+          catch (e) { toast(errText(e), "err"); }
+          finally { sync.disabled = false; }
         };
         const add = host.querySelector("#ff-add");
         if (add) add.onclick = () => form(null, teams, mgrs, draw);
