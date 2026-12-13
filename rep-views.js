@@ -283,6 +283,18 @@ export function viewPlan(el) {
         <button class="btn btn-soft btn-sm" data-dn="${i}" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
         <button class="btn btn-soft btn-sm text-danger" data-rm="${i}"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>
       ${locked ? "" : `<button class="btn btn-navy w-100 mt-2" id="pl-add"><i class="bi bi-plus-lg ms-1"></i> Add a doctor to this day</button>`}
+      ${(() => {
+        // نفس الشاشة فيها الزيارات المسجّلة فعلًا في اليوم ده والمسافة من الزيارة اللي قبلها
+        const dk = planDayKey(ws, DAYS.findIndex(d => d.key === pv.day));
+        const logged = (state.visits || []).filter(v => v.dayKey === dk).sort((a, b) => String(a.deviceTime || "").localeCompare(String(b.deviceTime || "")));
+        return `<div class="plan-logged"><b style="color:var(--title)">Visits logged on this day</b>
+          ${logged.length ? logged.map((v, i) => {
+            const prev = i > 0 ? logged[i - 1] : null;
+            const km = prev && Number.isFinite(v.lat) && Number.isFinite(prev.lat) ? haversine(prev.lat, prev.lng, v.lat, v.lng) : null;
+            return `<div class="vitem done"><div class="av"><i class="bi bi-check2"></i></div>
+              <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area || "")} · ${fmtTime(v.deviceTime)}${v.visitType === "double" ? " · double" : ""}${km != null && Number.isFinite(km) ? ` · ${(km / 1000).toFixed(1)} km from the previous visit` : ""}</small></div></div>`;
+          }).join("") : `<div class="small text-secondary">No visits logged on this day yet.</div>`}</div>`;
+      })()}
     </div>
     ${locked ? "" : `<div class="d-flex gap-2"><button class="btn btn-soft flex-fill py-3" id="pl-draft">Save as draft</button>
       <button class="btn btn-gold flex-fill py-3" id="pl-submit"><i class="bi bi-send ms-1"></i> Submit plan (${total})</button></div>`}`;
