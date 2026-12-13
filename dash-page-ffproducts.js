@@ -66,6 +66,8 @@ export default {
   destroy() { if (this._un) this._un(); }
 };
 
+export function openProductForm(refresh, row) { return form(refresh, row); }
+
 function form(refresh, row) {
   
   const body = `<div class="ff-gap"></div>

@@ -1,5 +1,5 @@
 // ===== Field Force: Team =====
-import { state, errText } from "./dash-data.js";
+import { state, subscribe, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc } from "./shared-utils.js";
@@ -7,6 +7,7 @@ import {
   ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
   comboHtml, multiHtml, wireFF, val, pickVals
 } from "./shared-ff.js";
+import { openProductForm } from "./dash-page-ffproducts.js";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const prodNames = () => [...state.products.values()].map((p) => p.name).filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));
@@ -72,6 +73,8 @@ export default {
   destroy() { if (this._off) this._off(); }
 };
 
+export function openTeamForm(refresh, row) { return form(row, refresh); }
+
 function form(row, refresh) {
   const isEdit = !!row;
   const body = `<div class="ff-gap"></div>
@@ -81,8 +84,8 @@ function form(row, refresh) {
     </div>
     <div class="ff-gap"></div>
     <div class="row g-3">
-      <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "")}</div>
-      <div class="col-12"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties", "", "ff-multi-sp")}</div>
+      <div class="col-12"><label class="form-label">Products</label>${multiHtml(prodNames(), "Search product", "", "", { text: "No products yet", btn: "Add product", act: "product" })}</div>
+      <div class="col-12"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties", "", "ff-multi-sp", { text: "No specialties" })}</div>
     </div>
 `;
 
@@ -90,6 +93,12 @@ function form(row, refresh) {
     size: "modal-lg",
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="ff-save">Save</button>`,
     onMount: (w, api) => {
+      // لو مفيش منتجات في النظام: زرار «Add product» جوه الدروب داون بيفتح فورم المنتج
+      const prodBox = w.querySelector(".ff-multi:not(.ff-multi-sp)");
+      const refreshProds = () => { if (!prodBox) return; if (prodBox._ffSetItems) prodBox._ffSetItems(prodNames()); if (prodBox._ffRepaint) prodBox._ffRepaint(); };
+      w.addEventListener("ff:empty-action", (ev) => { if (ev.detail === "product") openProductForm(refreshProds); });
+      const offProds = subscribe(refreshProds);
+      w.addEventListener("hidden.bs.modal", offProds);
       // القيم الحالية تتكتب قبل ربط المكوّنات عشان الشيبس تترسم بالمعالجات الصح
       if (row) {
         const multi = w.querySelector(".ff-multi");

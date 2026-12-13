@@ -1,7 +1,7 @@
 import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js";
 import { sectionEnabled } from "./shared-sections.js";
 import { openWorkRequest } from "./rep-work-requests.js";
-import { state, subscribe, getPlan, savePlan, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
+import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
 import { getValidPosition } from "./rep-gps.js";
@@ -264,7 +264,12 @@ export function viewPlan(el) {
       </div>
       <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(addDays(ws, 5)))} (Friday off)</div>
-        ${saved ? (saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Draft</span>`) : `<span class="badge-soft b-secondary">Not saved</span>`}
+        ${saved ? (saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.partiallyApproved ? `<span class="badge-soft b-gold">Partially approved${saved.approvedCount ? ` (${saved.approvedCount})` : ""}</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Draft</span>`) : `<span class="badge-soft b-secondary">Not saved</span>`}
+      </div>
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <span class="badge-soft b-navy">Opened at ${esc(saved && saved.openedAt ? fmtTime(saved.openedAt) : "—")}</span>
+        <span class="badge-soft b-navy">Closed / submitted at ${esc(saved && (saved.closedAt || saved.submittedAt) ? fmtTime(saved.closedAt || saved.submittedAt) : "—")}</span>
+        ${!locked ? `<button class="btn btn-soft btn-sm" id="pl-open"><i class="bi bi-folder2-open ms-1"></i> Open plan</button>` : ""}
       </div>
       ${locked ? (saved.status === "approved"
         ? `<div class="alert alert-success py-2 small"><i class="bi bi-check-circle-fill ms-1"></i> Your manager approved this plan. Ask them to reopen it if you need to make changes.</div>`
@@ -274,20 +279,30 @@ export function viewPlan(el) {
       <div class="d-flex justify-content-between align-items-center mb-2"><b style="color:var(--title)">Visits ${DAYS.find(d => d.key === pv.day).name}</b><span class="badge-soft b-navy">${list.length} visits</span></div>
       <div id="pl-list">${list.length ? list.map((x, i) => `<div class="vitem"><div class="av">${i + 1}</div>
         <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "·" : ""} ${esc(x.area || "")}</small>${dayDoctorCount[x.doctorId] > 1 ? `<br><span class="warn-dup">repeated this week (${dayDoctorCount[x.doctorId]} times)</span>` : ""}</div>
-        ${locked ? `<span class="small">${esc(x.shift || "—")}${saved?.status === "approved" && saved.approvedVisits && !saved.approvedVisits[pv.day]?.includes(x.doctorId) ? " · Not approved" : ""}</span>` : `<div class="d-flex gap-1 flex-wrap justify-content-end"><select class="form-select form-select-sm w-auto" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
+        ${locked ? `<span class="small">${esc(x.shift || "—")}${saved?.status === "approved" && saved.approvedVisits && !saved.approvedVisits[pv.day]?.includes(x.doctorId) ? " · Not approved" : ""}${(saved && ((saved.approvedDays || []).includes(pv.day) || (saved.approvedVisitIds || []).includes(pv.day + "|" + x.doctorId))) ? ' <span class="badge-soft b-success">Approved ✓</span>' : ""}</span>` : `<div class="d-flex gap-1 flex-wrap justify-content-end"><select class="form-select form-select-sm w-auto" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
         <button class="btn btn-soft btn-sm" data-dn="${i}" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
         <button class="btn btn-soft btn-sm text-danger" data-rm="${i}"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>
       ${locked ? "" : `<button class="btn btn-navy w-100 mt-2" id="pl-add"><i class="bi bi-plus-lg ms-1"></i> Add a doctor to this day</button>`}
     </div>
     ${locked ? "" : `<div class="d-flex gap-2"><button class="btn btn-soft flex-fill py-3" id="pl-draft">Save as draft</button>
-      <button class="btn btn-gold flex-fill py-3" id="pl-submit"><i class="bi bi-send ms-1"></i> Send for approval (${total})</button></div>`}`;
+      <button class="btn btn-gold flex-fill py-3" id="pl-submit"><i class="bi bi-send ms-1"></i> Submit plan (${total})</button></div>`}`;
   const redraw = () => viewPlan(el);
   const planPart = () => ({ name: "Weekly plan", headers: ["Today", "Date", "Visits", "Doctors"],
     rows: DAYS.map((d, i) => [d.name, planDayKey(ws, i), pv.days[d.key].length, pv.days[d.key].map((x, n) => `${n + 1}. ${x.doctorName}${x.area ? " - " + x.area : ""}`).join(" | ") || "—"]) });
   $("#pl-print", el).onclick = () => printReport({ title: "Weekly plan", sub: `${state.rep.name} · from ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`, meta: [`${total} visits`, saved ? (saved.status === "approved" ? "Approved" : saved.status === "submitted" ? "Waiting for approval" : "Draft") : "Not saved"], parts: [planPart()], brand: state.branding });
   $("#pl-xls", el).onclick = () => exportParts({ filename: `plan-${ws}.xlsx`, parts: [planPart()] });
   $$(".seg button", el).forEach(b => b.onclick = () => { if (pv.dirty && !confirm("You have unsaved changes. Discard them?")) return; pv.week = b.dataset.w; pv.days = null; pv.dirty = false; redraw(); });
-  $$(".daytab", el).forEach(b => b.onclick = () => { pv.day = b.dataset.d; redraw(); });
+  const openBtn = $("#pl-open", el);
+  if (openBtn) openBtn.onclick = async () => {
+    if (!saved) return toast("Add your visits and save a draft first, then the plan file opens.", "inf");
+    openBtn.disabled = true;
+    try { await markPlanOpened(ws, pv.day); toast("Plan opened. The open time is recorded.", "ok"); pv.days = null; redraw(); }
+    catch (e) { toast(authErrorText(e), "err"); openBtn.disabled = false; }
+  };
+  $$(".daytab", el).forEach(b => b.onclick = () => {
+    pv.day = b.dataset.d; redraw();
+    if (saved && saved.status === "draft") markPlanOpened(ws, b.dataset.d).catch(() => {});
+  });
   if (locked) return;
   $$("[data-shift-field]", el).forEach(input => input.oninput = () => {
     const [shift, key] = input.dataset.shiftField.split(":"); pv.shifts[pv.day][shift][key] = input.value; pv.dirty = true;

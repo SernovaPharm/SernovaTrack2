@@ -4,7 +4,7 @@ import { collection, doc, setDoc, serverTimestamp } from "./shared-fb.js";
 import { state, authErrorText } from "./rep-data.js";
 import { $, openSheet, toast } from "./rep-ui.js";
 import { dayKeyOf, esc } from "./shared-utils.js";
-import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles } from "./shared-work-requests.js";
+import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles, pointOf } from "./shared-work-requests.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { ensureLeaflet } from "./shared-libs.js";
 
@@ -83,7 +83,13 @@ export function openWorkRequest(kind, enabled = () => true) {
         if (["leave", "timeoff", "expense"].includes(kind)) rec.status = "pending";
         if (absence) Object.assign(rec, { type: val("type"), from: start, to: end, startShift: val("ss"), endShift: val("es") });
         if (kind === "expense") Object.assign(rec, { date: dateKey, type: val("type"), amount: Number(val("cost")) });
-        if (kind === "carexpense") Object.assign(rec, { date: dateKey, from: val("from"), to: val("to"), km: Number(val("km")), amount: Number(val("cost")) });
+        if (kind === "carexpense") {
+          Object.assign(rec, { date: dateKey, from: val("from"), to: val("to"), km: Number(val("km")), amount: Number(val("cost")) });
+          // النقاط كأرقام كمان عشان الخريطة عند المدير تقراها بسهولة
+          const fp = pointOf(val("from")), tp = pointOf(val("to"));
+          if (fp) Object.assign(rec, { fromLat: fp.lat, fromLng: fp.lng });
+          if (tp) Object.assign(rec, { toLat: tp.lat, toLng: tp.lng });
+        }
         if (kind === "crequest") Object.assign(rec, { date: dateKey, type: val("type"), customerId: customer.id, customerName: customer.name, mobile: val("mobile"), targetDate: val("target"), amount: Number(val("cost")) });
         if (kind === "event") Object.assign(rec, { date: dateKey, title: val("title"), type: val("type"), eventDate: val("target"), timeFrom: val("time"), venue: val("venue"), invitees: selected().map(d => d.name), inviteeCount: selected().length, costPerDoctor: Number(val("per")), amount: Number(val("cost")) });
         await setDoc(doc(collection(db, REQUEST_COLLECTION)), rec);
@@ -100,6 +106,10 @@ function openExpensePoint(title, previous, onPick) {
       <div><div class="work-point-label">Point to save</div><output class="work-point-coords" data-point-coords dir="ltr">No point selected</output></div>
       <button type="button" class="btn btn-soft work-point-locate" data-point-locate><i class="bi bi-crosshair" aria-hidden="true"></i> Use my location</button>
     </div>
+    <div class="row g-2 mb-2">
+      <div class="col-6"><label class="form-label small" for="wp-lat">Latitude</label><input class="form-control" id="wp-lat" inputmode="decimal" placeholder="27.257900"></div>
+      <div class="col-6"><label class="form-label small" for="wp-lng">Longitude</label><input class="form-control" id="wp-lng" inputmode="decimal" placeholder="33.811600"></div>
+    </div>
     <p class="small mb-2 work-point-status" role="status" data-point-help>Finding your location…</p>
     <p class="small mb-2 work-point-status" role="status" data-point-tiles hidden>Map tiles could not load. Check your connection before choosing a point visually.</p>
     <div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button type="button" class="btn btn-gold flex-fill" disabled data-use>Use point</button></div>`, (sheet, close) => {
@@ -115,9 +125,11 @@ function openExpensePoint(title, previous, onPick) {
       const glyph = mapStyle.visit === "diamond" ? '<path d="M17 2 33 18 17 35 1 18Z"/>' : mapStyle.visit === "rounded" ? '<rect x="2" y="2" width="30" height="32" rx="7"/>' : '<circle cx="17" cy="18" r="15"/>';
       return L.divIcon({ className: "work-point-marker", iconSize: [34, 36], iconAnchor: [17, 18], html: `<svg viewBox="0 0 34 36" width="34" height="36" aria-hidden="true"><g fill="${color}" stroke="#fff" stroke-width="2">${glyph}</g><circle cx="17" cy="18" r="4" fill="#fff"/></svg>` });
     };
+    const latIn = $("#wp-lat", sheet), lngIn = $("#wp-lng", sheet);
     const renderSelected = () => {
       coords.textContent = selected ? selected.map(n => n.toFixed(6)).join(", ") : "No point selected";
       use.disabled = !selected;
+      if (selected && latIn && lngIn) { latIn.value = selected[0].toFixed(6); lngIn.value = selected[1].toFixed(6); }
       if (!map || !selected) return;
       if (pin) { pin.setLatLng(selected); return; }
       pin = L.marker(selected, { icon: pointIcon(), draggable: true, title: "Selected point", alt: "Selected point", zIndexOffset: 500 }).addTo(map);
@@ -163,6 +175,16 @@ function openExpensePoint(title, previous, onPick) {
     };
     const cleanup = new MutationObserver(() => { if (!box.isConnected) { cleanup.disconnect(); clearTimeout(deadline); map?.remove(); } });
     cleanup.observe(sheet.parentElement.parentElement, { childList: true });
+    // كتابة الإحداثيات يدويًا (لو الماب مش متاح أو عنده أرقام جاهزة)
+    const readManual = () => {
+      const a = latIn && latIn.value.trim() !== "" ? Number(latIn.value) : NaN;
+      const o = lngIn && lngIn.value.trim() !== "" ? Number(lngIn.value) : NaN;
+      if (!Number.isFinite(a) || !Number.isFinite(o) || Math.abs(a) > 90 || Math.abs(o) > 180) return;
+      manual++; selected = [a, o]; renderSelected();
+      if (map) { map.setView(selected, Math.max(map.getZoom(), 15)); if (pin) pin.setLatLng(selected); }
+    };
+    if (latIn) latIn.onchange = readManual;
+    if (lngIn) lngIn.onchange = readManual;
     locateButton.onclick = () => locate(true);
     use.onclick = () => { if (selected) { onPick(selected.map(n => n.toFixed(6)).join(", ")); close(); } };
     renderSelected(); locate();

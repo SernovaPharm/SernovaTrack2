@@ -11,7 +11,8 @@ import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, w
 import { state, visitsRange, areaAllowed, can } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
-import { managerRequestRows } from "./shared-work-requests.js";
+import { managerRequestRows, carPoints, pointOf } from "./shared-work-requests.js";
+import { openPointPicker, pointText } from "./shared-point-picker.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { ensureLeaflet } from "./shared-libs.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js";
@@ -416,7 +417,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="e-q" value="${esc(q)}" placeholder="Search employee or type" style="max-width:220px">
-            
+            <button class="btn btn-gold btn-sm text-nowrap" id="e-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>
           </div>
         </div>
         <div id="e-tbl"></div>
@@ -433,6 +434,8 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
       });
     };
     bindRowTools();
+    const addBtn = $("#e-add", host);
+    if (addBtn) addBtn.onclick = () => form(() => reload(), null);
     const s = $("#e-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
       const list = rows.filter(r => !q || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q));
@@ -478,8 +481,8 @@ function expenseForm(kind, onDone, row) {
       ${isCar ? `
         <div class="col-6 col-md-3"><label class="form-label small">Distance (km) *</label><input class="form-control" type="number" min="0" step="0.1" id="x-km"></div>
         <div class="col-6 col-md-3"><label class="form-label small">Total cost (EGP) *</label><input class="form-control" type="number" min="0" step="0.01" id="x-amount"></div>
-        <div class="col-6 col-md-3"><label class="form-label small">From</label><input class="form-control" id="x-from" placeholder="Hurghada office"></div>
-        <div class="col-6 col-md-3"><label class="form-label small">To</label><input class="form-control" id="x-to" placeholder="Safaga clinic"></div>` : `
+        <div class="col-12 col-md-6"><label class="form-label small">From</label><div class="input-group"><input class="form-control" id="x-from" placeholder="Hurghada office"><button class="btn btn-soft" type="button" id="x-from-pick"><i class="bi bi-geo-alt ms-1"></i> Pick on map</button></div><div class="ff-hint" id="x-from-pt">No point picked yet</div></div>
+        <div class="col-12 col-md-6"><label class="form-label small">To</label><div class="input-group"><input class="form-control" id="x-to" placeholder="Safaga clinic"><button class="btn btn-soft" type="button" id="x-to-pick"><i class="bi bi-geo-alt ms-1"></i> Pick on map</button></div><div class="ff-hint" id="x-to-pt">No point picked yet</div></div>` : `
         <div class="col-6 col-md-3"><label class="form-label small">Type *</label><select class="form-select" id="x-type"><option>Meal</option><option>Public transport</option><option>Misc.</option></select></div>
         <div class="col-6 col-md-3"><label class="form-label small">Amount (EGP) *</label><input class="form-control" type="number" min="0" step="0.01" id="x-amount"></div>`}
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="600"></textarea></div>
@@ -489,14 +492,48 @@ function expenseForm(kind, onDone, row) {
     size: "modal-lg",
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="x-save">Submit</button>`,
     onMount: (w, api) => {
+      // نقاط الرحلة: تختار من الخريطة أو تكتب الإحداثيات يدويًا، والنص برضه بيتكتب يدوي
+      let fromPt = null, toPt = null;
+      const showPt = (which) => {
+        const pt = which === "from" ? fromPt : toPt;
+        const el = $(which === "from" ? "#x-from-pt" : "#x-to-pt", w);
+        if (el) el.textContent = pt ? `Point: ${pointText(pt)}` : "No point picked yet";
+      };
       if (row) {
         const set = (sel, v) => { const el = $(sel, w); if (el && v != null) el.value = v; };
         set("#rq-emp", row.employeeId || "");
         set("#x-date", row.date || "");
         set("#x-amount", row.amount != null ? row.amount : "");
         set("#x-desc", row.description || "");
-        if (isCar) { set("#x-km", row.km != null ? row.km : ""); set("#x-from", row.from || ""); set("#x-to", row.to || ""); }
+        if (isCar) {
+          set("#x-km", row.km != null ? row.km : ""); set("#x-from", row.from || ""); set("#x-to", row.to || "");
+          const pts = carPoints(row);
+          fromPt = pts.from; toPt = pts.to; showPt("from"); showPt("to");
+        }
         else set("#x-type", row.type || "Meal");
+      }
+      if (isCar) {
+        const pick = (which) => () => {
+          const cur = which === "from" ? fromPt : toPt;
+          openPointPicker(which === "from" ? "Pick the trip start" : "Pick the trip end", cur, (p) => {
+            if (which === "from") fromPt = p; else toPt = p;
+            showPt(which);
+            const textEl = $(which === "from" ? "#x-from" : "#x-to", w);
+            if (textEl && !textEl.value.trim()) textEl.value = pointText(p);
+          });
+        };
+        $("#x-from-pick", w).onclick = pick("from");
+        $("#x-to-pick", w).onclick = pick("to");
+        // لو النص نفسه إحداثيات، بنقراها كنقطة
+        const readText = (which) => {
+          const el = $(which === "from" ? "#x-from" : "#x-to", w);
+          const p = pointOf(el ? el.value : "");
+          if (!p) return;
+          if (which === "from") fromPt = p; else toPt = p;
+          showPt(which);
+        };
+        $("#x-from", w).onchange = () => readText("from");
+        $("#x-to", w).onchange = () => readText("to");
       }
       $("#x-save", w).onclick = async () => {
         const emp = empOf($("#rq-emp", w).value);
@@ -516,6 +553,10 @@ function expenseForm(kind, onDone, row) {
             km: isCar ? num($("#x-km", w).value) : 0,
             from: isCar ? ($("#x-from", w).value || "").trim() : "",
             to: isCar ? ($("#x-to", w).value || "").trim() : "",
+            fromLat: isCar && fromPt ? fromPt.lat : null,
+            fromLng: isCar && fromPt ? fromPt.lng : null,
+            toLat: isCar && toPt ? toPt.lat : null,
+            toLng: isCar && toPt ? toPt.lng : null,
             attachments: files.filter((f) => f.data),
           };
           if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });

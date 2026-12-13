@@ -2,12 +2,32 @@ import { db } from "./shared-firebase-config.js";
 import { collection, getDocs, query, where } from "./shared-fb.js";
 
 export const REQUEST_COLLECTION = "employeeRequests";
+// مطابقة لأنواع الإجازات في ورق البشمهندس بالحرف
 export const LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of…"];
-export const TIME_TYPES = ["AV action", "RTD", "Meeting", "Travel", "Health Day", "Office work", "Training", "SAM"];
-export const EXPENSE_TYPES = ["Meal", "Public Transport", "Misc."];
+export const TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
+export const EXPENSE_TYPES = ["Meal", "Public Transport", "Fuel", "Parking", "Accommodation", "Phone / Internet", "Sample delivery", "Misc."];
 export const REQUEST_TYPES = ["AV action", "Conference Participation", "SAM", "Engagement", "ROI activity"];
 export const EVENT_TYPES = ["RTD", "Local SA", "International SA"];
 export const MAX_REQUEST_FILES = 3, MAX_REQUEST_FILE = 225 * 1024;
+
+/* ---------- نقاط مصروف العربية ---------- */
+// الـAPK بيبعت fromLat/fromLng/toLat/toLng كأرقام، والويب بيحفظ النقطة كنص "lat, lng".
+// الدالة دي بتقرا الشكلين، وبترجّع null لو النقطة مش موجودة أو غلط.
+const valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+export function pointOf(value) {
+  if (value == null) return null;
+  if (typeof value === "object" && valid(Number(value.lat), Number(value.lng))) return { lat: Number(value.lat), lng: Number(value.lng) };
+  const parts = String(value).split(",");
+  if (parts.length !== 2) return null;
+  const lat = Number(parts[0].trim()), lng = Number(parts[1].trim());
+  return valid(lat, lng) ? { lat, lng } : null;
+}
+export function carPoints(rec) {
+  if (!rec) return { from: null, to: null };
+  const from = valid(Number(rec.fromLat), Number(rec.fromLng)) ? { lat: Number(rec.fromLat), lng: Number(rec.fromLng) } : pointOf(rec.from);
+  const to = valid(Number(rec.toLat), Number(rec.toLng)) ? { lat: Number(rec.toLat), lng: Number(rec.toLng) } : pointOf(rec.to);
+  return { from, to };
+}
 
 export async function managerRequestRows(kind, legacyCollection = "settings") {
   const read = async source => {

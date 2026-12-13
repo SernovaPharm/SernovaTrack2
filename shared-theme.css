@@ -14,10 +14,11 @@ html[data-theme=dark] .form-control::placeholder{color:var(--mut2)}
 html[data-theme=dark] .progress{background:var(--soft)}
 html[data-theme=dark] .avatar-fb{background:var(--soft);color:var(--title)}
 html[data-theme=dark] .vitem:active{background:var(--soft)}
-html[data-theme=dark] .tl-osm{filter:invert(1) hue-rotate(180deg) brightness(.95) contrast(.9)}
-html[data-theme=dark] .leaflet-popup-content-wrapper,html[data-theme=dark] .leaflet-popup-tip{background:var(--card);color:var(--ink)}
-html[data-theme=dark] .leaflet-bar a,html[data-theme=dark] .leaflet-control-layers{background:var(--card);color:var(--ink);border-color:var(--line2)}
-html[data-theme=dark] .leaflet-container{background:#0A1424}
+/* الخريطة بنفس الشكل في الوضع الداكن والفاتح: ستايل ثابت ومش متأثر بالثيم */
+html[data-theme=dark] .leaflet-container{background:#dfe8f2}
+html[data-theme=dark] .leaflet-popup-content-wrapper,html[data-theme=dark] .leaflet-popup-tip{background:#fff;color:#172136}
+html[data-theme=dark] .leaflet-bar a,html[data-theme=dark] .leaflet-control-layers{background:#fff;color:#0b1f3a;border-color:#d6dfea}
+html[data-theme=dark] .leaflet-control-attribution{background:#ffffffe6;color:#33415c}
 html[data-theme=dark] .modal-content,html[data-theme=dark] .dropdown-menu{background:var(--card);color:var(--ink)}
 html[data-theme=dark] .table{--bs-table-bg:transparent;--bs-table-color:var(--ink);--bs-table-border-color:var(--line)}
 

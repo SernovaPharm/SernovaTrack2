@@ -195,7 +195,7 @@ export async function createRep(f) {
     if (!done) throw new Error("Could not create a login for this code. Delete the old account in Firebase or use a different code.");
   }
   const b = writeBatch(db);
-  b.set(doc(db, "users", uid), { name, code, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), status: "active", authUid: uid, createdAt: serverTimestamp() });
+  b.set(doc(db, "users", uid), { name, code, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, createdAt: serverTimestamp() });
   b.set(doc(db, "profiles", uid), { role: "rep", repId: uid });
   // البريد العادي مشتق من الكود، فمفيش مستند فهرسة. الفهرسة بتبقى للحسابات اللي بريدها مختلف بس.
   if (legacy) b.set(doc(db, "loginIndex", code), { email, repId: uid, legacy: true });
@@ -203,7 +203,7 @@ export async function createRep(f) {
   return uid;
 }
 export async function updateRep(id, f) {
-  await updateDoc(doc(db, "users", id), { name: f.name.trim(), phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim() });
+  await updateDoc(doc(db, "users", id), { name: f.name.trim(), phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim() });
   log("update_rep", { repId: id });
 }
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
@@ -700,6 +700,39 @@ export async function approvePlan(id) {
   log("approve_plan", { planId: id });
   if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan");
 }
+// اعتماد جزء من الخطة: أيام كاملة و/أو زيارات محددة. الحالة الكلية بتتحسب أوتوماتيك.
+export async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
+  await guardAction();
+  const p = state.plans.get(id);
+  if (!p) throw new Error("This plan is no longer available.");
+  const daySet = new Set([...(p.approvedDays || []), ...days]);
+  const visitSet = new Set([...(p.approvedVisitIds || []), ...visits]);
+  const keys = Object.keys(p.days || {});
+  let total = 0, approved = 0;
+  for (const dk of keys) {
+    const list = p.days[dk] || [];
+    total += list.length;
+    if (daySet.has(dk)) approved += list.length;
+    else approved += list.filter(x => visitSet.has(`${dk}|${x.doctorId}`)).length;
+  }
+  if (!total) throw new Error("This plan has no visits to approve.");
+  const all = approved >= total;
+  await updateDoc(doc(db, "plans", id), {
+    approvedDays: [...daySet],
+    approvedVisitIds: [...visitSet],
+    status: all ? "approved" : "submitted",
+    partiallyApproved: !all && approved > 0,
+    approvedCount: approved,
+    approvedAt: serverTimestamp(),
+    approvedBy: state.uid
+  });
+  log("approve_plan_parts", { planId: id, days: days.length, visits: visits.length, approved, total });
+  if (p) await notifyRep(p.repId, all
+    ? `The manager approved your whole plan for week ${id.split("_")[1] || ""}.`
+    : `The manager approved ${approved} of ${total} visits in your plan for week ${id.split("_")[1] || ""}.`, "plan");
+  return { approved, total, all };
+}
+
 export async function reopenPlan(id) {
   await guardAction();
   const p = state.plans.get(id);

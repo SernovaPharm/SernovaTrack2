@@ -3,6 +3,7 @@ import { openMapVisitDetails } from "./dash-map-visit-details.js";
 import { drawTracking } from "./shared-visit-tracking.js";
 import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
 import { state, visitsRange } from "./dash-data.js";
+import { managerRequestRows, carPoints } from "./shared-work-requests.js";
 import { visitsIn } from "./dash-analytics.js";
 import { ensureLeaflet } from "./shared-libs.js";
 import { $, filterBar, bindFilters, skeleton } from "./dash-ui.js";
@@ -41,6 +42,17 @@ export default {
         </div></div></div>`;
     bindFilters(host, f, () => this.render(host), t, weekStartOf);
     $("#m-manager", host).onchange = e => { managerFilter = e.target.value; this.render(host); };
+    // مصاريف العربية: نقطة البداية والنهاية لكل رحلة (من الويب أو من الـAPK)
+    let trips = [];
+    try {
+      const repCode = String((state.reps.get(f.rep) || {}).code || "").toUpperCase();
+      const rows = await managerRequestRows("carexpense");
+      trips = rows
+        .filter(r => !f.rep || r.repId === f.rep || r.employeeId === f.rep || (repCode && String(r.code || "").toUpperCase() === repCode))
+        .filter(r => !r.date || ((!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)))
+        .map(r => ({ r, ...carPoints(r) }))
+        .filter(t => t.from || t.to);
+    } catch (e) { trips = []; }
     const my = ++token;
     if (map) { map.remove(); map = null; }
     map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
@@ -58,7 +70,8 @@ export default {
       <div class="ms"><b>${shown.length}</b><span>visits in period</span></div>
       <div class="ms"><b>${matched}</b><span>Inside zone</span></div>
       <div class="ms"><b>${shown.length - matched}</b><span>Needs review</span></div>
-      <div class="ms"><b>${activeReps}</b><span>Active rep</span></div>`;
+      <div class="ms"><b>${activeReps}</b><span>Active rep</span></div>
+      ${trips.length ? `<div class="ms"><b>${trips.length}</b><span>Car trips</span></div>` : ""}`;
 
     // شريط المناديب للتركيز
     const repIds = [...new Set(vs.map(v => v.repId))];
@@ -77,8 +90,30 @@ export default {
     const points = shown.filter(v => Number.isFinite(v.lat) && Number.isFinite(v.lng)).map(v => [v.lat, v.lng]);
     const latest = (f.rep || focusRep) && state.visits.find(v => v.repId === (f.rep || focusRep) && Number.isFinite(v.lat) && Number.isFinite(v.lng));
     setTrackingViewport(map, `dashboard:${f.from}:${f.to}:${f.rep || focusRep || "all"}`, points, latest ? [latest.lat, latest.lng] : null);
+    drawCarTrips(trips);
     setupMapStyle(Leaflet(), map, host, { draw, onError: msg => { $("#m-map-status", host).textContent = msg || "Map tiles could not load."; }, onReady: () => { $("#m-map-status", host).textContent = ""; } });
-    if (!points.length) $("#m-reps", host).insertAdjacentHTML("beforeend", `<small class="text-secondary">${latest ? "No points for this period. Centered on the rep's last recorded visit." : "No recorded GPS points for this filter."}</small>`);
+    if (!points.length && !trips.length) $("#m-reps", host).insertAdjacentHTML("beforeend", `<small class="text-secondary">${latest ? "No points for this period. Centered on the rep's last recorded visit." : "No recorded GPS points for this filter."}</small>`);
+    const legend = $(".sernova-map-legend", host);
+    if (legend && trips.length) legend.insertAdjacentHTML("beforeend", `<span><b style="--dot:#7b3fa0"></b> Car expense trip</span>`);
+
+    function drawCarTrips(list) {
+      const Lf = Leaflet();
+      if (!Lf || !map) return;
+      const layer = Lf.layerGroup().addTo(map);
+      const pin = (label, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label}</span>` });
+      for (const t of list) {
+        const r = t.r;
+        const title = `${r.employeeName || "Rep"} · ${r.date || ""}${r.km ? ` · ${r.km} km` : ""}${r.amount ? ` · ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
+        if (t.from && t.to) Lf.polyline([[t.from.lat, t.from.lng], [t.to.lat, t.to.lng]], { color: "#7b3fa0", weight: 3, opacity: .85, dashArray: "7 6", interactive: false }).addTo(layer);
+        const add = (pt, label, color, place) => {
+          if (!pt) return;
+          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} · ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
+          m.bindPopup(`<b>${esc(label)}</b> · ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
+        };
+        add(t.from, "A", "#7b3fa0", r.from);
+        add(t.to, "B", "#c62f3e", r.to);
+      }
+    }
 
   },
   destroy() { if (map) { map.remove(); map = null; } }

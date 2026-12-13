@@ -7,11 +7,9 @@ import { ff, onFF, ffReady } from "./shared-ff.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { state } from "./dash-data.js";
-import { managerRequestRows } from "./shared-work-requests.js";
+import { managerRequestRows, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js";
 
 const COL = "settings";
-const LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of…"];
-const TIME_TYPES = ["Action", "RTD", "Meeting", "Travel", "Health Day", "Office work", "Training", "SAM"];
 const ALLOWANCE = 21; // رصيد الإجازة السنوية في السنة
 const MAX_FILES = 3;
 const MAX_FILE = 350 * 1024;

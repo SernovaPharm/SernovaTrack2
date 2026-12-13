@@ -4,11 +4,84 @@ import { db } from "./shared-firebase-config.js";
 import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js";
 import { esc } from "./shared-utils.js";
 
-export const SPECS = ["Gyna", "IM", "GP", "Neuro", "Ortho", "Nutrition", "Derma"];
-export const TITLES = {
-  employees: ["MR", "PMR", "SMR"],
-  managers: ["JDSM", "DSM", "SDSM", "RSM", "LSM", "BUM", "PM", "SPM", "GPM"]
-};
+export const SPECIALTIES = [
+  "Allergy & Immunology",
+  "Anesthesiology",
+  "Andrology",
+  "Cardiology",
+  "Cardiothoracic Surgery",
+  "Chest / Pulmonology",
+  "Clinical Pathology",
+  "Clinical Pharmacy",
+  "Community Medicine",
+  "Critical Care",
+  "Dentistry",
+  "Dermatology",
+  "Diabetes & Endocrinology",
+  "Emergency Medicine",
+  "ENT",
+  "Family Medicine",
+  "Gastroenterology & Hepatology",
+  "General Practice",
+  "General Surgery",
+  "Geriatrics",
+  "Gynaecology & Obstetrics",
+  "Haematology",
+  "Internal Medicine",
+  "Nephrology",
+  "Neurology",
+  "Neurosurgery",
+  "Nuclear Medicine",
+  "Nursing",
+  "Nutrition & Dietetics",
+  "Occupational Medicine",
+  "Oncology",
+  "Ophthalmology",
+  "Orthopaedics",
+  "Paediatric Surgery",
+  "Paediatrics",
+  "Pain Management",
+  "Pharmacy",
+  "Physical Therapy & Rehabilitation",
+  "Plastic Surgery",
+  "Psychiatry",
+  "Radiology",
+  "Rheumatology",
+  "Sports Medicine",
+  "Urology",
+  "Vascular Surgery",
+  "Other"
+];
+export const JOB_TITLES = [
+  "Medical Representative",
+  "Senior Medical Representative",
+  "Area Manager",
+  "District Manager",
+  "Sales Manager",
+  "Sales Director",
+  "Product Manager",
+  "Product Specialist",
+  "Brand Manager",
+  "Marketing Manager",
+  "Marketing Director",
+  "Business Unit Manager",
+  "Key Account Manager",
+  "Medical Science Liaison",
+  "Training Manager",
+  "Regulatory Affairs",
+  "Pharmacovigilance",
+  "Supply Chain",
+  "Logistics",
+  "Finance",
+  "HR",
+  "Administration",
+  "General Manager",
+  "Other"
+];
+// الاختيار المتعدد للتخصصات بياخد نفس الليستة الكاملة
+export const SPECS = SPECIALTIES;
+// نفس ليستة المسميات الوظيفية في فورم الموظف وفورم المدير
+export const TITLES = { employees: JOB_TITLES, managers: JOB_TITLES };
 
 // حالة مشتركة بين الشاشات (تتحدّث من Firestore مباشرة)
 export const ff = { employees: [], managers: [], teams: [], ready: {}, err: {} };
@@ -137,12 +210,15 @@ export async function deleteTeam(id) {
 
 /* ================= مكوّنات الواجهة ================= */
 // دروب داون قابل للبحث بأي جزء من الكلمة (اختيار واحد) — نفس نمط Job title
-export const comboHtml = (list, ph, hint) =>
-  `<div class="ff-combo"><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
+const emptyAttrs = (empty) => empty
+  ? ` data-empty="${esc(empty.text || "No match")}"${empty.btn ? ` data-empty-act="${esc(empty.act || "")}" data-empty-btn="${esc(empty.btn)}"` : ""}`
+  : "";
+export const comboHtml = (list, ph, hint, empty) =>
+  `<div class="ff-combo"${emptyAttrs(empty)}><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
 
 // اختيار متعدد (المنتجات): شيبس + بحث + اختيار أكتر من واحد
-export const multiHtml = (list, ph, hint, extraCls) =>
-  `<div class="ff-combo ff-multi ${extraCls || ""}"><div class="ff-chips"></div><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
+export const multiHtml = (list, ph, hint, extraCls, empty) =>
+  `<div class="ff-combo ff-multi ${extraCls || ""}"${emptyAttrs(empty)}><div class="ff-chips"></div><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
 
 // منتقي تاريخ بتقويم كامل، بيتفتح فوق أو تحت حسب المساحة، ومش بيتقص جوه أي نافذة
 export const dateHtml = (ph) =>
@@ -156,18 +232,29 @@ function placePop(pop, anchor, gap, maxH) {
   pop.style.position = "fixed";
   pop.style.maxHeight = "none";
   pop.style.overflow = "visible";
-  const w = Math.min(pop.dataset.w ? parseInt(pop.dataset.w, 10) : 300, vw - 16);
+  // جوه نافذة (modal/sheet) بنحسب المساحة من إطار النافذة نفسها، مش من الشاشة كلها،
+  // عشان القايمة تفضل جوه النافذة ومتتقصّش عند حافتها
+  const host = pop.closest(".modal-content") || pop.closest(".sheet");
+  const hr = host ? host.getBoundingClientRect() : null;
+  const top0 = hr ? Math.max(8, hr.top + 6) : 8;
+  const bot0 = hr ? Math.min(vh - 8, hr.bottom - 6) : vh - 8;
+  const maxW = (hr ? Math.min(hr.width, vw) : vw) - 16;
+  const w = Math.min(pop.dataset.w ? parseInt(pop.dataset.w, 10) : 300, Math.max(200, maxW));
   pop.style.width = w + "px";
-  const ph = pop.offsetHeight || 200;
-  const below = vh - r.bottom - gap - 8, above = r.top - gap - 8;
-  const side = (below >= ph || above <= below) ? below : above;
-  if (side < ph) { pop.style.maxHeight = Math.max(120, side) + "px"; pop.style.overflow = "auto"; }
-  const h = pop.offsetHeight || ph;
+  const full = pop.offsetHeight || 200;
+  const cap = Math.min(full, maxH || 320);
+  const below = bot0 - r.bottom - gap, above = r.top - gap - top0;
+  const limit = Math.min(cap, Math.max(below, above));
+  if (full > limit) { pop.style.maxHeight = Math.max(110, limit) + "px"; pop.style.overflow = "auto"; }
+  const ph = Math.min(full, limit);
+  const side = below >= ph ? below : above;
+  const h = ph;
   let wantTop = (side === above) ? (r.top - gap - h) : (r.bottom + gap);
-  wantTop = Math.max(8, Math.min(wantTop, vh - h - 8));
+  wantTop = Math.max(top0, Math.min(wantTop, bot0 - h));
   pop.style.top = "0px"; pop.style.left = "0px";
   const pr = pop.getBoundingClientRect();
-  const wantLeft = Math.max(8, Math.min(r.left, vw - w - 8));
+  const left0 = hr ? hr.left + 8 : 8, right0 = hr ? hr.right - 8 : vw - 8;
+  const wantLeft = Math.max(left0, Math.min(r.left, right0 - w));
   pop.style.left = wantLeft + "px";
   pop.style.top = (wantTop - pr.top) + "px";
   const pr2 = pop.getBoundingClientRect();
@@ -178,7 +265,7 @@ export function wireFF(root) {
   // ---------- دروب داون / اختيار متعدد ----------
   root.querySelectorAll(".ff-combo").forEach((box) => {
     const inp = box.querySelector(".ff-in"), list = box.querySelector(".ff-list");
-    const items = (inp.getAttribute("data-list") || "").split("|").filter(Boolean);
+    const items = () => (inp.getAttribute("data-list") || "").split("|").filter(Boolean);
     const multi = box.classList.contains("ff-multi");
     const chips = box.querySelector(".ff-chips");
     let chosen = [];
@@ -192,18 +279,28 @@ export function wireFF(root) {
     }
     function paint() {
       const q = inp.value.trim().toLowerCase();
-      const hits = items.filter((x) => (multi ? chosen.indexOf(x) === -1 : true) && (q === "" || x.toLowerCase().indexOf(q) !== -1));
+      const all = items();
+      const hits = all.filter((x) => (multi ? chosen.indexOf(x) === -1 : true) && (q === "" || x.toLowerCase().indexOf(q) !== -1));
+      if (!all.length) {
+        // مفيش ولا عنصر في الليستة: بنقول السبب وبنعرض زرار يفتح شاشة الإضافة بدل ليستة فاضية
+        const btn = box.dataset.emptyBtn || "";
+        list.innerHTML = `<div class="ff-none">${esc(box.dataset.empty || "Nothing to pick yet")}</div>`
+          + (btn ? `<button type="button" class="ff-empty-act"><i class="bi bi-plus-lg ms-1"></i> ${esc(btn)}</button>` : "");
+        return;
+      }
       list.innerHTML = hits.length ? hits.map((x) => {
         const i = q ? x.toLowerCase().indexOf(q) : -1;
         const lab = i < 0 ? esc(x) : esc(x.slice(0, i)) + "<mark>" + esc(x.slice(i, i + q.length)) + "</mark>" + esc(x.slice(i + q.length));
         return `<button type="button" class="ff-opt" data-v="${esc(x)}">${lab}</button>`;
       }).join("") : `<div class="ff-none">No match</div>`;
     }
-    function show() { paint(); list.classList.remove("d-none"); placePop(list, inp, 5); }
+    function show() { paint(); list.dataset.w = String(Math.max(240, Math.round(inp.getBoundingClientRect().width))); list.classList.remove("d-none"); placePop(list, inp, 5); }
     function hide() { list.classList.add("d-none"); }
     inp.addEventListener("focus", show);
     inp.addEventListener("input", show);
     list.addEventListener("mousedown", (ev) => {
+      const act = ev.target.closest(".ff-empty-act");
+      if (act) { ev.preventDefault(); hide(); box.dispatchEvent(new CustomEvent("ff:empty-action", { bubbles: true, detail: box.dataset.emptyAct || "" })); return; }
       const b = ev.target.closest(".ff-opt"); if (!b) return;
       ev.preventDefault();
       const v = b.getAttribute("data-v");
@@ -214,6 +311,9 @@ export function wireFF(root) {
     inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { hide(); inp.blur(); } });
     document.addEventListener("scroll", () => { if (!list.classList.contains("d-none")) placePop(list, inp, 5); }, true);
     window.addEventListener("resize", () => { if (!list.classList.contains("d-none")) placePop(list, inp, 5); });
+    // الصفحة تقدر تحدّث الليستة بعد أي إضافة من غير ما تقفل النافذة
+    box._ffSetItems = (arr) => { inp.setAttribute("data-list", (arr || []).filter(Boolean).join("|")); };
+    box._ffRepaint = paint;
     if (multi) paintChips();
   });
 

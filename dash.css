@@ -786,6 +786,10 @@ body.side-min .side .ng-h .ng-t,body.side-min .side .ng-h .ng-c,body.side-min .s
 .ff-opt:hover{background:var(--soft)}
 .ff-opt mark{background:var(--t-gold);color:inherit;border-radius:3px;padding:0 1px;font-weight:800}
 .ff-none{padding:8px 10px;color:var(--mut);font-size:.84rem}
+/* زرار جوه الدروب داون لما الليستة تكون فاضية (مثال: مفيش فرق → Add team) */
+.ff-empty-act{display:flex;align-items:center;justify-content:center;gap:4px;width:calc(100% - 12px);margin:2px 6px 8px;padding:8px 10px;border:1px solid rgba(201,150,43,.55);border-radius:9px;background:rgba(201,150,43,.14);color:var(--gold,#c9962b);font-size:.84rem;font-weight:800;cursor:pointer}
+.ff-empty-act:hover{background:rgba(201,150,43,.24)}
+.ff-empty-act i{font-size:.9rem}
 .ff-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .ff-chip{display:inline-flex;align-items:center;gap:6px;background:var(--t-gold);border:1px solid var(--gold-line);color:var(--gold-ink);border-radius:99px;padding:4px 10px;font-size:.78rem;font-weight:700}
 .ff-chip b{cursor:pointer;font-weight:800;opacity:.75}
@@ -1028,3 +1032,20 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
   box-shadow:0 0 0 1px rgba(255,255,255,.10) inset,0 12px 34px rgba(3,10,24,.28);background:rgba(255,255,255,.012)}
 [data-theme=light] #page{border-color:rgba(16,24,40,.55);background:#fff;box-shadow:0 8px 24px rgba(16,24,40,.06)}
 @media print{#page{border:0!important;box-shadow:none!important;margin:0;background:transparent}}
+
+/* ===== v2.45: نقاط مصروف العربية على خريطة التتبع ===== */
+.car-trip-pin span{display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--pin,#7b3fa0);color:#fff;font-weight:800;font-size:.72rem;border:2px solid #fff;box-shadow:0 2px 6px rgba(4,10,20,.45)}
+
+/* ===== v2.47: عمود الأزرار في جدول الخطط في صف واحد مظبوط ===== */
+.dt td.plan-actions{white-space:nowrap;vertical-align:middle;width:1%}
+.plan-actions-row{display:flex;flex-wrap:nowrap;gap:6px;justify-content:flex-end;align-items:center}
+.plan-actions-row .btn{white-space:nowrap}
+/* الجدول نفسه يضيق شوية عشان صف الأزرار يفضل جوه الإطار */
+#p-tbl .dt th,#p-tbl .dt td{padding-left:9px;padding-right:9px}
+#p-tbl .dt td.plan-actions .btn{padding:.22rem .5rem}
+
+/* ===== v2.48: اعتماد الخطة باليوم والزيارة ===== */
+.plan-pick{display:inline-flex;align-items:center;gap:5px;font-size:.72rem;font-weight:700;color:var(--mut);cursor:pointer;white-space:nowrap}
+.plan-pick input,.plan-visit-ck{width:16px;height:16px;margin:0;accent-color:#c9962b;cursor:pointer;flex:0 0 auto}
+.plan-visit-ck{margin-top:2px}
+.daycol .badge-soft{font-size:.66rem}

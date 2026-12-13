@@ -436,11 +436,24 @@ export async function savePlan(weekStart, days, submit, shifts = {}) {
   Object.entries(days).forEach(([k, arr]) => clean[k] = arr.map(x => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...(x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {}) })));
   const data = {
     repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "", weekStart, days: clean, shifts,
-    status: submit ? "submitted" : "draft", updatedAt: serverTimestamp(), submittedAt: submit ? serverTimestamp() : null
+    status: submit ? "submitted" : "draft", updatedAt: serverTimestamp(), submittedAt: submit ? serverTimestamp() : null,
+    // وقت فتح ملف الخطة ووقت قفله/تسليمه
+    openedAt: old && old.openedAt ? old.openedAt : serverTimestamp(),
+    closedAt: submit ? serverTimestamp() : (old && old.closedAt ? old.closedAt : null)
   };
   const p = setDoc(doc(db, "plans", id), data);
   await p;
   addLog(submit ? "submit_plan" : "save_draft", { weekStart });
+}
+
+// تسجيل وقت فتح خطة اليوم لأول مرة (ملف اليوم بيتفتح مرة واحدة وبيتقفل عند التسليم)
+export async function markPlanOpened(weekStart, dayKey) {
+  const id = planId(weekStart), old = state.plans.get(id);
+  if (!old || old.status !== "draft") return null;
+  const patch = { openedAt: old.openedAt || serverTimestamp() };
+  if (dayKey && !(old.dayOpened && old.dayOpened[dayKey])) patch["dayOpened." + dayKey] = serverTimestamp();
+  try { await updateDoc(doc(db, "plans", id), patch); } catch (e) { return null; }
+  return true;
 }
 
 // يتجاهل الانتظار الطويل عند انقطاع الإنترنت (الكتابة mحفوظة mحليًا وتُزاmَن لاحقًا)

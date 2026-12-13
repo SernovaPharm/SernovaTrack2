@@ -1,7 +1,9 @@
 import { MAPTILER_PUBLIC_KEY } from "./shared-map-config.js";
 const KEY = "sernova-map-appearance-v1";
 const defaults = { base: "hd", rep: "circle", visit: "circle", color: "#1755af", line: true, names: true };
-const normalize = p => ({ ...defaults, base: ["street", "hd", "satellite"].includes(p?.base) ? p.base : defaults.base });
+// الافتراضي دايمًا Satellite HD عند فتح الخريطة: اختيار المستخدم للنوع بيتحفظش،
+// فكل مرة يفتح التطبيق بيلاقي نفس الوضع الافتراضي مهما كان آخر اختيار أو الثيم
+const normalize = p => ({ ...defaults, base: defaults.base });
 const read = () => { try { return normalize(JSON.parse(localStorage.getItem(KEY))); } catch { return { ...defaults }; } };
 export const mapAppearance = read();
 const subs = new Set();
@@ -21,6 +23,8 @@ const esri = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery
 const hd = MAPTILER_PUBLIC_KEY ? `https://api.maptiler.com/tiles/satellite-v2/{z}/{x}/{y}.jpg?key=${encodeURIComponent(MAPTILER_PUBLIC_KEY)}` : esri;
 const hdCredits = MAPTILER_PUBLIC_KEY ? '<a href="https://www.maptiler.com/copyright/">&copy; MapTiler</a>' : '<a href="https://www.arcgis.com/home/item.html?id=91def562c21442429343bc3b7c72566f">Esri World Imagery</a> &middot; Maxar, Earthstar Geographics, and the GIS User Community';
 const street = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+// طبقة الأسماء فوق صور الأقمار الصناعية (Satellite HD بالليبلز = hybrid)
+const labels = "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}";
 const credits = '<a href="https://cloudless.eox.at/" target="_blank" rel="noopener">EOxCloudless</a> by EOX IT Services GmbH (Contains modified Copernicus Sentinel data 2016), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>';
 export function setupMapStyle(L, map, host, { onError = () => {}, onReady = () => {}, draw = () => {} } = {}) {
   const container = map.getContainer();
@@ -41,7 +45,10 @@ export function setupMapStyle(L, map, host, { onError = () => {}, onReady = () =
     hd: L.tileLayer(hd, { ...common, maxNativeZoom: 19, attribution: hdCredits }),
     satellite: L.tileLayer(eox, { ...common, maxNativeZoom: 14, attribution: credits })
   };
+  const labelsLayer = L.tileLayer(labels, { ...common, maxNativeZoom: 18, attribution: '&copy; <a href="https://www.esri.com/">Esri</a>' });
   let active, fallback = false, styleKey = "", hadTile = false;
+  // نوع الخريطة المختار في الجلسة الحالية فقط — البداية دايمًا على الافتراضي
+  let baseChoice = defaults.base;
   for (const [key, tile] of Object.entries(layers)) {
     tile.on("loading", () => { if (active === key) hadTile = false; });
     tile.on("tileload", () => { if (active === key) { hadTile = true; if (!fallback) onReady(); } });
@@ -52,8 +59,16 @@ export function setupMapStyle(L, map, host, { onError = () => {}, onReady = () =
       } else onError(); });
   }
   const sync = () => {
-    const { base, rep, visit, color, line, names } = mapAppearance;
-    if (base !== active && !(fallback && base === "hd" && active === "satellite")) { fallback = false; if (active) map.removeLayer(layers[active]); active = base; hadTile = false; layers[base].addTo(map); onReady(); }
+    const { rep, visit, color, line, names } = mapAppearance;
+    const base = baseChoice;
+    if (base !== active && !(fallback && base === "hd" && active === "satellite")) {
+      fallback = false;
+      if (active) map.removeLayer(layers[active]);
+      active = base; hadTile = false; layers[base].addTo(map); onReady();
+    }
+    // الأسماء بتظهر مع Satellite HD بس (hybrid)
+    if (active === "hd" && !map.hasLayer(labelsLayer)) labelsLayer.addTo(map);
+    if (active !== "hd" && map.hasLayer(labelsLayer)) map.removeLayer(labelsLayer);
     for (const b of layersMenu.getContainer().querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.layer === active));
     const key = `${rep}|${visit}|${color}|${line}|${names}`;
     if (key !== styleKey) { styleKey = key; draw(mapAppearance); }
@@ -61,12 +76,10 @@ export function setupMapStyle(L, map, host, { onError = () => {}, onReady = () =
   const layersMenu = L.control({position:"topleft"});
   layersMenu.onAdd = () => {
     const el = L.DomUtil.create("details", "sernova-layer-control");
-    el.innerHTML = '<summary aria-label="Base map layers" title="Base map layers"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8 12 3l10 5-10 5zM3 12l9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></summary><div><button data-layer="street" type="button">Street map</button><button data-layer="hd" type="button">Satellite HD</button><button data-layer="satellite" type="button">Satellite basic</button></div>';
+    el.innerHTML = '<summary aria-label="Base map layers" title="Base map layers"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8 12 3l10 5-10 5zM3 12l9 5 9-5M3 16l9 5 9-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></summary><div><button data-layer="street" type="button">Roadmap (street)</button><button data-layer="hd" type="button">Satellite HD</button><button data-layer="satellite" type="button">Satellite basic</button></div>';
     L.DomEvent.disableClickPropagation(el); L.DomEvent.disableScrollPropagation(el);
     for (const b of el.querySelectorAll("button")) b.onclick = () => {
-      fallback = false; const key = b.dataset.layer;
-      if (mapAppearance.base === key) sync(); else set("base", key);
-      el.open = false;
+      fallback = false; baseChoice = b.dataset.layer; sync(); el.open = false;
     };
     return el;
   };

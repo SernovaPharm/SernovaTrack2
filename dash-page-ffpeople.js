@@ -8,6 +8,7 @@ import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val
 } from "./shared-ff.js";
+import { openTeamForm } from "./dash-page-ffteams.js";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const DEFAULT_PW = "123456";            // حساب المدير (لوحة التحكم)
@@ -148,8 +149,8 @@ export function ffPeoplePage(kind) {
       </div>
       <div class="ff-gap"></div>
       <div class="row g-3">
-        <div class="col-12 col-md-6"><label class="form-label">Team</label>${comboHtml(teams, "Search team", "")}</div>
-        ${isMgr ? "" : `<div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", "")}</div>`}
+        <div class="col-12 col-md-6"><label class="form-label">Team</label>${comboHtml(teams, "Search team", "", { text: "No teams yet", btn: "Add team", act: "team" })}</div>
+        ${isMgr ? "" : `<div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", "", { text: "No managers yet", btn: "Add manager", act: "manager" })}</div>`}
         <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row ? row.area : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Hiring date</label>${dateHtml()}</div>
       </div>
@@ -159,6 +160,20 @@ export function ffPeoplePage(kind) {
       size: "modal-lg",
       footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="ff-save">Save</button>`,
       onMount: (w, api) => {
+        // ليستة الفرق والمدراء بتتحدّث لايف، ولو فاضية بيظهر زرار يفتح فورم الإضافة
+        const combosLive = w.querySelectorAll(".ff-combo");
+        const teamBox = combosLive[1];
+        const mgrBox = isMgr ? null : combosLive[2];
+        const refreshLists = () => {
+          if (teamBox && teamBox._ffSetItems) { teamBox._ffSetItems((ff.teams || []).map((t) => t.name)); teamBox._ffRepaint(); }
+          if (mgrBox && mgrBox._ffSetItems) { mgrBox._ffSetItems(currentManagerProfiles(ff.managers.map(m => ({ ...m, uid: m.id, role: "manager" }))).map(m => m.name)); mgrBox._ffRepaint(); }
+        };
+        w.addEventListener("ff:empty-action", (ev) => {
+          if (ev.detail === "team") openTeamForm(refreshLists);
+          else if (ev.detail === "manager") { location.hash = "#/managers"; }
+        });
+        const offLists = onFF(refreshLists);
+        w.addEventListener("hidden.bs.modal", offLists);
         if (row) {
           const combos = w.querySelectorAll(".ff-combo");
           const setC = (el, v) => { if (!el) return; el.querySelector(".ff-in").value = v || ""; el.dataset.value = v || ""; };
