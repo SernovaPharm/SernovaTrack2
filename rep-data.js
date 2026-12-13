@@ -1,7 +1,7 @@
 import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
 import {
-  collection, doc, getDoc, getDocFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
+  collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
 } from "./shared-fb.js";
 import { drName, stripDr, drDays, normCode, repEmail, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
@@ -12,7 +12,7 @@ import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
 import { pushPermission, existingToken } from "./shared-push.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], listeners: [], ready: { d: false, p: false, v: false } };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], managers: [], listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -60,6 +60,8 @@ let pinIsDefault = false;
 // علاmة على الجهاز: الحساب ده دخل بالباسورد الافتراضي ولسه mغيّرهاش.
 // بتخلي الطلب يظهر حتى لو الجلسة كانت mحفوظة والتطبيق فتح على طول from غير شاشة Sign in.
 const PWDEF_KEY = "pt-pin-default";
+let signingIn = false;
+export const signInInProgress = () => signingIn;
 const readDef = () => { try { return localStorage.getItem(PWDEF_KEY) === "1"; } catch (e) { return false; } };
 const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY); } catch (e) {} };
 export const needsPinChange = () => pinIsDefault || readDef();
@@ -82,8 +84,9 @@ function enterApp(uid, repId, d) {
   state.uid = uid;
   state.repId = repId;
   state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase() };
-  startListeners();
+  if (!needsPinChange()) startListeners();
 }
+export function startAfterPinChange() { if (state.rep && state.uid === auth.currentUser?.uid) startListeners(); }
 
 // v2.22: دخول ذاتي بالكامل — لو مفيش حساب دخول للكود، التطبيق ينشئه ويكتب سجله بنفسه
 async function selfProvision(c, pin) {
@@ -102,6 +105,10 @@ async function selfProvision(c, pin) {
 }
 
 export async function login(code, pin) {
+  signingIn = true;
+  try { return await performLogin(code, pin); } finally { signingIn = false; }
+}
+async function performLogin(code, pin) {
   await guardAction();
   const c = normCode(code);
   if (!c) throw new Error("Enter the rep code");
@@ -173,7 +180,7 @@ export async function login(code, pin) {
   lockFail(c);
   throw new Error(linkedFail ? "Rep code or PIN is incorrect" : "Rep code or PIN is incorrect");
 }
-export function logout() { stopListeners(); return signOut(auth); }
+export function logout() { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return signOut(auth); }
 export function authErrorText(e) {
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or PIN is incorrect";
@@ -201,7 +208,8 @@ export const peekKick = () => kickMsg;
 export const clearKick = () => { kickMsg = ""; pendingNotice = ""; };
 export function watchAuth(onUser, onNone, onError) {
   return onAuthStateChanged(auth, async u => {
-    if (!u) { stopListeners(); return onNone(); }
+    if (signingIn) return; // The direct sign-in path owns this auth transition.
+    if (!u) { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return onNone(); }
     try {
       const { pd, role, snap } = await repDocOf(u);
       if (role && role !== "rep") {
@@ -209,13 +217,15 @@ export function watchAuth(onUser, onNone, onError) {
         await signOut(auth); stopListeners();
         return onNone();
       }
+      if (signingIn || auth.currentUser?.uid !== u.uid) return;
       if (!snap) throw new Error("Your account was not found. Contact the manager..");
       const rd = snap.data() || {};
       if (isBlocked(rd)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
       // الـprofile مش شرط للدخول: لو ناقص بنصلحه بهدوء عشان باقي الشاشات تشتغل
       if (!pd) { try { await setDoc(doc(db, "profiles", u.uid), { role: "rep", repId: snap.id }, { merge: true }); } catch (e) {} }
       pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase() };
-      startListeners(); onUser(state.rep);
+      if (!needsPinChange()) startListeners();
+      onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
   });
 }
@@ -265,7 +275,6 @@ function startListeners() {
   }, e => { console.warn("perms", id, e && e.code); pp[slot] = null; applyPerms(); }));
   permWatch(rid, "a");
   if (state.uid !== rid) permWatch(state.uid, "b");
-  const fail = k => e => { console.error(k, e); state.ready[k] = true; notify(); };
   // لو الmدير Delete حساب Rep: يخرج تلقائيًا from التطبيق
   kicked = false;
   const kick = (reason) => {
@@ -287,17 +296,12 @@ function startListeners() {
   }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager.."); }));
   // Confirm الصلاحية from السيرفر: orل mا يفتح,  كل min,  وwith كل عودة للتطبيق or رجوع النت
   verifyAccess(); watchAccess();
-  state.listeners.push(onSnapshot(query(collection(db, "doctors"), where("repId", "==", rid)), opt, s => {
-    state.doctors = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data(), name: drName(S(d.data().name)), area: S(d.data().area), specialty: S(d.data().specialty), phone: S(d.data().phone), address: S(d.data().address), repId: S(d.data().repId) }])); state.ready.d = true; notify();
-  }, fail("d")));
-  state.listeners.push(onSnapshot(query(collection(db, "plans"), where("repId", "==", rid)), opt, s => {
-    state.plans = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data(), repId: S(d.data().repId), status: S(d.data().status), weekStart: validDayKey(d.data().weekStart) ? d.data().weekStart : "", days: drDays(d.data().days), _pending: d.metadata.hasPendingWrites }])); state.ready.p = true; notify();
-  }, fail("p")));
-  state.listeners.push(onSnapshot(query(collection(db, "visits"), where("repId", "==", rid)), opt, s => {
-    state.visits = s.docs.map(d => ({ id: d.id, ...d.data(), doctorName: drName(S(d.data().doctorName)), doctorId: S(d.data().doctorId), dayKey: serverDayKey(d.data()) || S(d.data().dayKey), deviceTime: S(d.data().deviceTime), planDate: S(d.data().planDate), locationStatus: S(d.data().locationStatus), kind: S(d.data().kind), notes: S(d.data().notes), visitType: S(d.data().visitType) || "single", withManager: S(d.data().withManager), _pending: d.metadata.hasPendingWrites }))
-      .sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
-    state.ready.v = true; notify();
-  }, fail));
+  const session = ++dataSession;
+  for (const key of Object.keys(DATA_COLLECTIONS)) {
+    state.listeners.push(onSnapshot(repQuery(key, rid), opt,
+      snap => { if (session === dataSession) acceptData(key, snap); },
+      error => { if (session === dataSession) reportDataError(key, error); }));
+  }
   state.listeners.push(onSnapshot(query(collection(db, "products")), s => {
     state.products = s.docs.map(d => ({ id: d.id, ...d.data() })).map(x => S(x.name)).filter(Boolean).sort((a, b) => a.localeCompare(b, "ar"));
     notify();
@@ -331,8 +335,47 @@ export async function markNotifsRead() {
   un.forEach(n => b.update(doc(db, "notifs", n.id), { read: true }));
   await b.commit().catch(() => {});
 }
+const DATA_COLLECTIONS = { d: "doctors", p: "plans", v: "visits" };
+const DATA_PROPS = { d: "doctors", p: "plans", v: "visits" };
+let dataSession = 0;
+const repQuery = (key, rid) => query(collection(db, DATA_COLLECTIONS[key]), where("repId", "==", rid));
+function acceptData(key, snap) {
+  const docs = snap.docs;
+  if (key === "d") state.doctors = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }]; }));
+  if (key === "p") state.plans = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, repId: S(x.repId), status: S(x.status), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", days: drDays(x.days), _pending: d.metadata.hasPendingWrites }]; }));
+  if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...x, id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
+  state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
+  state.ready[key] = true;
+  if (Object.keys(DATA_COLLECTIONS).every(k => state.sources[k] === "server")) state.lastSynced = Date.now();
+  notify();
+}
+function reportDataError(key, error) {
+  console.warn(DATA_COLLECTIONS[key], error?.code || error?.message);
+  if (String(error?.code || "").includes("permission-denied")) {
+    state[DATA_PROPS[key]] = key === "v" ? [] : new Map();
+  }
+  state.sources[key] = "error";
+  state.ready[key] = true; notify();
+}
+export async function refreshRepData() {
+  if (!state.repId || state.refreshing) return false;
+  const rid = state.repId, session = dataSession;
+  state.refreshing = true; notify();
+  try {
+    const outcomes = await Promise.allSettled(Object.keys(DATA_COLLECTIONS).map(async key => {
+      try { const snap = await getDocsFromServer(repQuery(key, rid)); if (session === dataSession) acceptData(key, snap); }
+      catch (e) { if (session === dataSession) reportDataError(key, e); throw e; }
+    }));
+    if (session !== dataSession) return false;
+    if (outcomes.some(x => x.status === "rejected")) throw new Error("Could not refresh all data from Firebase. Check the connection and retry.");
+    return true;
+  } finally { if (session === dataSession) { state.refreshing = false; notify(); } }
+}
+
 function stopListeners() {
+  ++dataSession;
   clearInterval(accessTimer);
+  state.sources = {}; state.refreshing = false; state.lastSynced = null;
   state.perms = null;
   state.listeners.forEach(u => u()); state.listeners = [];
   state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.managers = []; state.ready = { d: false, p: false, v: false };
@@ -384,6 +427,7 @@ export async function removeDoctor(id) { await fast(deleteDoc(doc(db, "doctors",
 export function planId(weekStart) { return `${state.repId}_${weekStart}`; }
 export function getPlan(weekStart) { return state.plans.get(planId(weekStart)) || null; }
 export async function savePlan(weekStart, days, submit, shifts = {}) {
+  if (!navigator.onLine) throw new Error("Connect to the internet before saving your plan.");
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
   if (old && old.status !== "draft") throw new Error("The plan is approved and cannot be edited. Ask the manager to reopen it..");
@@ -394,7 +438,7 @@ export async function savePlan(weekStart, days, submit, shifts = {}) {
     status: submit ? "submitted" : "draft", updatedAt: serverTimestamp(), submittedAt: submit ? serverTimestamp() : null
   };
   const p = setDoc(doc(db, "plans", id), data);
-  await raceOffline(p);
+  await p;
   addLog(submit ? "submit_plan" : "save_draft", { weekStart });
 }
 
@@ -432,6 +476,7 @@ export function todayItems(today = dayKeyOf()) {
 
 // يSave Visit. kind: planned | late | unplanned و visitType: single | double وwith أي mدير كانت
 export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManager }) {
+  if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   await guardAction();
   const ref = doctor.refLocation && typeof doctor.refLocation.lat === "number" ? doctor.refLocation : null;
   const ev = evalLocation(pos, ref, MATCH_RADIUS_M);

@@ -1,4 +1,5 @@
-import { WORK_FORMS, openWorkRequest } from "./rep-work-requests.js";
+import { sectionEnabled } from "./shared-sections.js";
+import { openWorkRequest } from "./rep-work-requests.js";
 import { state, subscribe, getPlan, savePlan, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
@@ -206,7 +207,7 @@ function openVisitSheet(doctor, kind, planDate) {
           const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." :
             r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." :
             r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast(r.queued ? txt + " - It will sync when the internet is back." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5000);
+          toast(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5000);
         } catch (e) {
           msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           btn.disabled = false; btn.innerHTML = `<i class="bi bi-arrow-repeat ms-1"></i> Try again`;
@@ -221,7 +222,9 @@ export function viewPlan(el) {
   if (!state.ready.p || !state.ready.d) { el.innerHTML = skeleton(5); return; }
   const today = dayKeyOf(), cur = weekStartOf(today), ws = pv.week === "cur" ? cur : addDays(cur, 7);
   const saved = getPlan(ws), locked = saved && saved.status !== "draft";
-  if (pv.key !== ws || (!pv.dirty && !pv.days) || locked) {
+  const removed = pv.hadSaved && !saved && state.sources.p === "server";
+  if (pv.repId !== state.repId || pv.key !== ws || removed || !pv.dirty || locked) {
+    pv.repId = state.repId;
     pv.key = ws; pv.dirty = false;
     pv.days = {}; pv.shifts = {};
     DAYS.forEach(({ key }) => {
@@ -231,6 +234,7 @@ export function viewPlan(el) {
       for (const shift of ["AM", "PM"]) pv.shifts[key][shift] = { ...(saved?.shifts?.[key]?.[shift] || {}) };
     });
   }
+  pv.hadSaved = !!saved || (pv.hadSaved && state.sources.p !== "server");
   const dayDoctorCount = {}; // لتحذير التكرار
   DAYS.forEach(d => pv.days[d.key].forEach(x => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
   const total = DAYS.reduce((s, d) => s + pv.days[d.key].length, 0);
@@ -429,6 +433,19 @@ export function viewHistory(el) {
 }
 
 /* ===================== Menu ===================== */
+const MORE_GROUPS = [
+  ["Planning", [["leave", "Leaves", "bi-calendar-x"], ["timeoff", "Time Off Territory", "bi-geo-alt"]]],
+  ["Expenses", [["expense", "Expenses", "bi-receipt"], ["carexpense", "Car Expenses", "bi-car-front"]]],
+  ["Marketing", [["crequest", "Customer Request", "bi-inbox"], ["event", "Events", "bi-calendar-event"]]],
+];
+const MORE_SECTIONS = { leave: "b-leaves", timeoff: "b-timeoff", expense: "b-expenses", carexpense: "b-car", crequest: "b-requests", event: "b-events" };
+const enabledMoreGroups = () => MORE_GROUPS.map(([title, entries]) => [title, entries.filter(([key]) => sectionEnabled(MORE_SECTIONS[key]))]).filter(([, entries]) => entries.length);
+export const moreAvailable = () => enabledMoreGroups().length > 0;
+export function viewMore(el) {
+  el.innerHTML = `<div class="pcard rep-more"><h1>More</h1>${enabledMoreGroups().map(([group, links]) => `<section><h2>${group}</h2><div class="rep-more-list">${links.map(([key, title, icon]) => `<button type="button" data-work-form="${key}"><span class="rep-more-icon" aria-hidden="true"><i class="bi ${icon}"></i></span><span class="rep-more-name">${title}</span><i class="bi bi-chevron-right" aria-hidden="true"></i></button>`).join("")}</div></section>`).join("")}</div>`;
+  $$("[data-work-form]", el).forEach(b => b.onclick = () => { if (sectionEnabled(MORE_SECTIONS[b.dataset.workForm])) openWorkRequest(b.dataset.workForm, () => sectionEnabled(MORE_SECTIONS[b.dataset.workForm])); });
+}
+
 export function openMenu() {
   openSheet(`<div class="text-center mb-3"><div class="mx-auto mb-1" style="width:64px;height:64px">${avatarHtml(state.rep, 64)}</div>
     <div class="fw-bold mt-2">${esc(state.rep.name)}</div><small class="text-secondary">Code: ${esc(state.rep.code)} · ${esc(state.rep.area || "")}</small></div>
@@ -436,12 +453,10 @@ export function openMenu() {
     <input type="file" id="m-photofile" accept="image/*" hidden>
     <div class="small fw-bold mb-1" style="color:var(--title)">Theme</div>${themeSegHtml()}
 
-    ${WORK_FORMS.map(([key, title]) => `<button class="btn btn-soft w-100 mb-2" data-work-form="${key}">${title}</button>`).join("")}
     <button class="btn btn-gold w-100 mb-2" id="m-install"><i class="bi bi-phone ms-1"></i> Install the app on the home screen</button>
     <button class="btn btn-soft w-100 mb-2" id="m-pin"><i class="bi bi-key ms-1"></i> Change PIN</button>
     <button class="btn btn-danger w-100" id="m-out"><i class="bi bi-box-arrow-left ms-1"></i> Sign out</button>`, (sh, close) => {
     bindThemeSeg(sh);
-    $$("[data-work-form]", sh).forEach(b => b.onclick = () => { close(); openWorkRequest(b.dataset.workForm); });
     $("#m-install", sh).onclick = async () => {
       const installEvt = getInstallEvent();
       if (installEvt) { clearInstallEvent(); installEvt.prompt(); await installEvt.userChoice.catch(() => {}); close(); return; }

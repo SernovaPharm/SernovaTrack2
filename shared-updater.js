@@ -46,15 +46,15 @@
 //    عشان كاش المتصفح (10 دقايق على GitHub Pages) ما يرجّعش نفس الملف القديم ويعيد التنبيه.
 //  • لا يلمس سيرفس وركر الإشعارات (push-scope) ولا كاشه ولا اشتراك الإشعارات.
 
-export const APP_BUILD = "2.27";   // لازم يفضل مطابق لـ version.json واسم كاش sw.js في كل نسخة
+export const APP_BUILD = "2.28";   // لازم يفضل مطابق لـ version.json واسم كاش sw.js في كل نسخة
 
 const VURL = "version.json";
 const EVERY = 40 * 1000;       // v2.17: فحص كل 40 ثانية — التحديث بيحصل لوحده من غير أي ضغط
 const SW_EVERY = 3 * 60 * 1000;  // كل 3 دقايق نطلب من السيرفس وركر يشوف نفسه
 const GAP = 10 * 1000;         // أقل مدة بين فحصين تلقائيين
-const MAX_TRY = 2;            // محاولتين reload لنفس النسخة وبعدها بنسكت خالص (حماية من حلقة التحديث)
+const MAX_TRY = 1;            // محاولتين reload لنفس النسخة وبعدها بنسكت خالص (حماية من حلقة التحديث)
 const DEFER_MAX = 90 * 1000;  // أقصى تأجيل لو فيه نافذة/فورم مفتوح
-const CORE = ["./dash-analytics.js","./dash-app.js","./dash-common.js","./dash-data.js","./dash-kpidetail.js","./dash-page-accounts.js","./dash-page-blank.js","./dash-page-bplans.js","./dash-page-customers.js","./dash-page-ffpeople.js","./dash-page-ffproducts.js","./dash-page-ffteams.js","./dash-page-managers.js","./dash-page-map.js","./dash-page-overview.js","./dash-page-perms.js","./dash-page-plans.js","./dash-page-requests.js","./dash-page-ops.js","./dash-page-rep.js","./dash-page-repnew.js","./dash-page-reports.js","./dash-page-reps.js","./dash-page-settings.js","./dash-page-soon.js","./dash-page-visits.js","./dash-pushui.js","./dash-ui.js","./dash-visitdetail.js","./dash.css","./dashboard.html","./index.html","./push-sw.js","./rep-app.js","./rep-data.js","./rep-gps.js","./rep-install.js","./rep-ui.js","./rep-views.js","./rep.css","./rep.html","./shared-branding.js","./shared-bulk.js","./shared-constants.js","./shared-fb.js","./shared-ff.js","./shared-firebase-config.js","./shared-i18n-data.js","./shared-i18n.js","./shared-libs.js","./shared-perms.js","./shared-push-config.js","./shared-push.js","./shared-reportkit.js","./shared-risk.js","./shared-theme.css","./shared-theme.js","./shared-updater.js","./shared-utils.js"];
+const CORE = ["./shared-sections.js","./rep-work-requests.js","./shared-work-requests.js","./dash-analytics.js","./dash-app.js","./dash-common.js","./dash-data.js","./dash-kpidetail.js","./dash-page-accounts.js","./dash-page-blank.js","./dash-page-bplans.js","./dash-page-customers.js","./dash-page-ffpeople.js","./dash-page-ffproducts.js","./dash-page-ffteams.js","./dash-page-managers.js","./dash-page-map.js","./dash-page-overview.js","./dash-page-perms.js","./dash-page-plans.js","./dash-page-requests.js","./dash-page-ops.js","./dash-page-rep.js","./dash-page-repnew.js","./dash-page-reports.js","./dash-page-reps.js","./dash-page-settings.js","./dash-page-soon.js","./dash-page-visits.js","./dash-pushui.js","./dash-ui.js","./dash-visitdetail.js","./dash.css","./dashboard.html","./index.html","./push-sw.js","./rep-app.js","./rep-data.js","./rep-gps.js","./rep-install.js","./rep-ui.js","./rep-views.js","./rep.css","./rep.html","./shared-branding.js","./shared-bulk.js","./shared-constants.js","./shared-fb.js","./shared-ff.js","./shared-firebase-config.js","./shared-i18n-data.js","./shared-i18n.js","./shared-libs.js","./shared-perms.js","./shared-push-config.js","./shared-push.js","./shared-reportkit.js","./shared-risk.js","./shared-theme.css","./shared-theme.js","./shared-updater.js","./shared-utils.js"];
 const DONE = "pt-upd-done";    // آخر نسخة اتنبه عليها في الفتحة الحالية (sessionStorage)
 const TRY = "pt-upd-try";      // محاولات إعادة التحميل التلقائي لنفس النسخة (sessionStorage)
 const GIVEUP = "pt-upd-giveup";  // نسخة استسلمنا فيها: مفيش محاولة ولا مربع تاني لنفس النسخة
@@ -105,7 +105,7 @@ async function hardReload() {
   } catch (e) {}
   try {
     const ks = await caches.keys();
-    await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k)));
+    await Promise.all(ks.filter((k) => /^pt-sernova-v/.test(k) && k !== `pt-sernova-v${APP_BUILD}`).map((k) => caches.delete(k)));
   } catch (e) {}
   // الأهم: نجيب ملف النسخة من الشبكة قبل إعادة التحميل، فكاش المتصفح ما يرجّعش النسخة القديمة
   try { await fetch("./shared-updater.js", { cache: "reload" }); } catch (e) {}
@@ -141,7 +141,7 @@ function begin(build) {
   writeSS(DONE, build);
   const n = triesFor(build) + 1;
   writeSS(TRY, build + "|" + n);
-  // v2.20: محاولتين تحديث تلقائي وبعدها بنسكت تمامًا — مفيش reload تالت ومفيش مربع،
+  // تحديث تلقائي مرة واحدة لكل إصدار منشور،
   // عشان لو الأرقام مش متطابقة في النسخة المنشورة التطبيق مايفضلش يلف في حلقة.
   if (n > MAX_TRY) { writeSS(GIVEUP, build); busy = false; return; }
   // v2.20: تحديث صامت تمامًا — مفيش أوفرلاي ولا زرار ولا رسالة. بينضّف الكاش ويحمّل الملفات ويعمل reload لوحده.
@@ -153,7 +153,7 @@ async function silentUpdate(build) {
   try { await pokeSw(true); } catch (e) {}
   try {
     const ks = await caches.keys();
-    await Promise.all(ks.filter((k) => !/push/i.test(k)).map((k) => caches.delete(k)));
+    await Promise.all(ks.filter((k) => /^pt-sernova-v/.test(k) && k !== `pt-sernova-v${build}`).map((k) => caches.delete(k)));
   } catch (e) {}
   try { await Promise.race([warm(), new Promise((r) => setTimeout(r, 8000))]); } catch (e) {}
   const u = new URL(location.href);
@@ -186,6 +186,7 @@ export async function checkNow(force) {
     if (readSS(DONE) === b) writeSS(DONE, "");
     return false;
   }
+  if (triesFor(b) >= MAX_TRY || new URL(location.href).searchParams.get("_v") === b) { writeSS(GIVEUP, b); return false; }
   // لو المستخدم بيكتب أو فيه نافذة مفتوحة: نستنى شوية (بحد أقصى 90 ثانية) وبعدين نحدّث برضه
   if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
     if (!deferFrom) deferFrom = Date.now();
@@ -208,7 +209,7 @@ export async function guardAction() {
 export function initUpdate() {
   if (started) return;
   started = true;
-  setTimeout(() => checkNow(true), 2500);
+  checkNow(true);
   setInterval(() => checkNow(), EVERY);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) checkNow(); });
   window.addEventListener("focus", () => checkNow());

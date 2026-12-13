@@ -1,3 +1,4 @@
+import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js";
 import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, loadManagers, saveManagers } from "./dash-data.js";
 import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js";
 import { esc, toDate } from "./shared-utils.js";
@@ -17,12 +18,19 @@ export default {
       <div class="d-flex align-items-center gap-3 mt-3"><span id="br-prev">${state.branding.logo ? `<img src="${state.branding.logo}" alt="" style="max-height:56px;max-width:110px;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:4px">` : '<span class="text-secondary small">لا يوجد شعار محفوظ</span>'}</span>
       <small class="text-secondary">لإزالة الشعار: احفظ بدون اختيار صورة مع ترك حقل الملف فارغًا لن يغيّر الشعار — للإزالة اضغط <a href="#" id="br-clear">إزالة الشعار</a>.</small></div></div></div>
       </div>
+      <div class="card-x"><h6>Enabled sections</h6><p class="small text-secondary">These switches apply to the manager dashboard and corresponding sections in the rep app. Turning a section off does not delete records.</p><div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12 col-md-6"><label class="form-check"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div><button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button></div>
       <div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">المنتجات التي يعرضها المناديب</h6>
       <button class="btn btn-gold btn-sm" id="pr-add"><i class="bi bi-plus-lg ms-1"></i> إضافة منتج</button></div>
       <p class="small text-secondary">تظهر هذه المنتجات للمندوب كاقتراحات جاهزة أثناء تسجيل الزيارة.</p><div id="pr-list"></div></div>
       <div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">المديرون (لزيارة Double)</h6>
       <button class="btn btn-gold btn-sm" id="mg-add"><i class="bi bi-plus-lg ms-1"></i> إضافة مدير</button></div>
       <p class="small text-secondary">عند تسجيل زيارة مزدوجة يختار المندوب اسم المدير الذي كان معه من هذه القائمة، وتظهر الزيارة في السجل والتقارير باسمه.</p><div id="mg-list"><div class="text-secondary small">جاري التحميل...</div></div></div>`;
+    $("#sections-save", host).onclick = async e => {
+      const button = e.currentTarget; button.disabled = true;
+      try { await saveSections(Object.fromEntries($$("[data-section-key]", host).map(input => [input.dataset.sectionKey, input.checked]))); toast("Section settings saved", "ok"); }
+      catch (err) { toast(errText(err), "err"); }
+      finally { button.disabled = false; }
+    };
     const drawProducts = () => {
       if (!$("#pr-list", host)) { if (unsub) unsub(); return; } // غادرنا الصفحة: أوقف الاشتراك
       const L = [...state.products.values()].sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar"));

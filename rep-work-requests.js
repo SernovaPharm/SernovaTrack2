@@ -15,14 +15,14 @@ const date = (id, label, def = "") => text(id, label, `type="date" value="${def}
 const money = (id, label, req = "") => text(id, label, `type="number" min="0" max="99999999" step="0.01" ${req}`);
 const point = (id, label) => control(id, label, `<div class="d-flex gap-2"><input class="form-control" id="${id}" required readonly><button type="button" class="btn btn-soft" data-map-point="${id}">Map</button></div>`);
 
-export function openWorkRequest(kind) {
+export function openWorkRequest(kind, enabled = () => true) {
   const name = WORK_FORMS.find(([k]) => k === kind)?.[1];
-  if (!name || !state.uid || !state.repId) return;
+  if (!name || !state.uid || !state.repId || !enabled()) return;
   const today = dayKeyOf();
   const doctors = [...state.doctors.values()].sort((a, b) => a.name.localeCompare(b.name));
   const doctorOptions = doctors.map(d => `<option value="${esc(d.id)}">${esc(d.name)}${d.area ? ` (${esc(d.area)})` : ""}</option>`).join("");
   const desc = control("wr-desc", "Description", '<textarea class="form-control" id="wr-desc" rows="2" maxlength="600"></textarea>');
-  const files = control("wr-files", ["carexpense", "event"].includes(kind) ? "Attachment" : "Attachments", `<input class="form-control" type="file" id="wr-files" ${["carexpense", "event"].includes(kind) ? "" : "multiple"} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"><small class="text-secondary">${["carexpense", "event"].includes(kind) ? "Up to 225 KB." : "Up to 3 files, 225 KB each."}</small>`);
+  const files = control("wr-files", ["carexpense", "event"].includes(kind) ? "Attachment" : "Attachments", `<input class="form-control" type="file" id="wr-files" ${["carexpense", "event"].includes(kind) ? "" : "multiple"} accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"><small class="text-secondary">${["carexpense", "event"].includes(kind) ? "Photos are resized and compressed to 225 KiB. Other files: up to 225 KiB." : "Up to 3 files. Photos are resized and compressed to 225 KiB each. Other files: up to 225 KiB each."}</small><small class="d-block mt-1" id="wr-file-status" role="status"></small>`);
   const absence = kind === "leave" || kind === "timeoff";
   let fields;
   if (absence) fields = pick("wr-type", "Type *", options(kind === "leave" ? LEAVE_TYPES : TIME_TYPES)) + desc + `<div class="work-pair">${date("wr-start", "Start Date *", today)}${date("wr-end", "End Date *", today)}${pick("wr-ss", "Start shift", options(["AM", "PM"]))}${pick("wr-es", "End shift", options(["AM", "PM"]))}</div>`;
@@ -42,8 +42,16 @@ export function openWorkRequest(kind) {
       const input = $(`#${b.dataset.mapPoint}`, form);
       openExpensePoint(input.value, value => { input.value = value; });
     });
+    const fileInput = $("#wr-files", form), fileStatus = $("#wr-file-status", form);
+    let preparation = Promise.resolve([]);
+    fileInput.onchange = () => {
+      fileStatus.textContent = fileInput.files.length ? "Preparing attachments…" : "";
+      const ticket = readRequestFiles(fileInput); preparation = ticket;
+      ticket.then(files => { if (ticket === preparation) fileStatus.textContent = files.map(f => `${f.name}: ${Math.ceil(f.size / 1024)} KiB ready`).join(" · "); }, e => { if (ticket === preparation) fileStatus.textContent = e.message; });
+    };
     form.onsubmit = async event => {
       event.preventDefault();
+      if (!enabled()) { close(); return toast("This section is no longer available.", "err"); }
       const submit = form.querySelector('[type="submit"]');
       if (!state.uid || !state.repId || !state.rep || !navigator.onLine || submit.disabled) return toast("Connect to the internet and sign in again if needed.", "err");
       if (absence && (val("start") > val("end") || (val("start") === val("end") && val("ss") === "PM" && val("es") === "AM"))) return toast("End must not be before start.", "err");
@@ -55,7 +63,10 @@ export function openWorkRequest(kind) {
       const rep = state.rep, uid = state.uid, repId = state.repId;
       submit.disabled = true;
       try {
-        const attachments = await readRequestFiles($("#wr-files", form));
+        let selection = preparation;
+        let attachments = await selection;
+        while (preparation !== selection) { selection = preparation; attachments = await selection; }
+        if (!enabled()) throw new Error("This section is no longer available.");
         if (uid !== state.uid || repId !== state.repId) throw new Error("Sign in again before submitting.");
         const dateKey = val("date"), start = val("start"), end = val("end"), description = val("desc");
         const rec = { kind, repId, code: rep.code, employeeName: rep.name, createdBy: uid, createdAt: serverTimestamp(), description, attachments };
@@ -66,7 +77,7 @@ export function openWorkRequest(kind) {
         if (kind === "crequest") Object.assign(rec, { date: dateKey, type: val("type"), customerId: customer.id, customerName: customer.name, mobile: val("mobile"), targetDate: val("target"), amount: Number(val("cost")) });
         if (kind === "event") Object.assign(rec, { date: dateKey, title: val("title"), type: val("type"), eventDate: val("target"), timeFrom: val("time"), venue: val("venue"), invitees: selected().map(d => d.name), inviteeCount: selected().length, costPerDoctor: Number(val("per")), amount: Number(val("cost")) });
         await setDoc(doc(collection(db, REQUEST_COLLECTION)), rec);
-        close(); toast("Submitted", "ok");
+        close(); toast(attachments.length ? `Submitted · ${attachments.map(f => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
       } catch (e) { submit.disabled = false; toast(authErrorText(e), "err"); }
     };
   });

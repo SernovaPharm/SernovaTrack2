@@ -1,3 +1,4 @@
+import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { initUpdate } from "./shared-updater.js";
 import { effective, setPref } from "./shared-theme.js";
 import { applyDir, translateTree, langSegHtml, bindLangSeg, dateLoc, registerNames, forceLang } from "./shared-i18n.js";
@@ -107,7 +108,8 @@ const adminNavHtml = () => {
 };
 let lastRaw = "", current = "overview", signedIn = false, timer = null, active = null, watch = null, lastPerms = "";
 // هل تظهر هذه الصفحة لهذا المستخدم؟ (المشرف لا يرى صفحات الإدارة العامة، والصلاحيات تحجب الباقي)
-const canPage = (k) => (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k);
+const canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k);
+watchSections(() => { if (signedIn) renderShell(); });
 // أول صفحة يفتح عليها الأدمن: شاشات Field Force الجديدة ثم Customers، وبعدها أول صفحة مسموحة
 const LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
 const firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object.keys(PAGES).find((k) => canPage(k)) || "overview";

@@ -1,9 +1,9 @@
-// Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore تُخزَّن بواسطة Firestore نفسه.
-const VERSION = "pt-sernova-v2.27";
+// Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
+const VERSION = "pt-sernova-v2.28";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest",
-  "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
+  "./shared-sections.js", "./shared-theme.css", "./shared-theme.js", "./shared-firebase-config.js", "./shared-fb.js",
   "./shared-constants.js", "./shared-utils.js", "./shared-branding.js", "./shared-risk.js",
   "./shared-reportkit.js", "./shared-updater.js", "./shared-toast.js", "./shared-libs.js", "./shared-i18n.js", "./shared-i18n-data.js",
   "./shared-ff.js", "./shared-bulk.js", "./shared-perms.js", "./shared-push.js",
@@ -17,7 +17,7 @@ self.addEventListener("install", e => {
   e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => /^pt-sernova-v/.test(k) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 // رسالة من الصفحة عند التحديث: نفعّل النسخة الجديدة فورًا
 self.addEventListener("message", e => { if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting(); });

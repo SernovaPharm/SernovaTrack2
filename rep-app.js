@@ -1,5 +1,6 @@
-import { watchAuth, login, authErrorText, state, subscribe, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, DEFAULT_PIN } from "./rep-data.js";
-import { viewToday, viewPlan, viewDoctors, viewHistory, openMenu, avatarHtml } from "./rep-views.js";
+import { sectionEnabled, watchSections } from "./shared-sections.js";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
+import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
 import { forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
 forceLang("en");
@@ -13,18 +14,19 @@ import { pushSupported, pushConfigured, pushPermission, enablePush, existingToke
 import { initUpdate } from "./shared-updater.js";
 import { effSig } from "./shared-perms.js";
 
-const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory]];
+const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory], ["more", "More", "bi-three-dots", viewMore]];
 // التابات الmسmوحة لهذا Rep from شاشة الصلاحيات (تاب mحجوب لا يظهر ولا يُفتح حتى بالرابط)
-const tabsNow = () => TABS.filter(t => can("tabs", t[0]));
-const firstTab = () => (tabsNow()[0] || TABS[0])[0];
+const REP_TAB_SECTIONS = { today: "b-visits", history: "b-visits", plan: "b-plans", doctors: "doctors" };
+const tabsNow = () => TABS.filter(([key]) => can("tabs", key) && (key === "more" ? moreAvailable() : sectionEnabled(REP_TAB_SECTIONS[key])));
+const firstTab = () => tabsNow()[0]?.[0];
 function fixTab() {
   const want = (location.hash || "#" + firstTab()).slice(1);
-  if (can("tabs", want)) return want;
+  if (tabsNow().some(entry => entry[0] === want)) return want;
   const f = firstTab();
-  if (location.hash !== "#" + f) location.hash = "#" + f;
+  if (f && location.hash !== "#" + f) history.replaceState(null, "", "#" + f);
   return f;
 }
-let tab = "today", signedIn = false;
+let tab = "today", signedIn = false, paintedTab = null;
 
 // Refresh فوري: نسجّل الـ Service Worker (للتشغيل بدون إنترنت),  وupdater.js يفحص النسخة الfromشورة
 // عند الفتح وعند الرجوع للتطبيق وكل 5 دقائق وقبل أي عmلية mهmة,  ويعرض «done Refresh التطبيق» then يحدّث.
@@ -43,6 +45,8 @@ window.addEventListener("pt-perms", () => {
   toast("Your permissions were updated", "inf", 3000);
 });
 
+watchSections(() => { if (signedIn) renderShell(); });
+
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
@@ -54,7 +58,7 @@ function renderLogin(err = "", notice = "") {
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
     e.preventDefault(); const b = $("#l-btn"); b.disabled = true; b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-    try { await login($("#l-code").value, $("#l-pin").value); if (state.rep) { signedIn = true; renderShell(); } }
+    try { await login($("#l-code").value, $("#l-pin").value); if (state.rep) await openSignedIn(); }
     // v2.19: سطر واحد قصير في شريط الإشعارات الصغير تحت — مفيش بلوك أحمر ومفيش كلام كتير
     catch (x) { b.disabled = false; b.textContent = "Sign in"; try { toast(authErrorText(x), "err"); } catch (e) {} }
   };
@@ -62,28 +66,53 @@ function renderLogin(err = "", notice = "") {
 }
 
 function renderShell() {
+  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  paintedTab = null;
+  const tabs = tabsNow();
   $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
       <div class="brand">${brandMark(state.branding, "brand-logo-tb") || '<i class="bi bi-capsule-pill fs-4"></i>'}<div>${esc(state.branding.name)}<div class="sub d-flex align-items-center gap-1">${avatarHtml(state.rep, 22)} ${esc(state.rep.name)}</div></div></div>
       <div class="d-flex align-items-center gap-2"><span id="net" class="net">Online</span>
       <button class="iconbtn themebtn" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
       <button class="iconbtn bell" id="bell"><i class="bi bi-bell"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
       <button class="iconbtn" id="menu"><i class="bi bi-list"></i></button></div></div></div>
-    <div class="content" id="view"></div>
-    <nav class="bnav">${tabsNow().map(t => `<button data-t="${t[0]}"><i class="bi ${t[2]}"></i>${t[1]}</button>`).join("")}</nav>`;
+    <div class="content"><div class="rep-sync no-print"><span id="rep-sync-status" data-status="loading" role="status">Checking server…</span><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
+    ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map(t => `<button type="button" data-t="${t[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t[2]}"></i><span>${t[1]}</span></button>`).join("")}</div></nav>` : ""}`;
   $("#menu").onclick = openMenu;
+  $("#rep-refresh").onclick = async () => {
+    if (!navigator.onLine) return toast("Offline. Connect to the internet to refresh.", "err");
+    try { if (await refreshRepData()) { renderView(); toast("Refreshed from Firebase", "ok"); } }
+    catch (e) { renderView(); toast(authErrorText(e), "err"); }
+  };
+  paintSyncStatus();
   $("#bell").onclick = openNotifs; updateBell();
   $$(".bnav button").forEach(b => b.onclick = () => { location.hash = b.dataset.t; });
   updateNet(); renderView();
   translateTree($("#app"));
 }
-function renderView() {
+function renderView({ navigate = false } = {}) {
   if (!signedIn) return;
   tab = fixTab();
-  const t = TABS.find(x => x[0] === tab) || TABS[0];
-  $$(".bnav button").forEach(b => b.classList.toggle("active", b.dataset.t === t[0]));
+  const entries = tabsNow();
+  const nextIndex = entries.findIndex(entry => entry[0] === tab);
+  const current = entries[nextIndex];
   const v = $("#view"); if (!v) return;
+  if (!current) { v.innerHTML = '<div class="pcard">No screens are available for this account.</div>'; return; }
+  const oldIndex = entries.findIndex(entry => entry[0] === paintedTab);
+  const transition = navigate && oldIndex >= 0 && oldIndex !== nextIndex;
+  const track = $(".bnav-track");
+  track?.style.setProperty("--tab-index", nextIndex);
+  $$(".bnav button").forEach(b => {
+    const active = b.dataset.t === tab;
+    b.classList.toggle("active", active);
+    b.classList.toggle("bnav-pulse", transition && active);
+    if (active) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
   try { const L = [state.rep && state.rep.name]; (state.doctors ? [...state.doctors.values()] : []).forEach((x) => L.push(x.name)); (state.visits || []).forEach((x) => L.push(x.doctorName, x.repName)); registerNames(L.filter(Boolean)); } catch (e) {}
-  const y = window.scrollY; t[3](v); translateTree(v); window.scrollTo(0, y);
+  const y = transition ? 0 : window.scrollY;
+  if (transition) { v.classList.remove("rep-tab-enter"); void v.offsetWidth; v.style.setProperty("--rep-enter-x", nextIndex > oldIndex ? "10px" : "-10px"); }
+  current[3](v); translateTree(v); window.scrollTo(0, y);
+  if (transition) v.classList.add("rep-tab-enter");
+  paintedTab = tab;
 }
 // Refresh حي بدون رعشة: نؤجل إعادة الرسm قليلًا,  ونتخطاها أثناء فتح نافذة or الكتابة or إخفاء الشاشة
 let rTimer = null, rDirty = false;
@@ -138,10 +167,23 @@ function pushBlockHtml() {
   return `<button class="btn btn-gold w-100" data-push><i class="bi bi-bell ms-1"></i> ${esc(t("Enable phone notifications"))}</button>
     <small class="text-secondary d-block mt-2">${esc(t("Allow notifications to be alerted when a message arrives or a plan is approved."))}</small>`;
 }
+function paintSyncStatus() {
+  const el = $("#rep-sync-status"), btn = $("#rep-refresh"); if (!el || !btn) return;
+  const flags = Object.values(state.sources || {});
+  const [status, message] = state.refreshing ? ["loading", "Refreshing from Firebase…"]
+    : !navigator.onLine ? ["cache", "Offline · showing last session data"]
+    : flags.includes("error") ? ["cache", "Server not verified · refresh to retry"]
+    : flags.includes("cache") ? ["cache", "Cached data · waiting for Firebase"]
+    : flags.includes("pending") ? ["cache", "Updates pending sync"]
+    : flags.length < 3 ? ["loading", "Checking server…"] : ["server", "Synced with Firebase"];
+  const last = state.lastSynced ? ` · Last server sync ${new Date(state.lastSynced).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" })}` : status === "cache" ? " · No server sync this session" : "";
+  if (el.textContent !== message + last) el.textContent = message + last;
+  el.dataset.status = status; btn.disabled = !!state.refreshing;
+}
 function updateNet() { const n = $("#net"); if (n) { n.textContent = navigator.onLine ? "Online" : "Offline"; n.classList.toggle("off", !navigator.onLine); } }
-window.addEventListener("online", () => { updateNet(); toast("Back online. Syncing visits.", "ok"); });
-window.addEventListener("offline", () => { updateNet(); toast("No internet. You can still log visits and they will sync later.", "inf", 5000); });
-window.addEventListener("hashchange", () => { tab = fixTab(); renderView(); window.scrollTo(0, 0); });
+window.addEventListener("online", () => { updateNet(); paintSyncStatus(); if (signedIn) refreshRepData().catch(() => {});  });
+window.addEventListener("offline", () => { updateNet(); paintSyncStatus();  });
+window.addEventListener("hashchange", () => renderView({ navigate: true }));
 let lastSync = 0;
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState !== "visible" || !signedIn) return;
@@ -150,6 +192,7 @@ document.addEventListener("visibilitychange", () => {
   syncDeviceToken().then(() => { try { scheduleRender(); } catch (e) {} }).catch(() => {});
 });
 subscribe(scheduleRender);
+subscribe(paintSyncStatus);
 subscribe(updateBell);
 
 tab = fixTab();
@@ -157,18 +200,21 @@ tab = fixTab();
 // orل Sign in بPIN الافتراضي: لازm Rep يغيّره قبل mا يكmّل
 function forcePinChange() {
   if (document.getElementById("pt-pin-force")) return;
-  const d = document.createElement("div");
+  const d = document.createElement("main");
   d.id = "pt-pin-force";
-  d.style.cssText = "position:fixed;inset:0;z-index:99998;background:rgba(6,14,28,.9);display:flex;align-items:center;justify-content:center;padding:20px;font-family:inherit";
-  d.innerHTML = `<div style="width:100%;max-width:360px;background:#0B1F3A;color:#fff;border:1px solid rgba(201,162,75,.55);border-radius:18px;padding:22px;text-align:center">
-    <div style="width:56px;height:56px;margin:0 auto 12px;border-radius:50%;background:linear-gradient(135deg,#C9A24B,#E8D5A3);display:flex;align-items:center;justify-content:center;color:#0B1F3A;font-size:26px"><i class="bi bi-shield-lock"></i></div>
-    <div style="font-weight:800;font-size:1.1rem;margin-bottom:6px">Change your PIN</div>
-    <div style="color:#E8D5A3;font-size:.9rem;margin-bottom:14px">You signed in with the default PIN. Set your own PIN to continue.</div>
-    <input id="pt-pin-new" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control mb-2" placeholder="New PIN (${PIN_LENGTH} digits)">
-    <input id="pt-pin-2" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control mb-2" placeholder="Confirm new PIN">
-    <div id="pt-pin-msg" style="min-height:18px;font-size:.85rem;color:#ff8f8f;margin-bottom:8px"></div>
-    <button id="pt-pin-ok" class="btn btn-gold w-100">Save and continue</button></div>`;
-  document.body.appendChild(d);
+  d.className = "pin-gate";
+  d.innerHTML = `<div class="pcard pin-gate-card">
+    <div class="pin-gate-icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></div>
+    <h1>Change your PIN</h1><p>You signed in with the default PIN. Set a new PIN before opening the rep app.</p>
+    <label class="form-label" for="pt-pin-new">New PIN (${PIN_LENGTH} digits)</label><input id="pt-pin-new" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" autocomplete="new-password" class="form-control mb-2">
+    <label class="form-label" for="pt-pin-2">Confirm new PIN</label><input id="pt-pin-2" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" autocomplete="new-password" class="form-control mb-2">
+    <div id="pt-pin-msg" class="small text-danger mb-2" role="alert"></div>
+    <button type="button" id="pt-pin-ok" class="btn btn-gold w-100">Save and continue</button>
+    <button type="button" id="pt-pin-out" class="btn btn-soft w-100 mt-2">Sign out</button></div>`;
+  $("#app").replaceChildren(d);
+  $("#sheet-root").replaceChildren();
+  document.body.style.overflow = "";
+  d.querySelector("#pt-pin-out").onclick = async () => { try { await logout(); } catch (e) { msg(authErrorText(e)); } };
   const msg = (t) => { const m = d.querySelector("#pt-pin-msg"); if (m) m.textContent = t || ""; };
   d.querySelector("#pt-pin-ok").onclick = async () => {
     const b = d.querySelector("#pt-pin-ok");
@@ -182,12 +228,14 @@ function forcePinChange() {
       await changePin(DEFAULT_PIN, n);
       clearPinChange();
       d.remove();
+      startAfterPinChange();
+      await openSignedIn();
       toast("PIN changed", "ok");
     } catch (e) {
       const code = String((e && e.code) || "");
       if (/invalid-credential|wrong-password|user-not-found/.test(code)) {
         // الباسورد mش الافتراضي خلاص: العلاmة قديmة,  نقفلها ونكmّل عادي
-        clearPinChange(); d.remove(); toast("PIN already changed", "ok"); return;
+        b.disabled = false; msg("Could not verify the existing PIN. Sign out and sign in with your current PIN."); return;
       }
       b.disabled = false;
       msg(authErrorText(e) || "Could not change the PIN");
@@ -195,15 +243,19 @@ function forcePinChange() {
   };
 }
 
+async function openSignedIn() {
+  clearKick();
+  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  const uid = state.uid;
+  await initBranding();
+  if (!uid || uid !== state.uid) return;
+  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  signedIn = true; renderShell();
+  syncDeviceToken().then(() => scheduleRender()).catch(() => {});
+  setTimeout(() => { if (signedIn && state.sources.p === "server" && state.sources.v === "server") { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } }, 2500);
+}
 watchAuth(
-  async () => {
-    clearKick();
-    await initBranding(); signedIn = true; renderShell();
-    if (needsPinChange()) setTimeout(forcePinChange, 300);
-    // تسجيل رmز الجهاز تلقائيًا: العاmل يقرأ devices حيث repId == withرّف Rep
-    syncDeviceToken().then(() => { try { scheduleRender(); } catch (e) {} }).catch(() => {});
-    setTimeout(() => { try { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } catch (e) {} }, 2500);
-  },
+  openSignedIn,
   () => { signedIn = false; renderLogin(); },
   e => { signedIn = false; renderLogin(authErrorText(e)); }
 );
