@@ -5,7 +5,7 @@ import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
 import { geoOf, computeRisk } from "./shared-risk.js";
 import { nativeMockFacts } from "./rep-gps.js";
 import { MATCH_RADIUS_M } from "./shared-constants.js";
@@ -13,6 +13,8 @@ import { REQUEST_COLLECTION } from "./shared-work-requests.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
 import { pushPermission, existingToken } from "./shared-push.js";
+// v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
+import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 
 export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
 const subs = new Set();
@@ -61,6 +63,7 @@ const lockReset = c => { try { localStorage.removeItem(LKEY(c)); } catch (e) {} 
 // وإجبارها تغيّره عند أول دخول. مفيش أي حساب جديد بيتعمل بيها (بقى عشوائي من لوحة التحكم).
 export const DEFAULT_PIN = "12345678";
 let pinIsDefault = false;
+let recNow = null;      // سجل المندوب اللي دخل بيه دلوقتي (مقارنة الباسورد الافتراضي)
 // علاmة على الجهاز: الحساب ده دخل بالباسورد الافتراضي ولسه mغيّرهاش.
 // بتخلي الطلب يظهر حتى لو الجلسة كانت mحفوظة والتطبيق فتح على طول from غير شاشة Sign in.
 const PWDEF_KEY = "pt-pin-default";
@@ -69,7 +72,6 @@ export const signInInProgress = () => signingIn;
 const readDef = () => { try { return localStorage.getItem(PWDEF_KEY) === "1"; } catch (e) { return false; } };
 const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY); } catch (e) {} };
 export const needsPinChange = () => pinIsDefault || readDef();
-export const clearPinChange = () => { pinIsDefault = false; writeDef(false); };
 
 // الكود بأي شكل: R-0001 / r0001 / R 0001 / r-0001
 const codeVariants = (c) => {
@@ -97,10 +99,13 @@ async function selfProvision(c, pin) {
   const email = repEmail(c);
   const cred = await createUserWithEmailAndPassword(auth, email, pin);
   const uid = cred.user.uid;
-  const codeUp = String(c).toUpperCase();
+  // v2.73: الكود ممكن يكون كود دخول مميز (R-0001-7F3A) — السجل بياخد كود السجل الأساسي،
+  // وكود الدخول الكامل بيتحفظ عليه عشان الدخول يفضل شغال بيه.
+  const loginCode = String(c).toUpperCase();
+  const codeUp = String(recordCodeOf(loginCode) || c).toUpperCase();
   // 1) سجل المندوب (الاسم المؤقت = الكود لحد ما المدير يعدّله من Employees)
   await setDoc(doc(db, "users", uid), {
-    name: codeUp, code: codeUp, phone: "", area: "", email: "", status: "active",
+    name: codeUp, code: codeUp, ...(codeUp !== loginCode ? { loginCode, loginEmail: email } : {}), phone: "", area: "", email: "", status: "active",
     authUid: uid, selfCreated: true, createdAt: serverTimestamp()
   });
   // 2) ملف الدور — القواعد بتستخدمه عشان تسمح له يقرا بياناته
@@ -119,7 +124,12 @@ async function performLogin(code, pin) {
   lockCheck(c);
   // الحساب العادي بريده = الCode@الدوmين,  فmفيش أي قراءة from قاعدة البيانات قبل الSign in.
   const badCred = (e) => /invalid-credential|user-not-found|wrong-password/.test(String((e && e.code) || ""));
-  const finish = () => { lockReset(c); pinIsDefault = (String(pin) === DEFAULT_PIN); writeDef(pinIsDefault); };
+  const finish = () => {
+    lockReset(c);
+    // v2.74: افتراضي = الباسورد اللي على السجل (أول 3 حروف من الاسم + 5 أرقام) أو الافتراضي القديم
+    pinIsDefault = isDefaultPassword(pin, recNow) || String(pin) === DEFAULT_PIN;
+    writeDef(pinIsDefault);
+  };
   // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
   const linked = async () => {
     const u = auth.currentUser; if (!u) return false;
@@ -127,9 +137,11 @@ async function performLogin(code, pin) {
     if (role && role !== "rep") { await signOut(auth); return false; }
     if (!snap) return false;
     const d = snap.data() || {};
+    recNow = d;
     if (isBlocked(d)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
-    // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه، مش أي حساب قديم بنفس البريد
-    return normCode(d.code) === c;
+    // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه أو كود الدخول بتاعه (R-0001-7F3A)،
+    // مش أي حساب قديم بنفس البريد
+    return normCode(d.code) === c || (d.loginCode ? normCode(d.loginCode) === c : false);
   };
   // محاولة واحدة: باسورد صح بس الحساب مش مربوط بمندوب = linkedFail (رسالة مختلفة)
   let linkedFail = false;
@@ -166,6 +178,9 @@ async function performLogin(code, pin) {
     for (let i = 2; i <= 6; i++) { if (await attempt(repEmail(v, String(i))) === "ok") return; }
   }
   // مفيش حساب دخول بالكود ده → نعمله في اللحظة وندخل (من غير أي تدخل من الأدمن)
+  // v2.73: بس لو ده كود دخول مميز. كود من غير لاحقة ومفيش له حساب ممكن يكون سجل موجود
+  // بكود دخول تاني — مش بنعمل سجل مكرر، بنطلب كود الدخول اللي المدير سلّمه.
+  if (!looksLikeLoginCode(c)) throw new Error("This code has no login yet. Use the login code from your manager (it looks like R-0001-7F3A).");
   try {
     const uid = await selfProvision(c, pin);
     const snap = await getDoc(doc(db, "users", uid)).catch(() => null);
@@ -175,30 +190,51 @@ async function performLogin(code, pin) {
     return;
   } catch (e) {
     const ec = String((e && e.code) || "");
-    if (/email-already-in-use/.test(ec)) { lockFail(c); throw new Error("Rep code or PIN is incorrect"); }
+    if (/email-already-in-use/.test(ec)) { lockFail(c); throw new Error("Rep code or password is incorrect"); }
     if (/permission-denied|insufficient/i.test(ec + " " + String(e && e.message || ""))) {
       throw new Error("This code is not set up yet. Ask the manager to add it.");
     }
     throw e;
   }
   lockFail(c);
-  throw new Error(linkedFail ? "Rep code or PIN is incorrect" : "Rep code or PIN is incorrect");
+  throw new Error(linkedFail ? "Rep code or password is incorrect" : "Rep code or password is incorrect");
 }
 export function logout() { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return signOut(auth); }
 export function authErrorText(e) {
   const c = e.code || "";
-  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or PIN is incorrect";
+  if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or password is incorrect";
   if (c.includes("too-many-requests")) return "Too many wrong attempts. Wait a moment and try again.";
   if (c.includes("network")) return "No internet connection. The first sign-in needs internet.";
   if (c.includes("permission-denied")) return "You do not have permission. Contact the manager.";
   return e.message || "Something went wrong";
 }
-export async function changePin(oldPin, newPin) {
-  const u = auth.currentUser;
-  await reauthenticateWithCredential(u, EmailAuthProvider.credential(u.email, oldPin));
-  await updatePassword(u, newPin);
-  addLog("change_pin", {});
+export async function changePassword(newPw, oldPw = "") {
+  const p = String(newPw == null ? "" : newPw);
+  const rec = state.rep || {};
+  const problem = passwordProblem(p, { defaultPw: rec.defaultPw || "", loginCode: rec.loginCode || rec.code || "" });
+  if (problem) throw new Error(problem);
+  // لو معانا الباسورد القديم بنتأكد منه الأول (شاشة التغيير العادية). شاشة أول دخول مش محتاجة:
+  // الجلسة نفسها اتفتحت بالباسورد ده قبل لحظة.
+  if (oldPw) {
+    const st = await passwordWorks(auth.currentUser?.email || "", oldPw);
+    if (st === "changed" || st === "gone") throw new Error("The current password is incorrect");
+  }
+  await changeOwnPassword(p);
+  await markPasswordChanged();
+  return true;
 }
+// علامة الافتراضي بتتشال من السجل بعد التغيير (لو القواعد سمحت لصاحب الحساب يكتبها)
+async function markPasswordChanged() {
+  const id = state.repId;
+  if (state.rep) state.rep = { ...state.rep, pwDefault: false, defaultPw: "" };
+  if (!id) return false;
+  try {
+    await updateDoc(doc(db, "users", id), { pwDefault: false, defaultPw: "", pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
+    return true;
+  } catch (e) { return false; }
+}
+export function clearPinChange() { pinIsDefault = false; writeDef(false); }
+export const passwordRuleText = () => `At least ${PASSWORD_MIN} characters`;
 
 // يتحقق from الدور وStatus then يبدأ الاسdoneاع للبيانات
 let pendingNotice = "";
@@ -217,7 +253,7 @@ export function watchAuth(onUser, onNone, onError) {
     try {
       const { pd, role, snap } = await repDocOf(u);
       if (role && role !== "rep") {
-        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and PIN.";
+        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and password.";
         await signOut(auth); stopListeners();
         return onNone();
       }

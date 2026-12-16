@@ -1,6 +1,7 @@
 import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
+import { defaultPassword } from "./shared-password.js";
 import { isReady } from "./dash-common.js";
 
 // توحيد النص للبحث: عربي/إنجليزي، تجاهل التشكيل والهمزات والتاء المربوطة والياء
@@ -61,11 +62,17 @@ function addModal(refresh) {
   modal("Add new manager", `<div class="row g-3">
     <div class="col-12"><label class="form-label">Full name *</label><input id="sm-name" class="form-control" placeholder="Example: Ahmed Abdullah"></div>
     <div class="col-12"><label class="form-label">Login email *</label><input id="sm-email" type="email" class="form-control" autocomplete="off" placeholder="name@example.com"></div>
-    <div class="col-12"><label class="form-label">Password * (at least 6 characters)</label><input id="sm-pass" type="text" class="form-control" autocomplete="off"></div>
-    <div class="small text-secondary">The supervisor logs in to the dashboard with this email and password and sees his team only. His name will automatically appear to reps when choosing "with manager" for a double visit.</div>
+    <div class="col-12"><label class="form-label">Password * (at least 6 characters)</label><input id="sm-pass" type="text" class="form-control" autocomplete="off" placeholder="Example: ahm48213"></div>
+    <div class="small text-secondary">The supervisor logs in to the dashboard with this email and password and sees his team only. The default password is the first three letters of the name plus five digits, and the app asks them to set their own password at the first sign-in. His name will automatically appear to reps when choosing "with manager" for a double visit.</div>
     <div id="sm-msg"></div></div>`, {
     footer: `<button class="btn btn-gold px-4" id="sm-ok">Create account</button>`,
-    onMount: (w, api) => { $("#sm-ok", w).onclick = async () => {
+    onMount: (w, api) => {
+      // v2.74: الباسورد الافتراضي بيتكتب لوحده من الاسم (أول 3 حروف + 5 أرقام) — المدير يقدر يعدّله
+      const nameEl = $("#sm-name", w), passEl = $("#sm-pass", w);
+      let typed = false;
+      passEl.oninput = () => { typed = true; };
+      nameEl.oninput = () => { if (!typed) passEl.value = defaultPassword(nameEl.value); };
+      $("#sm-ok", w).onclick = async () => {
       const b = $("#sm-ok", w); b.disabled = true;
       try {
         await createSupervisor({ name: $("#sm-name", w).value, email: $("#sm-email", w).value, password: $("#sm-pass", w).value });

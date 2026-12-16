@@ -60,6 +60,12 @@ service cloud.firestore {
           )
         ));
       allow update, delete: if isFull();
+      // v2.74: صاحب الحساب (المدير) يقدر يشيل علامة «الباسورد الافتراضي» من بروفايله بعد ما يغيّره — وبس
+      allow update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'defaultPw', 'pwChangedAt', 'pwChangedBy'])
+        && request.resource.data.pwDefault == false
+        && request.resource.data.defaultPw == ''
+        && request.resource.data.pwChangedBy == 'owner';
     }
 
     // بيانات المناديب
@@ -83,7 +89,13 @@ service cloud.firestore {
             && request.resource.data.photo.size() <= 400000
             // صورة مضغوطة فقط، ولا يقبل نصًا عشوائيًا في هذا الحقل
             && (request.resource.data.photo == ''
-                || request.resource.data.photo.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')));
+                || request.resource.data.photo.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')))
+        // v2.74: المندوب يشيل علامة «الباسورد الافتراضي» من سجله بعد ما يغيّره (٤ حقول وبس، والقيمة false)
+        || (isRep() && repId() == id
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'defaultPw', 'pwChangedAt', 'pwChangedBy'])
+            && request.resource.data.pwDefault == false
+            && request.resource.data.defaultPw == ''
+            && request.resource.data.pwChangedBy == 'owner');
       allow delete: if isFull();
     }
 

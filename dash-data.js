@@ -5,8 +5,10 @@ import {
   collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, newLoginCode, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
 import { PIN_LENGTH } from "./shared-constants.js";
+// v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
+import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
@@ -41,12 +43,43 @@ export const areasAllowed = () => areaListPerm(state.perms);
 
 /* ---------- الدخول ---------- */
 // الدخول: الأدمن بالبريد، وأي حد تاني بكوده (المدير بكود المدير، والمندوب من تطبيق المندوب)
+// v2.74: بنحتفظ بالباسورد اللي المستخدم كتبه عشان نعرف إذا كان لسه على الافتراضي (تغيير إجباري أول دخول)
+let typedPw = "";
+export const clearTypedPassword = () => { typedPw = ""; };
 export const login = (idOrEmail, pass) => {
   const v = String(idOrEmail || "").trim();
   const email = v.includes("@") ? v : repEmail(v);
+  typedPw = String(pass == null ? "" : pass);
   return signInWithEmailAndPassword(auth, email, pass);
 };
-export function logout() { stop(); return signOut(auth); }
+// هل الحساب الحالي لسه داخل بالباسورد الافتراضي؟ (باسورد السجل معروف للمستخدم نفسه من profiles)
+// علامة على الجهاز كمان: لو المستخدم عمل ريفريش قبل ما يغيّره، الشاشة تفضل تطلب التغيير.
+const DUE_KEY = (uid) => "pt-pw-due-" + uid;
+const dueMark = (uid, on) => { try { on ? localStorage.setItem(DUE_KEY(uid), "1") : localStorage.removeItem(DUE_KEY(uid)); } catch (e) {} };
+export function needsOwnPasswordChange() {
+  const me = state.me || {};
+  const d = String(me.defaultPw || "");
+  if (d && typedPw && typedPw === d) return true;
+  if (state.uid && me.pwDefault !== false) { try { if (localStorage.getItem(DUE_KEY(state.uid)) === "1") return true; } catch (e) {} }
+  return false;
+}
+// بعد ما الباسورد يتغيّر: بنمسح علامة الافتراضي من السجل. لو القواعد منعت الكتابة، العلامة المحلية
+// على الجهاز هي اللي بتمنع الطلب تاني، والسجل بيتقرأ بالباسورد الحقيقي مش بالعلامة.
+export async function markOwnPasswordChanged() {
+  const uid = state.uid;
+  if (state.me) state.me = { ...state.me, pwDefault: false, defaultPw: "" };
+  if (uid) dueMark(uid, false);
+  if (!uid) return false;
+  try {
+    await updateDoc(doc(db, "profiles", uid), { pwDefault: false, defaultPw: "", pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
+    return true;
+  } catch (e) {
+    try { localStorage.setItem("pt-pw-ok-" + uid, "1"); } catch (err) { /* مش مشكلة */ }
+    return false;
+  }
+}
+export { changeOwnPassword, passwordProblem };
+export function logout() { stop(); typedPw = ""; return signOut(auth); }
 // رسالة توضيحية تظهر مرة واحدة على شاشة الدخول (جلسة قديمة/دور غير مناسب) بدل خطأ أحمر
 let pendingNotice = "";
 export const peekNotice = () => pendingNotice;
@@ -57,6 +90,12 @@ export function watchAuth(onUser, onNone, onError) {
     try {
       const p = await getDoc(doc(db, "profiles", u.uid));
       const role = p.exists() ? String(p.data().role ?? "").trim().toLowerCase() : "";
+      // v2.74: حساب موقوف من الإدارة ما بيدخلش خالص (الحالة مكتوبة على profile)
+      if (p.exists() && p.data().loginBlocked === true) {
+        pendingNotice = `Account ${u.email || ""} was stopped by the administration. Contact the general manager to activate it again.`;
+        await signOut(auth); stop();
+        return onNone();
+      }
       if (!p.exists() || (role !== "manager" && role !== "supervisor")) {
         // جلسة قديمة على نفس الجهاز (غالبًا من تطبيق المندوب): نخرج منها بهدوء ونرجّع شاشة الدخول
         // برسالة توضيحية، مش خطأ أحمر قبل ما المستخدم يكتب أي حاجة.
@@ -70,7 +109,15 @@ export function watchAuth(onUser, onNone, onError) {
         await signOut(auth); stop();
         return onNone();
       }
-      pendingNotice = ""; state.uid = u.uid; state.me = { email: u.email, name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"), role };
+      pendingNotice = "";
+      // v2.74: علامة الباسورد الافتراضي محفوظة على سجل المدير (profiles) — هو بس اللي يقدر يقراها
+      state.uid = u.uid;
+      state.me = {
+        email: u.email, name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"), role,
+        pwDefault: p.data().pwDefault === true, defaultPw: S(p.data().defaultPw)
+      };
+      // دخل بالباسورد الافتراضي؟ بنسجّل علامة على الجهاز عشان الريفريش ما يهرّبش من شاشة التغيير
+      if (typedPw && state.me.defaultPw && typedPw === state.me.defaultPw) dueMark(u.uid, true);
       start(); onUser(state.me);
 
     } catch (e) { stop(); onError(e); }
@@ -173,34 +220,32 @@ async function createAuthUser(email, pin) {
   catch (v) { throw new Error("Login was created but cannot sign in: " + authErrText(v)); }
   return j.localId;
 }
-const pinOk = p => new RegExp(`^\\d{${PIN_LENGTH}}$`).test(p);
+// v2.74: الحد الأدنى بقى 6 حروف زي Firebase (الباسورد الافتراضي أول 3 حروف من الاسم + 5 أرقام)
+const pwOk = p => String(p == null ? "" : p).length >= PASSWORD_MIN;
 
 export async function createRep(f) {
   const code = normCode(f.code), name = f.name.trim();
   if (!name || !code) throw new Error("Name and code are required");
-  if (!pinOk(f.pin)) throw new Error(`The initial PIN must be ${PIN_LENGTH} digits`);
+  const pw = String(f.pin == null ? "" : f.pin);
+  if (!pwOk(pw)) throw new Error(`The initial password must be at least ${PASSWORD_MIN} characters`);
   // الكود مستخدم فقط لو فيه مندوب حالي بنفس الكود (فهرس قديم متبقي من مندوب محذوف لا يمنع)
   if ([...state.reps.values()].some(r => normCode(r.code) === code)) throw new Error("Rep code is already used");
-  let email = repEmail(code), uid, legacy = false;
-  try { uid = await createAuthUser(email, f.pin); }
-  catch (e) {
-    if (!String(e.code || "").includes("email-already-in-use")) throw e;
-    // حساب دخول قديم لنفس الكود (مندوب محذوف أو PIN اتعمله reset): نجرّب لاحقة رقمية صغيرة
-    let done = false;
-    for (let i = 2; i <= 6 && !done; i++) {
-      const em = repEmail(code, String(i));
-      try { uid = await createAuthUser(em, f.pin); email = em; legacy = true; done = true; }
-      catch (e2) { if (!String(e2.code || "").includes("email-already-in-use")) throw e2; }
-    }
-    if (!done) throw new Error("Could not create a login for this code. Delete the old account in Firebase or use a different code.");
+  // v2.73: كود الدخول = كود السجل + لاحقة عشوائية (R-0001-7F3A)، والبريد بيتعمل من كود الدخول.
+  // كده حذف المندوب وإضافته تاني بنفس الكود مش بيتصادم مع حساب Firebase قديم.
+  let loginCode = String(f.loginCode || "").trim().toUpperCase() || newLoginCode(code);
+  let email = repEmail(loginCode), uid = "";
+  for (let i = 0; i < 4 && !uid; i++) {
+    if (i) { loginCode = newLoginCode(code); email = repEmail(loginCode); }
+    try { uid = await createAuthUser(email, pw); }
+    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
   }
+  if (!uid) throw new Error("Could not create a login for this code. Try again.");
   const b = writeBatch(db);
-  b.set(doc(db, "users", uid), { name, code, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, createdAt: serverTimestamp() });
+  // v2.74: الباسورد الافتراضي بيتحفظ على السجل مع علامة إنه لسه افتراضي — التطبيق بيطلب تغييره أول دخول
+  b.set(doc(db, "users", uid), { name, code, loginCode, loginEmail: email, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, pwDefault: true, defaultPw: pw, createdAt: serverTimestamp() });
   b.set(doc(db, "profiles", uid), { role: "rep", repId: uid });
-  // البريد العادي مشتق من الكود، فمفيش مستند فهرسة. الفهرسة بتبقى للحسابات اللي بريدها مختلف بس.
-  if (legacy) b.set(doc(db, "loginIndex", code), { email, repId: uid, uid, legacy: true });
-  await b.commit(); log("create_rep", { repId: uid, code });
-  return uid;
+  await b.commit(); log("create_rep", { repId: uid, code, loginCode });
+  return { uid, loginCode, email, password: pw };
 }
 export async function updateRep(id, f) {
   await updateDoc(doc(db, "users", id), { name: f.name.trim(), phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim() });
@@ -209,20 +254,25 @@ export async function updateRep(id, f) {
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
 export async function resetPin(rep, pin) {
-  if (!pinOk(pin)) throw new Error(`The PIN must be ${PIN_LENGTH} digits`);
+  const pw = String(pin == null ? "" : pin);
+  if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
+  // v2.73: البريد بيتعمل من كود الدخول بتاع السجل (اللي عليه اللاحقة) عشان المندوب يلاقيه بنفس الكود
+  const code = normCode(rep.loginCode || rep.code);
   let email = "", uid = "";
   for (let i = 2; i <= 6; i++) {
-    const em = repEmail(rep.code, String(i));
-    try { uid = await createAuthUser(em, pin); email = em; break; }
+    const em = repEmail(code, String(i));
+    try { uid = await createAuthUser(em, pw); email = em; break; }
     catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
   }
-  if (!uid) throw new Error("Could not create a new login for this code. Delete the old account in Firebase or use a different code.");
+  if (!uid) throw new Error("Could not create a new login for this code. Try again later.");
   const b = writeBatch(db);
   b.set(doc(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete(doc(db, "profiles", rep.authUid));
-  b.set(doc(db, "loginIndex", rep.code), { email, repId: rep.id, uid, legacy: true });
-  b.update(doc(db, "users", rep.id), { authUid: uid, pinResetAt: serverTimestamp() });
+  b.set(doc(db, "loginIndex", code), { email, repId: rep.id, uid, legacy: true });
+  // v2.74: الباسورد اللي المدير حدده بيتحفظ كافتراضي — المندوب يغيّره أول دخول
+  b.update(doc(db, "users", rep.id), { authUid: uid, loginEmail: email, pwDefault: true, defaultPw: pw, pinResetAt: serverTimestamp() });
   await b.commit(); log("reset_pin", { repId: rep.id });
+  return { uid, email, password: pw };
 }
 
 /* ---------- v2.26: تجهيز حسابات الدخول من سجلات الموظفين (employees) ---------- */
@@ -258,8 +308,8 @@ export function loginStateOf(code, users, profiles) {
 export async function prepareRepLogin(o) {
   const code = normCode(o && o.code);
   if (!code) throw new Error("This employee record has no rep code.");
-  const pin = String((o && o.pin) || randomPin());
-  if (!pinOk(pin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+  const pin = String((o && o.pin) || defaultPassword(o && o.name));
+  if (!pwOk(pin)) throw new Error(`The initial password must be at least ${PASSWORD_MIN} characters.`);
   const users = (o && o.users) || (await readAll("users"));
   const profiles = (o && o.profiles) || (await readAll("profiles"));
   const st = loginStateOf(code, users, profiles);
@@ -281,6 +331,8 @@ export async function prepareRepLogin(o) {
   if (old && old.authUid && old.authUid !== uid) b.delete(doc(db, "profiles", old.authUid));
   const base = {
     code: code.toUpperCase(), status: "active", authUid: uid,
+    // v2.74: الباسورد اللي الحساب اتعمل بيه + علامة إنه لسه افتراضي (التطبيق يطلبه يتغير أول دخول)
+    pwDefault: true, defaultPw: pin,
     ...(o && o.employeeId ? { employeeId: String(o.employeeId) } : {}),
     ...(o && o.managerId ? { managerId: String(o.managerId) } : {}),
     updatedAt: serverTimestamp()
@@ -303,7 +355,7 @@ export async function prepareRepLogin(o) {
 // فشل واحد ما بيوقفش الباقي، وفي الآخر ملخّص: اتعمل / اتخطّى / فشل (بالكود والسبب).
 export async function prepareAllLogins(o = {}) {
   const fixedPin = o.pin ? String(o.pin) : "";
-  if (fixedPin && !pinOk(fixedPin)) throw new Error(`The PIN must be exactly ${PIN_LENGTH} digits.`);
+  if (fixedPin && !pwOk(fixedPin)) throw new Error(`The password must be at least ${PASSWORD_MIN} characters.`);
   const [users, profiles, emps] = await Promise.all([readAll("users"), readAll("profiles"), readAll("employees")]);
   // اسم المدير في سجل الموظف → uid المدير (من profiles + users) عشان managerId يتحفظ صح
   const mgrByName = new Map();
@@ -324,7 +376,7 @@ export async function prepareAllLogins(o = {}) {
     if (o.onProgress) { try { o.onProgress({ ...out, index: i + 1, code }); } catch (err) {} }
     if (loginStateOf(code, users, profiles).working) { out.skipped.push({ code, name: e.name }); continue; }
     try {
-      const pin = fixedPin || randomPin();
+      const pin = fixedPin || defaultPassword(e.name);
       const r = await prepareRepLogin({ code, name: e.name, area: e.area, employeeId: e.id, managerId: mgrByName.get(normName(e.manager)) || "", pin, users, profiles });
       out.prepared.push({ code, name: e.name, email: r.email, uid: r.uid, repId: r.repId, pin: r.pin || pin });
       // بنحدّث الذاكرة المحلية عشان نفس الكود ما يتكررش في نفس التشغيل
@@ -466,13 +518,30 @@ async function writeSupervisor(uid, mode, values = {}) {
   }
   throw new Error("Another manager changed the directory. Try again.");
 }
+// v2.74: إيقاف/تفعيل دخول مدير — الحالة بتتكتب على profiles (الداشبورد بيقراها عند كل دخول)
+export async function setManagerLoginBlocked(uid, blocked) {
+  const id = String(uid || "").trim();
+  if (!id) throw new Error("Manager account is missing");
+  await writeSupervisor(id, "login", { loginBlocked: !!blocked });
+  return true;
+}
+// الحالة الفعلية من profile (مصدر الحقيقة) — null معناها مش عارفين
+export async function managerProfileBlocked(uid) {
+  const id = String(uid || "").trim();
+  if (!id) return null;
+  try {
+    const s = await getDoc(doc(db, "profiles", id));
+    return s.exists() ? s.data().loginBlocked === true : null;
+  } catch (e) { return null; }
+}
 export async function createSupervisor({ name, email, password }) {
   const nm = (name || "").trim(), em = (email || "").trim();
   if (!nm || nm.length > 120) throw new Error("Manager name required");
   if (!em) throw new Error("Email required");
-  if (!password || password.length < 6) throw new Error("Password, at least 6 characters");
+  if (!password || password.length < PASSWORD_MIN) throw new Error(`Password, at least ${PASSWORD_MIN} characters`);
   const uid = await createAuthUser(em, password);
-  await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active" });
+  // v2.74: الباسورد ده افتراضي — المدير يغيّره أول دخول للداشبورد
+  await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active", pwDefault: true, defaultPw: String(password) });
   log("create_supervisor", { uid });
   return uid;
 }
@@ -484,7 +553,7 @@ export async function createSupervisor({ name, email, password }) {
 //  error    = سبب تقني (شبكة/صلاحيات) — بيتسجل على السجل ويظهر في زرار بيانات الدخول بس
 export async function attachManagerLogin({ name, email, password }) {
   const nm = String(name || "").trim(), em = String(email || "").trim(), pw = String(password || "");
-  if (!nm || !em || pw.length < 6) return { state: "error", error: "Manager name, email or password is missing" };
+  if (!nm || !em || pw.length < PASSWORD_MIN) return { state: "error", error: "Manager name, email or password is missing" };
   let uid = "", fresh = true;
   try { uid = await createAuthUser(em, pw); }
   catch (e) {
@@ -495,7 +564,7 @@ export async function attachManagerLogin({ name, email, password }) {
     catch (v) { return { state: "existing" }; }
     if (!uid) return { state: "existing" };
   }
-  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active" }); }
+  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active", pwDefault: true, defaultPw: pw }); }
   catch (e) {
     if (fresh) return { state: "error", uid, error: errText(e) };
     // حساب قديم: لو سجله بدور تاني مش بنربطه، وبنقول الحقيقة في زرار بيانات الدخول

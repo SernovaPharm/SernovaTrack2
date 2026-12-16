@@ -6,7 +6,8 @@ import { initTitleAnim } from "./shared-title.js";
 import { soonPage } from "./dash-page-soon.js";
 applyDir();
 initTitleAnim();
-import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js";
+import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice, needsOwnPasswordChange, markOwnPasswordChanged, clearTypedPassword } from "./dash-data.js";
+import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js";
 import { $, $$, toast } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { brandMark } from "./shared-branding.js";
@@ -17,7 +18,6 @@ import visits from "./dash-page-visits.js";
 import map from "./dash-page-map.js";
 import reports from "./dash-page-reports.js";
 import settings from "./dash-page-settings.js";
-import accountsPage from "./dash-page-accounts.js";
 import bplansPage from "./dash-page-bplans.js";
 import { leavesPage, timeOffPage } from "./dash-page-requests.js";
 import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js";
@@ -32,6 +32,7 @@ import permsPage from "./dash-page-perms.js";
 import { effSig } from "./shared-perms.js";
 import { openPushPanel, initPush } from "./dash-pushui.js";
 import { startFF } from "./shared-ff.js";
+import { initMobile, applyMobile } from "./dash-mobile.js";
 
 const ffEmployees = ffPeoplePage("employees");
 const ffManagersPage = ffPeoplePage("managers");
@@ -40,7 +41,7 @@ const PAGES = {
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
   perms: [permsPage, "bi-shield-lock"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
-  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"], accounts: [accountsPage, "bi-key"],
+  "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
   "b-plans": [bplansPage, "bi-calendar-week"],
   "b-leaves": [leavesPage, "bi-calendar-x"], "b-timeoff": [timeOffPage, "bi-geo-alt"],
   "b-visits": [visitsLogPage, "bi-clipboard2-check"], "b-movement": [movementPage, "bi-signpost-split"],
@@ -48,7 +49,7 @@ const PAGES = {
   "b-reports": [reports, "bi-file-earmark-bar-graph"], "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "accounts", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -59,8 +60,7 @@ const ADMIN_NAV = [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
     { key: "ff-teams", label: "Team", icon: "bi-people-fill" },
-    { key: "ff-products", label: "Products", icon: "bi-box-seam" },
-    { key: "accounts", label: "Login accounts", icon: "bi-key" }
+    { key: "ff-products", label: "Products", icon: "bi-box-seam" }
   ] },
   { type: "group", id: "cust", label: "Customers", icon: "bi-person-vcard", items: [
     { key: "doctors", label: "Doctors", icon: "bi-person-vcard" }
@@ -144,7 +144,50 @@ function renderLogin(err = "", notice = "") {
   };
   initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (!signedIn && m && n) { m.outerHTML = brandMark(state.branding, "login-logo login-logo-img mx-auto mb-3") || `<div class="login-logo mx-auto mb-3" id="brand-mark">PT</div>`; n.textContent = state.branding.name; } });
 }
+// v2.74: أول دخول بالباسورد الافتراضي — شاشة إجبارية لحد ما المدير يحدد باسورد بتاعه.
+// الباسورد بيتغيّر من مسار Firebase REST بتوكن جلسته هو، والعلامة الافتراضية بتتشال من سجله.
+function renderPasswordGate() {
+  applyDir();
+  const me = state.me || {};
+  $("#app").innerHTML = `<div class="pw-gate" id="pw-gate"><form class="pw-gate-card" id="pwf">
+    <div class="pw-gate-icon"><i class="bi bi-shield-lock"></i></div>
+    <h1>Change your password</h1>
+    <p>You signed in with the default password. Set your own password before opening the dashboard.</p>
+    <label class="form-label" for="pw-new">New password (at least ${PASSWORD_MIN} characters)</label>
+    <input id="pw-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
+    <label class="form-label" for="pw-new2">Confirm new password</label>
+    <input id="pw-new2" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
+    <div id="pw-msg" class="small text-danger mb-2" role="alert"></div>
+    <button type="submit" class="btn btn-gold w-100 py-2" id="pw-ok">Save and continue</button>
+    <button type="button" class="btn btn-soft w-100 mt-2" id="pw-out">Sign out</button></form></div>`;
+  translateTree($("#app"));
+  const msg = (t) => { const m = $("#pw-msg"); if (m) m.textContent = t || ""; };
+  $("#pw-out").onclick = async () => { try { await logout(); } catch (e) {} };
+  $("#pwf").onsubmit = async (e) => {
+    e.preventDefault();
+    const b = $("#pw-ok");
+    const n = $("#pw-new").value || "", n2 = $("#pw-new2").value || "";
+    const problem = passwordProblem(n, { defaultPw: me.defaultPw || "" });
+    if (problem) return msg(problem);
+    if (n !== n2) return msg("The two passwords do not match");
+    b.disabled = true; msg("");
+    try {
+      await changeOwnPassword(n);
+      await markOwnPasswordChanged();
+      clearTypedPassword();
+      b.disabled = false;
+      signedIn = true;
+      renderShell();
+      toast("Password changed", "ok");
+    } catch (x) {
+      b.disabled = false;
+      msg(errText(x) || "Could not change the password");
+    }
+  };
+}
+
 function renderShell() {
+  if (needsOwnPasswordChange()) { renderPasswordGate(); return; }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
   const admin = !isSup();
@@ -167,7 +210,7 @@ function renderShell() {
   const navHtml = admin ? adminNavHtml() : legacyNav;
   const min = (() => { try { return localStorage.getItem("pt-side-min") === "1"; } catch (e) { return false; } })();
   document.body.classList.toggle("side-min", min);
-  $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
+  $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
     <nav>${navHtml}</nav>
     </aside>
@@ -225,8 +268,10 @@ function renderShell() {
   $("#bell").onclick = openPushPanel;
   initPush();
   lastPerms = effSig(state.perms);
-  $("#burger").onclick = () => { $("#side").classList.add("open"); $("#bd").classList.add("show"); };
+  $("#burger").onclick = () => { $("#side").classList.add("open"); $("#bd").classList.add("show"); document.body.classList.add("nav-open"); };
   $("#bd").onclick = closeSide;
+  const sideX = $("#side-x");
+  if (sideX) sideX.onclick = closeSide;
   $$(".nl").forEach(a => a.onclick = closeSide);
   if (admin) {
     $$(".ng-h").forEach(h => h.addEventListener("click", () => {
@@ -247,7 +292,7 @@ function renderShell() {
   }
   go();
 }
-function closeSide() { $("#side")?.classList.remove("open"); $("#bd")?.classList.remove("show"); }
+function closeSide() { $("#side")?.classList.remove("open"); $("#bd")?.classList.remove("show"); document.body.classList.remove("nav-open"); }
 function go() {
   if (!signedIn) return;
   let raw = location.hash.replace("#/", "") || firstAllowed();
@@ -269,6 +314,8 @@ function go() {
     if (pg) pg.innerHTML = `<div class="alert alert-danger"><b>This page could not be displayed.</b><br><small>${esc(e && e.message || String(e))}</small></div>`;
   }
   try { startFF(); } catch (e) {}
+  try { applyMobile($("#page")); } catch (e) {}
+  closeSide();
   if (!page.blank) showHealth();
   clearTimeout(watch);
   watch = setTimeout(() => { const pg = $("#page"); if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the Firestore rules are published. If it keeps happening, send a screenshot of this page.</div>`); }, 9000);
@@ -323,7 +370,8 @@ subscribe(() => {
     go();
   }, 500);
 });
-watchAuth(async () => { await initBranding(); signedIn = true; renderShell(); }, () => { signedIn = false; active?.destroy?.(); active = null; renderLogin(); }, e => { signedIn = false; active?.destroy?.(); active = null; renderLogin(errText(e)); });
+try { initMobile(); } catch (e) {}
+watchAuth(async () => { await initBranding(); signedIn = true; if (needsOwnPasswordChange()) { renderPasswordGate(); return; } renderShell(); }, () => { signedIn = false; active?.destroy?.(); active = null; renderLogin(); }, e => { signedIn = false; active?.destroy?.(); active = null; renderLogin(errText(e)); });
 window.addEventListener("pt-brand", () => { const b = $("#side-brand"); if (b) b.innerHTML = (brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`) + esc(state.branding.name); });
 
 // تحديث فوري للوحة المدير: نفس آلية التطبيق — تقرأ version.json وتعرض «تم تحديث التطبيق» ثم تحدّث

@@ -24,6 +24,31 @@ export function repEmail(code, suffix = "") {
   return `${normCode(code)}${suffix ? "." + suffix : ""}@${LOGIN_DOMAIN}`;
 }
 
+/* ---------- كود الدخول (v2.73) ---------- */
+// كود الدخول = كود السجل + لاحقة عشوائية قصيرة (M-0001-7F3A)، والبريد بيتعمل منه.
+// كده حذف المدير/المندوب وإضافته تاني بنفس الكود مش بيتصادم مع حساب Firebase قديم.
+const LOGIN_SUFFIX_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // من غير I/O/0/1 عشان ما تتلخبطش في الكتابة
+export function loginSuffix(n = 4) {
+  const a = new Uint32Array(n);
+  try { globalThis.crypto.getRandomValues(a); }
+  catch (e) { for (let i = 0; i < n; i++) a[i] = Math.floor(Math.random() * 1e9); }
+  let out = "";
+  for (let i = 0; i < n; i++) out += LOGIN_SUFFIX_CHARS[a[i] % LOGIN_SUFFIX_CHARS.length];
+  return out;
+}
+export function newLoginCode(code) {
+  const base = String(code ?? "").trim().toUpperCase();
+  return base ? `${base}-${loginSuffix(4)}` : "";
+}
+// هل النص شكله كود دخول عليه لاحقة؟ (R-0001-7F3A)
+export const looksLikeLoginCode = (v) => /^.{3,}-[A-Za-z0-9]{4}$/.test(String(v ?? "").trim());
+// كود السجل من كود دخول عليه لاحقة (R-0001-7F3A → R-0001). أي كود تاني بيرجع زي ما هو.
+export function recordCodeOf(v) {
+  const s = String(v ?? "").trim();
+  const m = s.match(/^([A-Za-z]{1,3}-\d{1,6})-([A-Za-z0-9]{4})$/);
+  return m ? m[1] : s;
+}
+
 /* ---------- معرّف الطبيب (يمنع التكرار في نفس المنطقة) ---------- */
 function cyrb53(str, seed = 0) {
   let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;

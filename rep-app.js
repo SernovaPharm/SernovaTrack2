@@ -1,5 +1,5 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
-import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePin, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
@@ -11,7 +11,7 @@ import { inApp } from "./rep-install.js";
 import { setPref, effective } from "./shared-theme.js";
 import { esc } from "./shared-utils.js";
 import { brandMark } from "./shared-branding.js";
-import { PIN_LENGTH } from "./shared-constants.js";
+import { PASSWORD_MIN } from "./shared-password.js";
 import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js";
 import { initUpdate } from "./shared-updater.js";
 import { effSig } from "./shared-perms.js";
@@ -54,8 +54,8 @@ function renderLogin(err = "", notice = "") {
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
     <form class="box" id="lf" autocomplete="off">
-      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R001">
-      <label class="form-label fw-bold">PIN</label><input id="l-pin" type="text" inputmode="numeric" maxlength="12" class="form-control pin mb-3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="12345678">
+      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R-0001-7F3A">
+      <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password from your manager">
       <div id="l-err"></div>
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
@@ -68,7 +68,7 @@ function renderLogin(err = "", notice = "") {
 }
 
 function renderShell() {
-  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   paintedTab = null;
   const tabs = tabsNow();
   $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
@@ -214,59 +214,54 @@ subscribe(updateBell);
 
 tab = fixTab();
 
-// orل Sign in بPIN الافتراضي: لازm Rep يغيّره قبل mا يكmّل
-function forcePinChange() {
-  if (document.getElementById("pt-pin-force")) return;
+// v2.74: أول دخول بالباسورد الافتراضي (أول 3 حروف من الاسم + 5 أرقام): لازم يغيّره قبل ما يكمّل
+function forcePasswordChange() {
+  if (document.getElementById("pt-pw-force")) return;
   const d = document.createElement("main");
-  d.id = "pt-pin-force";
+  d.id = "pt-pw-force";
   d.className = "pin-gate";
   d.innerHTML = `<div class="pcard pin-gate-card">
     <div class="pin-gate-icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></div>
-    <h1>Change your PIN</h1><p>You signed in with the default PIN. Set a new PIN before opening the rep app.</p>
-    <label class="form-label" for="pt-pin-new">New PIN (${PIN_LENGTH} digits)</label><input id="pt-pin-new" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" autocomplete="new-password" class="form-control mb-2">
-    <label class="form-label" for="pt-pin-2">Confirm new PIN</label><input id="pt-pin-2" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" autocomplete="new-password" class="form-control mb-2">
-    <div id="pt-pin-msg" class="small text-danger mb-2" role="alert"></div>
-    <button type="button" id="pt-pin-ok" class="btn btn-gold w-100">Save and continue</button>
-    <button type="button" id="pt-pin-out" class="btn btn-soft w-100 mt-2">Sign out</button></div>`;
+    <h1>Change your password</h1><p>You signed in with the default password. Set your own password before opening the rep app.</p>
+    <label class="form-label" for="pt-pw-new">New password (at least ${PASSWORD_MIN} characters)</label><input id="pt-pw-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
+    <label class="form-label" for="pt-pw-2">Confirm new password</label><input id="pt-pw-2" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
+    <div id="pt-pw-msg" class="small text-danger mb-2" role="alert"></div>
+    <button type="button" id="pt-pw-ok" class="btn btn-gold w-100">Save and continue</button>
+    <button type="button" id="pt-pw-out" class="btn btn-soft w-100 mt-2">Sign out</button></div>`;
   $("#app").replaceChildren(d);
   $("#sheet-root").replaceChildren();
   document.body.style.overflow = "";
-  d.querySelector("#pt-pin-out").onclick = async () => { try { await logout(); } catch (e) { msg(authErrorText(e)); } };
-  const msg = (t) => { const m = d.querySelector("#pt-pin-msg"); if (m) m.textContent = t || ""; };
-  d.querySelector("#pt-pin-ok").onclick = async () => {
-    const b = d.querySelector("#pt-pin-ok");
-    const n = (d.querySelector("#pt-pin-new").value || "").trim();
-    const n2 = (d.querySelector("#pt-pin-2").value || "").trim();
-    if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(n)) return msg(`The new PIN must be ${PIN_LENGTH} digits`);
-    if (n !== n2) return msg("The two PINs do not match");
-    if (n === DEFAULT_PIN) return msg("Choose a PIN different from the default");
+  const msg = (t) => { const m = d.querySelector("#pt-pw-msg"); if (m) m.textContent = t || ""; };
+  d.querySelector("#pt-pw-out").onclick = async () => { try { await logout(); } catch (e) { msg(authErrorText(e)); } };
+  d.querySelector("#pt-pw-ok").onclick = async () => {
+    const b = d.querySelector("#pt-pw-ok");
+    const n = d.querySelector("#pt-pw-new").value || "";
+    const n2 = d.querySelector("#pt-pw-2").value || "";
+    if (n.length < PASSWORD_MIN) return msg(`The new password must be at least ${PASSWORD_MIN} characters`);
+    if (n !== n2) return msg("The two passwords do not match");
+    if (n === DEFAULT_PIN) return msg("Choose a password different from the default one");
     b.disabled = true; msg("");
     try {
-      await changePin(DEFAULT_PIN, n);
+      await changePassword(n);
       clearPinChange();
       d.remove();
       startAfterPinChange();
       await openSignedIn();
-      toast("PIN changed", "ok");
+      toast("Password changed", "ok");
     } catch (e) {
-      const code = String((e && e.code) || "");
-      if (/invalid-credential|wrong-password|user-not-found/.test(code)) {
-        // الباسورد mش الافتراضي خلاص: العلاmة قديmة,  نقفلها ونكmّل عادي
-        b.disabled = false; msg("Could not verify the existing PIN. Sign out and sign in with your current PIN."); return;
-      }
       b.disabled = false;
-      msg(authErrorText(e) || "Could not change the PIN");
+      msg(authErrorText(e) || e.message || "Could not change the password");
     }
   };
 }
 
 async function openSignedIn() {
   clearKick();
-  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   const uid = state.uid;
   await initBranding();
   if (!uid || uid !== state.uid) return;
-  if (needsPinChange()) { signedIn = false; forcePinChange(); return; }
+  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   signedIn = true; renderShell();
   syncDeviceToken().then(() => scheduleRender()).catch(() => {});
   setTimeout(() => { if (signedIn && state.sources.p === "server" && state.sources.v === "server") { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } }, 2500);

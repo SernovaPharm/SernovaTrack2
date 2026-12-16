@@ -1091,3 +1091,158 @@ html[data-theme=dark] .risk-app{color:#f2707b}
 .mv-risk{display:block;color:var(--bad);font-weight:800;margin-top:2px}
 html[data-theme=dark] .mv-risk{color:#f2707b}
 .mv-risk .mv-why{display:block;color:var(--mut);font-weight:600;font-size:.68rem}
+
+/* v2.74: شاشة تغيير الباسورد الإجبارية أول دخول */
+.pw-gate{min-height:100dvh;display:grid;place-items:center;padding:20px;background:var(--bg)}
+.pw-gate-card{width:min(100%,400px);background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px;box-shadow:0 24px 64px rgba(0,0,0,.18)}
+.pw-gate-card h1{font-size:1.3rem;font-weight:800;color:var(--title);margin:0 0 6px}
+.pw-gate-card p{color:var(--mut);font-size:.9rem;margin:0 0 16px}
+.pw-gate-icon{width:46px;height:46px;display:grid;place-items:center;border-radius:12px;font-size:1.3rem;color:#0B1F3A;background:var(--gold);margin-bottom:12px}
+
+/* ============================================================
+   ===== v2.75: لوحة التحكم على الموبايل =====
+   المدير بيفتح اللينك من موبايله: القائمة درج، الجداول كروت،
+   الأزرار في متناول الصباع، والفلاتر عمودين — من غير تمرير أفقي.
+   الديسكتوب والطباعة على A4 ما بيتغيروش خالص (كله جوه media query).
+   ============================================================ */
+
+/* زر قفل الدرج: بيظهر على الموبايل بس */
+.side-x{display:none;position:absolute;top:14px;inset-inline-end:14px;z-index:8;width:38px;height:38px;padding:0;
+  align-items:center;justify-content:center;border-radius:50%;border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.10);color:#fff;font-size:.95rem;line-height:1}
+.side-x:active{background:rgba(255,255,255,.2)}
+html[data-theme=light] .side-x{border-color:rgba(15,27,51,.14);background:rgba(15,27,51,.06);color:#0F1B33}
+
+@media (max-width:991px){
+  /* القائمة الجانبية: درج بيتزحلق، بيتقفل من الزر أو من الضغط بره */
+  .side{width:min(86vw,320px);border-radius:0 20px 20px 0;overflow:hidden}
+  html[dir=ltr] .side{border-radius:20px 0 0 20px}
+  .side-x{display:inline-flex}
+  .side .brand{padding-inline-end:56px}
+  .side nav{overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:22px}
+  .side a.nl{padding:12px 14px;font-size:.95rem}
+  .side .ng-h{padding:12px 14px;font-size:.95rem}
+  .side a.nl.kid{padding:11px 14px;font-size:.9rem}
+  body.nav-open{overflow:hidden}
+  .backdrop.show{display:block;-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
+}
+
+@media (max-width:767px){
+  /* الإطار العام */
+  .page{padding:12px 10px 26px}
+  #page{border-radius:12px;margin-bottom:10px}
+
+  /* الشريط العلوي: عنوان بياخد المساحة، وأزرار ثابتة الحجم */
+  .tb{padding:9px 10px;gap:6px}
+  .tb h4{font-size:1rem}
+  .tb-tools{gap:5px}
+  #burger{width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+  #theme-btn,#bell{width:36px;height:36px;padding:0}
+  #out{min-height:36px;padding:6px 9px}
+
+  /* الكروت ومربعات الأرقام */
+  .card-x{padding:12px;margin-bottom:10px;border-radius:12px}
+  .card-x h6{font-size:.9rem}
+  .kpi{padding:11px 10px;gap:8px;border-radius:12px}
+  .kpi .ic{width:32px;height:32px;font-size:.95rem;border-radius:8px}
+  .kpi b{font-size:1.15rem}
+  .kpi span{font-size:.68rem;line-height:1.3}
+
+  /* الفلاتر: عمودين، والبحث/النطاق بياخدوا العرض كله */
+  .filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:end}
+  .filters>div{min-width:0;flex:none}
+  .filters>div.f-wide{grid-column:1/-1}
+  .filters label{margin-bottom:2px;font-size:.72rem}
+  .filters .form-control,.filters .form-select{min-height:40px;font-size:.85rem}
+  .v-track-filters{grid-template-columns:minmax(0,1fr) minmax(0,1fr);width:100%}
+
+  /* الأزرار في متناول الصباع */
+  .btn{min-height:38px}
+  .btn-sm{min-height:34px;padding:.35rem .65rem}
+  .btn-group .btn{min-height:38px}
+  .ph-act .btn{min-height:40px}
+
+  /* شريط التحديد الجماعي */
+  .dt-bulk,.bulk-bar{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:stretch}
+  .dt-bulk .btn,.bulk-bar .btn,.bulk-bar .bulk-all-w{width:100%}
+  .dt-bulk .dt-hint{grid-column:1/-1;text-align:start}
+
+  /* المودالات: ورقة بعرض الشاشة وأزرار كاملة العرض */
+  .modal-dialog{margin:.5rem;max-width:calc(100vw - 1rem)}
+  .modal-dialog-centered{min-height:calc(100% - 1rem)}
+  .modal-content{border-radius:16px}
+  .modal-body{padding:12px 14px 16px}
+  .modal-footer{padding:10px 14px 14px;display:grid;grid-template-columns:1fr;gap:8px}
+  .modal-footer .btn{width:100%}
+  .m-x{top:10px;left:10px;width:36px;height:36px}
+
+  /* الرسوم */
+  .chartbox{height:220px}
+  .chartbox canvas{max-width:100%!important}
+
+  /* ==== الجداول: كروت ==== */
+  .tbl-wrap{overflow:visible;max-height:none}
+  .table-responsive{overflow:visible}
+  table.mt-card{display:block;width:100%;border-collapse:separate;border-spacing:0;background:transparent}
+  table.mt-card>thead{display:none}
+  table.mt-card>tbody{display:block}
+  table.mt-card>tbody>tr{display:flex;flex-direction:column;position:relative;background:var(--card);
+    border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 10px;
+    box-shadow:0 1px 2px rgba(3,10,24,.12)}
+  table.mt-card>tbody>tr:hover td{background:transparent}
+  table.mt-card>tbody>tr.dt-sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+  table.mt-card>tbody>tr>td{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;
+    width:auto;max-width:none;border:0;border-bottom:1px dashed rgba(128,140,160,.24);
+    padding:7px 0;font-size:.86rem;line-height:1.45;text-align:end;white-space:normal;overflow-wrap:anywhere}
+  table.mt-card>tbody>tr>td:last-child{border-bottom:0}
+  table.mt-card>tbody>tr>td::before{content:attr(data-l);flex:0 0 auto;max-width:47%;color:var(--mut);
+    font-size:.72rem;font-weight:800;letter-spacing:.2px;text-align:start;white-space:normal;overflow-wrap:anywhere}
+  table.mt-card>tbody>tr>td:not([data-l])::before,table.mt-card>tbody>tr>td[data-l=""]::before{display:none}
+  table.mt-card>tbody>tr>td>span,table.mt-card>tbody>tr>td>div{min-width:0}
+  /* أول خانة = عنوان الكارت */
+  table.mt-card>tbody>tr>td.m-first{align-items:center;font-size:1rem;font-weight:800;color:var(--title);
+    border-bottom:1px solid var(--line);padding:1px 0 9px;text-align:start}
+  table.mt-card>tbody>tr>td.m-first::before{display:none}
+  table.mt-card>tbody>tr>td.m-first .who-t b{font-size:1rem;max-width:none;white-space:normal}
+  table.mt-card>tbody>tr>td.m-first .who-t small{max-width:none;white-space:normal}
+  /* خانة الأزرار: سطر لوحده في آخر الكارت */
+  table.mt-card>tbody>tr>td.m-act{justify-content:flex-end;gap:8px;flex-wrap:wrap;
+    border-top:1px solid var(--line);border-bottom:0;margin-top:8px;padding:10px 0 0}
+  table.mt-card>tbody>tr>td.m-act::before{display:none}
+  table.mt-card>tbody>tr>td.m-act .btn{min-height:36px;padding:.4rem .8rem;font-size:.82rem}
+  /* خانة التحديد الجماعي */
+  table.mt-card>tbody>tr>td.m-ck{padding:0 0 6px;border-bottom:0;justify-content:flex-start}
+  table.mt-card>tbody>tr>td.m-ck::before{display:none}
+  table.mt-card>tbody>tr>td.m-ck input{width:20px;height:20px}
+  table.mt-card td img{max-width:100%}
+  /* إلغاء تقييدات الجداول القديمة (أعمدة مخفية/خطوط صغيرة) على الكروت */
+  #page table.mt-card>tbody>tr>td{padding:7px 0;font-size:.86rem;border-bottom:1px dashed rgba(128,140,160,.24);white-space:normal}
+  #page table.mt-card>tbody>tr>td.m-first{padding:1px 0 9px;border-bottom:1px solid var(--line);font-size:1rem}
+  #page table.mt-card>tbody>tr>td.m-act{border-top:1px solid var(--line);border-bottom:0;padding:10px 0 0}
+  #page table.mt-card>tbody>tr>td.m-ck{border-bottom:0;padding:0 0 6px}
+  /* الجداول الصغيرة اللي جوه المودالات (معاينة استيراد مثلًا) */
+  .tbl-wrap table.dt>tbody>tr>td .ff-code,.tbl-wrap table.dt>tbody>tr>td code{white-space:normal}
+}
+
+@media (max-width:767px){
+  /* خانة التحديد الجماعي: سطر صغير فوق عنوان الكارت، على الشمال */
+  table.mt-card>tbody>tr>td.m-ck,#page table.mt-card>tbody>tr>td.m-ck{width:auto;min-width:0;padding:0 0 6px;border:0;
+    justify-content:flex-start;align-items:center;text-align:start}
+  table.mt-card>tbody>tr>td.m-ck input{margin:0}
+}
+
+@media (max-width:767px){
+  /* أزرار صغيرة جوه صفوف الحركة والتقارير: تبقى في متناول الصباع */
+  .mv-act{gap:6px}
+  .mv-act .btn{min-width:36px;min-height:36px;padding:.35rem .5rem;display:inline-flex;align-items:center;justify-content:center}
+  .ow-chip{min-height:34px;padding:6px 12px}
+  .ow-ctl .form-control{height:34px;width:66px}
+  .tabs-x button{padding:12px 16px}
+  .kd-mini,.dt-hint,.hint{font-size:.74rem}
+}
+
+@media (max-width:767px){
+  /* عنوان الكارت فوق دايمًا، وخانة التحديد قبله — حتى لو عمود الاسم مش الأول في الجدول */
+  table.mt-card>tbody>tr>td.m-ck{order:-2}
+  table.mt-card>tbody>tr>td.m-first{order:-1}
+}

@@ -1,7 +1,7 @@
 import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js";
 import { sectionEnabled } from "./shared-sections.js";
 import { openWorkRequest } from "./rep-work-requests.js";
-import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePin, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
+import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePassword, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
 import { getValidPosition } from "./rep-gps.js";
@@ -15,7 +15,8 @@ const locPhaseTxt = (i, n, ph) => ph === "net"
 const askLocPerm = () => { try { if (window.AndroidNative && window.AndroidNative.askPermission) window.AndroidNative.askPermission(); } catch (e) {} };
 import { $, $$, toast, openSheet, confirmBox, skeleton, empty, locBadge, chipInput, searchList } from "./rep-ui.js";
 import { stripDr, parseDoctorRows, haversine, esc, dayKeyOf, weekStartOf, addDays, planDayKey, fmtDate, fmtShortDate, fmtTime, fmtDist, pct, normText, mapsLink, dayIndexInWeek, S } from "./shared-utils.js";
-import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, PIN_LENGTH, LOC_STATUS } from "./shared-constants.js";
+import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, LOC_STATUS } from "./shared-constants.js";
+import { PASSWORD_MIN } from "./shared-password.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
 
 // صورة Rep or الأحرف الorلى from اسmه
@@ -497,7 +498,7 @@ export function openMenu() {
     <div class="small fw-bold mb-1" style="color:var(--title)">Theme</div>${themeSegHtml()}
 
     <button class="btn btn-gold w-100 mb-2" id="m-install"><i class="bi bi-phone ms-1"></i> Install the app on the home screen</button>
-    <button class="btn btn-soft w-100 mb-2" id="m-pin"><i class="bi bi-key ms-1"></i> Change PIN</button>
+    <button class="btn btn-soft w-100 mb-2" id="m-pin"><i class="bi bi-key ms-1"></i> Change password</button>
     <button class="btn btn-danger w-100" id="m-out"><i class="bi bi-box-arrow-left ms-1"></i> Sign out</button>`, (sh, close) => {
     bindThemeSeg(sh);
     $("#m-install", sh).onclick = async () => {
@@ -526,14 +527,14 @@ export function openMenu() {
       } catch (e) { toast(authErrorText(e) || e.message, "err"); }
     };
     $("#m-out", sh).onclick = async () => { close(); await logout(); };
-    $("#m-pin", sh).onclick = () => { close(); openSheet(`<h5 class="fw-bold mb-3">Change PIN</h5>
-      <input id="p-old" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control pin mb-2" placeholder="Current PIN">
-      <input id="p-new" type="password" inputmode="numeric" maxlength="${PIN_LENGTH}" class="form-control pin mb-2" placeholder="New PIN (${PIN_LENGTH} digits)">
+    $("#m-pin", sh).onclick = () => { close(); openSheet(`<h5 class="fw-bold mb-3">Change password</h5>
+      <input id="p-old" type="password" maxlength="128" autocomplete="current-password" class="form-control mb-2" placeholder="Current password">
+      <input id="p-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2" placeholder="New password (at least ${PASSWORD_MIN} characters)">
       <div id="p-msg"></div><button class="btn btn-gold w-100" id="p-ok">Save</button>`, (s2, c2) => {
       $("#p-ok", s2).onclick = async () => {
         const o = $("#p-old", s2).value, n = $("#p-new", s2).value;
-        if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(n)) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">The new PIN must be ${PIN_LENGTH} digits</div>`; return; }
-        try { await changePin(o, n); c2(); toast("PIN changed", "ok"); } catch (e) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(e))}</div>`; }
+        if (String(n).length < PASSWORD_MIN) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">The new password must be at least ${PASSWORD_MIN} characters</div>`; return; }
+        try { await changePassword(n, o); c2(); toast("Password changed", "ok"); } catch (e) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">${esc(e.message || authErrorText(e))}</div>`; }
       };
     }); };
   });

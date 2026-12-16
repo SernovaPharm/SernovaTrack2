@@ -180,10 +180,16 @@ export async function saveEmployee(kind, f, id) {
 // بتتكتب بعد ما الحساب يتظبط في الخلفية (اتعمل/اتستخدم من قبل)، وبتتقري في زرار بيانات الدخول بس.
 // مجموعة managers قراءتها وكتابتها للمدير العام فقط في القواعد، فالباسورد مش بيتعرض لحد تاني.
 export async function saveManagerLogin(id, info = {}) {
-  const patch = { loginEmail: S(info.email), loginState: S(info.state || "error"), loginAt: serverTimestamp() };
+  const patch = { loginEmail: S(info.email), loginState: S(info.state || "error"), loginAt: serverTimestamp(), loginError: S(info.error || "") };
+  if (info.loginCode) patch.loginCode = S(info.loginCode);
   if (info.uid) patch.loginUid = S(info.uid);
   if (info.password) patch.loginPw = S(info.password);
-  if (info.error) patch.loginError = S(info.error);
+  await updateDoc(doc(db, "managers", id), patch);
+  return patch;
+}
+// v2.74: إيقاف/تفعيل دخول المدير على سجله (الحالة الفعلية بتتكتب على profiles كمان)
+export async function setManagerLoginFlag(id, blocked) {
+  const patch = { loginBlocked: !!blocked, loginStateAt: serverTimestamp() };
   await updateDoc(doc(db, "managers", id), patch);
   return patch;
 }

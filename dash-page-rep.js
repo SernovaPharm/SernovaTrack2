@@ -2,7 +2,8 @@ import { state, setRepStatus, resetPin, deleteRep, sendNote, errText } from "./d
 import { summarize } from "./dash-analytics.js";
 import { $, $$, modal, toast, confirmBox, dataTable, skeleton, locBadge, repAvatar, whoDoc, whoDocT } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, weekStartOf, addDays } from "./shared-utils.js";
-import { DAYS, VISIT_KIND, VISIT_TYPE, PIN_LENGTH } from "./shared-constants.js";
+import { DAYS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js";
+import { defaultPassword, PASSWORD_MIN } from "./shared-password.js";
 import { today, isReady } from "./dash-common.js";
 import { visitDetail } from "./dash-visitdetail.js";
 
@@ -75,9 +76,11 @@ export default {
       if (!(await confirmBox(`Delete rep ${esc(r.name)} for good? They lose access immediately and their visits stay in the records. This cannot be undone.`, "Permanent delete", true))) return;
       try { await deleteRep(r); toast("Rep deleted", "ok"); location.hash = "#/reps"; } catch (e) { toast(errText(e), "err"); }
     };
-    if ($("#d-pin", host)) $("#d-pin", host).onclick = () => modal("Reset PIN", `<p class="small text-secondary">A new PIN will be created and the old one stops immediately.</p>
-        <input id="np" class="form-control pin" inputmode="numeric" maxlength="${PIN_LENGTH}" placeholder="New PIN (${PIN_LENGTH} digits)"><div id="np-msg" class="mt-2"></div>`,
+    if ($("#d-pin", host)) $("#d-pin", host).onclick = () => modal("Reset password", `<p class="small text-secondary">A new password is created and the old one stops immediately. The rep sets his own password at the next sign-in.</p>
+        <input id="np" class="form-control" maxlength="128" value="${esc(defaultPassword(r.name))}" placeholder="New password (at least ${PASSWORD_MIN} characters)"><div id="np-msg" class="mt-2"></div>`,
       { footer: `<button class="btn btn-gold" id="np-ok">Assign</button>`, onMount: (w2, a2) => $("#np-ok", w2).onclick = async () => {
-        try { await resetPin(r, $("#np", w2).value); a2.close(); toast("New PIN set", "ok"); } catch (e) { $("#np-msg", w2).innerHTML = `<div class="alert alert-danger py-2">${esc(errText(e))}</div>`; } } });
+        const pw = String($("#np", w2).value || "").trim();
+        if (pw.length < PASSWORD_MIN) { $("#np-msg", w2).innerHTML = `<div class="alert alert-danger py-2">The password must be at least ${PASSWORD_MIN} characters</div>`; return; }
+        try { await resetPin(r, pw); a2.close(); toast(`New password for ${r.name}: ${pw}`, "ok", 12000); } catch (e) { $("#np-msg", w2).innerHTML = `<div class="alert alert-danger py-2">${esc(errText(e))}</div>`; } } });
   }
 };
