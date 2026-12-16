@@ -1,11 +1,11 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, createSupervisor, authErrText, state } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
-import { esc, normCode } from "./shared-utils.js";
+import { esc, normCode, repEmail } from "./shared-utils.js";
 import {
-  ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, deleteEmployee, managerUsers,
+  ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, saveManagerLogin, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val
 } from "./shared-ff.js";
 import { openTeamForm } from "./dash-page-ffteams.js";
@@ -53,6 +53,35 @@ function credsStatus(ok, err) {
   }
 }
 
+// بيانات دخول المدير: بتفتح بس من زرار المفتاح جنب اسمه — عمرها ما بتظهر لوحدها
+function mgrCredsModal(r) {
+  const email = r.loginEmail || repEmail(r.code);
+  const pw = r.loginPw || "";
+  const note = pw ? `Signs in to the dashboard with this code and password.`
+    : r.loginState === "existing"
+      ? `This code already had a login with a password set earlier. Sign in with that password; if it is lost, delete that login account in Firebase Authentication and add the manager again.${r.loginError ? " (" + esc(r.loginError) + ")" : ""}`
+      : r.loginState === "error"
+        ? `No login was created for this code${r.loginError ? ": " + esc(r.loginError) : "."}`
+        : `The password of this login was not saved here. It is the one set when the account was created.`;
+  modal("Login details", `<div class="row g-2">
+      <div class="col-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(r.code)}"></div>
+      ${pw
+        ? `<div class="col-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control" readonly id="pt-mcreds-pw" value=""><button type="button" class="btn btn-soft" id="pt-mcreds-show">Show</button></div></div>
+      <div class="col-12"><label class="form-label">Login email</label><input class="form-control" readonly value="${esc(email)}"></div>`
+        : `<div class="col-6"><label class="form-label">Login email</label><input class="form-control" readonly value="${esc(email)}"></div>`}
+    </div><div class="small text-secondary mt-3">${note}</div>`,
+    { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
+  const showBtn = document.getElementById("pt-mcreds-show");
+  if (showBtn && pw) showBtn.onclick = () => { const i = document.getElementById("pt-mcreds-pw"); if (i) i.value = pw; showBtn.remove(); };
+}
+// حساب دخول المدير في الخلفية: لو الكود عليه حساب قديم بندخل بيه بالباسورد اللي اتولد، والسجل بيتحفظ في كل الحالات
+async function managerLogin(rec, f, refresh) {
+  const email = repEmail(f.code);
+  const res = await attachManagerLogin({ name: f.name, email, password: f.pw || genPw() }).catch(() => ({ state: "error" }));
+  await saveManagerLogin(rec.id, { email, ...res }).catch(() => {});
+  if (refresh) refresh();
+}
+
 export function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
   const label = isMgr ? "Managers" : "Employees";
@@ -91,7 +120,7 @@ export function ffPeoplePage(kind) {
                 <td>${esc(r.manager || "—")}</td>`}
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : ""}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
@@ -103,6 +132,10 @@ export function ffPeoplePage(kind) {
         };
         const add = host.querySelector("#ff-add");
         if (add) add.onclick = () => form(null, teams, mgrs, draw);
+        // بيانات الدخول: بتفتح بس لما يدوس المفتاح جنب اسم المدير، وعمرها ما بتظهر لوحدها
+        host.querySelectorAll("[data-creds]").forEach((b) => {
+          b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds")); if (r) mgrCredsModal(r); };
+        });
         host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); });
         wireBulk(host, async (ids) => {
           if (!(await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Records still referenced by others are skipped.</span>`, "Delete", true))) { draw(); return; }
@@ -198,20 +231,19 @@ export function ffPeoplePage(kind) {
           if (!f.name) { toast("Full name is required", "err"); b.disabled = false; return; }
           if (!f.title) { toast("Job title is required", "err"); b.disabled = false; return; }
           if (!f.hiredAt) { toast("Hiring date is required", "err"); b.disabled = false; return; }
-          // باسورد عشوائي لكل حساب جديد، بيظهر للمدير مرة واحدة في نافذة بيانات الدخول
+          // باسورد عشوائي لكل حساب جديد: الموظف بيشوفه في نافذة بيانات الدخول، والمدير بيبقى في زرار بيانات الدخول
           if (!isEdit) f.pw = isMgr ? genPw() : genPin();
-          // النافذة والرسالة والكود بيظهروا فورًا، والكتابة على السيرفر بتحصل بعدها
           api.close();
-          // في الإضافة النافذة اللي بتظهر هي نفسها التأكيد، فمفيش توست فوقها
-          const makeLogin = () => isMgr
-            ? createSupervisor({ name: f.name, email: String(f.code || "").toLowerCase() + "@pharmatrack.local", password: f.pw || genPw() })
-            : createRep({ name: f.name, code: f.code, pin: f.pw || genPin(), area: f.area, phone: "" });
-          if (isEdit) toast("Saved", "ok"); else credsBox(f.name, f.code, isMgr, f.pw, makeLogin);
+          // الموظف: نافذة بيانات الدخول زي ما هي. المدير: مفيش أي شاشة ولا رسالة — السجل بيتحفظ والحساب يتظبط في الخلفية.
+          const makeLogin = () => createRep({ name: f.name, code: f.code, pin: f.pw || genPin(), area: f.area, phone: "" });
+          if (isEdit) toast("Saved", "ok");
+          else if (!isMgr) credsBox(f.name, f.code, isMgr, f.pw, makeLogin);
           refresh();
           saveEmployee(kind, f, row ? row.id : null)
-            .then(() => {
+            .then((rec) => {
               if (isEdit) return null;
-              // كل سجل جديد بياخد حساب دخول بكلمة سر افتراضية، وصاحبه يغيّرها بعد كده
+              // كل سجل جديد بياخد حساب دخول، وصاحبه يغيّرها بعد كده
+              if (isMgr) return managerLogin(rec, f, refresh);
               return makeLogin().then(() => credsStatus(true)).catch((e) => credsStatus(false, authErrText(e)));
             })
             .catch((e) => toast(errText(e) || e.message, "err", 8000));

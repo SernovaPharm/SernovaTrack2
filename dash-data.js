@@ -476,6 +476,35 @@ export async function createSupervisor({ name, email, password }) {
   log("create_supervisor", { uid });
   return uid;
 }
+// v2.71: تجهيز حساب دخول المدير من غير أي شاشة ولا رسالة.
+// بيرجع نتيجة دايمًا ومش بيرمي استثناء، فالسجل بيتحفظ في كل الحالات والشاشة بتفضل ساكتة:
+//  created  = حساب جديد اتعمل
+//  reused   = حساب قديم موجود ودخلنا بيه بنفس الباسورد اللي اتولد (اتربط بالسجل)
+//  existing = حساب قديم بكلمة سر تانية مش بنعرفها (المتصفح مش قادر يغيّرها)
+//  error    = سبب تقني (شبكة/صلاحيات) — بيتسجل على السجل ويظهر في زرار بيانات الدخول بس
+export async function attachManagerLogin({ name, email, password }) {
+  const nm = String(name || "").trim(), em = String(email || "").trim(), pw = String(password || "");
+  if (!nm || !em || pw.length < 6) return { state: "error", error: "Manager name, email or password is missing" };
+  let uid = "", fresh = true;
+  try { uid = await createAuthUser(em, pw); }
+  catch (e) {
+    if (!String(e.code || "").includes("email-already-in-use")) return { state: "error", error: authErrText(e) };
+    fresh = false;
+    // نفس مسار REST: الحساب القديم بيدخل بالباسورد اللي اتولد؟ يبقى نستخدمه ونربطه بالسجل
+    try { uid = String((await restAuth("signInWithPassword", { email: em, password: pw })).localId || ""); }
+    catch (v) { return { state: "existing" }; }
+    if (!uid) return { state: "existing" };
+  }
+  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active" }); }
+  catch (e) {
+    if (fresh) return { state: "error", uid, error: errText(e) };
+    // حساب قديم: لو سجله بدور تاني مش بنربطه، وبنقول الحقيقة في زرار بيانات الدخول
+    const prof = (await fetchManagerProfiles().catch(() => [])).find((p) => p.uid === uid);
+    const role = prof ? roleKey(prof) : "";
+    if (role && role !== "supervisor") return { state: "existing", error: "This code belongs to another kind of account" };
+  }
+  return { state: fresh ? "created" : "reused", uid, password: pw };
+}
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
   if (!nm || nm.length > 120) throw new Error("Manager name required");

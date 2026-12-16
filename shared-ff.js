@@ -168,9 +168,24 @@ export async function saveEmployee(kind, f, id) {
       if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still names", "employee records still name")} this manager. Update them first.`);
     }
   }
-  if (id) await updateDoc(doc(db, col, id), { ...data, updatedAt: serverTimestamp() });
-  else await setDoc(doc(collection(db, col)), { ...data, createdAt: serverTimestamp() });
-  return data;
+  if (id) {
+    await updateDoc(doc(db, col, id), { ...data, updatedAt: serverTimestamp() });
+    return { ...data, id };
+  }
+  const ref = doc(collection(db, col));
+  await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+  return { ...data, id: ref.id };
+}
+/* ---------- بيانات حساب دخول المدير على سجله ---------- */
+// بتتكتب بعد ما الحساب يتظبط في الخلفية (اتعمل/اتستخدم من قبل)، وبتتقري في زرار بيانات الدخول بس.
+// مجموعة managers قراءتها وكتابتها للمدير العام فقط في القواعد، فالباسورد مش بيتعرض لحد تاني.
+export async function saveManagerLogin(id, info = {}) {
+  const patch = { loginEmail: S(info.email), loginState: S(info.state || "error"), loginAt: serverTimestamp() };
+  if (info.uid) patch.loginUid = S(info.uid);
+  if (info.password) patch.loginPw = S(info.password);
+  if (info.error) patch.loginError = S(info.error);
+  await updateDoc(doc(db, "managers", id), patch);
+  return patch;
 }
 export async function deleteEmployee(kind, id) {
   if (kind === "managers") {
