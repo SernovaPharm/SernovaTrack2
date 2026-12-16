@@ -3,7 +3,7 @@ import { currentManagerProfiles } from "./shared-manager-roster.js";
 import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerProfileBlocked } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
-import { esc, normCode, repEmail, newLoginCode } from "./shared-utils.js";
+import { esc, normCode, repEmail } from "./shared-utils.js";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
@@ -24,15 +24,14 @@ const isStopped = (u) => {
 };
 // بيانات الدخول اللي المدير بيسلّمها للموظف/المدير بعد الإضافة
 // v2.72: المدير — النافذة بتفتح بعد ما الحساب يتظبط فعلاً (ready)، من غير سبينر ولا رسالة خطأ.
-// v2.73: الكود اللي بيظهر هو كود الدخول (M-0001-7F3A) اللي بيتسلّم، مش كود السجل.
+// v2.76: اللي بيظهر هو كود السجل العادي (M-0001) والباسورد بس. مفيش لاحقة ومفيش بريد دخول في الواجهة.
 function credsBox(name, code, isMgr, pw, opts = {}) {
-  const ready = !!opts.ready, email = opts.email || "";
+  const ready = !!opts.ready;
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
-    <div class="row g-2"><div class="col-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
-    <div class="col-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control" readonly id="pt-creds-pw" value=""><button type="button" class="btn btn-soft" id="pt-creds-show">Show</button></div></div></div>
-    ${email ? `<div class="mt-2"><label class="form-label">Login email</label><input class="form-control" readonly value="${esc(email)}"></div>` : ""}
+    <div class="row g-2"><div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
+    <div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-creds-pw" value=""><button type="button" class="btn btn-soft flex-shrink-0" id="pt-creds-show">Show</button></div></div></div>
     <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}. The app asks them to set their own password at the first sign-in.</div>
-    <div id="pt-creds-status" class="small mt-2" style="color:${ready ? "#7ee0a2" : "#E8D5A3"}">${ready ? "Login created." : "Creating the login…"}</div>`,
+    <div id="pt-creds-status" class="small mt-2" style="color:${ready ? "var(--ok)" : "var(--gold-ink)"}">${ready ? "Login created." : "Creating the login…"}</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
   // الباسورد مش بيتكتب في الخانة: بيظهر بس لما المدير يدوس Show
   const showBtn = document.getElementById("pt-creds-show");
@@ -43,19 +42,20 @@ function credsBox(name, code, isMgr, pw, opts = {}) {
   };
 }
 // تحديث سطر الحالة في نافذة بيانات الدخول بعد ما السيرفر يرد (من غير ما النافذة تستنى)
-// مفيش رسالة خطأ حمرا ولا زرار إعادة محاولة: لو الحساب مااتعملش، بيتجهّز من Login accounts.
+// مفيش رسالة خطأ حمرا ولا زرار إعادة محاولة: لو الحساب مااتعملش، بيتجهّز من زرار New password في صف الموظف.
 function credsStatus(ok) {
   const el = document.getElementById("pt-creds-status");
   if (!el) return;
-  if (ok) { el.style.color = "#7ee0a2"; el.textContent = "Login created."; return; }
-  el.style.color = "#9aa4b2"; el.textContent = "Login not created yet. Open New password on the row to create it.";
+  if (ok) { el.style.color = "var(--ok)"; el.textContent = "Login created."; return; }
+  el.style.color = "var(--mut2)"; el.textContent = "Login not created yet. Open New password on the row to create it.";
 }
 
 // بيانات دخول المدير: بتفتح بس من زرار المفتاح جنب اسمه — عمرها ما بتظهر لوحدها.
 // v2.74: الباسورد اللي على السجل بيتأكد إنه لسه شغال قبل ما يظهر (ما نعرضش باسورد قديم بعد ما صاحبه يغيّره)،
 // وفيه زرارين: Reset password (كود دخول جديد + باسورد افتراضي جديد) و Stop / Activate account.
 async function mgrCredsModal(r, refresh) {
-  const code = r.loginCode || r.code;
+  // v2.76: الكود اللي بيتعرض هو كود السجل العادي (M-0001). البريد الحقيقي داخلي ومش بيتعرض.
+  const code = r.code;
   const email = r.loginEmail || repEmail(code);
   const uid = String(r.loginUid || "");
   let pw = String(r.loginPw || ""), changed = false;
@@ -72,14 +72,11 @@ async function mgrCredsModal(r, refresh) {
       : changed
         ? "The password of this login was changed by its owner after the first sign-in, so it is not shown here. Use Reset password to give this manager a fresh code and password."
         : r.loginState === "existing"
-          ? "This code already had a login with a password set earlier and it is not saved here. Use Reset password to give this manager a fresh code and password."
+          ? "This code already had a login with a password set earlier and it is not saved here. Use Reset password to give this manager a new password."
           : "No login is saved for this code yet. Use Reset password to create one.";
   modal("Login details", `<div class="row g-2">
-      <div class="col-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
-      ${pw
-        ? `<div class="col-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control" readonly id="pt-mcreds-pw" value=""><button type="button" class="btn btn-soft" id="pt-mcreds-show">Show</button></div></div>
-      <div class="col-12"><label class="form-label">Login email</label><input class="form-control" readonly value="${esc(email)}"></div>`
-        : `<div class="col-6"><label class="form-label">Login email</label><input class="form-control" readonly value="${esc(email)}"></div>`}
+      <div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
+      ${pw ? `<div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-mcreds-pw" value=""><button type="button" class="btn btn-soft flex-shrink-0" id="pt-mcreds-show">Show</button></div></div>` : ""}
     </div><div class="small text-secondary mt-3">${note}</div>
     <div class="small mt-2">${stopped ? '<span class="badge text-bg-danger">Stopped</span>' : '<span class="badge text-bg-success">Active</span>'}</div>`,
     { footer: `<button class="btn btn-soft px-3" id="mc-reset">Reset password</button><button class="btn btn-soft px-3" id="mc-stop">${stopped ? "Activate account" : "Stop account"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
@@ -106,25 +103,22 @@ async function mgrCredsModal(r, refresh) {
       } });
 }
 
-// v2.74: إعادة تعيين باسورد المدير = كود دخول جديد + باسورد افتراضي جديد (الحساب القديم بيتقفل).
+// v2.74: إعادة تعيين باسورد المدير = باسورد افتراضي جديد (الحساب القديم بيتقفل).
+// v2.76: الكود بيفضل كود السجل العادي (M-0001) — اللاحقة داخلية ومش بتظهر ولا بتتكتب في السجل.
 // لو أي خطوة فشلت بنرجّع null من غير أي رسالة، والسجل بيفضل زي ما هو.
 async function managerResetLogin(rec, refresh) {
   const name = String(rec.name || "").trim();
+  const code = String(rec.code || "").trim();
   const pw = defaultPassword(name);
-  let loginCode = "", email = "", res = { state: "error" };
-  for (let i = 0; i < 3; i++) {
-    loginCode = newLoginCode(rec.code); email = repEmail(loginCode);
-    res = await attachManagerLogin({ name, email, password: pw }).catch(() => ({ state: "error" }));
-    if (res.state === "created" || res.state === "reused") break;
-  }
+  const res = await attachManagerLogin({ name, code, password: pw }).catch(() => ({ state: "error" }));
   if (res.state !== "created" && res.state !== "reused") return null;
   const oldUid = String(rec.loginUid || "");
-  const saved = await saveManagerLogin(rec.id, { email, loginCode, ...res }).then(() => true).catch(() => false);
+  const saved = await saveManagerLogin(rec.id, { email: res.email || "", loginCode: code, ...res }).then(() => true).catch(() => false);
   if (!saved) return null;
   // الحساب القديم بيتقفل فورًا (بيتشال من الدخول) — الحساب نفسه بيفضل في Firebase
   if (oldUid && oldUid !== res.uid) await setManagerLoginBlocked(oldUid, true).catch(() => false);
   if (refresh) refresh();
-  return { loginCode, loginEmail: email, loginPw: pw, loginState: res.state, loginUid: String(res.uid || ""), loginError: "", loginBlocked: false };
+  return { loginCode: code, loginEmail: res.email || "", loginPw: pw, loginState: res.state, loginUid: String(res.uid || ""), loginError: "", loginBlocked: false };
 }
 
 // إيقاف/تفعيل دخول المدير: بيتكتب على profile (الداشبورد بيقراه عند الدخول) وعلى سجله
@@ -145,7 +139,7 @@ function passwordModal(row, rep, refresh) {
   modal(isNew ? "Create the login" : "New password", `<p class="small text-secondary mb-2">${isNew
       ? `A login account is created for <b>${esc(row.name)}</b> with this password.`
       : `A new password for <b>${esc(row.name)}</b>. The old one stops working immediately.`}</p>
-    <label class="form-label">Code</label><input class="form-control mb-2" readonly value="${esc(rep && rep.loginCode ? rep.loginCode : row.code)}">
+    <label class="form-label">Code</label><input class="form-control mb-2" readonly value="${esc(row.code)}">
     <label class="form-label">Password</label><input id="np-pw" class="form-control" value="${esc(pw)}">
     <div class="small text-secondary mt-2">Give them this code and password. The app asks them to set their own password at the first sign-in.</div>
     <div id="np-msg" class="mt-2"></div>`, {
@@ -171,20 +165,14 @@ function passwordModal(row, rep, refresh) {
     } });
 }
 
-// حساب دخول المدير في الخلفية: كود دخول مميز (M-0001-7F3A) بيتحفظ على السجل، والسجل بيتحفظ في كل الحالات
+// حساب دخول المدير في الخلفية: بيتعمل بكود السجل العادي (M-0001)، والسجل بيتحفظ في كل الحالات
 async function managerLogin(rec, f, refresh) {
   const pw = f.pw || defaultPassword(f.name);
-  let loginCode = String(f.loginCode || "").trim().toUpperCase() || newLoginCode(f.code);
-  let email = repEmail(loginCode);
-  let res = await attachManagerLogin({ name: f.name, email, password: pw }).catch(() => ({ state: "error" }));
-  // اللاحقة العشوائية اتصادفت إنها مستخدمة (احتمال ضئيل): بنجرّب لاحقة تانية بدل ما الباسورد يبقى مجهول
-  for (let i = 0; i < 2 && res.state === "existing" && !res.uid; i++) {
-    loginCode = newLoginCode(f.code); email = repEmail(loginCode);
-    res = await attachManagerLogin({ name: f.name, email, password: pw }).catch(() => ({ state: "error" }));
-  }
-  await saveManagerLogin(rec.id, { email, loginCode, ...res }).catch(() => {});
+  const code = String(rec.code || f.code || "").trim();
+  const res = await attachManagerLogin({ name: f.name, code, password: pw }).catch(() => ({ state: "error" }));
+  await saveManagerLogin(rec.id, { email: res.email || "", loginCode: code, ...res }).catch(() => {});
   if (refresh) refresh();
-  return { ...res, loginCode, email, pw };
+  return { ...res, loginCode: code, email: res.email || "", pw };
 }
 
 export function ffPeoplePage(kind) {
@@ -224,12 +212,11 @@ export function ffPeoplePage(kind) {
                 <th class="bulk-td"></th><th>Full name</th><th>Code</th><th>Job title</th><th>Team</th>${isMgr ? "" : "<th>Manager</th>"}<th>Area</th><th>Hiring date</th><th></th>
               </tr></thead><tbody>${rows.length ? rows.map((r) => {
                 const u = isMgr ? null : repOf(r);
-                const lc = u && u.loginCode && normCode(u.loginCode) !== normCode(r.code) ? String(u.loginCode) : "";
                 const off = !isMgr && isStopped(u);
-                return `<tr data-q="${esc([r.name, r.code, r.title, r.team, r.manager, r.area, r.hiredAt, lc].join(" "))}">
+                return `<tr data-q="${esc([r.name, r.code, r.title, r.team, r.manager, r.area, r.hiredAt].join(" "))}">
                 ${bulkCell(esc(r.id))}
                 <td><b>${esc(r.name)}</b>${off ? ' <span class="badge text-bg-danger">Stopped</span>' : ""}</td>
-                <td><span class="ff-code">${esc(r.code)}</span>${lc ? `<div class="small text-secondary">${esc(lc)}</div>` : ""}</td>
+                <td><span class="ff-code">${esc(r.code)}</span></td>
                 <td><span class="ff-tag">${esc(r.title)}</span></td>
                 <td>${esc(r.team || "—")}</td>${isMgr ? "" : `
                 <td>${esc(r.manager || "—")}</td>`}
@@ -369,12 +356,12 @@ export function ffPeoplePage(kind) {
           if (!f.hiredAt) { toast("Hiring date is required", "err"); b.disabled = false; return; }
           // باسورد عشوائي وكود دخول مميز لكل حساب جديد (v2.73): الموظف بيشوفهم في نافذة بيانات الدخول،
           // والمدير بيفضلوا في زرار بيانات الدخول على السجل.
-          if (!isEdit) { f.pw = defaultPassword(f.name); f.loginCode = newLoginCode(f.code); }
+          if (!isEdit) { f.pw = defaultPassword(f.name); }
           api.close();
           // الموظف: نافذة بيانات الدخول زي ما هي. المدير: مفيش أي شاشة ولا رسالة — السجل بيتحفظ والحساب يتظبط في الخلفية.
-          const makeLogin = () => createRep({ name: f.name, code: f.code, loginCode: f.loginCode, pin: f.pw || defaultPassword(f.name), area: f.area, phone: "" });
+          const makeLogin = () => createRep({ name: f.name, code: f.code, pin: f.pw || defaultPassword(f.name), area: f.area, phone: "" });
           if (isEdit) toast("Saved", "ok");
-          else if (!isMgr) credsBox(f.name, f.loginCode, isMgr, f.pw);
+          else if (!isMgr) credsBox(f.name, f.code, isMgr, f.pw);
           refresh();
           saveEmployee(kind, f, row ? row.id : null)
             .then((rec) => {
@@ -382,7 +369,7 @@ export function ffPeoplePage(kind) {
               // كل سجل جديد بياخد حساب دخول، وصاحبه يغيّرها بعد كده
               if (isMgr) return managerLogin(rec, f, refresh).then((r) => {
                 // v2.72: النافذة بتطلع لوحدها بعد الحفظ بس لو الباسورد معروف؛ غير كده مفيش أي حاجة بتظهر
-                if (r.state === "created" || r.state === "reused") credsBox(f.name, r.loginCode, true, r.pw, { ready: true, email: r.email });
+                if (r.state === "created" || r.state === "reused") credsBox(f.name, f.code, true, r.pw, { ready: true });
               });
               return makeLogin().then(() => credsStatus(true)).catch(() => credsStatus(false));
             })

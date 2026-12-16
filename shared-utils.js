@@ -24,9 +24,10 @@ export function repEmail(code, suffix = "") {
   return `${normCode(code)}${suffix ? "." + suffix : ""}@${LOGIN_DOMAIN}`;
 }
 
-/* ---------- كود الدخول (v2.73) ---------- */
-// كود الدخول = كود السجل + لاحقة عشوائية قصيرة (M-0001-7F3A)، والبريد بيتعمل منه.
-// كده حذف المدير/المندوب وإضافته تاني بنفس الكود مش بيتصادم مع حساب Firebase قديم.
+/* ---------- كود الدخول (v2.73، وv2.76: اللاحقة داخلية بس) ---------- */
+// الحساب الحقيقي في Firebase بريده code@pharmatrack.local. لو العنوان ده محجوز بحساب قديم،
+// الحساب الجديد بياخد لاحقة داخلية (M-0001-7F3A) مش بتظهر لأي حد، وبتتحفظ في خريطة الدخول
+// (settings/branding → logins) عشان شاشة الدخول تلاقيها من الكود العادي.
 const LOGIN_SUFFIX_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // من غير I/O/0/1 عشان ما تتلخبطش في الكتابة
 export function loginSuffix(n = 4) {
   const a = new Uint32Array(n);
@@ -36,11 +37,10 @@ export function loginSuffix(n = 4) {
   for (let i = 0; i < n; i++) out += LOGIN_SUFFIX_CHARS[a[i] % LOGIN_SUFFIX_CHARS.length];
   return out;
 }
-export function newLoginCode(code) {
-  const base = String(code ?? "").trim().toUpperCase();
-  return base ? `${base}-${loginSuffix(4)}` : "";
-}
-// هل النص شكله كود دخول عليه لاحقة؟ (R-0001-7F3A)
+// كود السجل العادي زي R-0001 أو M-0001 (اللي المستخدم بيكتبه في شاشة الدخول)
+export const looksLikeRecordCode = (v) => /^[A-Za-z]{1,3}-\d{1,6}$/.test(String(v ?? "").trim());
+// هل النص شكله كود دخول عليه لاحقة؟ (R-0001-7F3A) — سجلات 2.73–2.75، بتفضل مقبولة
+// لو مندوب لسه معاه الكود القديم بتاعه.
 export const looksLikeLoginCode = (v) => /^.{3,}-[A-Za-z0-9]{4}$/.test(String(v ?? "").trim());
 // كود السجل من كود دخول عليه لاحقة (R-0001-7F3A → R-0001). أي كود تاني بيرجع زي ما هو.
 export function recordCodeOf(v) {

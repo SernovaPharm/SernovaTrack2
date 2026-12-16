@@ -33,7 +33,7 @@ export function passwordProblem(pw, opts = {}) {
   if (p.length > 128) return "The password is too long";
   if (opts.defaultPw && p === String(opts.defaultPw)) return "Choose a password different from the default one";
   const lc = String(opts.loginCode || "").trim().toLowerCase();
-  if (lc && p.toLowerCase() === lc) return "Choose a password different from your login code";
+  if (lc && p.toLowerCase() === lc) return "Choose a password different from your code";
   return "";
 }
 

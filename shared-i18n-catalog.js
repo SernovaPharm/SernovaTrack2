@@ -650,6 +650,7 @@ export const AR = {
   "The new password must be at least 6 characters": "كلمة المرور الجديدة يجب أن تكون 6 أحرف على الأقل",
   "Choose a password different from the default one": "اختر كلمة مرور مختلفة عن الافتراضية",
   "Choose a password different from your login code": "اختر كلمة مرور مختلفة عن كود الدخول",
+  "Choose a password different from your code": "اختر كلمة مرور مختلفة عن كودك",
   "The password is too long": "كلمة المرور طويلة جدًا",
   "The current password is incorrect": "كلمة المرور الحالية غير صحيحة",
   "Rep code or password is incorrect": "كود المندوب أو كلمة المرور غير صحيحة",

@@ -54,7 +54,7 @@ function renderLogin(err = "", notice = "") {
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
     <form class="box" id="lf" autocomplete="off">
-      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R-0001-7F3A">
+      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R-0001">
       <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password from your manager">
       <div id="l-err"></div>
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;

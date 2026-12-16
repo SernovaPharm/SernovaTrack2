@@ -2,10 +2,12 @@ import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js";
 import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js";
 import { loadBranding, writeBranding } from "./shared-branding.js";
 import {
-  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp,
+  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, newLoginCode, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+// v2.76: الدخول بالكود العادي — خريطة الكود → بريد الحساب في settings/branding
+import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap } from "./shared-login-map.js";
 import { PIN_LENGTH } from "./shared-constants.js";
 // v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
 import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js";
@@ -46,11 +48,27 @@ export const areasAllowed = () => areaListPerm(state.perms);
 // v2.74: بنحتفظ بالباسورد اللي المستخدم كتبه عشان نعرف إذا كان لسه على الافتراضي (تغيير إجباري أول دخول)
 let typedPw = "";
 export const clearTypedPassword = () => { typedPw = ""; };
-export const login = (idOrEmail, pass) => {
+// v2.76: المدير/المشرف بيكتب كوده العادي (M-0001) والباسورد. الكود بيتحوّل للبريد الحقيقي
+// (من خريطة الدخول العامة، وبعدها البريد العادي، وبعدها اللواحق القديمة) قبل تسجيل الدخول.
+// الأدمن لسه بيدخل ببريده زي ما هو.
+export const login = async (idOrEmail, pass) => {
   const v = String(idOrEmail || "").trim();
-  const email = v.includes("@") ? v : repEmail(v);
   typedPw = String(pass == null ? "" : pass);
-  return signInWithEmailAndPassword(auth, email, pass);
+  if (!v) throw new Error("Enter your code");
+  if (v.includes("@")) return signInWithEmailAndPassword(auth, v, pass);
+  const emails = await emailsForCode(v).catch(() => [repEmail(v)]);
+  let last = null;
+  for (const em of emails) {
+    try { return await signInWithEmailAndPassword(auth, em, pass); }
+    catch (e) {
+      const c = String((e && e.code) || "");
+      if (/invalid-credential|user-not-found|wrong-password|invalid-email/.test(c)) { last = e; continue; }
+      throw e;
+    }
+  }
+  const err = new Error("Incorrect code or password");
+  err.code = "auth/wrong-code";
+  throw err;
 };
 // هل الحساب الحالي لسه داخل بالباسورد الافتراضي؟ (باسورد السجل معروف للمستخدم نفسه من profiles)
 // علامة على الجهاز كمان: لو المستخدم عمل ريفريش قبل ما يغيّره، الشاشة تفضل تطلب التغيير.
@@ -124,6 +142,28 @@ export function watchAuth(onUser, onNone, onError) {
   });
 }
 
+/* ---------- v2.76: خريطة الدخول العامة ---------- */
+let syncOnce = false;      // خريطة الدخول بتتصلّح مرة واحدة في الجلسة بعد وصول سجلات المناديب
+// الكود العادي (M-0001 / R-0001) → البريد الحقيقي للحساب في Firebase. بتتكتب على settings/branding
+// بتتصلّح من الداشبورد عند فتحه، فسجلات 2.73–2.75 (اللي بريدها عليه لاحقة) تدخل بالكود العادي.
+export async function syncLoginMap() {
+  if (String((state.me && state.me.role) || "") !== "manager") return { skipped: true };
+  const want = {};
+  const add = (code, email) => {
+    const k = normCode(code), em = String(email || "").trim().toLowerCase();
+    if (k && em && em.indexOf("@") > 0 && em !== repEmail(k)) want[k] = em;
+  };
+  for (const r of state.reps.values()) add(r.code, r.loginEmail);
+  const mgrs = await getDocsFromServer(collection(db, "managers")).catch(() => null);
+  if (mgrs) mgrs.docs.forEach((d) => { const m = d.data() || {}; add(m.code, m.loginEmail); });
+  const cur = await readLoginMap(true).catch(() => ({}));
+  const sig = (o) => Object.keys(o).sort().map((k) => k + "=" + o[k]).join("|");
+  if (sig(cur) === sig(want)) return { changed: false, count: Object.keys(want).length };
+  await replaceLoginMap(want);
+  log("sync_login_map", { count: Object.keys(want).length });
+  return { changed: true, count: Object.keys(want).length };
+}
+
 /* ---------- الاستماع للبيانات ---------- */
 function start() {
   stop();
@@ -132,7 +172,10 @@ function start() {
   const err = k => e => { console.error(k, e); state.errors[k] = e.code || e.message || "error"; state.ready[k] = true; notify(); };
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
-  state.unsubs.push(onSnapshot(sup ? query(collection(db, "users"), where("managerId", "==", myUid)) : collection(db, "users"), s => { state.reps = new Map(s.docs.map(d => [d.id, normRep(d.id, d.data())])); mark("reps"); }, err("users")));
+  state.unsubs.push(onSnapshot(sup ? query(collection(db, "users"), where("managerId", "==", myUid)) : collection(db, "users"), s => { state.reps = new Map(s.docs.map(d => [d.id, normRep(d.id, d.data())])); mark("reps");
+    // v2.76: أول ما سجلات المناديب توصل، بنصلّح خريطة الدخول مرة واحدة في الجلسة
+    if (!syncOnce && state.me?.role === "manager") { syncOnce = true; syncLoginMap().catch(() => {}); }
+  }, err("users")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => { state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())])); mark("doctors"); }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
   state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
@@ -158,7 +201,7 @@ function start() {
     state.visits = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || "")); mark("visits");
   }, err("visits")));
 }
-function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerDirectoryReady = false; }
+function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerDirectoryReady = false; syncOnce = false; }
 
 // زيارات فترة أقدم من الكاش
 export async function visitsRange(from, to) {
@@ -223,6 +266,19 @@ async function createAuthUser(email, pin) {
 // v2.74: الحد الأدنى بقى 6 حروف زي Firebase (الباسورد الافتراضي أول 3 حروف من الاسم + 5 أرقام)
 const pwOk = p => String(p == null ? "" : p).length >= PASSWORD_MIN;
 
+// v2.76: إنشاء حساب دخول بكود السجل العادي. البريد العادي (r-0001@pharmatrack.local) هو الأساس،
+// واللاحقة الداخلية بديل لما يكون العنوان محجوز بحساب قديم. اللي بتشوفه الواجهة: الكود العادي بس.
+export async function createCodeLogin(code, pw) {
+  const base = normCode(code);
+  const tries = [repEmail(base)];
+  for (let i = 0; i < 4; i++) tries.push(repEmail(base + "-" + loginSuffix(4)));
+  for (const em of tries) {
+    try { return { uid: await createAuthUser(em, pw), email: em }; }
+    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
+  }
+  return null;
+}
+
 export async function createRep(f) {
   const code = normCode(f.code), name = f.name.trim();
   if (!name || !code) throw new Error("Name and code are required");
@@ -230,22 +286,19 @@ export async function createRep(f) {
   if (!pwOk(pw)) throw new Error(`The initial password must be at least ${PASSWORD_MIN} characters`);
   // الكود مستخدم فقط لو فيه مندوب حالي بنفس الكود (فهرس قديم متبقي من مندوب محذوف لا يمنع)
   if ([...state.reps.values()].some(r => normCode(r.code) === code)) throw new Error("Rep code is already used");
-  // v2.73: كود الدخول = كود السجل + لاحقة عشوائية (R-0001-7F3A)، والبريد بيتعمل من كود الدخول.
-  // كده حذف المندوب وإضافته تاني بنفس الكود مش بيتصادم مع حساب Firebase قديم.
-  let loginCode = String(f.loginCode || "").trim().toUpperCase() || newLoginCode(code);
-  let email = repEmail(loginCode), uid = "";
-  for (let i = 0; i < 4 && !uid; i++) {
-    if (i) { loginCode = newLoginCode(code); email = repEmail(loginCode); }
-    try { uid = await createAuthUser(email, pw); }
-    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
-  }
-  if (!uid) throw new Error("Could not create a login for this code. Try again.");
+  // v2.76: الحساب بيتعمل ببريد الكود العادي (r-0001@pharmatrack.local)، واللاحقة الداخلية
+  // بتتستخدم بس لو العنوان ده محجوز بحساب قديم. مفيش لاحقة بتظهر في أي شاشة.
+  const made = await createCodeLogin(code, pw);
+  if (!made) throw new Error("Could not create a login for this code. Try again.");
+  const { uid, email } = made;
   const b = writeBatch(db);
   // v2.74: الباسورد الافتراضي بيتحفظ على السجل مع علامة إنه لسه افتراضي — التطبيق بيطلب تغييره أول دخول
-  b.set(doc(db, "users", uid), { name, code, loginCode, loginEmail: email, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, pwDefault: true, defaultPw: pw, createdAt: serverTimestamp() });
+  b.set(doc(db, "users", uid), { name, code, loginEmail: email, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, pwDefault: true, defaultPw: pw, createdAt: serverTimestamp() });
   b.set(doc(db, "profiles", uid), { role: "rep", repId: uid });
-  await b.commit(); log("create_rep", { repId: uid, code, loginCode });
-  return { uid, loginCode, email, password: pw };
+  await b.commit(); log("create_rep", { repId: uid, code });
+  // الخريطة بتتربط بعد ما السجل يتسجل — لو فشلت الداشبورد بيصلّحها لوحده عند فتحه
+  await writeLoginMapping(code, email).catch(() => "");
+  return { uid, code: code.toUpperCase(), email, password: pw };
 }
 export async function updateRep(id, f) {
   await updateDoc(doc(db, "users", id), { name: f.name.trim(), phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim() });
@@ -253,25 +306,24 @@ export async function updateRep(id, f) {
 }
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
+// v2.76: الحساب الجديد بياخد البريد العادي للكود لو فاضي (وبيرقّي حساب قديم عليه لاحقة)،
+// والكود اللي المندوب بيكتبه في التطبيق هو كود السجل العادي.
 export async function resetPin(rep, pin) {
   const pw = String(pin == null ? "" : pin);
   if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
-  // v2.73: البريد بيتعمل من كود الدخول بتاع السجل (اللي عليه اللاحقة) عشان المندوب يلاقيه بنفس الكود
-  const code = normCode(rep.loginCode || rep.code);
-  let email = "", uid = "";
-  for (let i = 2; i <= 6; i++) {
-    const em = repEmail(code, String(i));
-    try { uid = await createAuthUser(em, pw); email = em; break; }
-    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
-  }
-  if (!uid) throw new Error("Could not create a new login for this code. Try again later.");
+  const code = normCode(rep.code);
+  const made = await createCodeLogin(code, pw);
+  if (!made) throw new Error("Could not create a new login for this code. Try again later.");
+  const { uid, email } = made;
   const b = writeBatch(db);
   b.set(doc(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete(doc(db, "profiles", rep.authUid));
   b.set(doc(db, "loginIndex", code), { email, repId: rep.id, uid, legacy: true });
   // v2.74: الباسورد اللي المدير حدده بيتحفظ كافتراضي — المندوب يغيّره أول دخول
-  b.update(doc(db, "users", rep.id), { authUid: uid, loginEmail: email, pwDefault: true, defaultPw: pw, pinResetAt: serverTimestamp() });
+  // v2.76: بنمسح كود الدخول القديم (اللي عليه لاحقة) من السجل عشان ما يفضلش أي أثر ليها
+  b.update(doc(db, "users", rep.id), { authUid: uid, loginEmail: email, loginCode: deleteField(), pwDefault: true, defaultPw: pw, pinResetAt: serverTimestamp() });
   await b.commit(); log("reset_pin", { repId: rep.id });
+  await writeLoginMapping(code, email).catch(() => "");
   return { uid, email, password: pw };
 }
 
@@ -316,11 +368,11 @@ export async function prepareRepLogin(o) {
   if (st.working) return { status: "skipped", code, repId: st.user.id, uid: String(st.user.authUid || ""), email: "" };
 
   let email = "", uid = "";
-  for (const em of [repEmail(code), ...[2, 3, 4, 5, 6].map((i) => repEmail(code, String(i)))]) {
-    try { uid = await createAuthUser(em, pin); email = em; break; }
-    catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
-  }
-  if (!uid) throw new Error("Every login address for this code is already taken. Use another code or delete the old account in Firebase.");
+  // v2.76: البريد العادي للكود الأول، واللاحقة الداخلية بس لو العنوان محجوز
+  const made = await createCodeLogin(code, pin);
+  if (!made) throw new Error("Every login address for this code is already taken. Use another code or delete the old account in Firebase.");
+  uid = made.uid; email = made.email;
+  await writeLoginMapping(code, email).catch(() => "");
 
   const old = st.user;
   const repId = old ? old.id : uid;
@@ -339,6 +391,8 @@ export async function prepareRepLogin(o) {
   };
   if (old) {
     // سجل موجود: بنحافظ على الاسم والمنطقة اللي فيه، وبنكمّل الناقص من سجل الموظف
+    // v2.76: بنمسح كود الدخول القديم اللي عليه لاحقة — الواجهة بقت بالكود العادي
+    base.loginCode = deleteField();
     if (!String(old.name || "").trim() && empName) base.name = empName;
     if (!String(old.area || "").trim() && empArea) base.area = empArea;
     b.set(doc(db, "users", old.id), base, { merge: true });
@@ -551,20 +605,22 @@ export async function createSupervisor({ name, email, password }) {
 //  reused   = حساب قديم موجود ودخلنا بيه بنفس الباسورد اللي اتولد (اتربط بالسجل)
 //  existing = حساب قديم بكلمة سر تانية مش بنعرفها (المتصفح مش قادر يغيّرها)
 //  error    = سبب تقني (شبكة/صلاحيات) — بيتسجل على السجل ويظهر في زرار بيانات الدخول بس
-export async function attachManagerLogin({ name, email, password }) {
-  const nm = String(name || "").trim(), em = String(email || "").trim(), pw = String(password || "");
-  if (!nm || !em || pw.length < PASSWORD_MIN) return { state: "error", error: "Manager name, email or password is missing" };
-  let uid = "", fresh = true;
-  try { uid = await createAuthUser(em, pw); }
-  catch (e) {
-    if (!String(e.code || "").includes("email-already-in-use")) return { state: "error", error: authErrText(e) };
-    fresh = false;
-    // نفس مسار REST: الحساب القديم بيدخل بالباسورد اللي اتولد؟ يبقى نستخدمه ونربطه بالسجل
-    try { uid = String((await restAuth("signInWithPassword", { email: em, password: pw })).localId || ""); }
-    catch (v) { return { state: "existing" }; }
-    if (!uid) return { state: "existing" };
+// v2.76: حساب المدير بيتعمل ببريد الكود العادي (m-0001@pharmatrack.local)، واللاحقة داخلية بس
+// (بتتستخدم لما العنوان العادي يبقى محجوز بحساب قديم، وبتتسجل في خريطة الدخول).
+export async function attachManagerLogin({ name, code, password }) {
+  const nm = String(name || "").trim(), cd = normCode(code), pw = String(password || "");
+  if (!nm || !cd || pw.length < PASSWORD_MIN) return { state: "error", error: "Manager name, code or password is missing" };
+  let uid = "", email = repEmail(cd), fresh = true;
+  // حساب قديم على نفس البريد وبنفس الباسورد؟ بنستخدمه ونربطه بالسجل بدل ما نعمل واحد جديد
+  try { uid = String((await restAuth("signInWithPassword", { email, password: pw })).localId || ""); } catch (e) { uid = ""; }
+  if (uid) fresh = false;
+  else {
+    const made = await createCodeLogin(cd, pw);
+    if (!made) return { state: "existing" };
+    uid = made.uid; email = made.email;
   }
-  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active", pwDefault: true, defaultPw: pw }); }
+  await writeLoginMapping(cd, email).catch(() => "");
+  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email, status: "active", pwDefault: true, defaultPw: pw }); }
   catch (e) {
     if (fresh) return { state: "error", uid, error: errText(e) };
     // حساب قديم: لو سجله بدور تاني مش بنربطه، وبنقول الحقيقة في زرار بيانات الدخول
@@ -572,7 +628,7 @@ export async function attachManagerLogin({ name, email, password }) {
     const role = prof ? roleKey(prof) : "";
     if (role && role !== "supervisor") return { state: "existing", error: "This code belongs to another kind of account" };
   }
-  return { state: fresh ? "created" : "reused", uid, password: pw };
+  return { state: fresh ? "created" : "reused", uid, email, password: pw };
 }
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();

@@ -1,6 +1,8 @@
 // هوية الشركة: الاسم والشعار، تُقرأ للجميع ويكتبها المدير (settings/branding)
+// v2.76: نفس المستند فيه خريطة الدخول (logins) اللي شاشات الدخول بتقراها قبل تسجيل الدخول.
 import { db } from "./shared-firebase-config.js";
 import { doc, getDoc, setDoc } from "./shared-fb.js";
+import { primeLoginMap } from "./shared-login-map.js";
 
 export const DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
 
@@ -8,6 +10,7 @@ export async function loadBranding() {
   try {
     const s = await getDoc(doc(db, "settings", "branding"));
     const d = s.exists() ? s.data() || {} : {};
+    primeLoginMap(d.logins);
     return {
       name: typeof d.name === "string" && d.name.trim() ? d.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
       logo: typeof d.logo === "string" && d.logo.startsWith("data:image/") ? d.logo : ""

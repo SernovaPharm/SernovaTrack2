@@ -5,7 +5,9 @@ import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+// v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
+import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js";
 import { geoOf, computeRisk } from "./shared-risk.js";
 import { nativeMockFacts } from "./rep-gps.js";
 import { MATCH_RADIUS_M } from "./shared-constants.js";
@@ -73,15 +75,6 @@ const readDef = () => { try { return localStorage.getItem(PWDEF_KEY) === "1"; } 
 const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY); } catch (e) {} };
 export const needsPinChange = () => pinIsDefault || readDef();
 
-// الكود بأي شكل: R-0001 / r0001 / R 0001 / r-0001
-const codeVariants = (c) => {
-  const out = [c];
-  const noSep = String(c).replace(/[-_\s]/g, "");
-  if (noSep && !out.includes(noSep)) out.push(noSep);
-  const m = noSep.match(/^([a-z]+)(\d+)$/);
-  if (m) { const d = m[1] + "-" + m[2]; if (!out.includes(d)) out.push(d); }
-  return out;
-};
 
 // دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
 function enterApp(uid, repId, d) {
@@ -95,20 +88,18 @@ function enterApp(uid, repId, d) {
 export function startAfterPinChange() { if (state.rep && state.uid === auth.currentUser?.uid) startListeners(); }
 
 // v2.22: دخول ذاتي بالكامل — لو مفيش حساب دخول للكود، التطبيق ينشئه ويكتب سجله بنفسه
+// v2.76: الحساب بيتعمل ببريد الكود العادي (r-0001@pharmatrack.local) — نفس اللي شاشة الدخول بتقراه.
 async function selfProvision(c, pin) {
   const email = repEmail(c);
   const cred = await createUserWithEmailAndPassword(auth, email, pin);
   const uid = cred.user.uid;
-  // v2.73: الكود ممكن يكون كود دخول مميز (R-0001-7F3A) — السجل بياخد كود السجل الأساسي،
-  // وكود الدخول الكامل بيتحفظ عليه عشان الدخول يفضل شغال بيه.
-  const loginCode = String(c).toUpperCase();
-  const codeUp = String(recordCodeOf(loginCode) || c).toUpperCase();
+  const codeUp = String(recordCodeOf(c) || c).toUpperCase();
   // 1) سجل المندوب (الاسم المؤقت = الكود لحد ما المدير يعدّله من Employees)
   await setDoc(doc(db, "users", uid), {
-    name: codeUp, code: codeUp, ...(codeUp !== loginCode ? { loginCode, loginEmail: email } : {}), phone: "", area: "", email: "", status: "active",
+    name: codeUp, code: codeUp, loginEmail: email, phone: "", area: "", email: "", status: "active",
     authUid: uid, selfCreated: true, createdAt: serverTimestamp()
   });
-  // 2) ملف الدور — القواعد بتستخدمه عشان تسمح له يقرا بياناته
+  // 2) ملف الدور — القواعد بتستخدمه عشان يسمح له يقرا بياناته
   await setDoc(doc(db, "profiles", uid), { role: "rep", repId: uid });
   return uid;
 }
@@ -139,9 +130,10 @@ async function performLogin(code, pin) {
     const d = snap.data() || {};
     recNow = d;
     if (isBlocked(d)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
-    // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه أو كود الدخول بتاعه (R-0001-7F3A)،
-    // مش أي حساب قديم بنفس البريد
-    return normCode(d.code) === c || (d.loginCode ? normCode(d.loginCode) === c : false);
+    // لازم الكود اللي دخل بيه يطابق كود المندوب نفسه (R-0001)، أو كود سجل قديم عليه لاحقة
+    // (R-0001-7F3A) لو المندوب لسه بيكتب الكود القديم — مش أي حساب قديم بنفس البريد
+    const rc = normCode(d.code);
+    return rc === c || rc === normCode(recordCodeOf(c)) || (d.loginCode ? normCode(d.loginCode) === c : false);
   };
   // محاولة واحدة: باسورد صح بس الحساب مش مربوط بمندوب = linkedFail (رسالة مختلفة)
   let linkedFail = false;
@@ -171,16 +163,19 @@ async function performLogin(code, pin) {
     linkedFail = true;
     return "nolink";
   };
-  // v2.70: مفيش قراءة لفهرس الدخول قبل تسجيل الدخول (بقى مقروء لصاحبه بعد الدخول بس).
-  // بريد الحساب دايمًا مشتق من الكود، فبنجرّب اللواحق 2..6 زي شاشة التجهيز بالظبط.
-  for (const v of codeVariants(c)) {
-    if (await attempt(repEmail(v)) === "ok") return;
-    for (let i = 2; i <= 6; i++) { if (await attempt(repEmail(v, String(i))) === "ok") return; }
-  }
+  // v2.76: الكود اللي المندوب بيكتبه هو كود سجله العادي (R-0001). الخريطة العامة
+  // (settings/branding → logins) بترجّعه للبريد الحقيقي، وبعدها البريد العادي، وبعدها لواحق قديمة.
+  const emails = await emailsForCode(c).catch(() => [repEmail(c)]);
+  for (const em of emails) { if (await attempt(em) === "ok") return; }
   // مفيش حساب دخول بالكود ده → نعمله في اللحظة وندخل (من غير أي تدخل من الأدمن)
-  // v2.73: بس لو ده كود دخول مميز. كود من غير لاحقة ومفيش له حساب ممكن يكون سجل موجود
-  // بكود دخول تاني — مش بنعمل سجل مكرر، بنطلب كود الدخول اللي المدير سلّمه.
-  if (!looksLikeLoginCode(c)) throw new Error("This code has no login yet. Use the login code from your manager (it looks like R-0001-7F3A).");
+  // بس لو الكود شكله كود سجل (R-0001) أو كود دخول قديم عليه لاحقة — مش أي نص غلط.
+  // ولو الكود عنده حساب مسجّل في الخريطة، يبقى الحساب موجود والباسورد هو الغلط:
+  // مش بنعمل حساب تاني (ده كان هيعمل سجل مكرر بنفس الكود).
+  const known = !!(mappedEmail(await readLoginMap().catch(() => ({})), c));
+  if (known || (!looksLikeRecordCode(c) && !looksLikeLoginCode(c))) {
+    lockFail(c);
+    throw new Error("Rep code or password is incorrect");
+  }
   try {
     const uid = await selfProvision(c, pin);
     const snap = await getDoc(doc(db, "users", uid)).catch(() => null);
@@ -190,14 +185,16 @@ async function performLogin(code, pin) {
     return;
   } catch (e) {
     const ec = String((e && e.code) || "");
-    if (/email-already-in-use/.test(ec)) { lockFail(c); throw new Error("Rep code or password is incorrect"); }
+    // العنوان العادي محجوز بحساب تاني (سجل قديم بكود دخول مختلف) — مش بنعمل سجل مكرر
+    if (/email-already-in-use/.test(ec)) {
+      lockFail(c);
+      throw new Error("Rep code or password is incorrect");
+    }
     if (/permission-denied|insufficient/i.test(ec + " " + String(e && e.message || ""))) {
       throw new Error("This code is not set up yet. Ask the manager to add it.");
     }
     throw e;
   }
-  lockFail(c);
-  throw new Error(linkedFail ? "Rep code or password is incorrect" : "Rep code or password is incorrect");
 }
 export function logout() { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return signOut(auth); }
 export function authErrorText(e) {

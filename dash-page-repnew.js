@@ -37,7 +37,7 @@ export default {
         const titleV = titleBox ? (titleBox.dataset.value || titleBox.querySelector(".ff-in").value || "").trim() : "";
         const form = { name: v("rf-name"), code: v("rf-code"), phone: v("rf-phone"), area: v("rf-area"), email: v("rf-email"), pin: defaultPassword(v("rf-name")), title: titleV };
         if (r) { await updateRep(r.id, form); toast("Rep updated", "ok"); location.hash = "#/rep/" + r.id; }
-        else { const res = await createRep(form); toast(`Rep created. Login code ${res.loginCode} — password ${form.pin}`, "ok", 12000); location.hash = "#/reps"; }
+        else { const res = await createRep(form); toast(`Rep created. Code ${res.code} — password ${form.pin}`, "ok", 12000); location.hash = "#/reps"; }
       } catch (e) { $("#rf-msg", host).innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(errText(e))}</div>`; b.disabled = false; }
     };
   }
