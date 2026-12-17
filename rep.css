@@ -309,3 +309,25 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .work-mine-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px;background:var(--card)}
 .work-mine-row b{display:block;font-size:.82rem;color:var(--title)}
 .work-mine-row small{display:block;font-size:.72rem;color:var(--mut)}
+
+/* 2.91 · Apply the same Blue Index tokens to the rep app and sign-in. */
+@media screen{
+html[data-theme=light] :is(.pcard,.stat>div){border:1px solid var(--line)!important;border-radius:7px;box-shadow:none}
+html[data-theme=light] .topbar{background:var(--blue);border-radius:0}
+html[data-theme=light] .topbar .sub{color:#E5ECFC}
+html[data-theme=light] .topbar .brand i{color:#fff}
+html[data-theme=light] .bnav{background:var(--card);color:var(--mut);border-color:var(--line2);box-shadow:0 -4px 16px #1723380D}
+html[data-theme=light] .bnav button{color:var(--mut)}
+html[data-theme=light] .bnav button.active,html[data-theme=light] .bnav button.active i{color:var(--blue-strong)}
+html[data-theme=light] .bnav button:focus-visible{outline:2px solid var(--blue-ring)!important;outline-offset:-4px}
+html[data-theme=light] .bnav-indicator::after{background:var(--blue)}
+html[data-theme=light] #view{background:var(--bg);border-color:var(--line);box-shadow:none}
+html[data-theme=light] .login{background:var(--bg)}
+html[data-theme=light] body:not(:has(.bnav)):has(.login){padding-bottom:0}
+html[data-theme=light] .login h1{color:var(--ink)}
+html[data-theme=light] .login p{color:var(--mut)}
+html[data-theme=light] .login .logo:not(img){background:var(--blue-tint);color:var(--blue-strong)}
+html[data-theme=light] .login .box{background:var(--card);border:1px solid var(--line2);border-radius:8px;box-shadow:0 10px 28px #17233814}
+html[data-theme=light] .login-theme{background:var(--card)!important;border:1px solid var(--line2);color:var(--blue-strong)!important}
+html[data-theme=light] .sheet .grab{background:var(--line2)}
+}

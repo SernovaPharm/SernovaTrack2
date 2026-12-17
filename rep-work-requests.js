@@ -1,6 +1,7 @@
 import { setupMapStyle } from "./shared-map-style.js";
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, setDoc, serverTimestamp } from "./shared-fb.js";
+import { collection, doc, getDoc, getDocFromServer, setDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
+import { APP_BUILD } from "./shared-build.js";
 import { state, authErrorText, subscribe } from "./rep-data.js";
 import { $, openSheet, toast } from "./rep-ui.js";
 import { dayKeyOf, esc } from "./shared-utils.js";
@@ -56,13 +57,79 @@ export function compatRequestDoc(rec) {
 const RULES_MSG = "The server refused this request (Firestore rules). Tell the admin to publish the firestore.rules file from the latest build.";
 
 // الكتابة: نسخة كاملة، ولو القواعد رفضتها نجرب النسخة القديمة المتوافقة قبل ما نقول للمندوب فشل
-async function submitRequest(rec) {
-  try { await setDoc(doc(collection(db, REQUEST_COLLECTION)), rec); return; }
+// v2.90: الكتابة بترجع نجاح من الكاش المحلي حتى لو القواعد رفضتها بعدين في الخلفية،
+// فالمندوب كان بياخد «تم الإرسال» والطلب مبيوصلش. بنأكد من السيرفر نفسه بعد الكتابة.
+export async function submitRequest(rec) {
+  const ref = doc(collection(db, REQUEST_COLLECTION));
+  try { await setDoc(ref, rec); }
   catch (e) {
     const compat = /permission-denied/i.test(String((e && e.code) || "")) ? compatRequestDoc(rec) : null;
     if (!compat) throw e;
-    await setDoc(doc(collection(db, REQUEST_COLLECTION)), compat);
+    await setDoc(ref, compat);
   }
+  let back = null;
+  try { back = await getDocFromServer(ref); }
+  catch (e) {
+    const code = String((e && e.code) || "");
+    if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code)) {
+      const w = new Error("Saved on this phone only. It will be sent when the connection comes back.");
+      w.code = "offline-pending";
+      throw w;
+    }
+    throw e;   // permission-denied هنا معناها إن السيرفر مارفضش يحفظ المستند
+  }
+  if (!back || !back.exists()) {
+    const e = new Error("The server did not keep this request.");
+    e.code = "permission-denied";
+    throw e;
+  }
+}
+
+/* ---------- v2.90: ليه الطلب اترفض؟ ---------- */
+// بيفحص كل شرط في القاعدة من البيانات اللي التطبيق يقدر يقراها، وبيرجع قائمة بالمشاكل.
+// لو القائمة فاضية يبقى المستند سليم من ناحية التطبيق، والمشكلة في القواعد المنشورة نفسها.
+export async function requestProblems(rec) {
+  const problems = [];
+  try {
+    if (!state.uid) return ["This login is not ready yet. Sign in again."];
+    const p = await getDoc(doc(db, "profiles", state.uid));
+    if (!p.exists()) return ["The login has no profile document (profiles/" + state.uid + ")."];
+    const pd = p.data() || {};
+    const role = String(pd.role == null ? "" : pd.role).trim().toLowerCase();
+    if (role !== "rep") problems.push(`The profile role is "${pd.role}" instead of rep.`);
+    const rid = pd.repId;
+    if (!rid) { problems.push("The profile has no repId, so the request cannot be tied to a rep record."); return problems; }
+    if (String(rec.repId) !== String(rid)) problems.push(`The request is for rep ${rec.repId} but the profile points at ${rid}.`);
+    const u = await getDoc(doc(db, "users", rid));
+    if (!u.exists()) { problems.push(`The rep record users/${rid} does not exist.`); return problems; }
+    const ud = u.data() || {};
+    if (ud.status !== "active") problems.push(`The rep record status is "${ud.status}", not active.`);
+    if (String(ud.code == null ? "" : ud.code).toLowerCase() !== String(rec.code == null ? "" : rec.code).toLowerCase())
+      problems.push(`The code does not match: record "${ud.code}" vs request "${rec.code}".`);
+    if (String(ud.name || "") !== String(rec.employeeName || ""))
+      problems.push(`The name does not match: record "${ud.name}" vs request "${rec.employeeName}".`);
+  } catch (e) {
+    problems.push("The check itself failed (" + ((e && (e.code || e.message)) || e) + ").");
+  }
+  return problems;
+}
+
+// v2.90: مستند فحص صغير — لو القواعد المنشورة هي قواعد هذا البناء، الكتابة دي بتنجح.
+// لو اترفضت كمان، يبقى القواعد المنشورة أقدم من التطبيق، ودي الرسالة اللي المندوب يشوفها.
+export async function rulesAreCurrent() {
+  try {
+    await setDoc(doc(db, "ruleProbe", state.uid), { v: APP_BUILD, at: serverTimestamp() });
+    try { await deleteDoc(doc(db, "ruleProbe", state.uid)); } catch (e) {}
+    return true;
+  } catch (e) { return false; }
+}
+
+function logRefused(rec, e) {
+  try {
+    const safe = { ...rec };
+    if (Array.isArray(safe.attachments)) safe.attachments = safe.attachments.map(a => ({ name: a && a.name, type: a && a.type, size: a && a.size }));
+    console.error("request refused", { code: (e && e.code) || "", message: (e && e.message) || "", doc: safe });
+  } catch (x) {}
 }
 
 export function openWorkRequest(kind, enabled = () => true) {
@@ -132,6 +199,7 @@ export function openWorkRequest(kind, enabled = () => true) {
       event.preventDefault();
       if (!enabled()) { close(); return toast("This section is no longer available.", "err"); }
       const submit = form.querySelector('[type="submit"]');
+      let lastRec = null;
       if (!state.uid || !state.repId || !state.rep || !navigator.onLine || submit.disabled) return toast("Connect to the internet and sign in again if needed.", "err");
       if (absence && (val("start") > val("end") || (val("start") === val("end") && val("ss") === "PM" && val("es") === "AM"))) return toast("End must not be before start.", "err");
       if (kind === "carexpense" && (!val("from") || !val("to"))) return toast("Select both trip points on the map.", "err");
@@ -156,14 +224,25 @@ export function openWorkRequest(kind, enabled = () => true) {
           time: val("time"), venue: val("venue"), per: val("per")
         };
         const rec = requestDoc(kind, { rep, uid, repId, values, attachments, customer, invitees: selected() });
+        lastRec = rec;
         await submitRequest(rec);
         close(); toast(attachments.length ? `Submitted · ${attachments.map(f => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
       } catch (e) {
         submit.disabled = false;
-        const msg = /permission-denied/i.test(String((e && e.code) || "")) ? RULES_MSG : authErrorText(e);
+        const offlinePending = String((e && e.code) || "") === "offline-pending";
+        const denied = !offlinePending && /permission-denied/i.test(String((e && e.code) || ""));
+        let msg = offlinePending ? String((e && e.message) || "Saved on this phone only.") : denied ? RULES_MSG : authErrorText(e);
+        if (denied) {
+          logRefused(lastRec, e);
+          const problems = await requestProblems(lastRec);
+          const current = problems.length ? false : await rulesAreCurrent();
+          if (problems.length) msg = "This request was refused by the server. What the app can check: " + problems.join(" ") + " Ask the manager to fix the record above.";
+          else if (!current) msg = "This request was refused by the server, and everything the app can check is correct. The Firestore rules published in Firebase are older than this build (" + APP_BUILD + "). Ask the admin to publish firestore.rules from build " + APP_BUILD + ", then submit again.";
+          else msg = "The server refused this request even though the published rules are current and every field the app checks is correct. Send this message to the admin: refused with " + ((e && e.code) || "no code") + ".";
+        }
         const box = $("#wr-msg", sheet);
         if (box && box.isConnected) box.innerHTML = `<div class="alert alert-danger py-2 mb-0 small">${esc(msg)}</div>`;
-        toast(msg, "err");
+        toast(denied ? "Request refused - see the message in the form" : msg, "err", 9000);
       }
     };
   });

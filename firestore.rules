@@ -118,6 +118,17 @@ service cloud.firestore {
       allow delete: if isFull();
     }
 
+    // v2.90: فحص صغير بيثبت إن القواعد المنشورة في Firebase هي قواعد هذا البناء.
+    // التطبيق بيكتب مستند واحد باسم صاحبه لما الطلب يترفض؛ لو الفحص ده نفسه اترفض،
+    // يعني القواعد المنشورة قديمة، ولو اتحفظ يبقى المشكلة في شرط تاني والرسالة بتقول أنهي شرط.
+    match /ruleProbe/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['v', 'at'])
+        && request.resource.data.v is string && request.resource.data.v.size() <= 20
+        && request.resource.data.at == request.time;
+      allow read, delete: if isFull() || (signedIn() && request.auth.uid == uid);
+    }
+
     // Rep-submitted forms are isolated from settings and from other reps' records.
     match /employeeRequests/{id} {
       function repRequestBase(d) {
@@ -125,7 +136,9 @@ service cloud.firestore {
         return d.keys().hasAll(['kind','repId','code','employeeName','createdBy','createdAt','description','attachments'])
           && d.repId == repId() && d.createdBy == request.auth.uid && d.createdAt == request.time
           // v2.89: الكود ممكن يكون مخزّن بحروف صغيرة (r-0001) والتطبيق يبعته R-0001 — المقارنة بقت من غير حساسية للحالة
-          && d.code.lower() == u.code.lower() && d.employeeName == u.name
+          // v2.90: شرط تطابق الاسم اتشال — الطلب مربوط أصلًا بـ repId المحفوظ، والاسم بيتغير في سجل الموظف
+          // فأي تعديل اسم كان بيرفض الطلب كله من غير أي سبب مفهوم للمندوب
+          && d.code.lower() == u.code.lower()
           && isStr(d.code, 80) && isStr(d.employeeName, 120)
           && textOk(d.description, 600) && d.attachments is list && d.attachments.size() <= 3
           && (d.attachments.size() < 1 || attachmentOk(d.attachments[0]))

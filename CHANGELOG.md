@@ -498,3 +498,43 @@ rules require before they may read their team's requests.
 If the submit is refused, the form shows the error inside the sheet and keeps what was typed. If the
 list of his own requests cannot be loaded, the Leaves screen says so instead of showing an empty list.
 
+---
+
+# Sernova Track 2.90: the refused request now says why, and the rule stops checking the name
+
+2.89 fixed the code comparison, and a leave still did not save. Two more things were wrong, and one of
+them is why nobody could see the failure.
+
+## 1. A refused write looked like a success
+
+Firestore answers a write from the phone's local queue first: the call returns, the form closes, the
+rep sees "Submitted", and the server refuses the document a moment later in the background. The app
+never saw the refusal, so it could not show it. Now every submit is confirmed against the server
+before the form closes. If the server did not keep the document, the rep gets the reason, the sheet
+stays open with what he typed, and the attempted document and the error code are written to the
+console.
+
+## 2. The rule no longer compares names
+
+The create rule required `d.employeeName == u.name` as well as the code. Any edit to the employee
+record's name, or any difference in spacing, refused the whole request. The name adds no security:
+the request is already tied to the rep's own record and login. Removed. The code is still compared,
+without case, and the role and active checks stay.
+
+## 3. The app can tell "wrong data" from "old rules"
+
+On a refusal the app checks everything it can read - profile role, profile repId, the rep record's
+status, the code, the name - and names the first thing that does not match. If all of that is correct,
+it writes one small document to `ruleProbe/{uid}`. That write is only allowed by the rules in this
+build. If it succeeds, the published rules are current and the message says so; if it is refused too,
+the message says plainly that the Firestore rules published in Firebase are older than this build, and
+names the build to publish.
+
+
+---
+
+# Sernova Track 2.91: Blue Index light theme
+
+- Light mode uses blue navigation, nested sidebar items, a white table grid, and matching buttons, fields, dialogs, empty states, and sign-in surfaces.
+- The Managers row has a clearly labelled, outlined Team button in both themes. The rest of dark mode is unchanged.
+- No changes to Firestore rules, business logic, or Android build metadata. This web update builds on 2.90.

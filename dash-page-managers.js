@@ -45,7 +45,7 @@ async function draw(host, refresh) {
         <div><b>${esc(s.name || "No name")}</b><br><small class="text-secondary">${esc(displayCode(s.code) || "—")}</small></div></div>
       <div class="small mb-3"><i class="bi bi-people ms-1"></i> ${team.length ? team.map(r => esc(r.name)).join(", ") : '<span class="text-secondary">No reps yet</span>'}</div>
       <div class="d-flex gap-2">
-        <button class="btn btn-gold btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
+        <button type="button" class="btn team-row-action btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
         <button class="btn btn-soft btn-sm" data-ren="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-pencil"></i></button>
         <button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>
       </div></div></div>`; }).join("")}</div>`;

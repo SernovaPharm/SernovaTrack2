@@ -5,7 +5,7 @@ export function effective() { const p = getPref(); return p === "auto" ? (window
 export function applyTheme() {
   const t = effective(), h = document.documentElement;
   h.setAttribute("data-theme", t); h.setAttribute("data-bs-theme", t);
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", t === "dark" ? "#0A1424" : "#0B1F3A");
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute("content", t === "dark" ? "#0A1424" : "#254BBC");
   window.dispatchEvent(new Event("pt-theme"));
 }
 export function setPref(p) { try { localStorage.setItem(KEY, p); } catch (e) {} applyTheme(); }
