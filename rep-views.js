@@ -191,6 +191,7 @@ function openVisitSheet(doctor, kind, planDate) {
         mgrWrap.style.display = vType === "double" ? "" : "none";
       });
       let fix = null, fixAt = 0;
+      const saveAttempt = {};
       const card = $("#f-loc", sh), lh = $("#loc-h", sh), ls = $("#loc-s", sh), lgo = $("#loc-go", sh);
       lgo.onclick = async () => {
         lgo.disabled = true; card.className = "loc-card mt-2 busy"; lh.textContent = "Locating..."; ls.style.display = "";
@@ -217,7 +218,7 @@ function openVisitSheet(doctor, kind, planDate) {
           const pos = (fix && Date.now() - fixAt < 120000) ? fix : await getValidPosition((i, n, ph) => { btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> ${locPhaseTxt(i, n, ph)}`; });
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const products = prod.get(), samples = samp.get();
-          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "" });
+          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           samp.remember();
           close();
           const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." :

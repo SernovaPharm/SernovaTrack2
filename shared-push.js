@@ -1,3 +1,4 @@
+import { hybridNative, nativePushPermission, nativePushToken } from "./shared-native.js";
 // إشعارات الهاتف (Web Push) — الطلب والسماح ورمز الجهاز.
 // يعمل في Chrome على أندرويد وفي أي متصفح حديث، ولا يعمل داخل تطبيق WebView.
 import { app } from "./shared-firebase-config.js";
@@ -8,12 +9,14 @@ const SW_SCOPE = "./push-scope/";
 const MSG = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 export function pushSupported() {
+  if (hybridNative) return true;
   try {
     return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
   } catch (e) { return false; }
 }
-export function pushConfigured() { return !!PUSH_VAPID; }
+export function pushConfigured() { return hybridNative || !!PUSH_VAPID; }
 export function pushPermission() {
+  if (hybridNative) return nativePushPermission();
   try { return typeof Notification !== "undefined" ? Notification.permission : "default"; } catch (e) { return "default"; }
 }
 
@@ -25,6 +28,7 @@ function registration() {
 
 // يطلب السماح ويرجّع رمز الجهاز (token) — أو يرمي خطأ برسالة عربية واضحة
 export async function enablePush() {
+  if (hybridNative) return nativePushToken(true);
   if (!pushConfigured()) throw new Error("Notifications are not enabled in this build yet (the notifications key has not been added)");
   if (!pushSupported()) throw new Error("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app");
   const perm = pushPermission() === "granted" ? "granted" : await Notification.requestPermission();
@@ -39,6 +43,7 @@ export async function enablePush() {
 
 // رمز الجهاز الحالي إن كان مسموحًا من قبل (بدون طلب جديد)
 export async function existingToken() {
+  if (hybridNative) return nativePushToken().catch(() => "");
   if (!pushConfigured() || !pushSupported() || pushPermission() !== "granted") return "";
   try {
     const reg = await registration();

@@ -54,7 +54,7 @@ export function openMapVisitDetails(visit, number, origin) {
       const app = fakeAppOf(visit), prov = fakeProviderOf(visit), why = riskWhy(risk, visit);
       return `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
         <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
-        ${app ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> App: <b>${esc(app)}</b>${prov ? ` · Provider: ${esc(prov)}` : ""}</div>` : ""}
+        ${app ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> Reported mock app: <b>${esc(app)}</b>${prov ? ` · Provider: ${esc(prov)}` : ""}</div>` : ""}
         <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
         ${why && !(risk.flags || []).some(f => f.label === why) ? `<div class="risk-why">${esc(why)}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>

@@ -13,7 +13,8 @@ import { esc } from "./shared-utils.js";
 import { brandMark } from "./shared-branding.js";
 import { PASSWORD_MIN } from "./shared-password.js";
 import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js";
-import { initUpdate } from "./shared-updater.js";
+import { APP_BUILD, initUpdate } from "./shared-updater.js";
+import { hybridNative, startNative } from "./shared-native.js";
 import { effSig } from "./shared-perms.js";
 
 const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory], ["more", "More", "bi-three-dots", viewMore]];
@@ -32,7 +33,8 @@ let tab = "today", signedIn = false, paintedTab = null;
 
 // Refresh فوري: نسجّل الـ Service Worker (للتشغيل بدون إنترنت),  وupdater.js يفحص النسخة الfromشورة
 // عند الفتح وعند الرجوع للتطبيق وكل 5 دقائق وقبل أي عmلية mهmة,  ويعرض «done Refresh التطبيق» then يحدّث.
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+if (!hybridNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+startNative(APP_BUILD);
 initUpdate();
 window.addEventListener("pt-error", e => toast(e.detail, "err", 6000));
 // تغيّرت صلاحياتي from لوحة الmدير: نعيد بناء التابات فورًا بدون إعادة تسجيل Sign in
@@ -178,7 +180,7 @@ function openNotifs() {
   markNotifsRead();
 }
 function pushBlockHtml() {
-  if (inApp()) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Android notifications are on for this app</small>
+  if (inApp() && !hybridNative) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Android notifications are on for this app</small>
     <small class="text-secondary d-block mt-1">They arrive as phone notifications while the app is open or in the background.</small>`;
   if (!pushConfigured()) return `<small class="text-secondary d-block">${esc(t("Notifications are not enabled in this version yet (no push key)."))}</small>`;
   if (!pushSupported()) return `<small class="text-secondary d-block">${esc(t("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app."))}</small>`;
@@ -245,7 +247,7 @@ document.addEventListener("click", e => {
   const pb = e.target.closest("[data-push]");
   if (pb) {
     pb.disabled = true;
-    enablePush().then(tk => saveDeviceToken(tk).then(() => tk)).then(() => { toast(t("Notifications work on this device"), "ok"); openNotifs(); })
+    enablePush().then(tk => { if (!tk) throw new Error("Notifications were not allowed."); return saveDeviceToken(tk).then(() => tk); }).then(() => { toast(t("Notifications work on this device"), "ok"); openNotifs(); })
       .catch(err => { toast(err.message || String(err), "err", 5000); pb.disabled = false; });
     return;
   }

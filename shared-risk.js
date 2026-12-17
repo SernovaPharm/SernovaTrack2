@@ -123,6 +123,7 @@ export function visitSource(v) {
 export function fakeAppOf(v) {
   const m = v && v.geo && v.geo.mock;
   if (!m) return "";
+  if (Object.prototype.hasOwnProperty.call(m, "selectedProvider")) return String(m.selectedProvider || "");
   if (m.app) return String(m.app);
   const apps = Array.isArray(m.apps) ? m.apps.filter(Boolean).map(String) : [];
   return apps.slice(0, 2).join(", ");

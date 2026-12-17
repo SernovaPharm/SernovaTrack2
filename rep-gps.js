@@ -1,3 +1,4 @@
+import { getNativePosition, hybridNative } from "./shared-native.js";
 import { MAX_ACCURACY_M, ACCEPT_ACCURACY_M, GPS_ATTEMPTS, GPS_TIMEOUT_MS, GPS_WATCH_MS } from "./shared-constants.js";
 
 // أقصى وقت كلي لattempt تحديد Location. بعد كده بنرجع برسالة واضحة بدل mا الشاشة تعلّق.
@@ -28,7 +29,18 @@ function nativeInfo() {
 }
 
 // حقائق الmوك اللي تتخزن with Visit (بتظهر للmدير بس)
-export function nativeMockFacts() {
+export function nativeMockFacts(pos) {
+  if (hybridNative) {
+    const n = pos?.nativeFacts;
+    if (!n || typeof n.mock !== "boolean") return null;
+    const str = (v, n = 90) => typeof v === "string" ? v.slice(0, n) : "";
+    return {
+      flag: n.mock, provider: str(n.provider), selectedProvider: str(n.selected),
+      apps: Array.isArray(n.apps) ? n.apps.filter(x => typeof x === "string").slice(0, 12).map(x => str(x)) : [],
+      model: str(n.model), manufacturer: str(n.manufacturer), androidVersion: str(n.androidVersion),
+      sdk: Number.isInteger(n.sdk) ? n.sdk : null, appVer: str(n.appVer)
+    };
+  }
   const n = nativeInfo();
   if (!n) return null;
   return {
@@ -198,6 +210,13 @@ async function core(onAttempt) {
 }
 
 export async function getValidPosition(onAttempt = () => {}) {
+  if (hybridNative) {
+    onAttempt(1, 1, "gps");
+    const fix = await getNativePosition();
+    if (!fix || typeof fix.device?.mock !== "boolean" || !accepted(fix) || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) throw new Error(ERR.unavailable);
+    if (fix.device.mock || fix.device.selected) throw new Error("Turn off mock location before continuing.");
+    return finish({ ...fix, nativeFacts: fix.device, source: "android-native", attempts: 1 });
+  }
   let timer = null;
   const deadline = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(ERR.timeout)), TOTAL_MS + 3000); });
   try {

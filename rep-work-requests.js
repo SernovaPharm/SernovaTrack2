@@ -1,3 +1,4 @@
+import { confirmServerSave } from "./shared-save-confirm.js";
 import { setupMapStyle } from "./shared-map-style.js";
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDoc, getDocFromServer, setDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
@@ -59,30 +60,35 @@ const RULES_MSG = "The server refused this request (Firestore rules). Tell the a
 // الكتابة: نسخة كاملة، ولو القواعد رفضتها نجرب النسخة القديمة المتوافقة قبل ما نقول للمندوب فشل
 // v2.90: الكتابة بترجع نجاح من الكاش المحلي حتى لو القواعد رفضتها بعدين في الخلفية،
 // فالمندوب كان بياخد «تم الإرسال» والطلب مبيوصلش. بنأكد من السيرفر نفسه بعد الكتابة.
-export async function submitRequest(rec) {
-  const ref = doc(collection(db, REQUEST_COLLECTION));
+export async function submitRequest(rec, attempt = {}) {
+  const ref = attempt.ref || (attempt.ref = doc(collection(db, REQUEST_COLLECTION)));
+  return confirmServerSave(attempt, async () => {
+  if (!attempt.written) {
   try { await setDoc(ref, rec); }
   catch (e) {
     const compat = /permission-denied/i.test(String((e && e.code) || "")) ? compatRequestDoc(rec) : null;
     if (!compat) throw e;
     await setDoc(ref, compat);
   }
+  attempt.written = true;
+  }
   let back = null;
   try { back = await getDocFromServer(ref); }
   catch (e) {
     const code = String((e && e.code) || "");
     if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code)) {
-      const w = new Error("Saved on this phone only. It will be sent when the connection comes back.");
+      const w = new Error("The server has not confirmed this request. Keep this form open and check your connection.");
       w.code = "offline-pending";
       throw w;
     }
     throw e;   // permission-denied هنا معناها إن السيرفر مارفضش يحفظ المستند
   }
-  if (!back || !back.exists()) {
+  if (!back || !back.exists() || back.metadata.hasPendingWrites) {
     const e = new Error("The server did not keep this request.");
     e.code = "permission-denied";
     throw e;
   }
+  });
 }
 
 /* ---------- v2.90: ليه الطلب اترفض؟ ---------- */
@@ -151,6 +157,7 @@ export function openWorkRequest(kind, enabled = () => true) {
   openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
     // طلباتي بقت live: أي اعتماد/رفض من المدير يظهر هنا فورًا بدون تحديث
     const mineBox = $("#wr-mine", sheet);
+    const saveAttempt = {};
     const paintMine = () => {
       if (!mineBox || !mineBox.isConnected) return;
       // v2.89: لو قراءة طلباتي فشلت (صلاحيات/شبكة) بنقولها — قبل كده كانت القائمة تفضل فاضية في صمت
@@ -225,13 +232,13 @@ export function openWorkRequest(kind, enabled = () => true) {
         };
         const rec = requestDoc(kind, { rep, uid, repId, values, attachments, customer, invitees: selected() });
         lastRec = rec;
-        await submitRequest(rec);
+        await submitRequest(rec, saveAttempt);
         close(); toast(attachments.length ? `Submitted · ${attachments.map(f => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
       } catch (e) {
         submit.disabled = false;
         const offlinePending = String((e && e.code) || "") === "offline-pending";
         const denied = !offlinePending && /permission-denied/i.test(String((e && e.code) || ""));
-        let msg = offlinePending ? String((e && e.message) || "Saved on this phone only.") : denied ? RULES_MSG : authErrorText(e);
+        let msg = offlinePending ? String((e && e.message) || "The server has not confirmed this request.") : denied ? RULES_MSG : authErrorText(e);
         if (denied) {
           logRefused(lastRec, e);
           const problems = await requestProblems(lastRec);

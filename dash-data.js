@@ -714,10 +714,20 @@ export async function issuedCodes() {
 // v2.86: مخصص واحد لكود المندوب — من سجلات المندوبين ومن الموظفين ومن الأكواد اللي اتصدرت (loginIndex + accounts)
 export async function nextEmployeeCode() {
   const issued = await issuedCodes().catch(() => new Set());
-  const codes = [...state.reps.values()].map((r) => r.code).concat((ff.employees || []).map((e) => e.code), [...issued]);
-  const used = codes.map((c) => String(c || "").toUpperCase().match(/^R-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10));
-  const n = used.length ? Math.max(...used) + 1 : 1;
+  const reqs = await requestCodes().catch(() => new Set());
+  const codes = [...state.reps.values()].map((r) => r.code).concat((ff.employees || []).map((e) => e.code), [...issued], [...reqs]);
+  const used = new Set(codes.map((c) => String(c || "").toUpperCase().match(/^R-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
+  let n = 1; while (used.has(n)) n += 1;
   return "R-" + String(n).padStart(4, "0");
+}
+// v2.95: أكواد الطلبات القديمة — أي كود لسه مكتوب على طلب مش بيتعاد استخدامه
+async function requestCodes() {
+  const out = new Set();
+  try {
+    const snap = await getDocs(collection(db, "employeeRequests"));
+    snap.docs.forEach((d) => { const c = String(((d.data() || {}).code) || "").toUpperCase(); if (c) out.add(c); });
+  } catch (e) { return out; }
+  return out;
 }
 export async function nextManagerCode() {
   const profs = await fetchManagerProfiles().catch(() => []);
@@ -725,9 +735,9 @@ export async function nextManagerCode() {
   // v2.86: وكمان من loginIndex و accounts — كود ماسكه حساب يتيم مايتصدرش تاني
   const issued = await issuedCodes().catch(() => new Set());
   const codes = profs.map((p) => p.code).concat((ff.managers || []).map((m) => m.code), [...issued]);
-  const used = codes.map((c) => String(c || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10));
-  // v2.84: متزايد — أكبر كود + 1، و M-0001 لما مفيش أي مدير
-  const n = used.length ? Math.max(...used) + 1 : 1;
+  const used = new Set(codes.map((c) => String(c || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
+  // v2.95: أصغر رقم فاضي — M-0001 لما مفيش أي مدير
+  let n = 1; while (used.has(n)) n += 1;
   return "M-" + String(n).padStart(4, "0");
 }
 // v2.71: تجهيز حساب دخول المدير من غير أي شاشة ولا رسالة.
@@ -796,6 +806,13 @@ export async function deleteSupervisor(uid, opts = {}) {
   const email = S(pd.email);
   const pw = String(opts.password || "");
   const auth = await removeAuthLogin({ uid, email, password: pw });
+  // v2.94: الحذف بيشيل كل حاجة: سجل الحساب في accounts، ومدخل loginIndex، وخريطة الكود
+  const code = normCode(pd.code);
+  try { await deleteDoc(doc(db, "accounts", uid)); } catch (e) {}
+  if (code) {
+    try { await deleteDoc(doc(db, "loginIndex", code)); } catch (e) {}
+    try { await removeLoginMapping(code); } catch (e) {}
+  }
   log("delete_supervisor", { uid });
   return { auth, email };
 }
@@ -1284,8 +1301,9 @@ export async function removeOrphanRep(rep) {
 export async function repLinksOf(repId) {
   if (!repId) return { doctors: 0, visits: 0, plans: 0, notifs: 0, total: 0 };
   const one = async (col) => { try { const s = await getDocs(query(collection(db, col), where("repId", "==", repId))); return s.size; } catch (e) { return 0; } };
-  const [doctors, visits, plans, notifs] = await Promise.all([one("doctors"), one("visits"), one("plans"), one("notifs")]);
-  return { doctors, visits, plans, notifs, total: doctors + visits + plans + notifs };
+  const [doctors, visits, plans, notifs, reqs] = await Promise.all([one("doctors"), one("visits"), one("plans"), one("notifs"), one("employeeRequests")]);
+  // v2.95: الطلبات بتحمل كود المندوب، فبتتحسب بيانات وبتمسح معاه
+  return { doctors, visits, plans, notifs, requests: reqs, total: doctors + visits + plans + notifs + reqs };
 }
 // حذف حساب مندوب مالوش سجل موظف: users + profiles + loginIndex + خريطة الدخول، عشان مفيش كود يفضل شغال.
 // لو الحساب عليه سجلات، لازم opts.withData = true (الشاشة بتوري الأرقام وتأخد موافقة صريحة الأول).
@@ -1312,8 +1330,8 @@ export async function removeRepAccount(rep, opts = {}) {
   let auth = await removeAuthLogin({ uid: authUid, email: loginEmail, password: loginPw });
   if (auth === "no-access" && loginPw) auth = await disableAuthAccount(loginEmail, loginPw).catch(() => "failed");
   if (links.total) {
-    const [v, p, n] = await Promise.all([refsWhere("visits", "repId", rep.id), refsWhere("plans", "repId", rep.id), refsWhere("notifs", "repId", rep.id)]);
-    await commitDeletes([...v, ...p, ...n]);
+    const [v, p, n, rq] = await Promise.all([refsWhere("visits", "repId", rep.id), refsWhere("plans", "repId", rep.id), refsWhere("notifs", "repId", rep.id), refsWhere("employeeRequests", "repId", rep.id)]);
+    await commitDeletes([...v, ...p, ...n, ...rq]);
     const docs = await getDocs(query(collection(db, "doctors"), where("repId", "==", rep.id))).catch(() => null);
     if (docs && docs.size) for (const part of chunk(docs.docs, 400)) {
       const b = writeBatch(db);

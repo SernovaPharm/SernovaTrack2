@@ -582,3 +582,55 @@ forced a change on the first sign-in is removed for both apps.
 - The 2.92 fix that lets an account owner clear the default-password flag on his own record is kept, so
   a password changed from inside the app is still recorded - it is simply no longer on any critical path.
 
+
+
+## 2.94: Android hybrid support
+
+The Android app uses the same rep pages and Firestore data as the web. Android takes the location fix and reports its OS mock flag, targeted known package matches, and basic device details. A browser visit does not add those Android-only fields. Visits and rep work requests stay open until the server confirms the write. Firestore rules are unchanged from 2.93.
+
+---
+
+# Sernova Track 2.95: one delete that removes everything
+
+Deleting an employee asked twice: first "delete the record", then a second question about the login
+account. He asked why: a delete should delete. Now there is one confirmation that says exactly what
+goes, and then it goes.
+
+- Employee: one confirmation naming the employee record, his visits, his plans and his login account.
+  The flow removes the login account, the sign-in record, the visits, the plans and the notifications
+  in one pass, then the employee record. Doctors he visited stay in the Doctors screen, unassigned.
+  No second question about the login.
+- Manager: one confirmation naming the manager record, his team and his login account. The login is
+  removed first (profile, accounts entry, loginIndex, code mapping, Firebase sign-in), then the Field
+  Force record. A manager who is still named by an employee record is still refused, as before.
+- If removing the login fails, the record stays: nothing is half-deleted.
+- The old two-step helper is deleted, so no other screen can bring the second question back.
+
+## Codes are reused once nothing carries them
+
+He deleted R-0004 and expected the next employee to be offered R-0004 again. The allocators are back to
+the smallest free number, for employees, managers and teams.
+
+The guarantee that makes it safe: a number counts as used while any record still carries that code -
+employee and manager records, the sign-in accounts, the accounts registry, the code index, and the
+submitted requests (leaves, expenses and the rest all store the rep's code). Since a delete now removes
+the record, the login, the visits, the plans, the notifications and the requests together, a freed code
+only becomes free when nothing is left that could hand an old visit, plan or request to a new person.
+
+---
+
+# Sernova Track 2.96: one Login button per employee row
+
+The key, the shield and the pause button on an employee row looked like three names for one thing. They
+are now one button, labelled Login, and one dialog:
+
+- the code and the password the app knows, with Copy,
+- Reset password: it generates a new default password, applies it at once so the old one stops working,
+  and shows the new one in the same dialog with Copy so it can be handed over. When the account has no
+  login yet the button reads Create the login.
+- The dialog shows the account state, and nothing else: the stop / activate control is gone from the row
+  and from the dialog. Suspending a rep is still possible from his own account tab in the dashboard.
+
+Edit and Delete stay where they were, and the Team button on manager rows is unchanged. The manager's
+own Login dialog already worked this way.
+

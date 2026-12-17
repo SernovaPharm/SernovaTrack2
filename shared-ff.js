@@ -143,14 +143,14 @@ export async function freshProductRefs(name) {
 // فلو اتمسح كل المناديب، أول مندوب جديد ياخد R-0001 تاني — من غير أي عدّاد محفوظ في Firestore.
 const usedNums = (list, re) => new Set((list || []).map((x) => { const v = S(x.code).toUpperCase().match(re); return v ? parseInt(v[1], 10) : 0; }).filter((n) => n > 0));
 const freeNum = (used) => { let n = 1; while (used.has(n)) n += 1; return n; };
-// v2.84: الترقيم متزايد (أكبر رقم + 1) — الكود المتحرر مايتعادش استخدامه طول ما فيه سجلات.
-// ولما المجموعة تبقى فاضية فعلاً، بيرجع 1 (R-0001 / M-0001 / T-01).
-const nextNum = (used) => (used && used.size ? Math.max(...used) + 1 : 1);
+// v2.95: أصغر رقم فاضي — الكود المتحرر بيرجع تاني بعد ما كل السجلات اللي شالته تتمسح.
+// الضمان: الأكواد اللي بتتحسب هنا بتيجي من كل الأماكن اللي ممكن تشيل الكود (السجلات + الحسابات)،
+// والحذف بقى بيشيل كل حاجة، فمفيش كود قديم بيتنقل لشخص جديد.
 export const nextCode = (kind) => {
   const pad = (n) => String(n).padStart(4, "0");
-  if (kind === "employees") return "R-" + pad(nextNum(usedNums(ff.employees, /^R-(\d+)$/)));
-  if (kind === "managers") return "M-" + pad(nextNum(usedNums(ff.managers, /^M-(\d+)$/)));
-  return "T-" + String(nextNum(usedNums(ff.teams, /^T-(\d+)$/))).padStart(2, "0");
+  if (kind === "employees") return "R-" + pad(freeNum(usedNums(ff.employees, /^R-(\d+)$/)));
+  if (kind === "managers") return "M-" + pad(freeNum(usedNums(ff.managers, /^M-(\d+)$/)));
+  return "T-" + String(freeNum(usedNums(ff.teams, /^T-(\d+)$/))).padStart(2, "0");
 };
 
 /* ---------- حفظ السجلات ---------- */

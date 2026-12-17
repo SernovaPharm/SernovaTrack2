@@ -22,7 +22,7 @@ export function visitDetail(v, onDone) {
   const riskBanner = flagged
     ? `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
         <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
-        ${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> App: <b>${esc(fakeAppOf(v))}</b>${fakeProviderOf(v) ? ` · Provider: ${esc(fakeProviderOf(v))}` : ""}</div>` : ""}
+        ${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> Reported mock app: <b>${esc(fakeAppOf(v))}</b>${fakeProviderOf(v) ? ` · Provider: ${esc(fakeProviderOf(v))}` : ""}</div>` : ""}
         <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
         ${riskWhy(risk, v) && !(risk.flags || []).some(f => f.label === riskWhy(risk, v)) ? `<div class="risk-why">${esc(riskWhy(risk, v))}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>
@@ -48,7 +48,12 @@ export function visitDetail(v, onDone) {
     ["Location risk", risk.level === "unknown" ? "No location data" : `${risk.label}${risk.score ? ` — score ${risk.score} out of 100` : ""}`],
     ["Distance from clinic", `${fmtDist(v.refDistance)} (${limit})`],
     ["Recorded by", visitSource(v).label + (v.geo && v.geo.mock && v.geo.mock.model ? ` — ${v.geo.mock.model}` : "")],
-    ...(v.geo && v.geo.mock ? [["Location-changer apps", (v.geo.mock.apps || []).length ? (v.geo.mock.apps || []).join(", ") : "None recorded"]] : []),
+    ...(v.geo?.mock ? [
+      ["OS mock location flag", v.geo.mock.flag ? "Mocked fix reported" : "No mock flag reported"],
+      ["Selected mock app", v.geo.mock.selectedProvider || "Not reported by Android"],
+      ["Known location-changing apps installed", (v.geo.mock.apps || []).join(", ") || "None matched"],
+      ["Device", [v.geo.mock.manufacturer, v.geo.mock.model, v.geo.mock.androidVersion ? "Android " + v.geo.mock.androidVersion : ""].filter(Boolean).join(" · ") || "Not reported"]
+    ] : []),
     ["GPS accuracy", gpsTxt + (v.lowAccuracy ? en(" · Low accuracy", " · weak accuracy") : "")],
     ["Latitude / Longitude", `${v.lat}, ${v.lng}`],
     ["Products", (v.products || []).join(", ") || "—"],

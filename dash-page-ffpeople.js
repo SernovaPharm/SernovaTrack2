@@ -1,6 +1,6 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 // v2.88: زر الفريق على صفوف Field Force → Managers — نفس نافذة اختيار المناديب القديمة
 import { teamModal } from "./dash-page-managers.js";
@@ -16,7 +16,6 @@ import {
 } from "./shared-ff.js";
 import { openTeamForm } from "./dash-page-ffteams.js";
 // v2.79: الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (dash-data.js → autoSweep) — مفيش زرار هنا
-import { removeRepWithPrompt } from "./shared-rep-cleanup.js";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 // v2.74: الباسورد الافتراضي بسيط ومبني على الاسم: أول 3 حروف + 5 أرقام (you48213).
@@ -127,11 +126,22 @@ async function mgrCredsModal(r, refresh) {
 
 // v2.77: نفس النافذة للموظف — زرار المفتاح في صف الموظف بيوري الكود والباسورد الحالي على طول،
 // ومش بيطلب Reset عشان تعرف الباسورد اللي التطبيق نفسه معاه.
+// v2.96: نفس ربط الصف بحساب الدخول، متاح للنوافذ اللي بره draw()
+const repForRow = (r) => {
+  if (!r) return null;
+  const c = normCode(r.code), lc = normCode(r.loginCode || "");
+  const all = [...state.reps.values()];
+  return (lc && all.find((u) => normCode(u.loginCode || "") === lc)) || all.find((u) => normCode(u.code) === c) || null;
+};
+// v2.96: زرار واحد «Login» في صف الموظف بيفتح كل حاجة عن الحساب في نافذة واحدة:
+// الكود والباسورد الحالي، تعيين باسورد جديد، وإيقاف/تفعيل الدخول. المفتاح والدرع وزر الإيقاف اتشالوا من الصف.
 async function empCredsModal(row, u, refresh) {
   const login = employeeLogin(row, [...state.reps.values()], await loginPasswords().catch(() => new Map()));
-  modal("Login details", `${loginBox(row.code, login.password)}<div class="small text-secondary mt-3">${esc(login.note)}</div>
+  modal("Login", `${loginBox(row.code, login.password)}<div class="small text-secondary mt-3">${esc(login.note)}</div>
     <div class="small mt-2">${stateBadge(login.state)}</div>`,
-    { footer: `<button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "New password" : "Create the login"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
+    // v2.96: النافذة فيها الكود والباسورد و«Reset password» بس — إيقاف/تفعيل الدخول اتشال
+    { footer: `<button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "Reset password" : "Create the login"}</button>
+        <button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
       onMount: (w, api) => {
         wireLoginBox(w);
         const b = w.querySelector("#ld-newpw");
@@ -172,14 +182,14 @@ async function managerSetStopped(rec, stopped, refresh) {
 function passwordModal(row, rep, refresh) {
   const pw = defaultPassword(row.name);
   const isNew = !rep;
-  modal(isNew ? "Create the login" : "New password", `<p class="small text-secondary mb-2">${isNew
+  modal(isNew ? "Create the login" : "Reset password", `<p class="small text-secondary mb-2">${isNew
       ? `A login account is created for <b>${esc(row.name)}</b> with this password.`
       : `A new password for <b>${esc(row.name)}</b>. The old one stops working immediately.`}</p>
     <label class="form-label">Code</label><input class="form-control mb-2" readonly value="${esc(row.code)}">
     <label class="form-label">Password</label><input id="np-pw" class="form-control" value="${esc(pw)}">
     <div class="small text-secondary mt-2">Give them this code and password. They can change it from their own screen whenever they want.</div>
     <div id="np-msg" class="mt-2"></div>`, {
-    footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="np-ok">Save</button>`,
+    footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="np-ok">${isNew ? "Create" : "Reset"}</button>`,
     onMount: (w, api) => {
       const ok = w.querySelector("#np-ok");
       ok.onclick = async () => {
@@ -190,7 +200,12 @@ function passwordModal(row, rep, refresh) {
         try {
           if (rep) await resetPin(rep, val);
           else await prepareRepLogin({ code: row.code, name: row.name, area: row.area, employeeId: row.id, pin: val });
-          api.close();
+          // v2.96: الباسورد الجديد بيفضل معروض في نفس النافذة بزرار Copy — المدير بيسلّمه للمندوب على طول
+          const body = w.querySelector(".modal-body");
+          if (body) body.innerHTML = `<div class="alert alert-success py-2 mb-3">${isNew ? "The login is created." : "The new password is set. The old one stopped working now."}</div>${loginBox(row.code, val)}<div class="small text-secondary mt-3">Hand this to ${esc(row.name)}. They can change it from their own screen whenever they want.</div>`;
+          try { wireLoginBox(w); } catch (e) {}
+          const f = w.querySelector(".modal-footer");
+          if (f) f.innerHTML = `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`;
           toast(`${isNew ? "Login created" : "New password"} for ${row.code}: ${val}`, "ok", 9000);
           refresh();
         } catch (e) {
@@ -277,8 +292,7 @@ export function ffPeoplePage(kind) {
                 <td>${esc(r.manager || "—")}</td>`}
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people"></i></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
-                  <button class="btn btn-soft btn-sm" data-stop="${esc(r.id)}" title="${off ? "Activate the login" : "Stop the login"}"><i class="bi ${off ? "bi-play-circle" : "bi-pause-circle"}"></i></button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people"></i></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details, password and stop"><i class="bi bi-key"></i> Login</button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`; }).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
@@ -353,25 +367,6 @@ export function ffPeoplePage(kind) {
           b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds")); if (r) mgrCredsModal(r, draw); };
         });
         // v2.74: حساب المندوب من نفس الصف — باسورد جديد (أو إنشاء الحساب) وإيقاف/تفعيل الدخول
-        host.querySelectorAll("[data-pw]").forEach((b) => {
-          b.onclick = () => {
-            const r = rows.find((x) => x.id === b.getAttribute("data-pw"));
-            if (r) passwordModal(r, repOf(r), draw);
-          };
-        });
-        host.querySelectorAll("[data-stop]").forEach((b) => {
-          b.onclick = async () => {
-            const r = rows.find((x) => x.id === b.getAttribute("data-stop"));
-            const u = r ? repOf(r) : null;
-            if (!r) return;
-            if (!u) return blockedMsg("No login yet", `<b>${esc(r.name)}</b> has no login account yet. Open New password on the row to create one.`);
-            const off = isStopped(u);
-            if (!off && !(await confirmBox(`Stop the login of <b>${esc(r.name)}</b>? They will not be able to sign in until you activate it again.`, "Stop login", true))) return;
-            b.disabled = true;
-            try { await setRepStatus(u.id, off ? "active" : "suspended"); toast(off ? "Login activated" : "Login stopped", "ok"); draw(); }
-            catch (e) { toast(errText(e), "err"); b.disabled = false; }
-          };
-        });
         host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); });
         wireBulk(host, async (ids) => {
           if (!(await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Records still referenced by others are skipped.</span>`, "Delete", true))) { draw(); return; }
@@ -389,18 +384,32 @@ export function ffPeoplePage(kind) {
               const used = managerUsers(r.name);
               if (used.length) return blockedMsg("Cannot delete manager", `<b>${esc(r.name)}</b> is named by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
             }
-            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">${isMgr ? "This removes only the Field Force record; the login and rep directory do not change." : "This removes the record only. Their login account, if they have one, stays until you remove it."}</span>`, "Delete", true))) return;
+            // v2.94: تأكيد واحد بس، وبيقول كل اللي هيتشال. مفيش سؤال تاني عن حساب الدخول.
+            const acc = isMgr ? null : repOf(r);
+            const removes = isMgr
+              ? "his manager record, his team and his login account"
+              : acc
+                ? "his employee record, his visits, his plans and his login account"
+                : "his employee record";
+            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes ${removes}. It cannot be undone.</span>`, "Delete", true))) return;
+            b.disabled = true;
             try {
-              await deleteEmployee(kind, r.id);
-              toast("Deleted", "ok");
-              // v2.78: سجل الموظف بيتشال، وحساب الدخول كان بيفضل يتيم ويظهر في تعيين فريق المشرف — بنسأل عليه
-              const acc = isMgr ? null : repOf(r);
-              if (acc && (await confirmBox(`Also remove the login account of <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">If you keep it, it stays in the supervisor team list as a rep with no employee record.</span>`, "Remove login", true))) {
-                try { await removeRepWithPrompt(acc); toast("Login account removed", "ok"); }
-                catch (e2) { toast(errText(e2), "err"); }
+              // حساب الدخول الأول — لو رفض، السجل بيفضل زي ما هو
+              if (isMgr) {
+                const uid = String(mgrUid.get(r.id) || "");
+                if (uid) await deleteSupervisor(uid);
+              } else if (acc) {
+                await removeRepAccount(acc, { withData: true });
               }
+              await deleteEmployee(kind, r.id);
+              toast(`${isMgr ? "Manager" : "Employee"} deleted with the login account`, "ok");
               draw();
-            } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
+            } catch (e) {
+              b.disabled = false;
+              const m = e.message || errText(e);
+              if (/^Cannot|still loading|still has reps/.test(m)) blockedMsg("Cannot delete", esc(m));
+              else toast(m, "err");
+            }
           };
         });
       };

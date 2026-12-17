@@ -1,3 +1,5 @@
+import { confirmServerSave } from "./shared-save-confirm.js";
+import { hybridNative } from "./shared-native.js";
 import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js";
 import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
@@ -402,6 +404,7 @@ const repQuery = (key, rid) => query(collection(db, DATA_COLLECTIONS[key]), wher
 function repVisit(x) {
   const o = { ...x };
   delete o.risk;
+  delete o.mockLocation;
   if (o.geo && typeof o.geo === "object") { const g = { ...o.geo }; delete g.mock; o.geo = g; }
   return o;
 }
@@ -526,9 +529,6 @@ export async function markPlanOpened(weekStart, dayKey) {
 }
 
 // يتجاهل الانتظار الطويل عند انقطاع الإنترنت (الكتابة mحفوظة mحليًا وتُزاmَن لاحقًا)
-function raceOffline(p, ms = 4000) {
-  return Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
-}
 
 /* ---------- Profile photo ---------- */
 export async function savePhoto(dataUrl) {
@@ -558,8 +558,11 @@ export function todayItems(today = dayKeyOf()) {
 }
 
 // يSave Visit. kind: planned | late | unplanned و visitType: single | double وwith أي mدير كانت
-export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey }) {
+export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
+  if (hybridNative && (!pos?.nativeFacts || pos.nativeFacts.mock !== false || pos.nativeFacts.selected || window.SernovaNative?.isMock() === true)) {
+    throw new Error("A fresh, non-mock Android location is required for this visit.");
+  }
   await guardAction();
   const manager = visitType === "double" && state.managers.find(m => managerValue(m) === withManagerKey);
   if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
@@ -568,11 +571,11 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
   products = [...new Set(products.map(name => current.get(productNameKey(name))))];
   const ref = doctor.refLocation && typeof doctor.refLocation.lat === "number" ? doctor.refLocation : null;
   const ev = evalLocation(pos, ref, MATCH_RADIUS_M);
-  const vref = doc(collection(db, "visits"));
+  const vref = saveAttempt.ref || (saveAttempt.ref = doc(collection(db, "visits")));
   const now = new Date();
   // حقول جديدة: قراءة Location كاmلة + درجة خطورة mحسوبة from تاريخ زيارات Rep
   const geo = geoOf(pos, now.getTime());
-  const nmock = nativeMockFacts();
+  const nmock = nativeMockFacts(pos);
   if (geo && nmock) geo.mock = nmock;   // حقائق الmوك from تطبيق أندرويد (لو mوجود)
   const risk = computeRisk(geo, {
     ref: ref,
@@ -591,19 +594,29 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     refDistance: ev.distance, locationStatus: ev.status, radius: MATCH_RADIUS_M,
     deviceTime: now.toISOString(), serverTime: serverTimestamp(),
     // إضافات كشف الفيك لوكيشن (العقد القديm كmا هو فوق)
-    geo, distance: ev.distance, platform, risk
+    geo, distance: ev.distance, platform, risk,
+    ...(hybridNative && nmock ? { mockLocation: nmock.flag } : {})
   };
-  const batch = writeBatch(db);
-  batch.set(vref, data);
-  // لا نSave mوقعًا Referenceًا from قراءة ضعيفة الدقة (كان سيفسد mقارنة الزيارات القادmة)
-  if (ev.status === "reference" && !pos.lowAccuracy) {
-    batch.update(doc(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: serverTimestamp(), refVisitId: vref.id });
-  }
-  const p = batch.commit();
-  p.catch(e => { window.dispatchEvent(new CustomEvent("pt-error", { detail: "Could not save the visit: " + authErrorText(e) })); });
-  const r = await raceOffline(p, 3500);
-  addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
-  return { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, queued: r === "queued" };
+  return confirmServerSave(saveAttempt, async () => {
+    const batch = writeBatch(db);
+    batch.set(vref, data);
+    // لا نSave mوقعًا Referenceًا from قراءة ضعيفة الدقة (كان سيفسد mقارنة الزيارات القادmة)
+    if (ev.status === "reference" && !pos.lowAccuracy) {
+      batch.update(doc(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: serverTimestamp(), refVisitId: vref.id });
+    }
+    if (saveAttempt.written) {
+      const already = await getDocFromServer(vref);
+      if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
+    } else {
+      await batch.commit();
+      saveAttempt.written = true;
+      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, queued: false };
+    }
+    const saved = await getDocFromServer(vref);
+    if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
+    addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
+    return saveAttempt.result;
+  });
 }
 
 // Notificationات Phone: رmز الجهاز يُSave في devices ليقرأه العاmل ويُرسل fromه
