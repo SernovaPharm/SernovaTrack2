@@ -1,3 +1,9 @@
+export async function nextManagerCode() {
+  // v2.97: نفس القاعدة للمديرين — أصغر رقم فاضي في سجلات Field Force → Managers الحالية
+  const used = new Set((ff.managers || []).map((m) => String(m.code || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
+  let n = 1; while (used.has(n)) n += 1;
+  return "M-" + String(n).padStart(4, "0");
+}
 import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js";
 import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js";
 import { loadBranding, writeBranding } from "./shared-branding.js";
@@ -711,34 +717,13 @@ export async function issuedCodes() {
   if (acc) acc.docs.forEach((d) => { const c = String((d.data() || {}).code || "").toUpperCase(); if (c) out.add(c); });
   return out;
 }
-// v2.86: مخصص واحد لكود المندوب — من سجلات المندوبين ومن الموظفين ومن الأكواد اللي اتصدرت (loginIndex + accounts)
+// v2.97: كود المندوب = أصغر رقم موجب مش مستخدم في أي موظف موجود دلوقتي (R-0001 لو مفيش).
+// مفيش عدّاد متخزن ولا max+1: بنقرا سجلات الموظفين الحالية بس، فالرقم اللي اتحرر بيرجع فورًا.
 export async function nextEmployeeCode() {
-  const issued = await issuedCodes().catch(() => new Set());
-  const reqs = await requestCodes().catch(() => new Set());
-  const codes = [...state.reps.values()].map((r) => r.code).concat((ff.employees || []).map((e) => e.code), [...issued], [...reqs]);
+  const codes = (ff.employees || []).map((e) => e.code);
   const used = new Set(codes.map((c) => String(c || "").toUpperCase().match(/^R-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
   let n = 1; while (used.has(n)) n += 1;
   return "R-" + String(n).padStart(4, "0");
-}
-// v2.95: أكواد الطلبات القديمة — أي كود لسه مكتوب على طلب مش بيتعاد استخدامه
-async function requestCodes() {
-  const out = new Set();
-  try {
-    const snap = await getDocs(collection(db, "employeeRequests"));
-    snap.docs.forEach((d) => { const c = String(((d.data() || {}).code) || "").toUpperCase(); if (c) out.add(c); });
-  } catch (e) { return out; }
-  return out;
-}
-export async function nextManagerCode() {
-  const profs = await fetchManagerProfiles().catch(() => []);
-  // v2.82: الكود بيتحسب من حسابات المديرين ومن سجلات Field Force → Managers، عشان مايتكررش بين الشاشتين
-  // v2.86: وكمان من loginIndex و accounts — كود ماسكه حساب يتيم مايتصدرش تاني
-  const issued = await issuedCodes().catch(() => new Set());
-  const codes = profs.map((p) => p.code).concat((ff.managers || []).map((m) => m.code), [...issued]);
-  const used = new Set(codes.map((c) => String(c || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
-  // v2.95: أصغر رقم فاضي — M-0001 لما مفيش أي مدير
-  let n = 1; while (used.has(n)) n += 1;
-  return "M-" + String(n).padStart(4, "0");
 }
 // v2.71: تجهيز حساب دخول المدير من غير أي شاشة ولا رسالة.
 // بيرجع نتيجة دايمًا ومش بيرمي استثناء، فالسجل بيتحفظ في كل الحالات والشاشة بتفضل ساكتة:

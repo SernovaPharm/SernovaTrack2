@@ -249,6 +249,14 @@ export async function markPasswordChanged(newPw = "") {
 export function clearPinChange() { pinIsDefault = false; writeDef(false); }
 export const passwordRuleText = () => `At least ${PASSWORD_MIN} characters`;
 
+// v2.98: المقارنة بين كود السجل والكود المعروض كانت بالحرف — السجل بيخزن الكود بحروف صغيرة
+// (r-0006) والشاشة بتعرضه كبيرة (R-0006)، فكانت المقارنة بتطلع "الكود اتغيّر" والمندوب بيتطرد
+// بعد أول دخول بكوده الصح. المقارنة بقت موحّدة (نفس normCode المستخدم في كل التطبيق).
+export const codeChanged = (stored, shown) => {
+  const a = normCode(stored), b = normCode(shown);
+  return !!(a && b && a !== b);
+};
+
 // يتحقق from الدور وStatus then يبدأ الاسdoneاع للبيانات
 let pendingNotice = "";
 let kickMsg = "";
@@ -277,7 +285,7 @@ export function watchAuth(onUser, onNone, onError) {
       // v2.86: مفيش إصلاح ذاتي للبروفايل من هنا — القواعد بترفض أي كتابة من غير كود مطابق في loginIndex،
       // فالسطر القديم كان بيتبعت ويترفض في صمت. بنقولها بصوت عالي والمدير يعيد إنشاء الحساب.
       if (!pd) console.warn("rep profile missing for", u.uid, "- the manager must recreate this account");
-      pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase() };
+      pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase(), rawCode: String(rd.code || '') };
       if (!needsPinChange()) startListeners();
       onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
@@ -297,7 +305,7 @@ export async function verifyAccess() {
     const dd = r.data() || {};
     if (isBlocked(dd)) { state.kick && state.kick("Your account was stopped by the manager and you were signed out. Contact the manager."); return false; }
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code."); return false; }
+    if (cd && state.rep && state.rep.code && codeChanged(cd, state.rep.code)) { state.kick && state.kick("The manager changed your login code. Sign in with the new code."); return false; }
     return true;
   } catch (e) {
     if ((e.code || "").includes("permission-denied")) { state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager."); return false; }
@@ -346,7 +354,7 @@ function startListeners() {
     const dd = s.data() || {};
     if (isBlocked(dd)) return kick("Your account was stopped by the manager and you were signed out. Contact the manager.");
     const cd = S(dd.code);
-    if (cd && state.rep && state.rep.code && cd !== S(state.rep.code)) return kick("The manager changed your login code. Sign in with the new code.");
+    if (cd && state.rep && state.rep.code && codeChanged(cd, state.rep.code)) return kick("The manager changed your login code. Sign in with the new code.");
   }, e => { if ((e.code || "").includes("permission-denied")) kick("Your account was disabled by the manager and you were signed out. Contact the manager."); }));
   // Confirm الصلاحية from السيرفر: orل mا يفتح,  كل min,  وwith كل عودة للتطبيق or رجوع النت
   verifyAccess(); watchAccess();

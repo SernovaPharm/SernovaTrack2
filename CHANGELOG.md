@@ -6,6 +6,85 @@ matter for the current build.
 
 ---
 
+# Sernova Track 2.98: a new rep can sign in with his code and default password, first time
+
+One bug, one line, plus the numbering decision that was already settled. This build contains both.
+
+## What he saw
+
+He added a rep, wrote down the code and the default password the app showed him, signed in on the
+phone, and the app answered: *"The manager changed your login code. Sign in with the new code."*
+The code had not changed.
+
+## Why it happened
+
+The rep app keeps the code twice: the record stores it as `r-0006`, the screen shows it as `R-0006`.
+The check that runs right after sign-in (and again every minute) compared the two strings **letter by
+letter**, so `r-0006` never matched `R-0006` and the app decided the manager had changed the code. It
+signed the rep out on his first successful sign-in. Every rep created from **Add employee** hits this,
+because that path stores the code in small letters.
+
+The employee numbering from 2.97 is not involved: the code shown in the dialog, the code in the
+record, and the address the login is created on are the same code, in different letter case.
+
+## What it does now
+
+The comparison goes through the same normaliser the rest of the app uses (`normCode`), in one shared
+helper `codeChanged()` used by both places that can sign a rep out. The message still appears when the
+code really changes — a case difference no longer counts as a change.
+
+| Stored code | Shown code | Result |
+| --- | --- | --- |
+| `r-0006` | `R-0006` | stays signed in |
+| `R-0006` | `R-0006` | stays signed in |
+| `r-0008` | `R-0006` | signed out with the message |
+
+The record also carries the code exactly as stored (`rawCode`) on both sign-in paths now, so the
+requests the app writes keep the stored spelling the rules compare.
+
+## Employee numbering (from 2.97, in the same build)
+
+`nextEmployeeCode()` reads only the current employee records and returns the smallest positive number
+no current record uses: R-0002 and R-0003 in the list → R-0001; R-0001 to R-0003 → R-0004; an empty
+list → R-0001. A permanently deleted employee gives his number back. Manager and team codes follow the
+same rule.
+
+---
+
+# Sernova Track 2.97: the next employee code comes from the employee list itself
+
+One bug, one cause, one fix. Nothing else in the build changed.
+
+## What he saw
+
+The employee table held R-0002 and R-0003. Pressing **Add employee** showed `R-0006` in the
+Code (auto) field instead of the first free number.
+
+## Why it happened
+
+The allocator did not count employees. It walked every sign-in account, every entry in the
+`accounts` registry, every row in `loginIndex` and every code in the pending-request queue, and took
+one past the highest number it found anywhere. A sign-in account left behind by an employee who no
+longer exists therefore kept its number alive, and the numbers kept climbing.
+
+## What it does now
+
+`nextEmployeeCode()` reads **only the current employee records** and returns the smallest positive
+number that no current record uses. `nextManagerCode()` does the same over the manager records, and
+the team allocator over the team records.
+
+| Current employee codes | Code proposed by Add employee |
+| --- | --- |
+| R-0002, R-0003 | R-0001 |
+| R-0001, R-0002, R-0003 | R-0004 |
+| R-0001, R-0003 | R-0002 |
+| none | R-0001 |
+
+A permanently deleted employee gives his number back: the record is gone, so the number is free on
+the next Add. A sign-in account with no employee record no longer holds a number.
+
+---
+
 # Sernova Track 2.80: the guard he did not want is gone, and the clean-up is now provably safe
 
 Two changes he asked for, plus the safety work that has to come with deleting accounts by itself.
