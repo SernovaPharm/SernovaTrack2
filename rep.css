@@ -71,6 +71,8 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .form-control,.form-select{border-radius:11px;padding:11px 14px;border-color:var(--line)}
 .form-control:focus,.form-select:focus{border-color:var(--gold);box-shadow:0 0 0 .2rem rgba(201,162,75,.18)}
 .pin{letter-spacing:8px;text-align:center;font-size:1.3rem}
+/* v3.1: الـplaceholder مش يتقطع بسبب مسافات الحروف الكبيرة — النقط نفسها زي ما هي */
+.pin::placeholder{letter-spacing:normal;font-size:.95rem;text-align:left}
 /* day tabs */
 .daytabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}
 .daytabs::-webkit-scrollbar{display:none}
