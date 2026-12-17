@@ -77,13 +77,9 @@ export const login = async (idOrEmail, pass) => {
 // علامة على الجهاز كمان: لو المستخدم عمل ريفريش قبل ما يغيّره، الشاشة تفضل تطلب التغيير.
 const DUE_KEY = (uid) => "pt-pw-due-" + uid;
 const dueMark = (uid, on) => { try { on ? localStorage.setItem(DUE_KEY(uid), "1") : localStorage.removeItem(DUE_KEY(uid)); } catch (e) {} };
-export function needsOwnPasswordChange() {
-  const me = state.me || {};
-  // v2.84: مفيش باسورد محفوظ على البروفايل — علامة pwDefault هي اللي بتقرر
-  if (state.uid && me.pwDefault !== false) { try { if (localStorage.getItem(DUE_KEY(state.uid)) === "1") return true; } catch (e) {} }
-  if (me.pwDefault === true) return true;
-  return false;
-}
+// v2.93: التغيير الإجباري اتشال — الدخول بالباسورد الافتراضي بيفتح الداشبورد على طول.
+// الباسورد بيتغيّر من Settings → My password وقت ما يحب.
+export function needsOwnPasswordChange() { return false; }
 // بعد ما الباسورد يتغيّر: بنمسح علامة الافتراضي من السجل. لو القواعد منعت الكتابة، العلامة المحلية
 // على الجهاز هي اللي بتمنع الطلب تاني، والسجل بيتقرأ بالباسورد الحقيقي مش بالعلامة.
 export async function markOwnPasswordChanged(newPw = "") {
@@ -95,10 +91,11 @@ export async function markOwnPasswordChanged(newPw = "") {
   try {
     // v2.80: الباسورد الجديد بيتكتب على السجل عشان تصدير الحسابات يوري أحدث باسورد دايمًا
     await updateDoc(doc(db, "profiles", uid), { pwDefault: false, pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
-    return true;
+    return { ok: true, error: null };
   } catch (e) {
+    // v2.92: العلامة المحلية بتمنع القفل، والخطأ بيترجع عشان الشاشة تقوله بدل ما يختفي
     try { localStorage.setItem("pt-pw-ok-" + uid, "1"); } catch (err) { /* مش مشكلة */ }
-    return false;
+    return { ok: false, error: e };
   }
 }
 export { changeOwnPassword, passwordProblem };

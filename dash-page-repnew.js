@@ -22,7 +22,7 @@ export default {
         <div class="col-md-6"><label class="form-label">Area responsible for</label><input id="rf-area" class="form-control" value="${esc(r?.area || "")}"></div>
         <div class="col-md-6"><label class="form-label">Job title</label><div id="rf-title">${comboHtml(JOB_TITLES, "Search job title", "")}</div></div>
         <div class="col-md-6"></div></div>
-        ${r ? "" : `<div class="ff-gap"></div><div class="small text-secondary">The login password is made from the name: the first three letters plus five digits (example: you48213). It is shown once after saving, and the rep sets his own password at the first sign-in.</div>`}
+        ${r ? "" : `<div class="ff-gap"></div><div class="small text-secondary">The login password is made from the name: the first three letters plus five digits (example: you48213). It is shown once after saving, and the rep can change it from his menu whenever he wants.</div>`}
         <div id="rf-msg" class="mt-3"></div>
         <div class="d-flex gap-2 mt-4"><button class="btn btn-gold px-4" id="rf-ok"><i class="bi bi-check2 ms-1"></i> ${r ? "Save changes" : "Save and create account"}</button><a class="btn btn-soft" href="${back}">Cancel</a></div></div></div>
       <div class="col-lg-4"><div class="card-x text-center">${r ? repAvatar(r, 84) : '<span class="avatar-fb" style="width:84px;height:84px;font-size:2rem"><i class="bi bi-person-plus"></i></span>'}

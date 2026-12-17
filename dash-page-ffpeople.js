@@ -36,7 +36,7 @@ function credsBox(name, code, isMgr, pw, opts = {}) {
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
     <div class="row g-2"><div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
     <div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-creds-pw" value=""><button type="button" class="btn btn-soft flex-shrink-0" id="pt-creds-show">Show</button></div></div></div>
-    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}. The app asks them to set their own password at the first sign-in.</div>
+    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}. They can change it from their own account screen whenever they want.</div>
     <div id="pt-creds-status" class="small mt-2" style="color:${ready ? "var(--ok)" : "var(--gold-ink)"}">${ready ? "Login created." : "Creating the login…"}</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
   // الباسورد مش بيتكتب في الخانة: بيظهر بس لما المدير يدوس Show
@@ -94,9 +94,9 @@ async function mgrCredsModal(r, refresh) {
   const note = stopped
     ? "This account is stopped: it cannot sign in to the dashboard until you activate it again."
     : pw
-      ? (caveat || "Signs in to the dashboard with this code and password. The app asks them to set their own password at the first sign-in.")
+      ? (caveat || "Signs in to the dashboard with this code and password. He can change it from Settings whenever he wants.")
       : changed
-        ? "The password was changed by its owner after the first sign-in, so the app does not know it. Use Reset password to give him a new one."
+        ? "The password was changed by its owner, so the app does not know it. Use Reset password to give him a new one."
         : r.loginState === "existing"
           ? "This code already had a login with a password set earlier and it is not saved here. Use Reset password to give this manager a new password."
           : "No login is saved for this code yet. Use Reset password to create one.";
@@ -177,7 +177,7 @@ function passwordModal(row, rep, refresh) {
       : `A new password for <b>${esc(row.name)}</b>. The old one stops working immediately.`}</p>
     <label class="form-label">Code</label><input class="form-control mb-2" readonly value="${esc(row.code)}">
     <label class="form-label">Password</label><input id="np-pw" class="form-control" value="${esc(pw)}">
-    <div class="small text-secondary mt-2">Give them this code and password. The app asks them to set their own password at the first sign-in.</div>
+    <div class="small text-secondary mt-2">Give them this code and password. They can change it from their own screen whenever they want.</div>
     <div id="np-msg" class="mt-2"></div>`, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="np-ok">Save</button>`,
     onMount: (w, api) => {
@@ -277,7 +277,7 @@ export function ffPeoplePage(kind) {
                 <td>${esc(r.manager || "—")}</td>`}
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button type="button" class="btn team-row-action btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people" aria-hidden="true"></i><span>Team</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people"></i></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
                   <button class="btn btn-soft btn-sm" data-stop="${esc(r.id)}" title="${off ? "Activate the login" : "Stop the login"}"><i class="bi ${off ? "bi-play-circle" : "bi-pause-circle"}"></i></button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`; }).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>

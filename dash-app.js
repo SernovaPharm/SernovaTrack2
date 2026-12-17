@@ -5,7 +5,7 @@ import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.j
 import { initTitleAnim } from "./shared-title.js";
 applyDir();
 initTitleAnim();
-import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice, needsOwnPasswordChange, markOwnPasswordChanged, clearTypedPassword } from "./dash-data.js";
+import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js";
 import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js";
 import { $, $$, toast } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
@@ -140,50 +140,7 @@ function renderLogin(err = "", notice = "") {
   };
   initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (!signedIn && m && n) { m.outerHTML = brandMark(state.branding, "login-logo login-logo-img mx-auto mb-3") || `<div class="login-logo mx-auto mb-3" id="brand-mark">PT</div>`; n.textContent = state.branding.name; } });
 }
-// v2.74: أول دخول بالباسورد الافتراضي — شاشة إجبارية لحد ما المدير يحدد باسورد بتاعه.
-// الباسورد بيتغيّر من مسار Firebase REST بتوكن جلسته هو، والعلامة الافتراضية بتتشال من سجله.
-function renderPasswordGate() {
-  applyDir();
-  const me = state.me || {};
-  $("#app").innerHTML = `<div class="pw-gate" id="pw-gate"><form class="pw-gate-card" id="pwf">
-    <div class="pw-gate-icon"><i class="bi bi-shield-lock"></i></div>
-    <h1>Change your password</h1>
-    <p>You signed in with the default password. Set your own password before opening the dashboard.</p>
-    <label class="form-label" for="pw-new">New password (at least ${PASSWORD_MIN} characters)</label>
-    <input id="pw-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
-    <label class="form-label" for="pw-new2">Confirm new password</label>
-    <input id="pw-new2" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
-    <div id="pw-msg" class="small text-danger mb-2" role="alert"></div>
-    <button type="submit" class="btn btn-gold w-100 py-2" id="pw-ok">Save and continue</button>
-    <button type="button" class="btn btn-soft w-100 mt-2" id="pw-out">Sign out</button></form></div>`;
-  translateTree($("#app"));
-  const msg = (t) => { const m = $("#pw-msg"); if (m) m.textContent = t || ""; };
-  $("#pw-out").onclick = async () => { try { await logout(); } catch (e) {} };
-  $("#pwf").onsubmit = async (e) => {
-    e.preventDefault();
-    const b = $("#pw-ok");
-    const n = $("#pw-new").value || "", n2 = $("#pw-new2").value || "";
-    const problem = passwordProblem(n);
-    if (problem) return msg(problem);
-    if (n !== n2) return msg("The two passwords do not match");
-    b.disabled = true; msg("");
-    try {
-      await changeOwnPassword(n);
-      await markOwnPasswordChanged(n);
-      clearTypedPassword();
-      b.disabled = false;
-      signedIn = true;
-      renderShell();
-      toast("Password changed", "ok");
-    } catch (x) {
-      b.disabled = false;
-      msg(errText(x) || "Could not change the password");
-    }
-  };
-}
-
 function renderShell() {
-  if (needsOwnPasswordChange()) { renderPasswordGate(); return; }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
   // v2.78: العنوان الداخلي للحساب (كود@pharmatrack.local) عمره ما يظهر — بنعرض الاسم
@@ -379,7 +336,7 @@ subscribe(() => {
   }, 500);
 });
 try { initMobile(); } catch (e) {}
-watchAuth(async () => { await initBranding(); signedIn = true; if (needsOwnPasswordChange()) { renderPasswordGate(); return; } renderShell(); }, () => { signedIn = false; active?.destroy?.(); active = null; renderLogin(); }, e => { signedIn = false; active?.destroy?.(); active = null; renderLogin(errText(e)); });
+watchAuth(async () => { await initBranding(); signedIn = true; renderShell(); }, () => { signedIn = false; active?.destroy?.(); active = null; renderLogin(); }, e => { signedIn = false; active?.destroy?.(); active = null; renderLogin(errText(e)); });
 window.addEventListener("pt-brand", () => { const b = $("#side-brand"); if (b) b.innerHTML = (brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`) + esc(state.branding.name); });
 
 // تحديث فوري للوحة المدير: نفس آلية التطبيق — تقرأ version.json وتعرض «تم تحديث التطبيق» ثم تحدّث

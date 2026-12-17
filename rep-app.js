@@ -1,5 +1,5 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
-import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, needsPinChange, clearPinChange, startAfterPinChange, logout, DEFAULT_PIN } from "./rep-data.js";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
@@ -68,7 +68,6 @@ function renderLogin(err = "", notice = "") {
 }
 
 function renderShell() {
-  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   paintedTab = null;
   const tabs = tabsNow();
   $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
@@ -215,54 +214,14 @@ subscribe(updateBell);
 tab = fixTab();
 
 // v2.74: أول دخول بالباسورد الافتراضي (أول 3 حروف من الاسم + 5 أرقام): لازم يغيّره قبل ما يكمّل
-function forcePasswordChange() {
-  if (document.getElementById("pt-pw-force")) return;
-  const d = document.createElement("main");
-  d.id = "pt-pw-force";
-  d.className = "pin-gate";
-  d.innerHTML = `<div class="pcard pin-gate-card">
-    <div class="pin-gate-icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></div>
-    <h1>Change your password</h1><p>You signed in with the default password. Set your own password before opening the rep app.</p>
-    <label class="form-label" for="pt-pw-new">New password (at least ${PASSWORD_MIN} characters)</label><input id="pt-pw-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
-    <label class="form-label" for="pt-pw-2">Confirm new password</label><input id="pt-pw-2" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2">
-    <div id="pt-pw-msg" class="small text-danger mb-2" role="alert"></div>
-    <button type="button" id="pt-pw-ok" class="btn btn-gold w-100">Save and continue</button>
-    <button type="button" id="pt-pw-out" class="btn btn-soft w-100 mt-2">Sign out</button></div>`;
-  $("#app").replaceChildren(d);
-  $("#sheet-root").replaceChildren();
-  document.body.style.overflow = "";
-  const msg = (t) => { const m = d.querySelector("#pt-pw-msg"); if (m) m.textContent = t || ""; };
-  d.querySelector("#pt-pw-out").onclick = async () => { try { await logout(); } catch (e) { msg(authErrorText(e)); } };
-  d.querySelector("#pt-pw-ok").onclick = async () => {
-    const b = d.querySelector("#pt-pw-ok");
-    const n = d.querySelector("#pt-pw-new").value || "";
-    const n2 = d.querySelector("#pt-pw-2").value || "";
-    if (n.length < PASSWORD_MIN) return msg(`The new password must be at least ${PASSWORD_MIN} characters`);
-    if (n !== n2) return msg("The two passwords do not match");
-    if (n === DEFAULT_PIN) return msg("Choose a password different from the default one");
-    b.disabled = true; msg("");
-    try {
-      await changePassword(n);
-      clearPinChange();
-      d.remove();
-      startAfterPinChange();
-      await openSignedIn();
-      toast("Password changed", "ok");
-    } catch (e) {
-      b.disabled = false;
-      msg(authErrorText(e) || e.message || "Could not change the password");
-    }
-  };
-}
-
 async function openSignedIn() {
   clearKick();
-  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   const uid = state.uid;
   await initBranding();
   if (!uid || uid !== state.uid) return;
-  if (needsPinChange()) { signedIn = false; forcePasswordChange(); return; }
   signedIn = true; renderShell();
+  // v2.92: حساب ناقص الإعداد بيترفض كل حفظ منه — نقولها مرة عند الدخول
+  if (state.setupProblem) setTimeout(() => { if (signedIn) toast(state.setupProblem, "err", 14000); }, 700);
   syncDeviceToken().then(() => scheduleRender()).catch(() => {});
   setTimeout(() => { if (signedIn && state.sources.p === "server" && state.sources.v === "server") { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } }, 2500);
 }

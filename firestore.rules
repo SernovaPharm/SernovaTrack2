@@ -90,7 +90,10 @@ service cloud.firestore {
             && (request.resource.data.photo == ''
                 || request.resource.data.photo.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')))
         // v2.84: المندوب يشيل علامة «الباسورد الافتراضي» بعد ما يغيّره — علامة وبس، مفيش باسورد في الوثيقة
-        || (isRep() && repId() == id
+        // v2.92: الشرط بقى ملكية الحساب (request.auth.uid == id) مش isRep(). السبب: من غير كده أي مندوب
+        // بروفايله ناقص أو دوره مش rep بيتقفل بره التطبيق للأبد — باسورد بيتغيّر والعلامة مبتتشالش،
+        // فشاشة تغيير الباسورد بترجعله كل مرة. الحقول المسموحة هي التلاتة دي بس، والقيمة لازم false.
+        || (signedIn() && request.auth.uid == id
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'pwChangedAt', 'pwChangedBy'])
             && request.resource.data.pwDefault == false
             && request.resource.data.pwChangedBy == 'owner');

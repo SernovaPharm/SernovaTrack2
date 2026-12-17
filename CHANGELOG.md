@@ -530,11 +530,55 @@ build. If it succeeds, the published rules are current and the message says so; 
 the message says plainly that the Firestore rules published in Firebase are older than this build, and
 names the build to publish.
 
+---
+
+# Sernova Track 2.92: the forced password change sticks, and a broken account says so
+
+A rep signed in with the password the manager set, was asked to choose his own, and was sent back to
+the same screen every time. He could not get into the rep app at all.
+
+## 1. The rule that blocked the flag needed the profile it was protecting
+
+After the password itself changes, the app writes one small update to the rep's record so the app knows
+the default password is gone:
+
+    users/{repId}: { pwDefault: false, pwChangedAt, pwChangedBy: "owner" }
+
+The rule allowed that update only to `isRep()`, and `isRep()` needs a profile document with the role
+`rep` and an active record. When any of that is missing, the write is refused, the flag stays true, and
+the next sign-in asks for a new password again. Forever.
+
+The owner of an account can now clear that flag on his own record: the rule keys on
+`request.auth.uid == id` instead of `isRep()`, and still allows nothing but those three fields, with
+`pwDefault` false and `pwChangedBy` "owner". Nobody can use it to write anything else.
+
+## 2. The refusal is no longer silent
+
+The record update used to be wrapped in a catch that threw the error away. Now the rep is told, in the
+form, that his password changed but his record could not be updated, with the error code, and he gets a
+Continue button so he is not locked out on that phone. The same failure on the manager's own password
+screen now shows a message instead of a clean "Password changed".
+
+## 3. An incomplete account is named
+
+If a rep signs in with no role record, or with a role that is not rep, the app says so once on entry:
+his account is not set up, the server will refuse everything he saves, and the manager must save his
+record again. That is the same root cause that makes requests fail, and until now nothing said it.
 
 ---
 
-# Sernova Track 2.91: Blue Index light theme
+# Sernova Track 2.93: no forced password change
 
-- Light mode uses blue navigation, nested sidebar items, a white table grid, and matching buttons, fields, dialogs, empty states, and sign-in surfaces.
-- The Managers row has a clearly labelled, outlined Team button in both themes. The rest of dark mode is unchanged.
-- No changes to Firestore rules, business logic, or Android build metadata. This web update builds on 2.90.
+The default password is printed on the account screen when the account is made, exported to Excel and
+handed to the person. Each person changes it from inside the app whenever he wants. The screen that
+forced a change on the first sign-in is removed for both apps.
+
+- Reps: signing in with the default password opens the home screen directly. "Change password" stays in
+  the rep menu, always available, never required.
+- Managers: signing in with the default password opens the dashboard directly. New: Settings → My
+  password changes it at any time.
+- The account screens and the Excel export still show the default password, and the notes that used to
+  say "the app asks them to set their own password at the first sign-in" now say the truth.
+- The 2.92 fix that lets an account owner clear the default-password flag on his own record is kept, so
+  a password changed from inside the app is still recorded - it is simply no longer on any critical path.
+

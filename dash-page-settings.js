@@ -1,8 +1,9 @@
 import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js";
-import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE } from "./dash-data.js";
+import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE, changeOwnPassword, passwordProblem, markOwnPasswordChanged } from "./dash-data.js";
 import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js";
 import { esc, toDate } from "./shared-utils.js";
 import { compressLogo } from "./shared-branding.js";
+import { PASSWORD_MIN } from "./shared-password.js";
 
 const ACTIONS = { create_rep: "Create rep", update_rep: "Edit rep", rep_status: "Change rep status", reset_pin: "Reset PIN", add_doctor: "Add doctor", edit_doctor: "Edit doctor", delete_doctor: "Delete doctor", import_doctors: "Import doctors", reset_ref: "Reset reference location", reopen_plan: "Reopen plan", approve_plan: "Approve plan", delete_plan: "Delete plan", delete_visit: "Delete visit", delete_rep: "Delete rep", send_note: "Send note", save_product: "Save product", save_branding: "Save company identity", delete_product: "Delete product", visit: "Log visit", submit_plan: "Approve plan", save_draft: "Save draft", add_doctor_rep: "Add doctor", change_pin: "Change PIN" };
 export default {
@@ -27,6 +28,9 @@ export default {
       <div class="d-flex align-items-center gap-3 mt-3"><span id="br-prev">${state.branding.logo ? `<img src="${state.branding.logo}" alt="" style="max-height:56px;max-width:110px;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:4px">` : '<span class="text-secondary small">No saved logo</span>'}</span>
       <small class="text-secondary">To remove the logo: save with no image selected — an empty file field will not change the logo. To remove it press <a href="#" id="br-clear">Remove logo</a>.</small></div></div></div>
       </div>
+      <div class="card-x"><h6>My password</h6>
+      <p class="small text-secondary mb-2">Change the password you sign in with. It is never mandatory, and nothing else in the app depends on it.</p>
+      <button class="btn btn-soft" id="my-pw"><i class="bi bi-key ms-1"></i> Change my password</button></div>
       <div class="card-x"><h6>Enabled sections</h6><p class="small text-secondary">These switches apply to the manager dashboard and corresponding sections in the rep app. Turning a section off does not delete records.</p><div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12 col-md-6"><label class="form-check"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div><button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button></div>
       <div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">Products the reps present</h6>
       <button class="btn btn-gold btn-sm" id="pr-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button></div>
@@ -34,6 +38,29 @@ export default {
       <div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">Managers (for Double visits)</h6>
       </div>
       <p class="small text-secondary">The list is built from current manager and supervisor accounts. It cannot be edited here.</p><div id="mg-list"><div class="text-secondary small">Loading...</div></div></div>` + card;
+    const pwBtn = $("#my-pw", host);
+    if (pwBtn) pwBtn.onclick = () => modal("Change my password", `<div class="row g-2">
+        <div class="col-12"><label class="form-label">New password (at least ${PASSWORD_MIN} characters)</label><input id="mpw1" type="password" maxlength="128" autocomplete="new-password" class="form-control"></div>
+        <div class="col-12"><label class="form-label">Confirm new password</label><input id="mpw2" type="password" maxlength="128" autocomplete="new-password" class="form-control"></div>
+        <div id="mpw-msg" class="small text-danger" role="alert"></div></div>`,
+      { footer: `<button class="btn btn-gold px-4" id="mpw-ok">Save</button>`,
+        onMount: (w, api) => {
+          const msg = (t) => { const m = $("#mpw-msg", w); if (m) m.textContent = t || ""; };
+          $("#mpw-ok", w).onclick = async () => {
+            const b = $("#mpw-ok", w);
+            const n = $("#mpw1", w).value || "", n2 = $("#mpw2", w).value || "";
+            const problem = passwordProblem(n);
+            if (problem) return msg(problem);
+            if (n !== n2) return msg("The two passwords do not match");
+            b.disabled = true; msg("");
+            try {
+              await changeOwnPassword(n);
+              const mark = await markOwnPasswordChanged(n);
+              api.close();
+              toast(mark && mark.ok === false ? "Password changed, but your profile could not be updated (" + ((mark.error && (mark.error.code || mark.error.message)) || "unknown") + ")" : "Password changed", mark && mark.ok === false ? "err" : "ok", 9000);
+            } catch (e) { b.disabled = false; msg(errText(e) || "Could not change the password"); }
+          };
+        } });
     $("#sections-save", host).onclick = async e => {
       const button = e.currentTarget; button.disabled = true;
       try { await saveSections(Object.fromEntries($$("[data-section-key]", host).map(input => [input.dataset.sectionKey, input.checked]))); toast("Section settings saved", "ok"); }

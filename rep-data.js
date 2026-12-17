@@ -18,7 +18,7 @@ import { pushPermission, existingToken } from "./shared-push.js";
 // v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
 import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -34,6 +34,13 @@ const repDocOf = async (u) => {
   const repId = (pd && pd.repId) || u.uid;
   let r = await getDoc(doc(db, "users", repId)).catch(() => null);
   if ((!r || !r.exists()) && repId !== u.uid) r = await getDoc(doc(db, "users", u.uid)).catch(() => null);
+  // v2.92: حساب ناقص الإعداد (مفيش بروفايل أو دوره غلط) = كل كتابة بتترفض من القواعد.
+  // لازم نقولها للمندوب بدل ما يلف في شاشات بتفشل في صمت.
+  state.setupProblem = !pd
+    ? "Your account has no role record, so the server refuses everything you save. Ask the manager to save your record again in Employees."
+    : (pd.role && String(pd.role).trim().toLowerCase() !== "rep"
+        ? `Your account is set up as "${pd.role}", not a rep. Ask the manager to fix it.`
+        : "");
   return { pd, role: pd && pd.role ? pd.role : "rep", snap: r && r.exists() ? r : null };
 };
 const fast = (p, ms = 1200) => Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
@@ -73,7 +80,10 @@ let signingIn = false;
 export const signInInProgress = () => signingIn;
 const readDef = () => { try { return localStorage.getItem(PWDEF_KEY) === "1"; } catch (e) { return false; } };
 const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY); } catch (e) {} };
-export const needsPinChange = () => pinIsDefault || readDef();
+// v2.93: التغيير الإجباري أول دخول اتشال بطلب صريح منه — الباسورد الافتراضي بيوصل للمندوب
+// مطبوع/في الإكسل، وكل واحد يغيّره من قائمته وقت ما يحب. الدالة باقية (بترجع false دايمًا) عشان
+// أي كود قديم بينادي عليها ما يكسرش.
+export const needsPinChange = () => false;
 
 
 // دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
@@ -103,7 +113,11 @@ async function performLogin(code, pin) {
   const finish = () => {
     lockReset(c);
     // v2.74: افتراضي = الباسورد اللي على السجل (أول 3 حروف من الاسم + 5 أرقام) أو الافتراضي القديم
-    pinIsDefault = recNow.pwDefault === true || String(pin) === DEFAULT_PIN;
+    // v2.92: لو السجل رفض حفظ العلامة بعد تغيير ناجح للباسورد، العلامة المحلية على الجهاز
+    // بتمنع إنه يتسأل تاني على نفس الموبايل — وإلا كان بيلف في نفس الشاشة للأبد
+    let okLocal = false;
+    try { okLocal = localStorage.getItem("pt-pw-ok-" + String(state.uid || "")) === "1"; } catch (e) {}
+    pinIsDefault = !okLocal && (recNow.pwDefault === true || String(pin) === DEFAULT_PIN);
     writeDef(pinIsDefault);
   };
   // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
@@ -206,20 +220,29 @@ export async function changePassword(newPw, oldPw = "") {
     if (st === "changed" || st === "gone") throw new Error("The current password is incorrect");
   }
   await changeOwnPassword(p);
-  await markPasswordChanged(p);
+  const mark = await markPasswordChanged(p);
+  if (!mark.ok) {
+    // الباسورد نفسه اتغيّر فعلًا (Auth)، بس السجل رفض التحديث. بنسيب علامة محلية عشان مايتقفلش،
+    // وبنسيب الرسالة تطلع للمندوب — كان بيترجع لنفس الشاشة من غير أي سبب.
+    try { localStorage.setItem("pt-pw-ok-" + String(state.uid || ""), "1"); } catch (e) {}
+    const code = (mark.error && (mark.error.code || mark.error.message)) || "unknown";
+    const err = new Error("Your password was changed, but the server refused to update your record (" + code + "). You can continue on this phone, and the manager should save your record again.");
+    err.code = "record-update-refused";
+    throw err;
+  }
   return true;
 }
 // علامة الافتراضي بتتشال من السجل بعد التغيير (لو القواعد سمحت لصاحب الحساب يكتبها)
 // v2.80: والباسورد الجديد بيتكتب على السجل عشان تصدير الحسابات يوري أحدث باسورد
-async function markPasswordChanged(newPw = "") {
+export async function markPasswordChanged(newPw = "") {
   const id = state.repId;
   const pw = String(newPw == null ? "" : newPw);
   if (state.rep) state.rep = { ...state.rep, pwDefault: false };
-  if (!id) return false;
+  if (!id) return { ok: false, error: null };
   try {
     await updateDoc(doc(db, "users", id), { pwDefault: false, pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
-    return true;
-  } catch (e) { return false; }
+    return { ok: true, error: null };
+  } catch (e) { return { ok: false, error: e }; }
 }
 export function clearPinChange() { pinIsDefault = false; writeDef(false); }
 export const passwordRuleText = () => `At least ${PASSWORD_MIN} characters`;
