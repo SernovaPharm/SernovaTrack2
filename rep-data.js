@@ -18,7 +18,7 @@ import { pushPermission, existingToken } from "./shared-push.js";
 // v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
 import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 
-export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null };
+export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null };
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا from الذاكرة الmحلية,  والأخطاء الحقيقية (صلاحيات) mا زالت تظهر
@@ -82,7 +82,9 @@ function enterApp(uid, repId, d) {
   pendingNotice = "";
   state.uid = uid;
   state.repId = repId;
-  state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase() };
+  // v2.89: بنحتفظ بالكود زي ما هو مكتوب في السجل (rawCode) جنب الشكل المعروض بالحروف الكبيرة.
+  // القواعد بتقارن كود الطلب بكود السجل بالحرف، فلازم نبعت القيمة المخزنة نفسها.
+  state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase(), rawCode: String((d && d.code) || "") };
   if (!needsPinChange()) startListeners();
 }
 export function startAfterPinChange() { if (state.rep && state.uid === auth.currentUser?.uid) startListeners(); }
@@ -338,8 +340,9 @@ function startListeners() {
   state.listeners.push(onSnapshot(query(collection(db, REQUEST_COLLECTION), where("repId", "==", rid)), s => {
     state.requests = s.docs.map(d => ({ id: d.id, ...d.data() }))
       .sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    state.requestsError = null;
     notify();
-  }, e => { state.requests = []; console.error("requests", e); }));
+  }, e => { state.requests = []; state.requestsError = e; console.error("requests", e); notify(); }));
   state.listeners.push(onSnapshot(query(collection(db, "notifs"), where("repId", "==", rid)), s => {
     const prev = new Set((state.notifs || []).map((n) => n.id));
     state.notifs = s.docs.map(d => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) }))

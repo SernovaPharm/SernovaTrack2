@@ -1,7 +1,9 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
+// v2.88: زر الفريق على صفوف Field Force → Managers — نفس نافذة اختيار المناديب القديمة
+import { teamModal } from "./dash-page-managers.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode, repEmail, displayCode } from "./shared-utils.js";
 import { exportParts } from "./shared-reportkit.js";
@@ -209,6 +211,13 @@ async function managerLogin(rec, f, refresh) {
   return { ...res, loginCode: code, email: res.email || "", pw };
 }
 
+// v2.88: عدد المناديب اللي تحت المدير — الحسابات لو له حساب، وإلا سجلات الموظفين
+function repsUnderManager(r, uidArg) {
+  const uid = String(uidArg || (r && r.loginUid) || "");
+  if (uid) return [...state.reps.values()].filter((x) => String(x.managerId || "") === uid).length;
+  const nm = String((r && r.name) || "").trim();
+  return (ff.employees || []).filter((e) => String(e.manager || "").trim() === nm).length;
+}
 export function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
   const label = isMgr ? "Managers" : "Employees";
@@ -219,10 +228,19 @@ export function ffPeoplePage(kind) {
     title: label,
     render(host) {
       startFF();
-      const draw = () => {
+      const draw = async () => {
         if (!ffReady(kind)) { host.innerHTML = pageHead(label, "") + skeleton(3); return; }
         const err = ffError(kind);
         const rows = ff[kind] || [];
+        // v2.88: uid حساب المدير لكل سجل — من السجل، وإلا من البروفايل بنفس الكود
+        const mgrUid = new Map();
+        if (kind === "managers") {
+          for (const r of rows) {
+            let u = String(r.loginUid || "");
+            if (!u) { try { u = await managerUidByCode(r.code); } catch (e) { u = ""; } }
+            mgrUid.set(r.id, u);
+          }
+        }
         const teams = ff.teams.map((t) => t.name).filter(Boolean);
         const mgrs = currentManagerProfiles(ff.managers.map(m => ({ ...m, uid: m.id, role: "manager" }))).map(m => m.name);
         // v2.74: ربط سجل الموظف بحساب دخوله (users) — عشان كود الدخول والحالة وأزرار الحساب تظهر في نفس الصف
@@ -234,8 +252,8 @@ export function ffPeoplePage(kind) {
         const isAdmin = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
           label,
-          isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from Login accounts." : "",
-          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/accounts">Login accounts</a>' : ""}`
+          isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
+          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -248,16 +266,18 @@ export function ffPeoplePage(kind) {
               </tr></thead><tbody>${rows.length ? rows.map((r) => {
                 const u = isMgr ? null : repOf(r);
                 const off = !isMgr && isStopped(u);
+                // v2.88: عدد المناديب اللي تحت المدير
+                const teamN = isMgr ? repsUnderManager(r, mgrUid.get(r.id) || "") : 0;
                 return `<tr data-q="${esc([r.name, r.code, r.title, r.team, r.manager, r.area, r.hiredAt].join(" "))}">
                 ${bulkCell(esc(r.id))}
-                <td><b>${esc(r.name)}</b>${off ? ' <span class="badge text-bg-danger">Stopped</span>' : ""}</td>
+                <td><b>${esc(r.name)}</b>${isMgr ? ` <span class="badge-soft b-gold" title="Reps reporting to this manager">${teamN} rep${teamN === 1 ? "" : "s"}</span>` : ""}${off ? ' <span class="badge text-bg-danger">Stopped</span>' : ""}</td>
                 <td><span class="ff-code">${esc(displayCode(r.code))}</span></td>
                 <td><span class="ff-tag">${esc(r.title)}</span></td>
                 <td>${esc(r.team || "—")}</td>${isMgr ? "" : `
                 <td>${esc(r.manager || "—")}</td>`}
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people"></i></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
                   <button class="btn btn-soft btn-sm" data-stop="${esc(r.id)}" title="${off ? "Activate the login" : "Stop the login"}"><i class="bi ${off ? "bi-play-circle" : "bi-pause-circle"}"></i></button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`; }).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
@@ -295,7 +315,7 @@ export function ffPeoplePage(kind) {
                   const verdict = await passwordWorks(em, pw).catch(() => "unknown");
                   if (verdict === "changed" || verdict === "gone") {
                     row2[PW_COL] = "";
-                    row2[NOTE_COL] = "Password unknown: it was changed outside the app. Set a new one from Login accounts.";
+                    row2[NOTE_COL] = "Password unknown: it was changed outside the app. Set a new one from this row (Reset password).";
                   } else if (verdict === "unknown") {
                     row2[NOTE_COL] = String(row2[NOTE_COL] || "") + " (Not confirmed with the server just now.)";
                   }
@@ -321,6 +341,14 @@ export function ffPeoplePage(kind) {
           b.onclick = async () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds-emp")); if (r) await empCredsModal(r, repOf(r), draw); };
         });
         // بيانات الدخول: بتفتح بس لما يدوس المفتاح جنب اسم المدير، وعمرها ما بتظهر لوحدها
+        host.querySelectorAll("[data-team]").forEach((b) => {
+          b.onclick = () => {
+            const uid = b.getAttribute("data-team");
+            const r = rows.find((x) => x.id === b.getAttribute("data-mid"));
+            if (!uid) { toast("This manager has no login yet. Open Login details and create one first.", "err"); return; }
+            teamModal(uid, (r && r.name) || "", draw);
+          };
+        });
         host.querySelectorAll("[data-creds]").forEach((b) => {
           b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds")); if (r) mgrCredsModal(r, draw); };
         });

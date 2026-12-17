@@ -76,7 +76,7 @@ async function draw(host, refresh) {
   };
 }
 
-function teamModal(uid, name, refresh) {
+export function teamModal(uid, name, refresh) {
   startFF();
   // v2.78: الحساب بيبقى مندوب هنا بس لو له سجل في Field Force → Employees.
   // حسابات الدخول القديمة/التجريبية اللي ملهاش سجل موظف ما بتظهرش خلاص (كانت هي سبب أسماء مش موجودة).

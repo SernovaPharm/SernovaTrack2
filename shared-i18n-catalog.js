@@ -606,7 +606,6 @@ export const AR = {
   "Cancel": "إلغاء",
   "Print plan": "طباعة الخطة",
   "Doctors ": "الأطباء ",
-  "Login accounts": "حسابات الدخول",
   "Visits Plans": "خطط الزيارات",
   "Visits Log": "سجل الزيارات",
   "Movement Log": "سجل الحركة",

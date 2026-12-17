@@ -29,12 +29,26 @@ export function carPoints(rec) {
   return { from, to };
 }
 
-export async function managerRequestRows(kind, legacyCollection = "settings") {
-  const read = async source => {
-    const result = await getDocs(query(collection(db, source), where("kind", "==", kind)));
-    return result.docs.map(d => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` }));
+// v2.89: سبب رسالة «The requests did not load» عند المدير:
+//  1) القراءة القديمة من settings مستحيلة مع القواعد الحالية، لأن شرط القراءة فيها معلّق على معرّف
+//     المستند (id == 'branding' ...)، وأي استعلام list على settings بيترفض permission-denied.
+//     وكانت بتوقف الصفحة كلها قبل ما تقرا employeeRequests أصلًا.
+//  2) المشرف لازم يبعت شرط managerId في الاستعلام نفسه، وإلا القاعدة mine() مش هتتحقق.
+// دلوقتي: القراءة القديمة بقت اختيارية (فشلها مش بيوقف حاجة)، وشرط المشرف بيتضاف لما يلزم.
+export async function managerRequestRows(kind, legacyCollection = "settings", opts = {}) {
+  const filters = [where("kind", "==", kind)];
+  if (opts.managerId) filters.push(where("managerId", "==", opts.managerId));
+  const read = async (source, required) => {
+    try {
+      const result = await getDocs(query(collection(db, source), ...filters));
+      return result.docs.map(d => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` }));
+    } catch (e) {
+      if (required) throw e;
+      console.warn("legacy request read skipped:", source, (e && e.code) || e);
+      return [];
+    }
   };
-  return (await Promise.all([read(legacyCollection), read(REQUEST_COLLECTION)])).flat();
+  return (await Promise.all([read(legacyCollection, false), read(REQUEST_COLLECTION, true)])).flat();
 }
 
 /* ---------- v2.77: تحديث لايف لشاشات المدير ---------- */
@@ -46,10 +60,16 @@ const fireLive = (error) => {
   clearTimeout(liveTimer);
   liveTimer = setTimeout(() => { liveSubs.forEach(fn => { try { fn(error); } catch (e) {} }); }, 250);
 };
-export function watchRequests(fn) {
+// v2.89: نفس شرط المشرف على السنبشوت اللايف — وإلا المشرف بياخد permission-denied ومفيش تحديث
+let liveFilter = "";
+export function watchRequests(fn, managerId = "") {
   liveSubs.add(fn);
   if (!liveUnsub) {
-    liveUnsub = onSnapshot(collection(db, REQUEST_COLLECTION), () => { liveWarned = false; fireLive(null); },
+    liveFilter = managerId ? String(managerId) : "";
+    const target = liveFilter
+      ? query(collection(db, REQUEST_COLLECTION), where("managerId", "==", liveFilter))
+      : collection(db, REQUEST_COLLECTION);
+    liveUnsub = onSnapshot(target, () => { liveWarned = false; fireLive(null); },
       // قواعد قديمة/صلاحيات: بنبلّغ مرة واحدة، والصفحة بتكمل بزرار Refresh
       e => { if (!liveWarned) { liveWarned = true; fireLive(e); } });
   }

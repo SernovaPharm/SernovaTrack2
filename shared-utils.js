@@ -241,6 +241,9 @@ export function managerRecordFor(managers, profile) {
 // v2.82: بقى بيغطي حسابات المدراء كمان: حساب مشرف مالهوش سجل في Field Force → Managers = يتيم.
 // استثناءات دايمة: المدير العام اللي فاتح دلوقتي، وأي حساب بدور manager.
 // قراءة ناقصة: registry فاضي والحسابات موجودة، أو موظفين فاضيين والحسابات موجودة = مفيش حذف.
+// v2.88: مطابقة أسماء المديرين (تطبيع بسيط) — بتُستخدم في التنظيف التلقائي
+const sweepNameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
+const sweepRoleKey = (p) => String((p && p.role) || "").trim().toLowerCase();
 export function sweepPlan({ employees, users, profiles, registry, managers, selfUid, busy } = {}) {
   const emps = employees || [], us = users || [], pr = profiles || [], reg = registry || [], mgrs = managers || [];
   if ((us.length || pr.length) && !reg.length) return { skip: "registry-empty", targets: [], kept: [] };
@@ -258,14 +261,22 @@ export function sweepPlan({ employees, users, profiles, registry, managers, self
     targets.push({ kind: "rep", doc: u });
   }
   const self = String(selfUid || "");
+  // v2.88: المديرين اللي ليهم سجل Field Force — دول الحسابات الحقيقية
+  const realManagers = pr.filter((q) => sweepRoleKey(q) === "supervisor" && managerRecordFor(mgrs, q));
   for (const p of pr) {
     const id = String(p.id || "");
     if (!id || id === self) continue;                                        // حساب المدير العام نفسه
-    if (String(p.role == null ? "" : p.role).trim().toLowerCase() !== "supervisor") continue; // manager مايتلمسش
+    if (sweepRoleKey(p) !== "supervisor") continue;                          // manager مايتلمسش
     if (managerRecordFor(mgrs, p)) continue;                                 // له سجل في Field Force
     if (!appCreatedAccount({ id, loginEmail: p.email, email: p.email }, map)) continue;        // مش مثبت إن البرنامج عمله
-    if (busyIds.has(id) || us.some((u) => String(u.managerId || "") === id)) {                 // عليه بيانات أو له مناديب
-      kept.push({ kind: "manager", code: S(p.code) });
+    const myReps = us.filter((u) => String(u.managerId || "") === id);
+    if (busyIds.has(id)) { kept.push({ kind: "manager", code: S(p.code) }); continue; }        // عليه بيانات
+    if (myReps.length) {
+      // v2.88: له مناديب — بننقلهم للحساب الحقيقي (نفس الاسم، أو لو فيه مدير حقيقي واحد بس) وبعدين بنحذفه
+      const cands = realManagers.filter((q) => String(q.id || "") !== id);
+      const to = cands.find((q) => sweepNameKey(q.name) === sweepNameKey(p.name)) || (cands.length === 1 ? cands[0] : null);
+      if (!to) { kept.push({ kind: "manager", code: S(p.code), why: "reps" }); continue; }
+      targets.push({ kind: "manager", doc: p, reassignTo: String(to.id || ""), reassignName: S(to.name), reassignCode: S(to.code) });
       continue;
     }
     targets.push({ kind: "manager", doc: p });

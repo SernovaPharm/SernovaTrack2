@@ -24,8 +24,6 @@ import repPage from "./dash-page-rep.js";
 import repNew from "./dash-page-repnew.js";
 import managers from "./dash-page-managers.js";
 import { ffPeoplePage } from "./dash-page-ffpeople.js";
-// v2.78: شاشة إدارة الحسابات — كل الحسابات الحقيقية + حذف فعلي
-import accountsPage from "./dash-page-acct.js";
 import ffTeams from "./dash-page-ffteams.js";
 import ffProducts from "./dash-page-ffproducts.js";
 import customersPage from "./dash-page-customers.js";
@@ -40,7 +38,7 @@ const ffManagersPage = ffPeoplePage("managers");
 const PAGES = {
   overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [customersPage, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
-  perms: [permsPage, "bi-shield-lock"], accounts: [accountsPage, "bi-key"],
+  perms: [permsPage, "bi-shield-lock"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
   "b-plans": [bplansPage, "bi-calendar-week"],
@@ -50,7 +48,7 @@ const PAGES = {
   "b-reports": [reports, "bi-file-earmark-bar-graph"], "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "accounts", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -59,7 +57,6 @@ const ADMIN_NAV = [
   { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
-    { key: "accounts", label: "Login accounts", icon: "bi-key" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
     { key: "ff-teams", label: "Team", icon: "bi-people-fill" },
     { key: "ff-products", label: "Products", icon: "bi-box-seam" }
@@ -338,7 +335,7 @@ window.addEventListener("pt-swept", (ev) => {
   if (n) toast(`${n} login account${n === 1 ? "" : "s"} removed automatically`, "ok", 6000);
   // v2.85: الحسابات اللي عليها بيانات ما بتتحذفش أوتوماتيك — سطر واحد بالكودات، والحذف من شاشة الحسابات
   const kept = d.kept || [];
-  if (kept.length) toast(`${kept.length} account${kept.length === 1 ? "" : "s"} kept because ${kept.length === 1 ? "it has" : "they have"} data: ${kept.slice(0, 12).join(", ")}${kept.length > 12 ? " +" + (kept.length - 12) : ""} - remove from Login accounts`, "inf", 9000);
+  if (kept.length) toast(`${kept.length} account${kept.length === 1 ? "" : "s"} kept because ${kept.length === 1 ? "it has" : "they have"} data: ${kept.slice(0, 12).join(", ")}${kept.length > 12 ? " +" + (kept.length - 12) : ""} - delete them by hand from the rep or manager record`, "inf", 9000);
 });
 window.addEventListener("pt-perms", () => {
   const j = effSig(state.perms);

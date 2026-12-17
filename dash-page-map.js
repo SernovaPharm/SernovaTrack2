@@ -46,7 +46,7 @@ export default {
     let trips = [];
     try {
       const repCode = String((state.reps.get(f.rep) || {}).code || "").toUpperCase();
-      const rows = await managerRequestRows("carexpense");
+      const rows = await managerRequestRows("carexpense", "settings", { managerId: state.me?.role === "supervisor" ? state.uid : "" });
       trips = rows
         .filter(r => !f.rep || r.repId === f.rep || r.employeeId === f.rep || (repCode && String(r.code || "").toUpperCase() === repCode))
         .filter(r => !r.date || ((!f.from || r.date >= f.from) && (!f.to || r.date <= f.to)))

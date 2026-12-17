@@ -28,8 +28,10 @@ const daysBetween = (a, b) => {
 const yearOf = (k) => Number(S(k).slice(0, 4)) || new Date().getFullYear();
 
 // كل الطلبات من نفس النوع (leave / timeoff)
+// v2.89: المشرف بيقرا طلبات فريقه بس — لازم الشرط في الاستعلام نفسه
+const reqScope = () => (state.me?.role === "supervisor" ? state.uid : "");
 async function loadAll(kind) {
-  return (await managerRequestRows(kind, COL)).sort((a, b) => {
+  return (await managerRequestRows(kind, COL, { managerId: reqScope() })).sort((a, b) => {
     const ta = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
     const tb = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
     return tb - ta;
@@ -292,7 +294,7 @@ function makePage(kind) {
       host = h;
       LIVE.add(draw);
       // v2.77: طلب جديد من أي مندوب يظهر هنا في نفس اللحظة (بدون ريفريش)
-      if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); });
+      if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }, reqScope());
       if (!$("#rq-tbl", host)) { draw(); reload(); }
     },
     destroy() { host = null; LIVE.delete(draw); if (unwatch) { unwatch(); unwatch = null; } },

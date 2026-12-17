@@ -37,7 +37,7 @@ const LOC_EN = { mismatch: ["Outside", "b-danger"], reference: ["Reference point
 
 /* ================= تخزين موحّد على settings ================= */
 async function loadKind(kind) {
-  return (await managerRequestRows(kind, COL)).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  return (await managerRequestRows(kind, COL, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
 const saveReq = async (rec) => setDoc(doc(collection(db, COL)), { ...rec, status: rec.status || "pending", createdAt: serverTimestamp(), createdBy: state.uid || "" });
 async function decide(row, status) {
@@ -484,7 +484,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
     paint();
   }
   onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
-  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
+  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }, state.me?.role === "supervisor" ? state.uid : ""); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
 }
 
 const decisionCol = {
@@ -665,7 +665,7 @@ function marketingPage(kind, title, addLabel, cols, form) {
     paint();
   }
   onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
-  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
+  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }, state.me?.role === "supervisor" ? state.uid : ""); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
 }
 
 const REQ_TYPES = ["AV action", "Conference", "Participation", "SAM", "Engagement", "ROI activity"];

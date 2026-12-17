@@ -694,6 +694,14 @@ export async function createSupervisor({ name, code, password }) {
   return { uid: made.uid, code: cd, email: made.email };
 }
 // أول كود مدير فاضي (M-0001، M-0002 …) من البروفايلات الموجودة
+// v2.88: uid حساب المدير من كوده — عشان زر الفريق يشتغل على السجلات القديمة اللي ملهاش loginUid
+export async function managerUidByCode(code) {
+  const c = normCode(code);
+  if (!c) return "";
+  const profs = await fetchManagerProfiles().catch(() => []);
+  const hit = profs.find((p) => normCode(p.code) === c);
+  return hit ? String(hit.uid || "") : "";
+}
 // v2.86: كل الأكواد اللي اتصدرت فعلًا — من loginIndex ومن accounts — عشان كود ماسكه حساب يتيم مايتصدرش تاني
 export async function issuedCodes() {
   const [li, acc] = await Promise.all([
@@ -794,7 +802,7 @@ export async function deleteSupervisor(uid, opts = {}) {
   log("delete_supervisor", { uid });
   return { auth, email };
 }
-// v2.80: المدير العام يدّي أي حساب مدير باسورد جديد من شاشة Login accounts.
+// v2.80: المدير العام يدّي أي حساب مدير باسورد جديد من صف المدير نفسه (Reset password).
 // نفس الطريقة المتبعة في التطبيق: حساب دخول جديد بنفس الكود والباسورد الجديد، والقديم بيتوقف،
 // والباسورد الجديد بيتكتب على البروفايل فبيظهر في تصدير الحسابات على طول.
 export async function resetManagerPassword({ uid, code, name, password }) {
@@ -1471,7 +1479,14 @@ export async function autoSweep() {
     for (const t of plan.targets) {
       try {
         if (t.kind === "rep") await removeRepAccount(normRep(t.doc.id, t.doc));
-        else await removeManagerAccount(t.doc);
+        else {
+          // v2.88: لو المدير اليتيم عليه مناديب، بننقلهم للحساب الحقيقي الأول — ولو النقل فشل ما بنحذفوش
+          if (t.reassignTo) {
+            const mine = users.filter((u) => String(u.managerId || "") === String(t.doc.id || ""));
+            for (const u of mine) await setRepManager(u.id, t.reassignTo);
+          }
+          await removeManagerAccount(t.doc);
+        }
         removed += 1;
       } catch (e) { failed += 1; console.warn("auto sweep", t.doc.code || t.doc.name, e); }
     }

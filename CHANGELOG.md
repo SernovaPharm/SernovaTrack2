@@ -427,3 +427,74 @@ rep, his visits, his plans and his notifications, and his sign-in account as wel
 knows his password. Both the line in the account panel and the confirmation dialog now say exactly
 that. The delete itself is unchanged.
 
+---
+
+# Sernova Track 2.88: Login accounts is gone, and the sweep now finishes the manager duplicates
+
+The Login accounts screen existed to collect the accounts that had piled up before deletes were real.
+Deletes are real now and the sweep is automatic, so the screen only confused things: it is removed
+completely - the navigation entry, the route and the page file itself.
+
+## The Team button is back, on the row where it belongs
+
+Field Force → Managers rows carry the Team button again: it opens the supervisor team picker for that
+manager, saves to the same place as before, and the row shows how many reps report to him. The
+"Login accounts" button is gone from that page header, and the subtitle now says the truth: saving a
+manager creates his sign-in account automatically, and his team is set from the Team button on his row.
+
+## What stayed, and where
+
+| Function | Where it lives now |
+| --- | --- |
+| Password known / unknown | The Employees and Managers rows, as before |
+| Export logins | Field Force → Employees / Managers → Export logins |
+| Delete, reset password, suspend | The rep's account tab and the manager's row |
+
+Nothing else links to the removed screen: the Field Force → Managers button that pointed at it now
+points at Managers, and the Settings card that described it is removed.
+
+## Manager duplicates are cleaned up properly
+
+The sweep removes a manager login that has no Field Force record, as before. What is new: if that
+login still has reps, their manager is moved to the real account first - the manager with the same
+name, or the only manager that has a Field Force record - and the login is deleted after the move. If
+the reps cannot be moved, the login is kept and listed instead, so no rep is ever left without a
+manager.
+
+---
+
+# Sernova Track 2.89: leave requests save again, and the manager can see them
+
+A rep submitted a leave from the app and nothing was saved: not in his list, not on the manager side.
+Two separate defects, both ours.
+
+## 1. The write was refused because of letter case
+
+Every request form writes one document to `employeeRequests`. The rule that guards it compares the
+code in the request with the code stored on the rep's record, character for character:
+
+    d.code == u.code
+
+The app stores rep codes lowercased (`r-0001`) and the rep app sends the code as it displays it
+(`R-0001`). The comparison therefore failed on every request, and Firestore refused the write. Visits
+were never affected because their rule does not compare the code.
+
+Fixed on both sides: the rep app now sends the code exactly as stored, and the rule compares without
+case:
+
+    d.code.lower() == u.code.lower()
+
+## 2. The manager's page could never load
+
+The requests screens read a legacy collection first (`settings`) and then `employeeRequests`. The
+`settings` rule depends on the document id, so any list query on it is refused, and because the two
+reads were joined the refusal took down the whole page before it read `employeeRequests`. That is the
+"The requests did not load" banner. The legacy read is now optional: if it fails, the page still
+loads the real requests. Supervisors also get the `managerId` filter in the query itself, which the
+rules require before they may read their team's requests.
+
+## 3. A failure is now visible to the rep
+
+If the submit is refused, the form shows the error inside the sheet and keeps what was typed. If the
+list of his own requests cannot be loaded, the Leaves screen says so instead of showing an empty list.
+

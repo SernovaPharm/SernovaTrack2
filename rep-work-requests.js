@@ -22,7 +22,8 @@ const point = (id, label) => control(id, label, `<div class="d-flex gap-2"><inpu
 export function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer = null, invitees = [] }) {
   const v = values || {};
   const rec = {
-    kind, repId, code: rep.code, employeeName: rep.name, createdBy: uid,
+    // v2.89: الكود اللي في السجل بالحرف (مش الشكل المعروض) — القواعد بتقارنه بكود users بالحرف
+    kind, repId, code: String(rep.rawCode || rep.code || ""), employeeName: rep.name, createdBy: uid,
     createdAt: serverTimestamp(), description: v.description || "", attachments,
     // v2.77: مدير المندوب مع الطلب — المشرف بيقرا طلبات فريقه بالقيمة دي (اختياري في القواعد)
     managerId: String(rep.managerId || "")
@@ -79,11 +80,17 @@ export function openWorkRequest(kind, enabled = () => true) {
   if (kind === "carexpense") fields = date("wr-date", "Date *", today) + desc + point("wr-from", "From *") + point("wr-to", "To *") + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required') + money("wr-cost", "Total Cost (EGP) *", "required");
   if (kind === "crequest") fields = pick("wr-doctor", "Customer Name *", '<option value="">Select a doctor</option>' + doctorOptions, "required") + date("wr-date", "Date *", today) + pick("wr-type", "Type", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile", 'type="tel" maxlength="40"') + desc + text("wr-target", "Target Date", 'type="date"') + money("wr-cost", "Budgetary Cost (EGP)");
   if (kind === "event") fields = date("wr-date", "Date *", today) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
-  openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
+  // v2.89: مكان ظاهر لخطأ الإرسال جوّه الشيت نفسه — التوست لوحده كان سهل إنه يضيع
+  openSheet(`<h5 class="mb-3">${name}</h5><form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
     // طلباتي بقت live: أي اعتماد/رفض من المدير يظهر هنا فورًا بدون تحديث
     const mineBox = $("#wr-mine", sheet);
     const paintMine = () => {
       if (!mineBox || !mineBox.isConnected) return;
+      // v2.89: لو قراءة طلباتي فشلت (صلاحيات/شبكة) بنقولها — قبل كده كانت القائمة تفضل فاضية في صمت
+      if (state.requestsError) {
+        mineBox.innerHTML = `<div class="alert alert-warning py-2 mb-2 small">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). Check the connection, then reopen this page.</div>`;
+        return;
+      }
       const mine = (state.requests || []).filter(r => r.kind === kind).slice(0, 6);
       if (!mine.length) { mineBox.innerHTML = ""; return; }
       const badge = st => st === "approved" ? `<span class="badge-soft b-success">Approved</span>` : st === "rejected" ? `<span class="badge-soft b-danger">Rejected</span>` : `<span class="badge-soft b-gold">Pending</span>`;
@@ -151,7 +158,13 @@ export function openWorkRequest(kind, enabled = () => true) {
         const rec = requestDoc(kind, { rep, uid, repId, values, attachments, customer, invitees: selected() });
         await submitRequest(rec);
         close(); toast(attachments.length ? `Submitted · ${attachments.map(f => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
-      } catch (e) { submit.disabled = false; toast(/permission-denied/i.test(String((e && e.code) || "")) ? RULES_MSG : authErrorText(e), "err"); }
+      } catch (e) {
+        submit.disabled = false;
+        const msg = /permission-denied/i.test(String((e && e.code) || "")) ? RULES_MSG : authErrorText(e);
+        const box = $("#wr-msg", sheet);
+        if (box && box.isConnected) box.innerHTML = `<div class="alert alert-danger py-2 mb-0 small">${esc(msg)}</div>`;
+        toast(msg, "err");
+      }
     };
   });
 }
