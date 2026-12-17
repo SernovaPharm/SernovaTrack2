@@ -1,5 +1,5 @@
 import { db } from "./shared-firebase-config.js";
-import { collection, getDocs, query, where } from "./shared-fb.js";
+import { collection, getDocs, query, where, onSnapshot } from "./shared-fb.js";
 
 export const REQUEST_COLLECTION = "employeeRequests";
 // مطابقة لأنواع الإجازات في ورق البشمهندس بالحرف
@@ -35,6 +35,25 @@ export async function managerRequestRows(kind, legacyCollection = "settings") {
     return result.docs.map(d => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` }));
   };
   return (await Promise.all([read(legacyCollection), read(REQUEST_COLLECTION)])).flat();
+}
+
+/* ---------- v2.77: تحديث لايف لشاشات المدير ---------- */
+// لسنر واحد على employeeRequests بيخدم كل الصفحات المفتوحة: أي طلب جديد من أي مندوب بيوصل
+// لشاشة المدير في نفس اللحظة من غير ريفريش (وده اللي كان ناقص: الصفحة كانت بتقرا مرة واحدة عند فتحها).
+let liveUnsub = null, liveTimer = null, liveWarned = false;
+const liveSubs = new Set();
+const fireLive = (error) => {
+  clearTimeout(liveTimer);
+  liveTimer = setTimeout(() => { liveSubs.forEach(fn => { try { fn(error); } catch (e) {} }); }, 250);
+};
+export function watchRequests(fn) {
+  liveSubs.add(fn);
+  if (!liveUnsub) {
+    liveUnsub = onSnapshot(collection(db, REQUEST_COLLECTION), () => { liveWarned = false; fireLive(null); },
+      // قواعد قديمة/صلاحيات: بنبلّغ مرة واحدة، والصفحة بتكمل بزرار Refresh
+      e => { if (!liveWarned) { liveWarned = true; fireLive(e); } });
+  }
+  return () => { liveSubs.delete(fn); if (!liveSubs.size && liveUnsub) { liveUnsub(); liveUnsub = null; clearTimeout(liveTimer); } };
 }
 
 async function shrinkPhoto(file) {

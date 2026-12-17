@@ -3,11 +3,11 @@
 // كل طلب مستند مستقل بحقل kind = "leave" أو "timeoff"، فمفيش مجموعة جديدة ومفيش نشر قواعد.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js";
-import { ff, onFF, ffReady } from "./shared-ff.js";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js";
 import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
-import { state } from "./dash-data.js";
-import { managerRequestRows, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js";
+import { state, errText } from "./dash-data.js";
+import { managerRequestRows, watchRequests, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js";
 
 const COL = "settings";
 const ALLOWANCE = 21; // رصيد الإجازة السنوية في السنة
@@ -105,6 +105,7 @@ function makePage(kind) {
   let loaded = false;
   let err = null;
   let host = null;
+  let unwatch = null;
 
   const reload = async () => { try { rows = await loadAll(kind); err = null; } catch (e) { err = e; } loaded = true; draw(); };
 
@@ -220,19 +221,23 @@ function makePage(kind) {
   function draw() {
     if (!host || !host.isConnected) return;
     if (!ffReady("employees")) { host.innerHTML = skeleton(4); return; }
+    const empErr = ffError("employees");
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The requests did not load. Check the connection and try again.</div>` : ""}
+      ${empErr ? `<div class="alert alert-danger py-2 small">The employee list did not load (${esc(errText(empErr))}). Requests are hidden until it loads, so this is a Firestore rules or connection problem, not missing requests.</div>` : ""}
+      ${err ? `<div class="alert alert-warning py-2 small">The requests did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
       ${kpis()}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${isLeave ? "Leave requests" : "Time off territory requests"}</h6>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
-
+            <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
         </div>
         <div id="rq-tbl"></div>
       </div>`;
+    const refreshBtn = $("#rq-refresh", host);
+    if (refreshBtn) refreshBtn.onclick = () => { refreshBtn.disabled = true; reload(); };
 
     let q = "";
     const paint = () => {
@@ -286,9 +291,11 @@ function makePage(kind) {
     render(h) {
       host = h;
       LIVE.add(draw);
+      // v2.77: طلب جديد من أي مندوب يظهر هنا في نفس اللحظة (بدون ريفريش)
+      if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); });
       if (!$("#rq-tbl", host)) { draw(); reload(); }
     },
-    destroy() { host = null; LIVE.delete(draw); },
+    destroy() { host = null; LIVE.delete(draw); if (unwatch) { unwatch(); unwatch = null; } },
   };
 }
 

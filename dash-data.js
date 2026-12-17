@@ -588,6 +588,25 @@ export async function managerProfileBlocked(uid) {
     return s.exists() ? s.data().loginBlocked === true : null;
   } catch (e) { return null; }
 }
+// v2.77: حالة حساب المدير كاملة من بروفايله — موقوف؟ لسه على الباسورد الافتراضي؟ وإيه هو؟
+// (الباسورد اللي المدير العام حدده بيتحفظ في defaultPw لحد ما صاحبه يغيّره، وساعتها بيتشال)
+export async function managerAccount(uid) {
+  const id = String(uid || "").trim();
+  if (!id) return null;
+  try {
+    const s = await getDoc(doc(db, "profiles", id));
+    if (!s.exists()) return null;
+    const d = s.data() || {};
+    return { hasLogin: true, blocked: d.loginBlocked === true, pwDefault: d.pwDefault !== false, defaultPw: S(d.defaultPw) };
+  } catch (e) { return null; }
+}
+// نفس الحاجة لكل المدرين مرة واحدة — للتصدير
+export async function managerAccounts() {
+  const out = new Map();
+  const profiles = await fetchManagerProfiles().catch(() => []);
+  for (const p of profiles) out.set(String(p.uid || ""), { hasLogin: true, blocked: p.loginBlocked === true, pwDefault: p.pwDefault !== false, defaultPw: S(p.defaultPw) });
+  return out;
+}
 export async function createSupervisor({ name, email, password }) {
   const nm = (name || "").trim(), em = (email || "").trim();
   if (!nm || nm.length > 120) throw new Error("Manager name required");

@@ -4,8 +4,7 @@ import { collection, doc, setDoc, serverTimestamp } from "./shared-fb.js";
 import { state, authErrorText, subscribe } from "./rep-data.js";
 import { $, openSheet, toast } from "./rep-ui.js";
 import { dayKeyOf, esc } from "./shared-utils.js";
-import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles, pointOf } from "./shared-work-requests.js";
-import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
+import { REQUEST_COLLECTION, LEAVE_TYPES, TIME_TYPES, EXPENSE_TYPES, REQUEST_TYPES, EVENT_TYPES, readRequestFiles, pointOf } from "./shared-work-requests.js";import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
 import { ensureLeaflet } from "./shared-libs.js";
 
 export const WORK_FORMS = [["leave", "Leaves"], ["timeoff", "Time Off Territory"], ["expense", "Expenses"], ["carexpense", "Car Expenses"], ["crequest", "Customer Request"], ["event", "Events"]];
@@ -16,6 +15,54 @@ const text = (id, label, opts = "") => control(id, label, `<input class="form-co
 const date = (id, label, def = "") => text(id, label, `type="date" value="${def}" required`);
 const money = (id, label, req = "") => text(id, label, `type="number" min="0" max="99999999" step="0.01" ${req}`);
 const point = (id, label) => control(id, label, `<div class="d-flex gap-2"><input class="form-control" id="${id}" required readonly><button type="button" class="btn btn-soft" data-map-point="${id}">Map</button></div>`);
+
+/* ---------- v2.77: بناء مستند الطلب ---------- */
+// دالة نقية (بدون DOM) عشان تتفاحص لوحدها: كل حقول الفورم بتيجي في values،
+// وترجع المستند اللي بيتكتب في employeeRequests بالحرف.
+export function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer = null, invitees = [] }) {
+  const v = values || {};
+  const rec = {
+    kind, repId, code: rep.code, employeeName: rep.name, createdBy: uid,
+    createdAt: serverTimestamp(), description: v.description || "", attachments,
+    // v2.77: مدير المندوب مع الطلب — المشرف بيقرا طلبات فريقه بالقيمة دي (اختياري في القواعد)
+    managerId: String(rep.managerId || "")
+  };
+  if (["leave", "timeoff", "expense"].includes(kind)) rec.status = "pending";
+  if (kind === "leave" || kind === "timeoff") Object.assign(rec, { type: v.type, from: v.start, to: v.end, startShift: v.startShift, endShift: v.endShift });
+  if (kind === "expense") Object.assign(rec, { date: v.date, type: v.type, amount: Number(v.cost) });
+  if (kind === "carexpense") {
+    Object.assign(rec, { date: v.date, from: v.from, to: v.to, km: Number(v.km), amount: Number(v.cost) });
+    // النقاط كأرقام كمان عشان الخريطة عند المدير تقراها بسهولة (اختيارية في القواعد من 2.77)
+    const fp = pointOf(v.from), tp = pointOf(v.to);
+    if (fp) Object.assign(rec, { fromLat: fp.lat, fromLng: fp.lng });
+    if (tp) Object.assign(rec, { toLat: tp.lat, toLng: tp.lng });
+  }
+  if (kind === "crequest") Object.assign(rec, { date: v.date, type: v.type, customerId: customer.id, customerName: customer.name, mobile: v.mobile, targetDate: v.target, amount: Number(v.cost) });
+  if (kind === "event") Object.assign(rec, { date: v.date, title: v.title, type: v.type, eventDate: v.target, timeFrom: v.time, venue: v.venue, invitees: invitees.map(d => d.name), inviteeCount: invitees.length, costPerDoctor: Number(v.per), amount: Number(v.cost) });
+  return rec;
+}
+
+// v2.77: لو قواعد Firestore المنشورة أقدم من التطبيق، الحقول الزيادة (managerId ونقط المصروف)
+// بترفض الطلب كله permission-denied. بنحاول تاني بالشكل القديم بالحرف: الطلب يوصل زي الأول،
+// والنقط بتتقرأ من نص "lat, lng" اللي في from/to.
+export function compatRequestDoc(rec) {
+  const out = { ...rec };
+  let changed = false;
+  for (const k of ["managerId", "fromLat", "fromLng", "toLat", "toLng"]) if (k in out) { delete out[k]; changed = true; }
+  return changed ? out : null;
+}
+
+const RULES_MSG = "The server refused this request (Firestore rules). Tell the admin to publish the firestore.rules file from the latest build.";
+
+// الكتابة: نسخة كاملة، ولو القواعد رفضتها نجرب النسخة القديمة المتوافقة قبل ما نقول للمندوب فشل
+async function submitRequest(rec) {
+  try { await setDoc(doc(collection(db, REQUEST_COLLECTION)), rec); return; }
+  catch (e) {
+    const compat = /permission-denied/i.test(String((e && e.code) || "")) ? compatRequestDoc(rec) : null;
+    if (!compat) throw e;
+    await setDoc(doc(collection(db, REQUEST_COLLECTION)), compat);
+  }
+}
 
 export function openWorkRequest(kind, enabled = () => true) {
   const name = WORK_FORMS.find(([k]) => k === kind)?.[1];
@@ -94,23 +141,17 @@ export function openWorkRequest(kind, enabled = () => true) {
         while (preparation !== selection) { selection = preparation; attachments = await selection; }
         if (!enabled()) throw new Error("This section is no longer available.");
         if (uid !== state.uid || repId !== state.repId) throw new Error("Sign in again before submitting.");
-        const dateKey = val("date"), start = val("start"), end = val("end"), description = val("desc");
-        const rec = { kind, repId, code: rep.code, employeeName: rep.name, createdBy: uid, createdAt: serverTimestamp(), description, attachments };
-        if (["leave", "timeoff", "expense"].includes(kind)) rec.status = "pending";
-        if (absence) Object.assign(rec, { type: val("type"), from: start, to: end, startShift: val("ss"), endShift: val("es") });
-        if (kind === "expense") Object.assign(rec, { date: dateKey, type: val("type"), amount: Number(val("cost")) });
-        if (kind === "carexpense") {
-          Object.assign(rec, { date: dateKey, from: val("from"), to: val("to"), km: Number(val("km")), amount: Number(val("cost")) });
-          // النقاط كأرقام كمان عشان الخريطة عند المدير تقراها بسهولة
-          const fp = pointOf(val("from")), tp = pointOf(val("to"));
-          if (fp) Object.assign(rec, { fromLat: fp.lat, fromLng: fp.lng });
-          if (tp) Object.assign(rec, { toLat: tp.lat, toLng: tp.lng });
-        }
-        if (kind === "crequest") Object.assign(rec, { date: dateKey, type: val("type"), customerId: customer.id, customerName: customer.name, mobile: val("mobile"), targetDate: val("target"), amount: Number(val("cost")) });
-        if (kind === "event") Object.assign(rec, { date: dateKey, title: val("title"), type: val("type"), eventDate: val("target"), timeFrom: val("time"), venue: val("venue"), invitees: selected().map(d => d.name), inviteeCount: selected().length, costPerDoctor: Number(val("per")), amount: Number(val("cost")) });
-        await setDoc(doc(collection(db, REQUEST_COLLECTION)), rec);
+        const values = {
+          date: val("date"), start: val("start"), end: val("end"), description: val("desc"),
+          type: val("type"), startShift: val("ss"), endShift: val("es"),
+          cost: val("cost"), km: val("km"), from: val("from"), to: val("to"),
+          mobile: val("mobile"), target: val("target"), title: val("title"),
+          time: val("time"), venue: val("venue"), per: val("per")
+        };
+        const rec = requestDoc(kind, { rep, uid, repId, values, attachments, customer, invitees: selected() });
+        await submitRequest(rec);
         close(); toast(attachments.length ? `Submitted · ${attachments.map(f => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
-      } catch (e) { submit.disabled = false; toast(authErrorText(e), "err"); }
+      } catch (e) { submit.disabled = false; toast(/permission-denied/i.test(String((e && e.code) || "")) ? RULES_MSG : authErrorText(e), "err"); }
     };
   });
 }

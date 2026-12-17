@@ -8,10 +8,10 @@ import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-r
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
 import { db } from "./shared-firebase-config.js";
 import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js";
-import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep } from "./dash-data.js";
+import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep, errText } from "./dash-data.js";
 import { ff, onFF, ffReady } from "./shared-ff.js";
 import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js";
-import { managerRequestRows, carPoints, pointOf } from "./shared-work-requests.js";
+import { managerRequestRows, carPoints, pointOf, watchRequests } from "./shared-work-requests.js";
 import { openPointPicker, pointText } from "./shared-point-picker.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { ensureLeaflet } from "./shared-libs.js";
@@ -423,7 +423,7 @@ export const movementPage = (() => {
    3+4) Expenses و Car Expenses — نفس الصفحة بإعدادات مختلفة
    ====================================================================== */
 function expensesPage(kind, title, addLabel, cols, form, totals) {
-  let host = null, rows = [], loaded = false, err = null, q = "";
+  let host = null, rows = [], loaded = false, err = null, q = "", unwatch = null;
   const reload = async () => { try { rows = await loadKind(kind); err = null; } catch (e) { err = e; } loaded = true; draw(); };
   function draw() {
     if (!host || !host.isConnected) return;
@@ -431,7 +431,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
     const total = rows.filter((r) => r.status === "approved").reduce((n, r) => n + num(r.amount), 0);
     const pend = rows.filter((r) => !r.status || r.status === "pending").length;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load. Check the connection and try again.</div>` : ""}
+      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
       ${isCar ? "" : `<div class="row g-3 mb-3">
         <div class="col-6 col-lg-3"><div class="kpi gd"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><b>${pend}</b><span>Pending approval</span></div></div></div>
         <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${rows.filter((r) => r.status === "approved").length}</b><span>Approved</span></div></div></div>
@@ -443,6 +443,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="e-q" value="${esc(q)}" placeholder="Search employee or type" style="max-width:220px">
+            <button class="btn btn-soft btn-sm text-nowrap" id="e-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
             <button class="btn btn-gold btn-sm text-nowrap" id="e-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>
           </div>
         </div>
@@ -462,6 +463,8 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
     bindRowTools();
     const addBtn = $("#e-add", host);
     if (addBtn) addBtn.onclick = () => form(() => reload(), null);
+    const refreshBtn = $("#e-refresh", host);
+    if (refreshBtn) refreshBtn.onclick = () => { refreshBtn.disabled = true; reload(); };
     const s = $("#e-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
     const paint = () => {
       const list = rows.filter(r => !q || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q));
@@ -481,7 +484,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
     paint();
   }
   onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
-  return { title, render(h) { host = h; if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; } };
+  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
 }
 
 const decisionCol = {
@@ -621,22 +624,24 @@ export const carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Ad
    5+6) Marketing — Customer Request و Events
    ====================================================================== */
 function marketingPage(kind, title, addLabel, cols, form) {
-  let host = null, rows = [], loaded = false, err = null, q = "";
+  let host = null, rows = [], loaded = false, err = null, q = "", unwatch = null;
   const reload = async () => { try { rows = await loadKind(kind); err = null; } catch (e) { err = e; } loaded = true; draw(); };
   function draw() {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load. Check the connection and try again.</div>` : ""}
+      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
             <input class="form-control form-control-sm" id="k-q" value="${esc(q)}" placeholder="Search" style="max-width:220px">
-            
+            <button class="btn btn-soft btn-sm text-nowrap" id="k-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
         </div>
         <div id="k-tbl"></div>
       </div>`;
+    const refreshBtn = $("#k-refresh", host);
+    if (refreshBtn) refreshBtn.onclick = () => { refreshBtn.disabled = true; reload(); };
     const bindTools = () => {
       $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
       $$("[data-del]", host).forEach((b) => {
@@ -660,7 +665,7 @@ function marketingPage(kind, title, addLabel, cols, form) {
     paint();
   }
   onFF(() => { if (host?.isConnected && !host.contains(document.activeElement)) draw(); });
-  return { title, render(h) { host = h; if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; } };
+  return { title, render(h) { host = h; if (!unwatch) unwatch = watchRequests(() => { if (host && host.isConnected) reload(); }); if (!$("h6", host)) { draw(); reload(); } }, destroy() { host = null; if (unwatch) { unwatch(); unwatch = null; } } };
 }
 
 const REQ_TYPES = ["AV action", "Conference", "Participation", "SAM", "Engagement", "ROI activity"];

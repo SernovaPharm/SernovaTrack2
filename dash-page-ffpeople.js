@@ -1,14 +1,16 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerProfileBlocked } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode, repEmail } from "./shared-utils.js";
+import { exportParts } from "./shared-reportkit.js";
+import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary } from "./shared-logins.js";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, saveManagerLogin, setManagerLoginFlag, deleteEmployee, managerUsers,
-  comboHtml, dateHtml, wireFF, val
+  comboHtml, dateHtml, wireFF, val, clearManagerLoginPw
 } from "./shared-ff.js";
 import { openTeamForm } from "./dash-page-ffteams.js";
 
@@ -50,39 +52,61 @@ function credsStatus(ok) {
   el.style.color = "var(--mut2)"; el.textContent = "Login not created yet. Open New password on the row to create it.";
 }
 
+// v2.77: صندوق بيانات الدخول — الكود والباسورد الحالي في الخانة على طول (مش مخفي ورا Show)،
+// وزرار Copy جنبه. لو التطبيق ميعرفش الباسورد (صاحبه غيّره) الخانة بتختفي والملاحظة بتقول السبب.
+function loginBox(code, pw) {
+  return `<div class="row g-2">
+      <div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
+      ${pw ? `<div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="ld-pw" value="${esc(pw)}"><button type="button" class="btn btn-soft flex-shrink-0" id="ld-copy">Copy</button></div></div>` : ""}
+    </div>`;
+}
+function wireLoginBox(w) {
+  const b = w.querySelector("#ld-copy");
+  if (!b) return;
+  b.onclick = async () => {
+    const i = w.querySelector("#ld-pw");
+    if (!i) return;
+    try { await navigator.clipboard.writeText(i.value); b.textContent = "Copied"; }
+    catch (e) { i.select(); b.textContent = "Select and copy"; }
+  };
+}
+const stateBadge = (s) => s === "Active" ? '<span class="badge text-bg-success">Active</span>' : s === "Stopped" ? '<span class="badge text-bg-danger">Stopped</span>' : '<span class="badge text-bg-secondary">No login</span>';
+
 // بيانات دخول المدير: بتفتح بس من زرار المفتاح جنب اسمه — عمرها ما بتظهر لوحدها.
-// v2.74: الباسورد اللي على السجل بيتأكد إنه لسه شغال قبل ما يظهر (ما نعرضش باسورد قديم بعد ما صاحبه يغيّره)،
-// وفيه زرارين: Reset password (كود دخول جديد + باسورد افتراضي جديد) و Stop / Activate account.
+// v2.77: الباسورد الحالي بيظهر على طول من غير Reset: بروفايل المدير بيقول إذا كان لسه على الافتراضي
+// وإيه هو؛ ولو صاحبه غيّره بنفسه بنقولها صريحة (وساعتها بنمسح النسخة القديمة من سجله).
 async function mgrCredsModal(r, refresh) {
   // v2.76: الكود اللي بيتعرض هو كود السجل العادي (M-0001). البريد الحقيقي داخلي ومش بيتعرض.
   const code = r.code;
   const email = r.loginEmail || repEmail(code);
   const uid = String(r.loginUid || "");
-  let pw = String(r.loginPw || ""), changed = false;
-  if (pw) {
-    const st = await passwordWorks(email, pw);
-    if (st === "changed" || st === "gone") { pw = ""; changed = true; }
+  const acc = uid ? await managerAccount(uid) : null;
+  let pw = "", changed = false, caveat = "";
+  if (acc && acc.pwDefault !== false && acc.defaultPw) pw = acc.defaultPw;
+  // البروفايل مقروء وقال إن صاحبه غيّر الباسورد: مش بنعرض نسخة قديمة من السجل
+  else if (acc) changed = true;
+  else if (String(r.loginPw || "")) {
+    // البروفايل مااتقريش (شبكة/صلاحيات): بنتأكد إن الباسورد المحفوظ لسه شغال قبل ما نعرضه
+    const verdict = await passwordWorks(email, String(r.loginPw));
+    if (verdict === "ok") pw = String(r.loginPw);
+    else if (verdict === "unknown") { pw = String(r.loginPw); caveat = "The server could not confirm this password just now. It is the one saved on the record."; }
+    else { changed = true; clearManagerLoginPw(r.id).catch(() => {}); }
   }
-  let stopped = r.loginBlocked === true;
-  if (uid) { const bl = await managerProfileBlocked(uid); if (bl !== null) stopped = bl; }
+  const stopped = acc ? acc.blocked === true : r.loginBlocked === true;
   const note = stopped
     ? "This account is stopped: it cannot sign in to the dashboard until you activate it again."
     : pw
-      ? "Signs in to the dashboard with this code and password. The app asks them to set their own password at the first sign-in."
+      ? (caveat || "Signs in to the dashboard with this code and password. The app asks them to set their own password at the first sign-in.")
       : changed
-        ? "The password of this login was changed by its owner after the first sign-in, so it is not shown here. Use Reset password to give this manager a fresh code and password."
+        ? "The password was changed by its owner after the first sign-in, so the app does not know it. Use Reset password to give him a new one."
         : r.loginState === "existing"
           ? "This code already had a login with a password set earlier and it is not saved here. Use Reset password to give this manager a new password."
           : "No login is saved for this code yet. Use Reset password to create one.";
-  modal("Login details", `<div class="row g-2">
-      <div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
-      ${pw ? `<div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-mcreds-pw" value=""><button type="button" class="btn btn-soft flex-shrink-0" id="pt-mcreds-show">Show</button></div></div>` : ""}
-    </div><div class="small text-secondary mt-3">${note}</div>
-    <div class="small mt-2">${stopped ? '<span class="badge text-bg-danger">Stopped</span>' : '<span class="badge text-bg-success">Active</span>'}</div>`,
+  modal("Login details", `${loginBox(code, pw)}<div class="small text-secondary mt-3">${esc(note)}</div>
+    <div class="small mt-2">${stateBadge(stopped ? "Stopped" : pw || changed || r.loginState === "existing" ? "Active" : "No login")}</div>`,
     { footer: `<button class="btn btn-soft px-3" id="mc-reset">Reset password</button><button class="btn btn-soft px-3" id="mc-stop">${stopped ? "Activate account" : "Stop account"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
       onMount: (w, api) => {
-        const showBtn = w.querySelector("#pt-mcreds-show");
-        if (showBtn && pw) showBtn.onclick = () => { const i = w.querySelector("#pt-mcreds-pw"); if (i) i.value = pw; showBtn.remove(); };
+        wireLoginBox(w);
         const rb = w.querySelector("#mc-reset"), sb = w.querySelector("#mc-stop");
         if (rb) rb.onclick = async () => {
           rb.disabled = true; if (sb) sb.disabled = true;
@@ -100,6 +124,20 @@ async function mgrCredsModal(r, refresh) {
           toast(stopped ? "Account activated" : "Account stopped", "ok");
           mgrCredsModal({ ...r, loginBlocked: !stopped }, refresh);
         };
+      } });
+}
+
+// v2.77: نفس النافذة للموظف — زرار المفتاح في صف الموظف بيوري الكود والباسورد الحالي على طول،
+// ومش بيطلب Reset عشان تعرف الباسورد اللي التطبيق نفسه معاه.
+function empCredsModal(row, u, refresh) {
+  const login = employeeLogin(row, [...state.reps.values()]);
+  modal("Login details", `${loginBox(row.code, login.password)}<div class="small text-secondary mt-3">${esc(login.note)}</div>
+    <div class="small mt-2">${stateBadge(login.state)}</div>`,
+    { footer: `<button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "New password" : "Create the login"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
+      onMount: (w, api) => {
+        wireLoginBox(w);
+        const b = w.querySelector("#ld-newpw");
+        if (b) b.onclick = () => { api.close(); passwordModal(row, u, refresh); };
       } });
 }
 
@@ -197,10 +235,11 @@ export function ffPeoplePage(kind) {
           const all = [...state.reps.values()];
           return (lc && all.find((u) => normCode(u.loginCode || "") === lc)) || all.find((u) => normCode(u.code) === c) || null;
         };
+        const isAdmin = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
           label,
           isMgr ? "These Field Force records do not change login accounts or the rep directory. Use Manager accounts to make those changes." : "",
-          `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/managers">Manager accounts</a>' : ""}`
+          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/managers">Manager accounts</a>' : ""}`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -222,7 +261,7 @@ export function ffPeoplePage(kind) {
                 <td>${esc(r.manager || "—")}</td>`}
                 <td>${esc(r.area || "—")}</td>
                 <td>${esc(r.hiredAt || "—")}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button><button class="btn btn-soft btn-sm" data-pw="${esc(r.id)}" title="${u ? "Set a new password" : "Create the login"}"><i class="bi bi-shield-lock"></i></button>
                   <button class="btn btn-soft btn-sm" data-stop="${esc(r.id)}" title="${off ? "Activate the login" : "Stop the login"}"><i class="bi ${off ? "bi-play-circle" : "bi-pause-circle"}"></i></button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`; }).join("") : `<tr><td colspan="9"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
@@ -235,6 +274,30 @@ export function ffPeoplePage(kind) {
         };
         const add = host.querySelector("#ff-add");
         if (add) add.onclick = () => form(null, teams, mgrs, draw);
+        // v2.77: تصدير كل حسابات الدخول اللي المدير العام أنشأها — شيت واحد للمدرين والموظفين
+        const exp = host.querySelector("#ff-export");
+        if (exp) exp.onclick = async () => {
+          exp.disabled = true;
+          try {
+            const users = [...state.reps.values()];
+            const empRows = employeeRows(ff.employees || [], users);
+            const accounts = await managerAccounts();
+            const mgrRows = managerRows(ff.managers || [], accounts);
+            const emp = loginSummary(empRows), mgr = loginSummary(mgrRows);
+            const written = await exportParts({
+              dir: "ltr",
+              filename: `SernovaTrack-logins-${new Date().toLocaleDateString("en-CA")}.xlsx`,
+              parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: empRows }, { name: "Managers", headers: LOGIN_HEADERS, rows: mgrRows }],
+            });
+            const known = emp.known + mgr.known, unknown = emp.unknown + mgr.unknown;
+            toast(`Logins exported: ${emp.total + mgr.total} records · ${known} with a password the app knows${unknown ? ` · ${unknown} marked in the Note column` : ""}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12000);
+          } catch (e) { toast(errText(e) || "Could not export the logins", "err", 8000); }
+          finally { exp.disabled = false; }
+        };
+        // بيانات الدخول للموظف: زرار المفتاح بيوري الباسورد الحالي على طول
+        host.querySelectorAll("[data-creds-emp]").forEach((b) => {
+          b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds-emp")); if (r) empCredsModal(r, repOf(r), draw); };
+        });
         // بيانات الدخول: بتفتح بس لما يدوس المفتاح جنب اسم المدير، وعمرها ما بتظهر لوحدها
         host.querySelectorAll("[data-creds]").forEach((b) => {
           b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds")); if (r) mgrCredsModal(r, draw); };

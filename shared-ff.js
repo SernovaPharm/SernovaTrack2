@@ -1,7 +1,7 @@
 // ===== Field Force: سجلات البيانات (موظفين / مديرين / فرق) على نفس قاعدة بيانات التطبيق =====
 // سجلات بيانات فقط: مفيش إنشاء حسابات دخول ولا تعديل على users أو profiles.
 import { db } from "./shared-firebase-config.js";
-import { collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js";
+import { collection, doc, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js";
 import { esc } from "./shared-utils.js";
 
 export const SPECIALTIES = [
@@ -186,6 +186,12 @@ export async function saveManagerLogin(id, info = {}) {
   if (info.password) patch.loginPw = S(info.password);
   await updateDoc(doc(db, "managers", id), patch);
   return patch;
+}
+// v2.77: مسح الباسورد المحفوظ على سجل المدير بعد ما نتأكد إن صاحبه غيّره بنفسه
+export async function clearManagerLoginPw(id) {
+  if (!id) return false;
+  await updateDoc(doc(db, "managers", id), { loginPw: deleteField() });
+  return true;
 }
 // v2.74: إيقاف/تفعيل دخول المدير على سجله (الحالة الفعلية بتتكتب على profiles كمان)
 export async function setManagerLoginFlag(id, blocked) {
