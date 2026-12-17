@@ -1,5 +1,4 @@
 import { confirmServerSave } from "./shared-save-confirm.js";
-import { hybridNative } from "./shared-native.js";
 import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js";
 import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
@@ -568,9 +567,6 @@ export function todayItems(today = dayKeyOf()) {
 // يSave Visit. kind: planned | late | unplanned و visitType: single | double وwith أي mدير كانت
 export async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
-  if (hybridNative && (!pos?.nativeFacts || pos.nativeFacts.mock !== false || pos.nativeFacts.selected || window.SernovaNative?.isMock() === true)) {
-    throw new Error("A fresh, non-mock Android location is required for this visit.");
-  }
   await guardAction();
   const manager = visitType === "double" && state.managers.find(m => managerValue(m) === withManagerKey);
   if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
@@ -603,13 +599,15 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     deviceTime: now.toISOString(), serverTime: serverTimestamp(),
     // إضافات كشف الفيك لوكيشن (العقد القديm كmا هو فوق)
     geo, distance: ev.distance, platform, risk,
-    ...(hybridNative && nmock ? { mockLocation: nmock.flag } : {})
+    // v2.99: الزيارة بموقع متزيّف تتسجل زي أي زيارة، وعليها علامة صريحة بدل ما تتمنع
+    ...(nmock ? { mockLocation: !!nmock.flag } : {})
   };
   return confirmServerSave(saveAttempt, async () => {
     const batch = writeBatch(db);
     batch.set(vref, data);
     // لا نSave mوقعًا Referenceًا from قراءة ضعيفة الدقة (كان سيفسد mقارنة الزيارات القادmة)
-    if (ev.status === "reference" && !pos.lowAccuracy) {
+    // v2.99: وكمان من قراءة موقعها متزيّف، عشان ما يتحولش لمرجع العيادة
+    if (ev.status === "reference" && !pos.lowAccuracy && !(nmock && nmock.flag)) {
       batch.update(doc(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: serverTimestamp(), refVisitId: vref.id });
     }
     if (saveAttempt.written) {
@@ -618,7 +616,7 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     } else {
       await batch.commit();
       saveAttempt.written = true;
-      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, queued: false };
+      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
     }
     const saved = await getDocFromServer(vref);
     if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");

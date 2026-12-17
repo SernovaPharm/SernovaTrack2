@@ -5,7 +5,7 @@ import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, t
 import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js";
 import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js";
 import { t as tr } from "./shared-i18n.js";
-import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
+import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf } from "./shared-risk.js";
 import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js";
 import { visitDetail } from "./dash-visitdetail.js";
 import { printReport, exportParts, periodLine } from "./shared-reportkit.js";
@@ -16,6 +16,18 @@ const riskPill = (r) => r.level === "suspect"
   : r.level === "check"
     ? `<span class="risk-pill warn"><i class="bi bi-exclamation-circle-fill"></i> Needs review<span class="risk-score">${r.score}</span></span>`
     : "";
+// v2.99: جنب العلامة في سجل الزيارات — موديل الموبايل واسم تطبيق التزييف واسم الحزمة لو الاسم مش معروف
+const riskCell = (v) => {
+  const r = v._risk || {};
+  if (r.level === "check") return `<span class="row-flag warn" title="${esc(riskShort(r))}"><i class="bi bi-exclamation-circle-fill"></i></span>`;
+  if (r.level !== "suspect") return "";
+  const app = fakeAppOf(v), dev = mockDeviceOf(v), prov = fakeProviderOf(v), why = riskWhy(r, v);
+  return `<span class="row-flag" title="${esc(why || riskShort(r))}"><i class="bi bi-exclamation-triangle-fill"></i></span>`
+    + (dev ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(dev)}</div>` : "")
+    + (app ? `<div class="risk-app"><i class="bi bi-app-indicator"></i> ${esc(app)}</div>` : "")
+    + (prov ? `<div class="risk-app">${esc(prov)}</div>` : "")
+    + (why ? `<div class="risk-why">${esc(why)}</div>` : "");
+};
 const reviewChip = (v) => v.review && REVIEW_STATUS[v.review.status]
   ? `<span class="badge-soft ${v.review.status === "approved" ? "b-success" : v.review.status === "rejected" ? "b-danger" : "b-gold"}" title="${esc(v.review.byName || "")}">${esc(REVIEW_STATUS[v.review.status])}</span>`
   : (v._risk && (v._risk.level === "suspect" || v._risk.level === "check")
@@ -52,9 +64,7 @@ export default {
           (!x.risk || (x.risk === "flagged" ? (v._risk.level === "suspect" || v._risk.level === "check") : v._risk.level === x.risk)) &&
           (!q || normText([v.doctorName, v.notes, (v.products || []).join(" "), v.repName].join(" ")).includes(q)));
       dataTable($("#v-tbl", host), [
-        { t: "Risk", render: v => v._risk.level === "suspect"
-            ? `<span class="row-flag" title="${esc(riskWhy(v._risk, v) || riskShort(v._risk))}"><i class="bi bi-exclamation-triangle-fill"></i></span>${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(fakeAppOf(v))}</div>` : ""}${fakeProviderOf(v) ? `<div class="risk-app">${esc(fakeProviderOf(v))}</div>` : ""}${riskWhy(v._risk, v) ? `<div class="risk-why">${esc(riskWhy(v._risk, v))}</div>` : ""}`
-            : v._risk.level === "check" ? `<span class="row-flag warn" title="${esc(riskShort(v._risk))}"><i class="bi bi-exclamation-circle-fill"></i></span>` : "",
+        { t: "Risk", render: v => riskCell(v),
           val: v => (v._risk.level === "suspect" ? 2 : v._risk.level === "check" ? 1 : 0) * 1e15 + (Date.parse(v.deviceTime || "") || 0) },
         { t: "Date", render: v => esc(fmtShortDate(v.dayKey)), val: v => v.dayKey + (v.deviceTime || "") },
         { t: "Time", render: v => fmtTime(v.deviceTime), val: v => v.deviceTime || "" },

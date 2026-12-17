@@ -5,7 +5,7 @@ import { state, can } from "./dash-data.js";
 import { modal, toast } from "./dash-ui.js";
 import { esc, toDate, validDayKey, stripDr, mapsLink } from "./shared-utils.js";
 import { exportParts, printReport } from "./shared-reportkit.js";
-import { visitSource, riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
+import { visitSource, riskForVisit, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js";
 
 const kinds = { planned: "Planned", unplanned: "Unplanned", late: "Late planned visit" };
 const locations = { matched: "Matches reference", mismatch: "Outside reference area", reference: "Reference point recorded", missing: "No location recorded" };
@@ -52,9 +52,16 @@ export function openMapVisitDetails(visit, number, origin) {
       const risk = visit._risk || riskForVisit(visit, state.visits || [], doctor?.refLocation);
       if (!risk || !["suspect", "check"].includes(risk.level)) return "";
       const app = fakeAppOf(visit), prov = fakeProviderOf(visit), why = riskWhy(risk, visit);
+      const dev = mockDeviceOf(visit), apps = mockAppsOf(visit), mk = visit.geo && visit.geo.mock;
       return `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
         <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
-        ${app ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> Reported mock app: <b>${esc(app)}</b>${prov ? ` · Provider: ${esc(prov)}` : ""}</div>` : ""}
+        ${mk ? `<div class="risk-dev">
+          <span><i class="bi bi-shield-exclamation"></i><em>OS mock location flag</em><b>${mk.flag ? "Mocked fix reported" : "No mock flag reported"}</b></span>
+          ${dev ? `<span><i class="bi bi-phone"></i><em>Device</em><b>${esc(dev)}</b></span>` : ""}
+          ${app ? `<span><i class="bi bi-app-indicator"></i><em>Selected mock app</em><b>${esc(app)}</b></span>` : ""}
+          ${prov ? `<span><i class="bi bi-broadcast"></i><em>Provider</em><b>${esc(prov)}</b></span>` : ""}
+          ${apps.length ? `<span><i class="bi bi-collection"></i><em>Known location-changing apps</em><b>${esc(apps.join(", "))}</b></span>` : ""}
+        </div>` : ""}
         <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
         ${why && !(risk.flags || []).some(f => f.label === why) ? `<div class="risk-why">${esc(why)}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>

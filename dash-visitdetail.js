@@ -6,7 +6,7 @@ import { modal, locBadge, toast } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, fmtDist, mapsLink, toDate } from "./shared-utils.js";
 import { VISIT_KIND, VISIT_TYPE, LOC_STATUS, REVIEW_STATUS } from "./shared-constants.js";
 import { state, reviewVisit, errText } from "./dash-data.js";
-import { riskForVisit, visitSource, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js";
+import { riskForVisit, visitSource, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js";
 import { printReport, kvPart, exportParts } from "./shared-reportkit.js";
 import { L } from "./dash-common.js";
 
@@ -22,7 +22,7 @@ export function visitDetail(v, onDone) {
   const riskBanner = flagged
     ? `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
         <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
-        ${fakeAppOf(v) ? `<div class="risk-app"><i class="bi bi-phone ms-1"></i> Reported mock app: <b>${esc(fakeAppOf(v))}</b>${fakeProviderOf(v) ? ` · Provider: ${esc(fakeProviderOf(v))}` : ""}</div>` : ""}
+        ${mockBox}
         <ul>${(risk.flags || []).map(f => `<li>${esc(f.label)}</li>`).join("")}</ul>
         ${riskWhy(risk, v) && !(risk.flags || []).some(f => f.label === riskWhy(risk, v)) ? `<div class="risk-why">${esc(riskWhy(risk, v))}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>
@@ -31,6 +31,16 @@ export function visitDetail(v, onDone) {
     : risk.level === "unknown"
       ? `<div class="risk-banner info"><div class="rb-h"><i class="bi bi-info-circle"></i> No detailed location data for this visit</div><div class="risk-note">This visit predates the location checks. Altitude, speed and GPS fix time are unavailable. The distance from the clinic is shown below.</div></div>`
       : (rvNow ? `<div class="mb-3">${rvNow}</div>` : "");
+  // v2.99: بلوك الموك بارز فوق: الموديل واسم التطبيق (أو اسم الحزمة) والتطبيقات المعروفة وعلم النظام
+  const mockFacts = v.geo && v.geo.mock ? v.geo.mock : null;
+  const mockDev = mockDeviceOf(v), mockApp = fakeAppOf(v), mockProv = fakeProviderOf(v), mockApps = mockAppsOf(v);
+  const mockBox = mockFacts ? `<div class="risk-dev">
+      <span><i class="bi bi-shield-exclamation"></i><em>OS mock location flag</em><b>${mockFacts.flag ? "Mocked fix reported" : "No mock flag reported"}</b></span>
+      ${mockDev ? `<span><i class="bi bi-phone"></i><em>Device</em><b>${esc(mockDev)}</b></span>` : ""}
+      ${mockApp ? `<span><i class="bi bi-app-indicator"></i><em>Selected mock app</em><b>${esc(mockApp)}</b></span>` : ""}
+      ${mockProv ? `<span><i class="bi bi-broadcast"></i><em>Provider</em><b>${esc(mockProv)}</b></span>` : ""}
+      ${mockApps.length ? `<span><i class="bi bi-collection"></i><em>Known location-changing apps</em><b>${esc(mockApps.join(", "))}</b></span>` : ""}
+    </div>` : "";
   const attempts = v.attempts || 1;
   const gpsTxt = en(`${v.accuracy} m (${attempts} ${attempts === 1 ? "attempt" : "attempts"})`, `${v.accuracy} m${attempts} ${attempts >= 3 && attempts <= 10 ? "attempts" : "attempt"})`);
   const limit = en(`limit ${v.radius || 150} m`, `limit ${v.radius || 150} m`);
@@ -50,8 +60,8 @@ export function visitDetail(v, onDone) {
     ["Recorded by", visitSource(v).label + (v.geo && v.geo.mock && v.geo.mock.model ? ` — ${v.geo.mock.model}` : "")],
     ...(v.geo?.mock ? [
       ["OS mock location flag", v.geo.mock.flag ? "Mocked fix reported" : "No mock flag reported"],
-      ["Selected mock app", v.geo.mock.selectedProvider || "Not reported by Android"],
-      ["Known location-changing apps installed", (v.geo.mock.apps || []).join(", ") || "None matched"],
+      ["Selected mock app", fakeAppOf(v) || "Not reported by Android"],
+      ["Known location-changing apps installed", mockAppsOf(v).join(", ") || "None matched"],
       ["Device", [v.geo.mock.manufacturer, v.geo.mock.model, v.geo.mock.androidVersion ? "Android " + v.geo.mock.androidVersion : ""].filter(Boolean).join(" · ") || "Not reported"]
     ] : []),
     ["GPS accuracy", gpsTxt + (v.lowAccuracy ? en(" · Low accuracy", " · weak accuracy") : "")],

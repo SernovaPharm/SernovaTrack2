@@ -200,10 +200,12 @@ function openVisitSheet(doctor, kind, planDate) {
           const p = await getValidPosition((i, n, ph) => { ls.style.display = ""; ls.textContent = locPhaseTxt(i, n, ph); });
           fix = p; fixAt = Date.now();
           // للfromدوب: Confirm فقط. الدقة والmسافة لا تظهر,  والmطابقة تُحسب وتُSave داخليًا عند الSave
-          card.className = "loc-card ok";
-          lh.textContent = "Location captured";
-          ls.textContent = p.lowAccuracy ? "Location accuracy is weak; the manager will see an alert." : "";
-          ls.style.display = p.lowAccuracy ? "" : "none";
+          // v2.99: موقع متزيّف = تحذير مش منع، والزيارة تتسجل وتتعلم للمراجعة
+          const mockWarn = !!(p.mockWarn || p.nativeFacts?.mock || p.nativeFacts?.selected);
+          card.className = mockWarn ? "loc-card warn" : "loc-card ok";
+          lh.textContent = mockWarn ? "Location captured (mock location is on)" : "Location captured";
+          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : p.lowAccuracy ? "Location accuracy is weak; the manager will see an alert." : "";
+          ls.style.display = (mockWarn || p.lowAccuracy) ? "" : "none";
           lgo.innerHTML = '<i class="bi bi-arrow-repeat ms-1"></i> Refresh';
         } catch (e) { fix = null; card.className = "loc-card bad"; lh.textContent = "Could not get the location"; ls.style.display = ""; ls.textContent = authErrorText(e); lgo.innerHTML = '<i class="bi bi-crosshair ms-1"></i> Locate again'; }
         lgo.disabled = false;
@@ -221,10 +223,10 @@ function openVisitSheet(doctor, kind, planDate) {
           const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           samp.remember();
           close();
-          const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." :
+          const txt = r.mock ? "Visit saved. Mock location was on, so the visit is flagged for review." : r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." :
             r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." :
             r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5000);
+          toast(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, (r.mock || r.locationStatus === "mismatch") ? "err" : "ok", 5000);
         } catch (e) {
           msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           btn.disabled = false; btn.innerHTML = `<i class="bi bi-arrow-repeat ms-1"></i> Try again`;

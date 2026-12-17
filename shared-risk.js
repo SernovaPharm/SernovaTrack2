@@ -120,17 +120,48 @@ export function visitSource(v) {
 }
 
 // اسم تطبيق/مزوّد الموقع المزوّر اللي الـAPK سجّله مع الزيارة
+// v2.99: الاسم المعروف بيتحوّل لاسمه، واللي مش معروف بيتعرض باسم الحزمة زي ما هو
+const MOCK_APP_NAMES = {
+  "com.lexa.fakegps": "Lexa Fake GPS",
+  "com.lexa.fakegps.pro": "Lexa Fake GPS Pro",
+  "com.theappninjas.fake.gps": "Fake GPS Joystick & Routes",
+  "com.theappninjas.fake.gps.pro": "Fake GPS Joystick & Routes Pro",
+  "ru.gavrikov.mocklocations": "Mock Locations",
+  "com.blogspot.newapphorizons.fakegps": "Fake GPS Location",
+  "com.incorporateapps.fakegps.fre": "Fake GPS Free",
+  "com.fakegps.mock": "Fake GPS",
+  "com.android.fakegps": "Fake GPS"
+};
+export function mockAppLabel(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const name = MOCK_APP_NAMES[s.toLowerCase()];
+  return name ? `${name} (${s})` : s;
+}
 export function fakeAppOf(v) {
   const m = v && v.geo && v.geo.mock;
   if (!m) return "";
-  if (Object.prototype.hasOwnProperty.call(m, "selectedProvider")) return String(m.selectedProvider || "");
-  if (m.app) return String(m.app);
-  const apps = Array.isArray(m.apps) ? m.apps.filter(Boolean).map(String) : [];
-  return apps.slice(0, 2).join(", ");
+  return mockAppLabel(m.selectedProvider || m.app || "");
+}
+// قائمة تطبيقات تغيير الموقع المعروفة اللي على الموبايل
+export function mockAppsOf(v) {
+  const m = v && v.geo && v.geo.mock;
+  if (!m || !Array.isArray(m.apps)) return [];
+  return m.apps.filter(Boolean).map(x => mockAppLabel(String(x))).slice(0, 6);
+}
+// موديل الموبايل وإصدار أندرويد اللي اتسجلت مع الزيارة
+export function mockDeviceOf(v) {
+  const m = v && v.geo && v.geo.mock;
+  if (!m) return "";
+  const dev = [m.manufacturer, m.model].filter(Boolean).join(" ").trim();
+  const os = m.androidVersion ? "Android " + m.androidVersion : "";
+  return [dev, os].filter(Boolean).join(" · ");
 }
 export function fakeProviderOf(v) {
   const m = v && v.geo && v.geo.mock;
-  return m && m.provider ? String(m.provider) : "";
+  const p = m && m.provider ? String(m.provider) : "";
+  // gps/network/passive/fused دي أسماء مزوّدين عاديين، مش اسم تطبيق — مش بنعرضها كأنها دليل
+  return !p || /^(gps|network|passive|fused)$/i.test(p) ? "" : p;
 }
 // أهم سببين للعلامة، مع نص السبب اللي الـAPK بيبعته لو موجود
 export function riskWhy(risk, v) {

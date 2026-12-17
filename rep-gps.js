@@ -31,7 +31,11 @@ function nativeInfo() {
 // حقائق الmوك اللي تتخزن with Visit (بتظهر للmدير بس)
 export function nativeMockFacts(pos) {
   if (hybridNative) {
-    const n = pos?.nativeFacts;
+    // v2.99: لو القراءة مش شايلة حقائق الموك (مثلاً رجعت من مكان تاني)، بنقراها من التطبيق نفسه
+    let n = pos?.nativeFacts;
+    if (!n && window.SernovaNative && typeof window.SernovaNative.deviceInfo === "function") {
+      try { n = window.SernovaNative.deviceInfo(); } catch (e) { n = null; }
+    }
     if (!n || typeof n.mock !== "boolean") return null;
     const str = (v, n = 90) => typeof v === "string" ? v.slice(0, n) : "";
     return {
@@ -214,8 +218,8 @@ export async function getValidPosition(onAttempt = () => {}) {
     onAttempt(1, 1, "gps");
     const fix = await getNativePosition();
     if (!fix || typeof fix.device?.mock !== "boolean" || !accepted(fix) || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng)) throw new Error(ERR.unavailable);
-    if (fix.device.mock || fix.device.selected) throw new Error("Turn off mock location before continuing.");
-    return finish({ ...fix, nativeFacts: fix.device, source: "android-native", attempts: 1 });
+    // v2.99: الموقع المزوّر مبقاش يمنع الزيارة. بنرجع القراءة ومعاها تحذير، والزيارة تتسجل وتتعلم للمراجعة.
+    return finish({ ...fix, nativeFacts: fix.device, source: "android-native", attempts: 1, mockWarn: !!(fix.device.mock || fix.device.selected) });
   }
   let timer = null;
   const deadline = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(ERR.timeout)), TOTAL_MS + 3000); });
