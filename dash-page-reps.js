@@ -11,12 +11,13 @@ export default {
     if (!isReady("reps", "plans", "visits")) { host.innerHTML = skeleton(4); return; }
     // حالة فاضية واضحة: مفيش بيانات لسه (مش خطأ)
     if (state.reps.size === 0) {
-      host.innerHTML = pageHead("Reps", "No reps yet", `<button class="btn btn-gold px-3" id="r-add0"><i class="bi bi-person-plus ms-1"></i> Add the first rep</button>`) + `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No data yet — add your first rep and their data will appear here</div></div>`;
-      $("#r-add0", host).onclick = () => { location.hash = "#/rep-new"; };
+      const canAdd = state.me?.role === "manager";
+      host.innerHTML = pageHead("Reps", "No reps yet", canAdd ? `<button class="btn btn-gold px-3" id="r-add0"><i class="bi bi-person-plus ms-1"></i> Add the first rep</button>` : "") + `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No data yet — add your first rep and their data will appear here</div></div>`;
+      if ($("#r-add0", host)) $("#r-add0", host).onclick = () => { location.hash = "#/rep-new"; };
       return;
     }
     const t = today(), mo = t.slice(0, 8) + "01";
-    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> · <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="r-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-navy px-3" id="r-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button><button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button></div>`) + `<div class="card-x"><input id="r-q" class="form-control mb-3" type="search" autocomplete="off" placeholder="🔍 Search by any part of the name, code or phone" style="max-width:420px"><div id="r-tbl"></div></div>`;
+    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> · <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="r-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-navy px-3" id="r-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><input id="r-q" class="form-control mb-3" type="search" autocomplete="off" placeholder="🔍 Search by any part of the name, code or phone" style="max-width:420px"><div id="r-tbl"></div></div>`;
     const rows = repsList().map(r => { const s = summarize(state.plans, state.visits, mo, t, t, { rep: r.id }); return { r, rate: s.rate, visits: s.visits.length }; });
     const norm = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
     const hay = (x) => norm([x.r.name, x.r.code, x.r.phone, x.r.email, x.r.area, x.r.title].join(" "));
@@ -36,6 +37,6 @@ export default {
       rows: rows.map(x => [x.r.name, x.r.code, x.r.area || "", x.r.phone || "", x.r.status === "active" ? "Active" : "Suspended", x.visits, x.rate]) });
     $("#r-print", host).onclick = () => printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t}`, `Month to ${t}`)], parts: [rPart()], brand: state.branding });
     $("#r-xls", host).onclick = () => exportParts({ filename: `${L("Reps","reps")}-${t}.xlsx`, parts: [rPart()] });
-    $("#r-add", host).onclick = () => { location.hash = "#/rep-new"; };
+    if ($("#r-add", host)) $("#r-add", host).onclick = () => { location.hash = "#/rep-new"; };
   }
 };

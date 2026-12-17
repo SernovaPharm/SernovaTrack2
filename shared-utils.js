@@ -181,3 +181,94 @@ const DR_RE = /^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])/i;
 export function drName(n) { const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim(); return !s || DR_RE.test(s) ? s : "Dr. " + s; }
 export function stripDr(n) { const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim(); return s.replace(/^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])\s*/i, ""); }
 export function drDays(days) { const o = {}; Object.entries(days && typeof days === "object" ? days : {}).forEach(([k, a]) => { o[k] = Array.isArray(a) ? a.map(it => it && typeof it === "object" ? { ...it, doctorName: drName(it.doctorName) } : it) : a; }); return o; }
+
+/* ---------- v2.79: مطابقة حساب الدخول بسجل الموظف (منطق نقي، بيتستخدم في الداشبورد والتنظيف التلقائي) ---------- */
+const _nm = (v) => String(v == null ? "" : v).trim().toLowerCase();
+export function employeeFor(employees, rep) {
+  if (!rep) return null;
+  const c = normCode(rep.code);
+  const list = employees || [];
+  return (c && list.find((e) => normCode(e.code) === c)) || list.find((e) => _nm(e.name) === _nm(rep.name)) || null;
+}
+export function orphanRepAccounts(employees, reps) {
+  return (reps || []).filter((r) => !employeeFor(employees, r))
+    .sort((a, b) => String(a.code || "").localeCompare(String(b.code || "")));
+}
+
+/* ---------- v2.82: الكود اللي بيتعرض للمستخدم ---------- */
+// لو القيمة المخزنة في حقل الكود طلع منها بريد داخلي قديم (m-0002-1788@pharmatrack.local)
+// بنعرض الكود نفسه (M-0002). مفيش أي بريد بيتعرض في أي شاشة.
+export function displayCode(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  if (s.indexOf("@") >= 0) {
+    const local = s.split("@")[0];
+    const m = local.match(/^([rm])-(\d+)/i);
+    return m ? (m[1].toUpperCase() + "-" + m[2]) : local.toUpperCase();
+  }
+  return s.toUpperCase();
+}
+
+/* ---------- v2.80: هل الحساب ده البرنامج هو اللي عمله؟ (منطق نقي، بيستخدمه التنظيف التلقائي) ---------- */
+// البريد الداخلي اللي البرنامج بيولّده لكل حساب بيعمله بنفسه (m-0001@pharmatrack.local)
+export const INTERNAL_LOGIN_DOMAIN = "@pharmatrack.local";
+// الحساب يتحسب من صنع البرنامج لو: عنده سجل في accounts، أو بريد دخوله الداخلي.
+// أي حساب مش مثبت إنه من صنع البرنامج مايتحذفش أوتوماتيك أبدًا.
+export function appCreatedAccount(rep, registry) {
+  if (!rep) return false;
+  const uid = String(rep.authUid || rep.id || "");
+  if (uid && registry && typeof registry.has === "function" && registry.has(uid)) return true;
+  const email = String(rep.loginEmail || rep.email || "").trim().toLowerCase();
+  return !!email && email.slice(-INTERNAL_LOGIN_DOMAIN.length) === INTERNAL_LOGIN_DOMAIN;
+}
+// يستاهل التنظيف التلقائي؟ لازم الشرطين مع بعض: من صنع البرنامج + مالهوش سجل موظف
+export function sweepEligible(rep, registry, employees) {
+  if (!rep) return false;
+  if (employeeFor(employees || [], rep)) return false;
+  return appCreatedAccount(rep, registry);
+}
+// v2.82: سجل Field Force اللي بيخص حساب مدير (بالكود الأول، وبعدها بالاسم)
+export function managerRecordFor(managers, profile) {
+  const list = managers || [];
+  if (!profile) return null;
+  const c = normCode(profile.code);
+  if (c) { const byCode = list.find((m) => normCode(m.code) === c); if (byCode) return byCode; }
+  const n = String(profile.name == null ? "" : profile.name).trim().toLowerCase();
+  return (n && list.find((m) => String(m.name == null ? "" : m.name).trim().toLowerCase() === n)) || null;
+}
+// v2.80: قرار التنظيف التلقائي كدالة نقية — بتتفحص لوحدها من غير أي اتصال بالسيرفر.
+// بيرجع { skip: سبب التخطي أو null, targets: [{ kind: "rep"|"manager", doc }] }.
+// v2.82: بقى بيغطي حسابات المدراء كمان: حساب مشرف مالهوش سجل في Field Force → Managers = يتيم.
+// استثناءات دايمة: المدير العام اللي فاتح دلوقتي، وأي حساب بدور manager.
+// قراءة ناقصة: registry فاضي والحسابات موجودة، أو موظفين فاضيين والحسابات موجودة = مفيش حذف.
+export function sweepPlan({ employees, users, profiles, registry, managers, selfUid, busy } = {}) {
+  const emps = employees || [], us = users || [], pr = profiles || [], reg = registry || [], mgrs = managers || [];
+  if ((us.length || pr.length) && !reg.length) return { skip: "registry-empty", targets: [], kept: [] };
+  if (!emps.length && (us.length || pr.length)) return { skip: "employees-empty", targets: [], kept: [] };
+  const map = new Map(reg.map((t) => [t.id, t]));
+  // v2.84: أي حساب عليه بيانات (زيارات/خطط/إشعارات/مناديب) مايتحذفش أوتوماتيك أبدًا
+  const busyIds = new Set(busy || []);
+  const targets = [];
+  // v2.85: أي حساب مؤهل للحذف بس عليه بيانات (زيارات/خطط/إشعارات/مناديب) بيتسجل في kept
+  // ويتعرض في سطر واحد، والحذف يدوي من شاشة الحسابات
+  const kept = [];
+  for (const u of us) {
+    if (!sweepEligible({ id: u.id, ...u }, map, emps)) continue;
+    if (busyIds.has(String(u.id))) { kept.push({ kind: "rep", code: S(u.code) }); continue; }
+    targets.push({ kind: "rep", doc: u });
+  }
+  const self = String(selfUid || "");
+  for (const p of pr) {
+    const id = String(p.id || "");
+    if (!id || id === self) continue;                                        // حساب المدير العام نفسه
+    if (String(p.role == null ? "" : p.role).trim().toLowerCase() !== "supervisor") continue; // manager مايتلمسش
+    if (managerRecordFor(mgrs, p)) continue;                                 // له سجل في Field Force
+    if (!appCreatedAccount({ id, loginEmail: p.email, email: p.email }, map)) continue;        // مش مثبت إن البرنامج عمله
+    if (busyIds.has(id) || us.some((u) => String(u.managerId || "") === id)) {                 // عليه بيانات أو له مناديب
+      kept.push({ kind: "manager", code: S(p.code) });
+      continue;
+    }
+    targets.push({ kind: "manager", doc: p });
+  }
+  return { skip: null, targets, kept };
+}

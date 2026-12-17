@@ -1,11 +1,11 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state, setRepStatus, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
-import { esc, normCode, repEmail } from "./shared-utils.js";
+import { esc, normCode, repEmail, displayCode } from "./shared-utils.js";
 import { exportParts } from "./shared-reportkit.js";
-import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary } from "./shared-logins.js";
+import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL } from "./shared-logins.js";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
@@ -13,6 +13,8 @@ import {
   comboHtml, dateHtml, wireFF, val, clearManagerLoginPw
 } from "./shared-ff.js";
 import { openTeamForm } from "./dash-page-ffteams.js";
+// v2.79: الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (dash-data.js → autoSweep) — مفيش زرار هنا
+import { removeRepWithPrompt } from "./shared-rep-cleanup.js";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 // v2.74: الباسورد الافتراضي بسيط ومبني على الاسم: أول 3 حروف + 5 أرقام (you48213).
@@ -82,16 +84,10 @@ async function mgrCredsModal(r, refresh) {
   const uid = String(r.loginUid || "");
   const acc = uid ? await managerAccount(uid) : null;
   let pw = "", changed = false, caveat = "";
-  if (acc && acc.pwDefault !== false && acc.defaultPw) pw = acc.defaultPw;
+  if (acc && acc.pwDefault !== false && acc.tempPw) pw = acc.tempPw;
   // البروفايل مقروء وقال إن صاحبه غيّر الباسورد: مش بنعرض نسخة قديمة من السجل
   else if (acc) changed = true;
-  else if (String(r.loginPw || "")) {
-    // البروفايل مااتقريش (شبكة/صلاحيات): بنتأكد إن الباسورد المحفوظ لسه شغال قبل ما نعرضه
-    const verdict = await passwordWorks(email, String(r.loginPw));
-    if (verdict === "ok") pw = String(r.loginPw);
-    else if (verdict === "unknown") { pw = String(r.loginPw); caveat = "The server could not confirm this password just now. It is the one saved on the record."; }
-    else { changed = true; clearManagerLoginPw(r.id).catch(() => {}); }
-  }
+  else if (acc) changed = true;
   const stopped = acc ? acc.blocked === true : r.loginBlocked === true;
   const note = stopped
     ? "This account is stopped: it cannot sign in to the dashboard until you activate it again."
@@ -129,8 +125,8 @@ async function mgrCredsModal(r, refresh) {
 
 // v2.77: نفس النافذة للموظف — زرار المفتاح في صف الموظف بيوري الكود والباسورد الحالي على طول،
 // ومش بيطلب Reset عشان تعرف الباسورد اللي التطبيق نفسه معاه.
-function empCredsModal(row, u, refresh) {
-  const login = employeeLogin(row, [...state.reps.values()]);
+async function empCredsModal(row, u, refresh) {
+  const login = employeeLogin(row, [...state.reps.values()], await loginPasswords().catch(() => new Map()));
   modal("Login details", `${loginBox(row.code, login.password)}<div class="small text-secondary mt-3">${esc(login.note)}</div>
     <div class="small mt-2">${stateBadge(login.state)}</div>`,
     { footer: `<button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "New password" : "Create the login"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
@@ -153,10 +149,10 @@ async function managerResetLogin(rec, refresh) {
   const oldUid = String(rec.loginUid || "");
   const saved = await saveManagerLogin(rec.id, { email: res.email || "", loginCode: code, ...res }).then(() => true).catch(() => false);
   if (!saved) return null;
-  // الحساب القديم بيتقفل فورًا (بيتشال من الدخول) — الحساب نفسه بيفضل في Firebase
-  if (oldUid && oldUid !== res.uid) await setManagerLoginBlocked(oldUid, true).catch(() => false);
+  // v2.82: الفريق بيتنقل للحساب الجديد والبروفايل القديم بيتشال — مايفضلش مديرين بكود واحد
+  if (oldUid && oldUid !== res.uid) await retireManagerProfile(oldUid, res.uid);
   if (refresh) refresh();
-  return { loginCode: code, loginEmail: res.email || "", loginPw: pw, loginState: res.state, loginUid: String(res.uid || ""), loginError: "", loginBlocked: false };
+  return { loginCode: code, loginEmail: res.email || "", loginState: res.state, loginUid: String(res.uid || ""), loginError: "", loginBlocked: false };
 }
 
 // إيقاف/تفعيل دخول المدير: بيتكتب على profile (الداشبورد بيقراه عند الدخول) وعلى سجله
@@ -238,8 +234,8 @@ export function ffPeoplePage(kind) {
         const isAdmin = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
           label,
-          isMgr ? "These Field Force records do not change login accounts or the rep directory. Use Manager accounts to make those changes." : "",
-          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/managers">Manager accounts</a>' : ""}`
+          isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from Login accounts." : "",
+          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>${isMgr ? ' <a class="btn btn-soft" href="#/accounts">Login accounts</a>' : ""}`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
@@ -255,7 +251,7 @@ export function ffPeoplePage(kind) {
                 return `<tr data-q="${esc([r.name, r.code, r.title, r.team, r.manager, r.area, r.hiredAt].join(" "))}">
                 ${bulkCell(esc(r.id))}
                 <td><b>${esc(r.name)}</b>${off ? ' <span class="badge text-bg-danger">Stopped</span>' : ""}</td>
-                <td><span class="ff-code">${esc(r.code)}</span></td>
+                <td><span class="ff-code">${esc(displayCode(r.code))}</span></td>
                 <td><span class="ff-tag">${esc(r.title)}</span></td>
                 <td>${esc(r.team || "—")}</td>${isMgr ? "" : `
                 <td>${esc(r.manager || "—")}</td>`}
@@ -280,23 +276,49 @@ export function ffPeoplePage(kind) {
           exp.disabled = true;
           try {
             const users = [...state.reps.values()];
-            const empRows = employeeRows(ff.employees || [], users);
+            const pwMap = await loginPasswords();
+            const empRows = employeeRows(ff.employees || [], users, pwMap);
             const accounts = await managerAccounts();
-            const mgrRows = managerRows(ff.managers || [], accounts);
+            const mgrRows = managerRows(ff.managers || [], accounts, pwMap);
             const emp = loginSummary(empRows), mgr = loginSummary(mgrRows);
+            // v2.80: قبل ما الباسورد يطلع في الشيت بنتأكد إنه لسه شغال فعلاً.
+            // اللي اتغيّر من برّه التطبيق (إيميل إعادة تعيين من Firebase) بيتعلّم «مش معروف»
+            // بدل ما يتكتب في الشيت باسورد قديم مش شغال.
+            const verify = async (rows) => {
+              const out = [];
+              for (let i = 0; i < rows.length; i += 5) {
+                const part = rows.slice(i, i + 5);
+                out.push(...await Promise.all(part.map(async (r) => {
+                  const row2 = r.slice();
+                  const pw = String(row2[PW_COL] || ""), em = String(row2[EMAIL_COL] || "");
+                  if (!pw || !em) return row2;
+                  const verdict = await passwordWorks(em, pw).catch(() => "unknown");
+                  if (verdict === "changed" || verdict === "gone") {
+                    row2[PW_COL] = "";
+                    row2[NOTE_COL] = "Password unknown: it was changed outside the app. Set a new one from Login accounts.";
+                  } else if (verdict === "unknown") {
+                    row2[NOTE_COL] = String(row2[NOTE_COL] || "") + " (Not confirmed with the server just now.)";
+                  }
+                  return row2;
+                })));
+              }
+              return out;
+            };
+            const empOut = await verify(empRows), mgrOut = await verify(mgrRows);
+            const emp2 = loginSummary(empOut), mgr2 = loginSummary(mgrOut);
             const written = await exportParts({
               dir: "ltr",
               filename: `SernovaTrack-logins-${new Date().toLocaleDateString("en-CA")}.xlsx`,
-              parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: empRows }, { name: "Managers", headers: LOGIN_HEADERS, rows: mgrRows }],
+              parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: stripMeta(empOut) }, { name: "Managers", headers: LOGIN_HEADERS, rows: stripMeta(mgrOut) }],
             });
-            const known = emp.known + mgr.known, unknown = emp.unknown + mgr.unknown;
-            toast(`Logins exported: ${emp.total + mgr.total} records · ${known} with a password the app knows${unknown ? ` · ${unknown} marked in the Note column` : ""}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12000);
+            const known = emp2.known + mgr2.known, unknown = emp2.unknown + mgr2.unknown;
+            toast(`Logins exported: ${emp2.total + mgr2.total} records · ${known} with a password the app knows${unknown ? ` · ${unknown} marked in the Note column` : ""}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12000);
           } catch (e) { toast(errText(e) || "Could not export the logins", "err", 8000); }
           finally { exp.disabled = false; }
         };
         // بيانات الدخول للموظف: زرار المفتاح بيوري الباسورد الحالي على طول
         host.querySelectorAll("[data-creds-emp]").forEach((b) => {
-          b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds-emp")); if (r) empCredsModal(r, repOf(r), draw); };
+          b.onclick = async () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds-emp")); if (r) await empCredsModal(r, repOf(r), draw); };
         });
         // بيانات الدخول: بتفتح بس لما يدوس المفتاح جنب اسم المدير، وعمرها ما بتظهر لوحدها
         host.querySelectorAll("[data-creds]").forEach((b) => {
@@ -339,8 +361,18 @@ export function ffPeoplePage(kind) {
               const used = managerUsers(r.name);
               if (used.length) return blockedMsg("Cannot delete manager", `<b>${esc(r.name)}</b> is named by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
             }
-            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">${isMgr ? "This removes only the Field Force record; the login and rep directory do not change." : "This removes the record only."}</span>`, "Delete", true))) return;
-            try { await deleteEmployee(kind, r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
+            if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">${isMgr ? "This removes only the Field Force record; the login and rep directory do not change." : "This removes the record only. Their login account, if they have one, stays until you remove it."}</span>`, "Delete", true))) return;
+            try {
+              await deleteEmployee(kind, r.id);
+              toast("Deleted", "ok");
+              // v2.78: سجل الموظف بيتشال، وحساب الدخول كان بيفضل يتيم ويظهر في تعيين فريق المشرف — بنسأل عليه
+              const acc = isMgr ? null : repOf(r);
+              if (acc && (await confirmBox(`Also remove the login account of <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">If you keep it, it stays in the supervisor team list as a rep with no employee record.</span>`, "Remove login", true))) {
+                try { await removeRepWithPrompt(acc); toast("Login account removed", "ok"); }
+                catch (e2) { toast(errText(e2), "err"); }
+              }
+              draw();
+            } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
           };
         });
       };
@@ -351,16 +383,14 @@ export function ffPeoplePage(kind) {
     destroy() { if (this._off) this._off(); }
   };
 
-  function form(row, teams, mgrs, refresh) {
+  async function form(row, teams, mgrs, refresh) {
     const isEdit = !!row;
     let code = row ? row.code : nextCode(kind);
+    // v2.84: كود المدير بيتحسب من البروفايلات + سجلات Field Force (موزّع واحد لكل مساحة أكواد)
+    if (!row && kind === "managers") { try { code = await nextManagerCode(); } catch (e) {} }
     // كود الموظف لازم مايتعارضش مع كود مندوب موجود بالفعل (حساب دخول قديم بنفس الكود)
-    if (!row && kind === "employees") {
-      const used = new Set([...state.reps.values()].map((r) => normCode(r.code)));
-      let n = Number(String(code).replace(/^R-/, "")) || 1;
-      while (used.has(normCode("R-" + String(n).padStart(4, "0")))) n += 1;
-      code = "R-" + String(n).padStart(4, "0");
-    }
+    // v2.86: مخصص واحد لكود المندوب في dash-data (سجلات + موظفين + أكواد اتصدرت)
+    if (!row && kind === "employees") { try { code = await nextEmployeeCode(); } catch (e) { console.warn("employee code", e); } }
     const body = `<div class="ff-gap"></div>
       <div class="row g-3">
         <div class="col-12 col-md-6"><label class="form-label">Full name</label><input class="form-control" id="ff-name" placeholder="e.g. Ahmed Abdallah" value="${esc(row ? row.name : "")}"></div>

@@ -43,28 +43,24 @@ service cloud.firestore {
 
     // ربط حساب الدخول بالدور: يقرأه صاحبه أو أي مدير، وتُنشئه وتعدله وتَحذفه الإدارة العامة فقط
     match /profiles/{uid} {
-      allow get: if isManager() || (signedIn() && request.auth.uid == uid);
+      // v2.84: بروفايل أي حساب للمدير العام أو صاحبه بس — مفيش مشرف يقرا بروفايل غيره
+      allow get: if isFull() || (signedIn() && request.auth.uid == uid);
       allow list: if isFull();
       // v2.23: المندوب يقدر ينشئ ملفه بنفسه أول مرة (دور rep فقط) — إما لسجله هو (repId == uid)
       // أو لسجل قديم موجود، بشرط إن الربط ييجي من loginIndex اللي الإدارة هي اللي بتكتبه.
+      // v2.84: مفيش تسجيل ذاتي. أي إنشاء ذاتي لازم يكون لكود الإدارة كتبته في loginIndex وبيخص نفس الحساب
       allow create: if isFull() || (signedIn() && request.auth.uid == uid
         && request.resource.data.role == 'rep'
-        && (
-          request.resource.data.repId == uid
-          || (
-            request.resource.data.get('code', '') is string
-            && request.resource.data.get('code', '').size() > 0
-            && request.resource.data.get('code', '').size() <= 40
-            && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
-            && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.repId == request.resource.data.repId
-          )
-        ));
+        && request.resource.data.get('code', '') is string
+        && request.resource.data.get('code', '').size() > 0
+        && request.resource.data.get('code', '').size() <= 40
+        && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
+        && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('uid', '') == request.auth.uid);
       allow update, delete: if isFull();
-      // v2.74: صاحب الحساب (المدير) يقدر يشيل علامة «الباسورد الافتراضي» من بروفايله بعد ما يغيّره — وبس
+      // v2.84: صاحب الحساب يشيل علامة «الباسورد الافتراضي» بعد ما يغيّره — علامة وبس، مفيش باسورد في الوثيقة
       allow update: if signedIn() && request.auth.uid == uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'defaultPw', 'pwChangedAt', 'pwChangedBy'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'pwChangedAt', 'pwChangedBy'])
         && request.resource.data.pwDefault == false
-        && request.resource.data.defaultPw == ''
         && request.resource.data.pwChangedBy == 'owner';
     }
 
@@ -74,13 +70,16 @@ service cloud.firestore {
       allow read: if isFull() || mine() || (hasProf() && prof().repId == id)
         || (signedIn() && request.auth.uid == id);
       // v2.23: أول دخول — يقدر ينشئ سجله هو فقط، بحالة active وكود نصي
+      // v2.84: مفيش تسجيل ذاتي. الإنشاء الذاتي لازم كود كتبته الإدارة في loginIndex وبيخص نفس الحساب
       allow create: if isFull() || (signedIn() && request.auth.uid == id
         && request.resource.data.code is string
         && request.resource.data.code.size() > 0
         && request.resource.data.code.size() <= 40
         && request.resource.data.status == 'active'
         && request.resource.data.get('name', '') is string
-        && request.resource.data.get('name', '').size() <= 120);
+        && request.resource.data.get('name', '').size() <= 120
+        && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
+        && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('uid', '') == request.auth.uid);
       // المدير العام يدير كل البيانات، والمندوب يغيّر صورته الشخصية فقط في ملفه
       allow update: if isFull()
         || (isRep() && repId() == id
@@ -90,18 +89,18 @@ service cloud.firestore {
             // صورة مضغوطة فقط، ولا يقبل نصًا عشوائيًا في هذا الحقل
             && (request.resource.data.photo == ''
                 || request.resource.data.photo.matches('^data:image/(jpeg|jpg|png|webp);base64,.*')))
-        // v2.74: المندوب يشيل علامة «الباسورد الافتراضي» من سجله بعد ما يغيّره (٤ حقول وبس، والقيمة false)
+        // v2.84: المندوب يشيل علامة «الباسورد الافتراضي» بعد ما يغيّره — علامة وبس، مفيش باسورد في الوثيقة
         || (isRep() && repId() == id
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'defaultPw', 'pwChangedAt', 'pwChangedBy'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pwDefault', 'pwChangedAt', 'pwChangedBy'])
             && request.resource.data.pwDefault == false
-            && request.resource.data.defaultPw == ''
             && request.resource.data.pwChangedBy == 'owner');
       allow delete: if isFull();
     }
 
     // Public branding; other settings are restricted to managers.
     match /settings/{id} {
-      allow read: if id == 'branding' || isManager();
+      // v2.81: كود تأكيد «ابدأ من جديد» (settings/reset) يقراه المدير العام بس — مش أي مستخدم
+      allow read: if id == 'branding' || (id == 'reset' ? isFull() : isManager());
       allow create, update, delete: if isFull();
     }
 
@@ -205,6 +204,12 @@ service cloud.firestore {
     }
 
     // فهرس الدخول بالكود: يعرض بريد الدخول الداخلي فقط
+    // v2.79: سجل كل حساب دخول البرنامج عمله (كود + دور + مفتاح حذف).
+    // المدير العام بس يقراه ويكتبه — مفيش مندوب أو مشرف يقدر يوصله.
+    match /accounts/{uid} {
+      allow read, create, update, delete: if isFull();
+    }
+
     match /loginIndex/{code} {
       // الحسابات العادية بريدها مشتق من الكود نفسه، فمفيش حاجة تتقري.
       // مستند الفهرسة بيتبقى بس للحسابات اللي أُعيد تعيين رقمها السري (legacy)، والمدير العام.

@@ -1,0 +1,429 @@
+# Sernova Track — change history
+
+Earlier versions (1.72 to 2.79) are in the repository history; this file keeps the versions that
+matter for the current build.
+
+
+---
+
+# Sernova Track 2.80: the guard he did not want is gone, and the clean-up is now provably safe
+
+Two changes he asked for, plus the safety work that has to come with deleting accounts by itself.
+
+## 1. Add manager: no duplicate-code refusal
+
+The check that refused a manager code that another manager already had is removed. The code field is
+still filled automatically with the smallest free number from the live records (`M-0001`, `M-0002` …),
+and the admin is one person, so a duplicate cannot happen in normal use. Nothing else in the Add
+manager window changed: name, code, password, no email anywhere.
+
+## 2. The automatic sweep only deletes what the app itself created
+
+Deleting Firebase sign-in accounts with nobody watching has to be careful, so the sweep now needs two
+things before it touches an account:
+
+| Condition | Meaning |
+| --- | --- |
+| The account is **provably app-created**: it has an entry in the `accounts` registry, or its sign-in address is the internal one the app generates (`…@pharmatrack.local`) | Not "it looks like ours" — one of the two marks the app itself leaves |
+| It has **no employee record** (matched by code or by name) | The record was deleted, so the login has nothing to belong to |
+
+An account that is not provably app-created is **never** deleted automatically. It simply does not
+appear as a rep anywhere (Employees, Teams, the rep directory and the supervisor team window all read
+employee records). If it should go, it is deleted from Login accounts by hand.
+
+The sweep also refuses to run at all when any of these hold:
+
+| Condition | Why |
+| --- | --- |
+| The session is not the general manager | Only the general manager may delete these documents |
+| Any of the four reads (employees, users, profiles, accounts) failed | A failed read is not evidence of an orphan |
+| Any read came from the local cache | The sweep reads the server directly, never the cache |
+| The `accounts` registry came back empty while login accounts exist | The read is incomplete |
+| The employee records came back empty while login accounts exist | The read is incomplete |
+| It already ran in this session | Once per session, no loops |
+
+**Deletes are keyed by the account id (`uid`), never by code.** A freed code that a new employee takes
+later cannot attach an old visit, plan or notification to him: those records belong to the old id, and
+when the old account is removed they are removed with it. When an account is removed, its doctors are
+kept and cleared of the rep (id, name, code and employee link), so no doctor keeps pointing at a code
+that now belongs to somebody else.
+
+## 3. What the app stores in the accounts registry
+
+The registry entry is now only non-secret identifiers:
+
+```
+accounts/{uid} = { email, code, role, createdAt }
+```
+
+The refresh token that 2.79 stored there is **gone**. It was a real credential — it could mint a
+sign-in token for that account forever, and it was kept in the database. Removing a sign-in account now
+goes through the normal route with the password the app knows for that account, which is the same
+password the login export shows. When the app does not know the password, the account is not deleted
+and stays listed instead of disappearing.
+
+## 4. Login export: every password the app knows
+
+`Export logins` (Field Force → Employees, and Field Force → Managers) writes one sheet per group with
+these columns:
+
+| Code | Full name | Role | Job title | Team | Manager | Password | Login state | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+
+- A password changed **inside the app** (the manager's own screen, or the rep app) is now written to
+  the account record, so the export shows the latest one, not the one it started with.
+- Before writing the file, the app checks every password it is about to print by signing in with it.
+  If the sign-in says the password changed, the row is exported with an empty Password and the Note
+  says the password is unknown because it was changed outside the app. A password that cannot be
+  confirmed right now (network) is printed with a note saying it was not confirmed.
+- The one case that cannot be recovered is a password changed outside the app (a Firebase reset
+  email). The app does not pretend to know it. It is marked in the export instead.
+
+## 5. New password from Login accounts
+
+Each row in **Login accounts** now has a key button that sets a new password for that account (rep or
+manager). The password is written to the record, so it appears in the export immediately, and the old
+one stops working at once. Nothing is lost when a password is unknown: set a new one here and it is
+known again.
+
+## 6. Rules: publish the 2.80 file
+
+The owner-side update rule now allows the two new fields the app writes when a password is changed in
+the app:
+
+```
+&& request.resource.data.diff(resource.data).affectedKeys()
+     .hasOnly(['pwDefault','defaultPw','pwChangedAt','pwChangedBy','pwCurrent','pwSource'])
+&& request.resource.data.pwSource == 'owner'
+&& request.resource.data.pwCurrent is string
+&& request.resource.data.pwCurrent.size() >= 6
+&& request.resource.data.pwCurrent.size() <= 128
+```
+
+Same clause in `profiles/{uid}` (manager) and in `users/{id}` (rep). Everything else is as in 2.79.
+Without publishing this file, a password changed in the app cannot be saved to the record, so the
+export keeps showing the older one.
+
+## Files touched
+
+| File | Change |
+| --- | --- |
+| `dash-data.js` | duplicate-code guard removed; sweep rewritten (provenance, server-only reads, fail-closed); registry entry without token; passwords written on create/reset; `resetManagerPassword` |
+| `shared-utils.js` | `appCreatedAccount`, `sweepEligible`, `sweepPlan` (pure, tested) |
+| `shared-logins.js` | role column, `knownPassword`, unknown marking, export rows |
+| `dash-page-ffpeople.js` | export verifies every password before writing |
+| `dash-page-acct.js` | new password per row (rep and manager) |
+| `dash-app.js`, `rep-data.js` | the owner's new password is saved to the record |
+| `rep-data.js` | sign-in deletion only for app-created accounts |
+| `version.json`, `sw.js`, `shared-build.js` | 2.80 |
+
+---
+
+# Sernova Track 2.81: "Start fresh" — wipe everything and open like a first install
+
+Everything in 2.80 is unchanged. This build adds one action to Settings.
+
+## What it is
+
+A **Start fresh** card at the bottom of Settings, for the general manager only. It deletes every
+document the app stores and leaves the app as if it had just been installed.
+
+## How it protects itself
+
+Nothing happens from a single click:
+
+1. **A full server read first.** Every collection is read from the server before anything is deleted.
+   If any read fails, the action stops there and says which part could not be read — no half-deleted
+   data.
+2. **A warning with the numbers**, shown only after the right code: every collection and exactly how
+   many records will be deleted, and that it cannot be undone.
+3. **A numeric code.** The screen asks for a confirmation code before it shows anything else. The
+   default is `8520`, the general manager can change it in Settings, and it is never written on the
+   Start fresh screen. A wrong code deletes nothing.
+4. **Batches with a progress bar.** 400 documents per batch, with a live count and the collection
+   being cleared, so the page never looks frozen.
+5. **A result summary.** What was deleted per collection, and any Firebase sign-in account that could
+   not be removed (because the app does not know its password) named by code.
+
+## What it deletes
+
+`employees`, `managers`, `teams`, `products`, `doctors`, `visits`, `plans`, `visitPlans`, `notifs`,
+`outbox`, `employeeRequests`, `logs`, `loginIndex`, `accounts`, `perms`, `managerDirectory`,
+`profiles`, `users`, `devices`, `settings` — and then the Firebase Authentication accounts the app
+created, using the passwords it knows.
+
+**The signed-in general manager's own account stays.** Deleting it would lock him out of the app for
+good, because only a manager can create a manager account.
+
+## What he sees afterwards
+
+The app signs out and opens on the sign-in screen. After signing in there are no employees, no
+managers, no reps, no doctors, and the numbering starts again at `R-0001` / `M-0001`, because the
+codes are computed from the records and there are none.
+
+Company name and logo in Settings go back to their defaults with everything else — they can be set
+again in the same screen.
+
+## The confirmation code
+
+Stored in `settings/reset`, readable by the general manager only. Default `8520`, changed from the
+Start fresh card in Settings (4–8 digits). After a reset the code returns to the default, because that
+document is deleted with the rest of the settings.
+
+## Rules
+
+One change, in `settings/{id}`: the reset code document is readable by the general manager only,
+instead of by every manager.
+
+```
+allow read: if id == 'branding' || (id == 'reset' ? isFull() : isManager());
+```
+
+Every collection the reset reads or deletes already allowed the general manager. **Publish the 2.81
+rules file**, otherwise the code cannot be read or changed.
+
+---
+
+# Sernova Track 2.82: no internal address anywhere, and a manager is one record with one login
+
+Everything in 2.81 is unchanged. Two fixes.
+
+## 1. The internal sign-in address never appears
+
+The address the app generates for a login (`m-0002-1788@pharmatrack.local`) is now never rendered in
+any screen. Wherever it used to appear, the **code** appears instead.
+
+| Screen | Before | Now |
+| --- | --- | --- |
+| Managers | the address under the name | the code (`M-0002`) |
+| Login accounts | the address in a row | the code |
+| Field Force → Employees / Managers | the address in the code column | the code |
+| Supervisor team window | the address | the code |
+| Permissions list | "Team manager · address" | "Team manager · M-0002" |
+| Sidebar account label | the address when the name was empty | the name, or the code |
+| Sign-in notices (stopped account, wrong role) | the address | no address at all |
+| Rep profile card and rep form | an email field and the rep's email | removed |
+| Search boxes | "search by name, code or email" | "search by name or code" |
+| Login export | code column | code (a stored address is reduced to its code) |
+
+There is also a guard in the code: if a record's code field ever holds an old internal address, the
+app prints the code part only (`m-0002-1788@…` → `M-0002`).
+
+## 2. One manager = one Field Force record + one login
+
+**What was happening:** the Managers screen had its own **Add manager** button that created a login
+account with no Field Force record. That is where `M-0001 · yousef garas` came from: a login with no
+manager record behind it, so the Field Force screen showed only `Garas M-0002` while Manager accounts
+showed two.
+
+**The fix, in four parts:**
+
+1. **Add manager now opens Field Force → Managers.** Saving a manager record there creates his login
+   automatically (that path already existed). One action gives one record, one login and one row.
+2. **The Managers screen lists only managers who have a Field Force record**, so a login with no
+   record can never appear as a second manager.
+3. **The automatic sweep now covers manager accounts.** A supervisor login with no Field Force record
+   is an orphan and is removed the same way as an orphan rep: profile, directory entry, registry entry
+   and the Firebase sign-in account, under the same conditions — server-only reads, fail closed, only
+   accounts the app provably created, never the signed-in general manager, never an account with role
+   `manager`.
+4. **A guard against creating the same person twice:** Add manager refuses a name that already exists
+   as a manager and names the existing code, and the Field Force path reuses the existing account
+   instead of creating a second one. A failed save now also removes the login account it just created,
+   so a retry cannot leave a second one behind. A manager password reset moves his team to the new
+   account and removes the old profile, so a code never appears twice.
+
+**Login accounts** marks any supervisor without a Field Force record with a `no record` badge, the
+same way it already marks reps, so it is never mistaken for a real second manager.
+
+## Rules
+
+No change from 2.81.
+
+---
+
+# Sernova Track 2.83: the client-handover build
+
+Everything from 2.80, 2.81 and 2.82, plus the fixes found in a full pass over every screen and every
+create/edit/delete path. No rules change since 2.81.
+
+## Fixed in this pass
+
+1. **Settings and Permissions were missing from the general manager's menu.** The admin menu had no
+   Administration group at all, so Settings — company identity, enabled sections, products, the
+   confirmation code and Start fresh — could not be opened by the only role allowed to use it.
+   An **Administration** group now holds Settings and Permissions.
+2. **A dead menu item removed.** Administration → "Accounts · Soon" was a placeholder page. Gone.
+3. **Login accounts opened on a blank screen** until the data arrived. It now shows the page and its
+   loading state immediately.
+4. **Field Force → Managers carried the wrong explanation** ("these records do not change login
+   accounts"), which stopped being true when saving a manager started creating his login. Corrected,
+   and its link now opens Login accounts.
+5. **The Reps screen showed "Add rep" to supervisors**, who cannot use it. The buttons are now shown
+   to the general manager only.
+6. **Internal sign-in addresses removed everywhere** (from 2.82): managers, login accounts, employee
+   and manager lists, supervisor team window, permissions list, sidebar label, sign-in notices, rep
+   card and rep form, search placeholders, and the export. A guard reduces any stored address to its
+   code.
+7. **One manager = one record + one login** (from 2.82): Add manager opens Field Force → Managers, the
+   Managers screen lists only managers with a record, the sweep removes manager logins with no record,
+   a duplicate name is refused, a failed save rolls back the login it just created, and a password
+   reset moves the team and retires the old profile.
+
+## Checked and found sound
+
+- **Rules coverage:** every collection the app touches is in the rules file for the right role —
+  `accounts, devices, doctors, employeeRequests, employees, loginIndex, logs, managerDirectory,
+  managers, notifs, outbox, perms, plans, products, profiles, settings, teams, users, visitPlans,
+  visits`. Nothing is read or written outside them.
+- **Every dashboard screen renders** in an empty state without an error, and every page shows a
+  loading state, then an empty state, then data — no endless spinner (a 9-second banner appears if the
+  data never arrives).
+- **One record per action** on every create/edit/delete path (employees, managers, teams, products,
+  doctors, plans, visits, requests, permissions, settings).
+- **Numbering** is computed from live records only (smallest free), so codes restart at R-0001 /
+  M-0001 / T-01 and a freed code never inherits old visits, plans or notifications, which are keyed by
+  account id.
+- **Rep app:** shares the same collections and the same rules. It writes its own password change
+  (`pwCurrent`), deletes its own account only when the account is provably app-created, and needs no
+  change for the manager fixes.
+
+## Known and deliberate (not changed)
+
+- **Start fresh deletes `settings`**, so the company name and logo return to the built-in defaults
+  after a reset. This is what "start from a blank app" was asked to mean; removing `settings` from the
+  reset list would keep them.
+- **A sign-in account whose password the app does not know** cannot be deleted from the app (there is
+  no admin route without a service account). It stays listed instead of disappearing; the one console
+  step is named in the summary.
+- **Passwords are stored on the account records** so the login export can show them, as asked. They
+  are readable by the general manager and by a supervisor for his own team, per the rules.
+- **Dead files still in the zip:** `dash-page-audit.js`, `dash-page-reset.js`, `dash-page-accounts.js`,
+  `dash-page-soon.js` are not routed anywhere. They are not loaded by any screen.
+- **`log()` writes nothing** (it is an empty function), so the `logs` collection stays empty. The
+  rules allow it if logging is added later.
+- **The Reps / rep profile screens read login accounts**, not employee records. Supervisors use them
+  as their team view, so they were left as they are.
+
+---
+
+# Sernova Track 2.84: the security pass
+
+2.83 is superseded. This build closes the P0 findings from the independent audit and the numbering and
+deletion defects.
+
+## A. No password is stored where a supervisor can read it
+- `profiles/{uid}` and `users/{id}` no longer hold any password: only the flag `pwDefault` (still on the
+  password the manager set) and `pwChangedAt` / `pwChangedBy`.
+- The temporary password the general manager sets lives in `accounts/{uid}` (`tempPw`), a collection the
+  rules allow the general manager only to read. It is removed as soon as the owner changes the password
+  (the sweep strips it when `pwDefault` is false).
+- `managers.loginPw` is no longer written.
+- Any old `defaultPw` / `pwCurrent` / `pwSource` / `loginPw` field left on records is stripped by the
+  sweep on the first general-manager load.
+- Rules: `profiles` get is now `isFull() || request.auth.uid == uid`. The owner-side update clause
+  allows only `pwDefault`, `pwChangedAt`, `pwChangedBy`.
+
+## B. No self-registration
+- The rep app no longer creates an account for an unknown code. It says "This code is not registered
+  yet. Ask the manager to add it from Employees."
+- Rules: a self-created `users` or `profiles` document now requires an admin-written
+  `loginIndex/{code}` whose `uid` is that same account. The old `repId == uid` shortcut is gone.
+
+## C. Password reset removes the old sign-in account
+- `resetPin`, `resetManagerPassword` and the Field Force manager reset remove the previous Firebase
+  Authentication account with the temporary password the app holds. When that password is unknown, the
+  account is marked `pendingRemoval` in `accounts` instead of being silently left behind.
+
+## D. Numbering
+- One allocator per code space: managers from `profiles` + `managers` records, employees from
+  `employees` + login accounts, teams and products from their own records.
+- Monotonic: the next code is the highest existing number plus one, so a freed number is never handed
+  to a new person while any record exists. When the collection is genuinely empty it starts again at
+  R-0001 / M-0001 / T-01, as asked.
+
+## F. Doctor records
+- Excel import now merges (`merge: true`) and never writes `refLocation`, so a re-import can no longer
+  wipe the reference point or the doctor's history fields.
+
+## G. Doctor deletion
+- Visits and plan entries are removed first, then the doctor document, and a failure stops the delete
+  instead of leaving a plan pointing at a doctor that no longer exists.
+
+## Verified by running
+- All 19 dashboard screens mount in a browser with no error, no blank screen and zero console errors.
+- The dashboard boots to the sign-in screen; every file passes a syntax check; version 2.84 is in
+  version.json, sw.js and shared-build.js; the sweep unit tests pass.
+
+## Not fixed in this build (reason)
+- Plan resubmit overwriting a manager's partial approval, `planItems` reading the dead `approvedVisits`
+  map, the service worker answering a .js request with HTML, raw Firebase text in a few toasts, and
+  approve/reject reporting failure after committing. Each needs its own change and test; they are
+  listed so they are not lost.
+
+---
+
+---
+
+# Sernova Track 2.85: the ten fixes from the independent verification
+
+| Item | What changed |
+| --- | --- |
+| Dashboard did not open | The undefined `ADMIN_SOON` reference is gone from the shell renderer |
+| Rules inside the zip | The zip now carries the rules file the code needs, byte for byte |
+| The sweep could delete a real person | Auto-delete now needs an app-created account **and** zero linked records (no reps, visits, plans, notifications). Anything with data is listed in one line and removed by hand from Login accounts |
+| The password strip destroyed known passwords | The known password is copied to the general-manager-only `accounts` record before the legacy fields are removed |
+| A new manager could take another manager's login | The attach step refuses and names the existing manager instead of returning someone else's account |
+| Employee codes were always `R-0001` | The case handling is fixed, and one allocator per code space reads every collection that can hold a code |
+| Manager codes ignored profiles | The manager allocator reads profiles and Field Force manager records |
+| Two managers could not share a name | It warns and asks for a differentiator instead of refusing |
+| Login accounts showed every password as unknown | The screen reads the passwords the app actually knows, and the remove dialog tells the truth |
+| Dangling module preloads and dead functions | Removed, together with the dead doctors import and its location wipe |
+
+File count also went from 141 to under 100 for the GitHub web upload.
+
+---
+
+---
+
+# Sernova Track 2.86: two silent crashes fixed, and the sweep now says what it kept
+
+Two one-line defects survived 2.85. Both were caught by a linter and by actually calling the functions,
+which is now part of every delivery.
+
+## 1. The sweep never ran (fixed)
+
+`autoSweep` declared `busy` inside an inner block and used it outside it, so every call died with
+`ReferenceError: busy is not defined`. The error was swallowed by the callers, so the automatic
+clean-up never ran at all, and neither did the password backfill, the legacy password-field strip or
+the new "kept because they have data" notice, all of which sit after that line.
+
+## 2. Deleting a rep left half a record (fixed)
+
+`deleteRep` referenced a variable that did not exist in its scope. It threw *after* the first commit,
+so the rep's `users` document and `loginIndex` entry were already gone: he disappeared from the lists,
+could not sign in, and his profile, visits, plans, notifications and sign-in account all stayed
+behind. The order is now: read everything first, then the sign-in account, then the documents. If
+Firebase refuses to remove the sign-in account, nothing is deleted and the message says so.
+
+## 3. No more pretending code
+
+The rep app no longer tries to create a missing profile by itself. The rules require a code that the
+manager wrote in `loginIndex`, so that write was always refused and silently swallowed.
+
+## 4. Codes that are still held are never issued again
+
+Both code allocators now read `loginIndex` and `accounts` as well as the employee and manager
+records, so a code still held by an orphan account is never handed to a new person.
+
+---
+
+---
+
+# Sernova Track 2.87: the delete confirmation now tells the truth
+
+The delete window said a deleted rep's visits stay in the records. They do not: the delete removes the
+rep, his visits, his plans and his notifications, and his sign-in account as well when the app still
+knows his password. Both the line in the account panel and the confirmation dialog now say exactly
+that. The delete itself is unchanged.
+

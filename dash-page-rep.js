@@ -30,7 +30,7 @@ export default {
     host.innerHTML = `<a href="#/reps" class="back-link"><i class="bi bi-arrow-right"></i> All reps</a>
       <div class="rep-hero"><div class="rh-av">${repAvatar(r, 84)}</div>
         <div class="rh-info"><div class="rh-name">${esc(r.name)} ${statusBadge(r)}</div>
-          <div class="rh-meta"><span><i class="bi bi-hash"></i>Code ${esc(r.code)}</span><span><i class="bi bi-telephone"></i>${esc(r.phone || "No phone")}</span><span><i class="bi bi-geo-alt"></i>${esc(r.area || "—")}</span>${r.email ? `<span><i class="bi bi-envelope"></i>${esc(r.email)}</span>` : ""}</div>
+          <div class="rh-meta"><span><i class="bi bi-hash"></i>Code ${esc(r.code)}</span><span><i class="bi bi-telephone"></i>${esc(r.phone || "No phone")}</span><span><i class="bi bi-geo-alt"></i>${esc(r.area || "—")}</span></div>
           <div class="rh-act no-print"><button class="btn btn-gold btn-sm" id="d-edit"><i class="bi bi-pencil ms-1"></i> Edit details</button><button class="btn btn-light btn-sm" id="d-note"><i class="bi bi-bell ms-1"></i> Send note</button></div></div>
         <div class="rh-rate"><b>${s.rate}%</b><span>This month's achievement</span><small>${s.executed} of ${s.due}</small></div></div>
       <div class="row g-3 mb-3">
@@ -58,7 +58,7 @@ export default {
       body.innerHTML = `<div class="card-x"><h6>Account</h6><div class="acct-list">
         <div class="acct-row"><div><b>PIN</b><small>Creating a new PIN stops the old one immediately</small></div><button class="btn btn-soft" id="d-pin"><i class="bi bi-key ms-1"></i> Reset</button></div>
         <div class="acct-row"><div><b>Account status</b><small>${r.status === "active" ? "The account is active. Suspending it stops the rep from using the app" : "The account is suspended now"}</small></div><button class="btn ${r.status === "active" ? "btn-soft text-danger" : "btn-navy"}" id="d-stat">${r.status === "active" ? "Suspend account" : "Activate account"}</button></div>
-        <div class="acct-row"><div><b>Delete rep</b><small>They lose access immediately and their visits stay in the records. This cannot be undone</small></div><button class="btn btn-soft text-danger" id="d-del"><i class="bi bi-trash ms-1"></i> Permanent delete</button></div></div></div>`;
+        <div class="acct-row"><div><b>Delete rep</b><small>Removes the rep, his visits, his plans and his notifications, and his sign-in account too when the app still knows his password. This cannot be undone</small></div><button class="btn btn-soft text-danger" id="d-del"><i class="bi bi-trash ms-1"></i> Permanent delete</button></div></div></div>`;
     }
     $$("[data-t]", host).forEach(b => b.onclick = () => { tab = b.dataset.t; this.render(host, id); });
     $("#d-edit", host).onclick = () => { location.hash = "#/rep-new/" + id; };
@@ -73,7 +73,7 @@ export default {
         } });
     if ($("#d-stat", host)) $("#d-stat", host).onclick = async () => { const to = r.status === "active" ? "suspended" : "active"; if (await confirmBox(to === "suspended" ? "Suspend this account? The rep won't be able to use the app." : "Activate the account?")) { try { await setRepStatus(id, to); toast("Status updated", "ok"); } catch (e) { toast(errText(e), "err"); } } };
     if ($("#d-del", host)) $("#d-del", host).onclick = async () => {
-      if (!(await confirmBox(`Delete rep ${esc(r.name)} for good? They lose access immediately and their visits stay in the records. This cannot be undone.`, "Permanent delete", true))) return;
+      if (!(await confirmBox(`Delete rep ${esc(r.name)} for good? This removes the rep, his visits, his plans and his notifications, and his sign-in account too when the app still knows his password. This cannot be undone.`, "Permanent delete", true))) return;
       try { await deleteRep(r); toast("Rep deleted", "ok"); location.hash = "#/reps"; } catch (e) { toast(errText(e), "err"); }
     };
     if ($("#d-pin", host)) $("#d-pin", host).onclick = () => modal("Reset password", `<p class="small text-secondary">A new password is created and the old one stops immediately. The rep sets his own password at the next sign-in.</p>

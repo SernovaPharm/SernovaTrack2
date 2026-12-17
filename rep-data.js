@@ -3,7 +3,7 @@ import { auth, db } from "./shared-firebase-config.js";
 import { loadBranding } from "./shared-branding.js";
 import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
-  signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider
+  signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser
 } from "./shared-fb.js";
 import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
 // v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
@@ -87,23 +87,6 @@ function enterApp(uid, repId, d) {
 }
 export function startAfterPinChange() { if (state.rep && state.uid === auth.currentUser?.uid) startListeners(); }
 
-// v2.22: دخول ذاتي بالكامل — لو مفيش حساب دخول للكود، التطبيق ينشئه ويكتب سجله بنفسه
-// v2.76: الحساب بيتعمل ببريد الكود العادي (r-0001@pharmatrack.local) — نفس اللي شاشة الدخول بتقراه.
-async function selfProvision(c, pin) {
-  const email = repEmail(c);
-  const cred = await createUserWithEmailAndPassword(auth, email, pin);
-  const uid = cred.user.uid;
-  const codeUp = String(recordCodeOf(c) || c).toUpperCase();
-  // 1) سجل المندوب (الاسم المؤقت = الكود لحد ما المدير يعدّله من Employees)
-  await setDoc(doc(db, "users", uid), {
-    name: codeUp, code: codeUp, loginEmail: email, phone: "", area: "", email: "", status: "active",
-    authUid: uid, selfCreated: true, createdAt: serverTimestamp()
-  });
-  // 2) ملف الدور — القواعد بتستخدمه عشان يسمح له يقرا بياناته
-  await setDoc(doc(db, "profiles", uid), { role: "rep", repId: uid });
-  return uid;
-}
-
 export async function login(code, pin) {
   signingIn = true;
   try { return await performLogin(code, pin); } finally { signingIn = false; }
@@ -118,7 +101,7 @@ async function performLogin(code, pin) {
   const finish = () => {
     lockReset(c);
     // v2.74: افتراضي = الباسورد اللي على السجل (أول 3 حروف من الاسم + 5 أرقام) أو الافتراضي القديم
-    pinIsDefault = isDefaultPassword(pin, recNow) || String(pin) === DEFAULT_PIN;
+    pinIsDefault = recNow.pwDefault === true || String(pin) === DEFAULT_PIN;
     writeDef(pinIsDefault);
   };
   // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
@@ -147,6 +130,26 @@ async function performLogin(code, pin) {
   const attempt = async (em) => {
     try { await signInWithEmailAndPassword(auth, em, pin); }
     catch (e) { if (badCred(e)) return "bad"; throw e; }
+    // v2.79: دخول ناجح بس مفيش له أي سجل مندوب (ولا بروفايل) = الحساب مش موجود.
+    // بيتشال من Firebase Authentication في نفس اللحظة، ومش بيدخل، ومفيش حاجة بتفضل وراه.
+    // v2.80: الحذف بيحصل بس للحساب اللي البرنامج عمله بنفسه (بريده الداخلي @pharmatrack.local)،
+    // مش أي حساب تاني اتسجل دخوله بالباسورد الصح — ده مايتلمسش، بيسيب الشاشة تقول مش موجود.
+    const u0 = auth.currentUser;
+    if (u0) {
+      let gone = false;
+      try { const s0 = await getDocFromServer(doc(db, "users", u0.uid)); gone = !!s0 && !s0.exists(); } catch (e) { gone = false; }
+      const internal = String(u0.email || "").trim().toLowerCase().slice(-18) === "@pharmatrack.local";
+      if (gone && internal) {
+        const prof = await getDoc(doc(db, "profiles", u0.uid)).catch(() => null);
+        const pd = prof && prof.exists() ? prof.data() : null;
+        if (!pd || String(pd.role || "").trim().toLowerCase() !== "rep") {
+          try { await deleteUser(u0); } catch (e) { /* القواعد/الشبكة منعت الحذف: بنكمل بالخروج */ }
+          try { await deleteDoc(doc(db, "accounts", u0.uid)); } catch (e) { /* القواعد بتسمح للمدير العام بس: بنسيبها */ }
+          try { await signOut(auth); } catch (e) {}
+          throw new Error("This account does not exist.");
+        }
+      }
+    }
     if (await linked()) { finish(); await enterFromCurrent(); return "ok"; }
     // v2.23: الحساب موجود في Firebase بس مش مربوط — نربطه بسجله القديم عن طريق loginIndex
     // (loginIndex بيتكتب من الداشبورد، والقواعد بتسمح لأي مستخدم مسجّل يقراه)
@@ -176,25 +179,9 @@ async function performLogin(code, pin) {
     lockFail(c);
     throw new Error("Rep code or password is incorrect");
   }
-  try {
-    const uid = await selfProvision(c, pin);
-    const snap = await getDoc(doc(db, "users", uid)).catch(() => null);
-    const d = snap && snap.exists() ? (snap.data() || {}) : { code: String(c).toUpperCase(), status: "active" };
-    finish();
-    enterApp(uid, uid, d);
-    return;
-  } catch (e) {
-    const ec = String((e && e.code) || "");
-    // العنوان العادي محجوز بحساب تاني (سجل قديم بكود دخول مختلف) — مش بنعمل سجل مكرر
-    if (/email-already-in-use/.test(ec)) {
-      lockFail(c);
-      throw new Error("Rep code or password is incorrect");
-    }
-    if (/permission-denied|insufficient/i.test(ec + " " + String(e && e.message || ""))) {
-      throw new Error("This code is not set up yet. Ask the manager to add it.");
-    }
-    throw e;
-  }
+  // v2.84: مفيش تسجيل ذاتي. أي كود مالوش حساب بيتعمله من الإدارة بس (Employees → New password).
+  lockFail(c);
+  throw new Error("This code is not registered yet. Ask the manager to add it from Employees.");
 }
 export function logout() { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return signOut(auth); }
 export function authErrorText(e) {
@@ -208,7 +195,7 @@ export function authErrorText(e) {
 export async function changePassword(newPw, oldPw = "") {
   const p = String(newPw == null ? "" : newPw);
   const rec = state.rep || {};
-  const problem = passwordProblem(p, { defaultPw: rec.defaultPw || "", loginCode: rec.loginCode || rec.code || "" });
+  const problem = passwordProblem(p, { loginCode: rec.loginCode || rec.code || "" });
   if (problem) throw new Error(problem);
   // لو معانا الباسورد القديم بنتأكد منه الأول (شاشة التغيير العادية). شاشة أول دخول مش محتاجة:
   // الجلسة نفسها اتفتحت بالباسورد ده قبل لحظة.
@@ -217,16 +204,18 @@ export async function changePassword(newPw, oldPw = "") {
     if (st === "changed" || st === "gone") throw new Error("The current password is incorrect");
   }
   await changeOwnPassword(p);
-  await markPasswordChanged();
+  await markPasswordChanged(p);
   return true;
 }
 // علامة الافتراضي بتتشال من السجل بعد التغيير (لو القواعد سمحت لصاحب الحساب يكتبها)
-async function markPasswordChanged() {
+// v2.80: والباسورد الجديد بيتكتب على السجل عشان تصدير الحسابات يوري أحدث باسورد
+async function markPasswordChanged(newPw = "") {
   const id = state.repId;
-  if (state.rep) state.rep = { ...state.rep, pwDefault: false, defaultPw: "" };
+  const pw = String(newPw == null ? "" : newPw);
+  if (state.rep) state.rep = { ...state.rep, pwDefault: false };
   if (!id) return false;
   try {
-    await updateDoc(doc(db, "users", id), { pwDefault: false, defaultPw: "", pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
+    await updateDoc(doc(db, "users", id), { pwDefault: false, pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
     return true;
   } catch (e) { return false; }
 }
@@ -258,8 +247,9 @@ export function watchAuth(onUser, onNone, onError) {
       if (!snap) throw new Error("Your account was not found. Contact the manager.");
       const rd = snap.data() || {};
       if (isBlocked(rd)) { await signOut(auth); throw new Error("Your account was stopped by the manager. Contact the manager."); }
-      // الـprofile مش شرط للدخول: لو ناقص بنصلحه بهدوء عشان باقي الشاشات تشتغل
-      if (!pd) { try { await setDoc(doc(db, "profiles", u.uid), { role: "rep", repId: snap.id }, { merge: true }); } catch (e) {} }
+      // v2.86: مفيش إصلاح ذاتي للبروفايل من هنا — القواعد بترفض أي كتابة من غير كود مطابق في loginIndex،
+      // فالسطر القديم كان بيتبعت ويترفض في صمت. بنقولها بصوت عالي والمدير يعيد إنشاء الحساب.
+      if (!pd) console.warn("rep profile missing for", u.uid, "- the manager must recreate this account");
       pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase() };
       if (!needsPinChange()) startListeners();
       onUser(state.rep);

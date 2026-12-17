@@ -50,9 +50,9 @@ async function load() {
   const [sups, all] = await Promise.all([listSupervisors().catch(() => []), listPerms().catch(() => new Map())]);
   st.all = all;
   // معرّف حساب الدخول للمندوب = authUid (وهو نفس معرّف مستند users في النسخة الحقيقية)
-  const reps = [...state.reps.values()].map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, extra: `${r.code || ""} ${r.email || ""} ${r.phone || ""} ${r.area || ""}` }));
+  const reps = [...state.reps.values()].map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
   const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }]
-    .concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.email || "Supervisor", role: "supervisor", sub: "Team manager · " + (s.email || "") })));
+    .concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager · " + (s.code || "") })));
   st.users = mgrs.concat(reps);
   st.users.forEach((u) => { u.q = norm([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" ")); });
   st.areas = [...new Set([...state.doctors.values()].map((d) => S(d.area)).concat([...state.reps.values()].map((r) => S(r.area))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));

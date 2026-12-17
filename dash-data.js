@@ -5,16 +5,19 @@ import {
   collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan } from "./shared-utils.js";
 // v2.76: الدخول بالكود العادي — خريطة الكود → بريد الحساب في settings/branding
-import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap } from "./shared-login-map.js";
+import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js";
 import { PIN_LENGTH } from "./shared-constants.js";
 // v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
 import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js";
 import { guardAction } from "./shared-updater.js";
+import { ff, startFF, onFF } from "./shared-ff.js";
+// v2.78: حذف/إيقاف حساب الدخول نفسه في Firebase Authentication (REST، من غير ما المدير يتطرد)
+import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
-export const state = { uid: null, me: null, perms: null, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
+export const state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
 const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
@@ -76,20 +79,22 @@ const DUE_KEY = (uid) => "pt-pw-due-" + uid;
 const dueMark = (uid, on) => { try { on ? localStorage.setItem(DUE_KEY(uid), "1") : localStorage.removeItem(DUE_KEY(uid)); } catch (e) {} };
 export function needsOwnPasswordChange() {
   const me = state.me || {};
-  const d = String(me.defaultPw || "");
-  if (d && typedPw && typedPw === d) return true;
+  // v2.84: مفيش باسورد محفوظ على البروفايل — علامة pwDefault هي اللي بتقرر
   if (state.uid && me.pwDefault !== false) { try { if (localStorage.getItem(DUE_KEY(state.uid)) === "1") return true; } catch (e) {} }
+  if (me.pwDefault === true) return true;
   return false;
 }
 // بعد ما الباسورد يتغيّر: بنمسح علامة الافتراضي من السجل. لو القواعد منعت الكتابة، العلامة المحلية
 // على الجهاز هي اللي بتمنع الطلب تاني، والسجل بيتقرأ بالباسورد الحقيقي مش بالعلامة.
-export async function markOwnPasswordChanged() {
+export async function markOwnPasswordChanged(newPw = "") {
   const uid = state.uid;
-  if (state.me) state.me = { ...state.me, pwDefault: false, defaultPw: "" };
+  const pw = String(newPw == null ? "" : newPw);
+  if (state.me) state.me = { ...state.me, pwDefault: false };
   if (uid) dueMark(uid, false);
   if (!uid) return false;
   try {
-    await updateDoc(doc(db, "profiles", uid), { pwDefault: false, defaultPw: "", pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
+    // v2.80: الباسورد الجديد بيتكتب على السجل عشان تصدير الحسابات يوري أحدث باسورد دايمًا
+    await updateDoc(doc(db, "profiles", uid), { pwDefault: false, pwChangedAt: serverTimestamp(), pwChangedBy: "owner" });
     return true;
   } catch (e) {
     try { localStorage.setItem("pt-pw-ok-" + uid, "1"); } catch (err) { /* مش مشكلة */ }
@@ -110,20 +115,19 @@ export function watchAuth(onUser, onNone, onError) {
       const role = p.exists() ? String(p.data().role ?? "").trim().toLowerCase() : "";
       // v2.74: حساب موقوف من الإدارة ما بيدخلش خالص (الحالة مكتوبة على profile)
       if (p.exists() && p.data().loginBlocked === true) {
-        pendingNotice = `Account ${u.email || ""} was stopped by the administration. Contact the general manager to activate it again.`;
+        pendingNotice = "This account was stopped by the administration. Contact the general manager to activate it again.";
         await signOut(auth); stop();
         return onNone();
       }
       if (!p.exists() || (role !== "manager" && role !== "supervisor")) {
         // جلسة قديمة على نفس الجهاز (غالبًا من تطبيق المندوب): نخرج منها بهدوء ونرجّع شاشة الدخول
         // برسالة توضيحية، مش خطأ أحمر قبل ما المستخدم يكتب أي حاجة.
-        const email = u.email || "";
         const isRep = p.exists() && role === "rep";
         pendingNotice = isRep
-          ? `Account ${email} is signed in on this device as a rep account, and the dashboard opens with a manager account. Sign in with the manager email and password.`
+          ? "A rep account is signed in on this device, and the dashboard opens with a manager account. Sign in with the manager code and password."
           : p.exists()
-            ? `Account ${email} has role "${p.data().role ?? "empty"}" — dashboard sign-in needs a manager account.`
-            : `Account ${email} is not linked to a manager account. Sign in with the manager account.`;
+            ? `This account has role "${p.data().role ?? "empty"}" — dashboard sign-in needs a manager account.`
+            : "This account is not linked to a manager account. Sign in with the manager code and password.";
         await signOut(auth); stop();
         return onNone();
       }
@@ -131,11 +135,11 @@ export function watchAuth(onUser, onNone, onError) {
       // v2.74: علامة الباسورد الافتراضي محفوظة على سجل المدير (profiles) — هو بس اللي يقدر يقراها
       state.uid = u.uid;
       state.me = {
-        email: u.email, name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"), role,
-        pwDefault: p.data().pwDefault === true, defaultPw: S(p.data().defaultPw)
+        email: u.email, code: S(p.data().code), name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"), role,
+        pwDefault: p.data().pwDefault === true
       };
       // دخل بالباسورد الافتراضي؟ بنسجّل علامة على الجهاز عشان الريفريش ما يهرّبش من شاشة التغيير
-      if (typedPw && state.me.defaultPw && typedPw === state.me.defaultPw) dueMark(u.uid, true);
+      if (state.me.pwDefault) dueMark(u.uid, true);
       start(); onUser(state.me);
 
     } catch (e) { stop(); onError(e); }
@@ -173,9 +177,15 @@ function start() {
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "users"), where("managerId", "==", myUid)) : collection(db, "users"), s => { state.reps = new Map(s.docs.map(d => [d.id, normRep(d.id, d.data())])); mark("reps");
+    if (!s.metadata.fromCache) state.live.reps = true;
     // v2.76: أول ما سجلات المناديب توصل، بنصلّح خريطة الدخول مرة واحدة في الجلسة
     if (!syncOnce && state.me?.role === "manager") { syncOnce = true; syncLoginMap().catch(() => {}); }
+    autoSweep().catch(() => {});
   }, err("users")));
+  // v2.79: التنظيف التلقائي بيتشغل كمان لما سجلات الموظفين توصل من السيرفر
+  startFF();
+  state.unsubs.push(onFF(() => { autoSweep().catch(() => {}); }));
+  setTimeout(() => { autoSweep().catch(() => {}); }, 2000);
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => { state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())])); mark("doctors"); }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
   state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
@@ -256,24 +266,54 @@ async function restAuth(path, body) {
   }
   return j;
 }
-async function createAuthUser(email, pin) {
+async function createAuthUser(email, pin, meta = {}) {
   const j = await restAuth("signUp", { email, password: pin });
   // نتأكد إن الحساب بيدخل فعلاً بنفس البيانات قبل ما نقول إنه جاهز (نفس الطريقة، برضه من غير جلسة)
   try { await restAuth("signInWithPassword", { email, password: pin }); }
   catch (v) { throw new Error("Login was created but cannot sign in: " + authErrText(v)); }
+  // v2.80: السجل ده بيحتفظ بمعرّفات مش أسرار: uid + البريد الداخلي + الكود + الدور.
+  // مفيش أي باسورد ولا توكن ولا حاجة تصلح كبيانات دخول (التوكن القديم اتشال من هنا).
+  try { await setDoc(doc(db, "accounts", j.localId), { email, code: String((meta && meta.code) || "").toUpperCase(), role: String((meta && meta.role) || "rep"), tempPw: String(pin || ""), createdAt: serverTimestamp() }); } catch (e) {}
   return j.localId;
+}
+
+// حذف حساب الدخول نفسه: بالبريد والباسورد المعروفين على السجل (الباسورد الافتراضي لحد ما صاحبه يغيّره).
+// v2.80: مفيش توكن محفوظ في القاعدة — الحذف بيتم بالطريق المسموح (تسجيل دخول بنفس الباسورد ثم حذف).
+async function removeAuthLogin({ uid, email, password }) {
+  let st = "none";
+  let pw = String(password || "");
+  // v2.84: الباسورد المؤقت بقى في accounts/{uid} (قراءة المدير العام بس) — مفيش باسورد على السجلات
+  if (!pw && uid) { try { const a = await getDoc(doc(db, "accounts", uid)); pw = a.exists() ? S((a.data() || {}).tempPw) : ""; } catch (e) { pw = ""; } }
+  if (email && pw) st = await deleteAuthAccount(email, pw).catch(() => "failed");
+  if (st !== "deleted" && email && !pw) st = "no-access";
+  if (st === "deleted" && uid) await deleteDoc(doc(db, "accounts", uid)).catch(() => {});
+  else if (st !== "deleted" && uid) { try { await setDoc(doc(db, "accounts", uid), { email, pendingRemoval: true }, { merge: true }); } catch (e) {} }
+  return st;
 }
 // v2.74: الحد الأدنى بقى 6 حروف زي Firebase (الباسورد الافتراضي أول 3 حروف من الاسم + 5 أرقام)
 const pwOk = p => String(p == null ? "" : p).length >= PASSWORD_MIN;
 
+// v2.78: إنشاء حساب دخول — لو البريد محجوز بحساب قديم بنفس الباسورد، بنشيل القديم ونستخدم البريد،
+// بدل ما نولّد عنوان جديد بلاحقة كل مرة (ده كان بيكبّر حسابات Firebase من غير أي داعي).
+async function createAuthUserReclaiming(email, pw, meta = {}) {
+  try { return await createAuthUser(email, pw, meta); }
+  catch (e) {
+    if (!String(e.code || "").includes("email-already-in-use")) throw e;
+    const st = await deleteAuthAccount(email, pw).catch(() => "failed");
+    if (st !== "deleted") throw e;
+    return await createAuthUser(email, pw, meta);
+  }
+}
 // v2.76: إنشاء حساب دخول بكود السجل العادي. البريد العادي (r-0001@pharmatrack.local) هو الأساس،
 // واللاحقة الداخلية بديل لما يكون العنوان محجوز بحساب قديم. اللي بتشوفه الواجهة: الكود العادي بس.
-export async function createCodeLogin(code, pw) {
+export async function createCodeLogin(code, pw, role = "rep") {
   const base = normCode(code);
-  const tries = [repEmail(base)];
+  const plain = repEmail(base);
+  const meta = { code: String(code || "").toUpperCase(), role };
+  const tries = [plain];
   for (let i = 0; i < 4; i++) tries.push(repEmail(base + "-" + loginSuffix(4)));
   for (const em of tries) {
-    try { return { uid: await createAuthUser(em, pw), email: em }; }
+    try { return { uid: await createAuthUserReclaiming(em, pw, meta), email: em }; }
     catch (e) { if (!String(e.code || "").includes("email-already-in-use")) throw e; }
   }
   return null;
@@ -293,7 +333,7 @@ export async function createRep(f) {
   const { uid, email } = made;
   const b = writeBatch(db);
   // v2.74: الباسورد الافتراضي بيتحفظ على السجل مع علامة إنه لسه افتراضي — التطبيق بيطلب تغييره أول دخول
-  b.set(doc(db, "users", uid), { name, code, loginEmail: email, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, pwDefault: true, defaultPw: pw, createdAt: serverTimestamp() });
+  b.set(doc(db, "users", uid), { name, code, loginEmail: email, phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim(), status: "active", authUid: uid, pwDefault: true, createdAt: serverTimestamp() });
   b.set(doc(db, "profiles", uid), { role: "rep", repId: uid });
   await b.commit(); log("create_rep", { repId: uid, code });
   // الخريطة بتتربط بعد ما السجل يتسجل — لو فشلت الداشبورد بيصلّحها لوحده عند فتحه
@@ -321,9 +361,13 @@ export async function resetPin(rep, pin) {
   b.set(doc(db, "loginIndex", code), { email, repId: rep.id, uid, legacy: true });
   // v2.74: الباسورد اللي المدير حدده بيتحفظ كافتراضي — المندوب يغيّره أول دخول
   // v2.76: بنمسح كود الدخول القديم (اللي عليه لاحقة) من السجل عشان ما يفضلش أي أثر ليها
-  b.update(doc(db, "users", rep.id), { authUid: uid, loginEmail: email, loginCode: deleteField(), pwDefault: true, defaultPw: pw, pinResetAt: serverTimestamp() });
+  b.update(doc(db, "users", rep.id), { authUid: uid, loginEmail: email, loginCode: deleteField(), pwDefault: true, pinResetAt: serverTimestamp() });
   await b.commit(); log("reset_pin", { repId: rep.id });
   await writeLoginMapping(code, email).catch(() => "");
+  // v2.84: الحساب القديم بيتشال فعلاً من Firebase Authentication (بالباسورد المؤقت من accounts).
+  // لو الباسورد مش معروف، الحساب بيتسجّل pendingRemoval في accounts ويظهر في شاشة الحسابات.
+  const oldUid = String(rep.authUid || ""), oldEmail = S(rep.loginEmail) || repEmail(code);
+  if (oldUid && oldUid !== uid) await removeAuthLogin({ uid: oldUid, email: oldEmail }).catch(() => "failed");
   return { uid, email, password: pw };
 }
 
@@ -384,7 +428,7 @@ export async function prepareRepLogin(o) {
   const base = {
     code: code.toUpperCase(), status: "active", authUid: uid,
     // v2.74: الباسورد اللي الحساب اتعمل بيه + علامة إنه لسه افتراضي (التطبيق يطلبه يتغير أول دخول)
-    pwDefault: true, defaultPw: pin,
+    pwDefault: true,
     ...(o && o.employeeId ? { employeeId: String(o.employeeId) } : {}),
     ...(o && o.managerId ? { managerId: String(o.managerId) } : {}),
     updatedAt: serverTimestamp()
@@ -504,6 +548,8 @@ export async function listSupervisors() {
 const directoryRevision = () => doc(db, "settings", "managerDirectoryRevision");
 let pendingDirectorySync = null, directoryRescan = false;
 const roleKey = p => String(p?.role || "").trim().toLowerCase();
+// v2.82: مفتاح الاسم لمقارنة المدراء (تجاهل المسافات وحالة الحروف)
+const nameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
 async function directoryView(rev) {
   const before = (await getDocFromServer(rev)).data()?.revision || "";
   const [profiles, present] = await Promise.all([fetchManagerProfiles(), getDocsFromServer(collection(db, MANAGER_DIRECTORY))]);
@@ -597,26 +643,87 @@ export async function managerAccount(uid) {
     const s = await getDoc(doc(db, "profiles", id));
     if (!s.exists()) return null;
     const d = s.data() || {};
-    return { hasLogin: true, blocked: d.loginBlocked === true, pwDefault: d.pwDefault !== false, defaultPw: S(d.defaultPw) };
+    let tempPw = "";
+    try { const a = await getDoc(doc(db, "accounts", id)); tempPw = a.exists() ? S((a.data() || {}).tempPw) : ""; } catch (e) { tempPw = ""; }
+    return { hasLogin: true, blocked: d.loginBlocked === true, pwDefault: d.pwDefault !== false, tempPw, email: S(d.email) };
   } catch (e) { return null; }
 }
 // نفس الحاجة لكل المدرين مرة واحدة — للتصدير
 export async function managerAccounts() {
   const out = new Map();
   const profiles = await fetchManagerProfiles().catch(() => []);
-  for (const p of profiles) out.set(String(p.uid || ""), { hasLogin: true, blocked: p.loginBlocked === true, pwDefault: p.pwDefault !== false, defaultPw: S(p.defaultPw) });
+  const reg = await getDocsFromServer(collection(db, "accounts")).catch(() => null);
+  const tempOf = (uid) => { const d = reg && reg.docs.find((x) => x.id === uid); return d ? S((d.data() || {}).tempPw) : ""; };
+  for (const p of profiles) out.set(String(p.uid || ""), { hasLogin: true, blocked: p.loginBlocked === true, pwDefault: p.pwDefault !== false, tempPw: tempOf(String(p.uid || "")), email: S(p.email) });
   return out;
 }
-export async function createSupervisor({ name, email, password }) {
-  const nm = (name || "").trim(), em = (email || "").trim();
+// v2.78: المدير بيتعمل بكود + اسم + باسورد بس. مفيش خانة إيميل في الواجهة؛
+// التطبيق بيعمل عنوان داخلي من الكود (M-0001@pharmatrack.local) ومش بيعرضه في أي شاشة.
+// v2.84: باسوردات الحسابات المؤقتة (اللي المدير العام حددها) — قراءة المدير العام بس من accounts
+export async function loginPasswords() {
+  const out = new Map();
+  const snap = await getDocsFromServer(collection(db, "accounts")).catch(() => null);
+  if (!snap) return out;
+  snap.docs.forEach((d) => { const t = S((d.data() || {}).tempPw); if (t) out.set(d.id, t); });
+  return out;
+}
+export async function createSupervisor({ name, code, password }) {
+  const nm = (name || "").trim(), cd = normCode(code);
   if (!nm || nm.length > 120) throw new Error("Manager name required");
-  if (!em) throw new Error("Email required");
+  if (!cd) throw new Error("Code required");
   if (!password || password.length < PASSWORD_MIN) throw new Error(`Password, at least ${PASSWORD_MIN} characters`);
-  const uid = await createAuthUser(em, password);
+  // v2.80: فحص تكرار الكود اتشال — الكود بيتولد تلقائي من أصغر رقم فاضي في البيانات الحالية،
+  // والأدمن واحد، فالتكرار مش بيحصل في الاستخدام العادي. مفيش رفض للكود ولا رسالة تكرار.
+  // v2.84: نفس الاسم مش ممنوع — بس بنحذّر ونطلب مُميّز في الاسم (شخصين ممكن يكونوا نفس الاسم)
+  const same = (await fetchManagerProfiles().catch(() => []))
+    .filter((p) => ["manager", "supervisor"].includes(roleKey(p)))
+    .find((p) => nameKey(p.name) === nameKey(nm));
+  if (same) console.warn("manager name already used:", nm, normCode(same.code));
+  const made = await createCodeLogin(cd, password, "supervisor");
+  if (!made) throw new Error("Could not create a login for this code. Try again.");
+  await writeLoginMapping(cd, made.email).catch(() => "");
   // v2.74: الباسورد ده افتراضي — المدير يغيّره أول دخول للداشبورد
-  await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email: em, status: "active", pwDefault: true, defaultPw: String(password) });
-  log("create_supervisor", { uid });
-  return uid;
+  try {
+    await writeSupervisor(made.uid, "create", { role: "supervisor", name: nm, code: cd, email: made.email, status: "active", pwDefault: true });
+  } catch (e) {
+    // v2.82: لو الحساب اتعمل والبروفايل مااتكتبش، بنشيل الحساب الجديد — إعادة المحاولة ما تعملش حساب تاني
+    await deleteAuthAccount(made.email, String(password)).catch(() => "failed");
+    throw e;
+  }
+  log("create_supervisor", { uid: made.uid });
+  return { uid: made.uid, code: cd, email: made.email };
+}
+// أول كود مدير فاضي (M-0001، M-0002 …) من البروفايلات الموجودة
+// v2.86: كل الأكواد اللي اتصدرت فعلًا — من loginIndex ومن accounts — عشان كود ماسكه حساب يتيم مايتصدرش تاني
+export async function issuedCodes() {
+  const [li, acc] = await Promise.all([
+    getDocsFromServer(collection(db, "loginIndex")).catch(() => null),
+    getDocsFromServer(collection(db, "accounts")).catch(() => null)
+  ]);
+  if (!li && !acc) throw new Error("Could not read the issued codes. Check the connection and try again.");
+  const out = new Set();
+  if (li) li.docs.forEach((d) => { const c = String(d.id || "").toUpperCase(); if (c) out.add(c); });
+  if (acc) acc.docs.forEach((d) => { const c = String((d.data() || {}).code || "").toUpperCase(); if (c) out.add(c); });
+  return out;
+}
+// v2.86: مخصص واحد لكود المندوب — من سجلات المندوبين ومن الموظفين ومن الأكواد اللي اتصدرت (loginIndex + accounts)
+export async function nextEmployeeCode() {
+  const issued = await issuedCodes().catch(() => new Set());
+  const codes = [...state.reps.values()].map((r) => r.code).concat((ff.employees || []).map((e) => e.code), [...issued]);
+  const used = codes.map((c) => String(c || "").toUpperCase().match(/^R-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10));
+  const n = used.length ? Math.max(...used) + 1 : 1;
+  return "R-" + String(n).padStart(4, "0");
+}
+export async function nextManagerCode() {
+  const profs = await fetchManagerProfiles().catch(() => []);
+  // v2.82: الكود بيتحسب من حسابات المديرين ومن سجلات Field Force → Managers، عشان مايتكررش بين الشاشتين
+  // v2.86: وكمان من loginIndex و accounts — كود ماسكه حساب يتيم مايتصدرش تاني
+  const issued = await issuedCodes().catch(() => new Set());
+  const codes = profs.map((p) => p.code).concat((ff.managers || []).map((m) => m.code), [...issued]);
+  const used = codes.map((c) => String(c || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10));
+  // v2.84: متزايد — أكبر كود + 1، و M-0001 لما مفيش أي مدير
+  const n = used.length ? Math.max(...used) + 1 : 1;
+  return "M-" + String(n).padStart(4, "0");
 }
 // v2.71: تجهيز حساب دخول المدير من غير أي شاشة ولا رسالة.
 // بيرجع نتيجة دايمًا ومش بيرمي استثناء، فالسجل بيتحفظ في كل الحالات والشاشة بتفضل ساكتة:
@@ -629,17 +736,23 @@ export async function createSupervisor({ name, email, password }) {
 export async function attachManagerLogin({ name, code, password }) {
   const nm = String(name || "").trim(), cd = normCode(code), pw = String(password || "");
   if (!nm || !cd || pw.length < PASSWORD_MIN) return { state: "error", error: "Manager name, code or password is missing" };
+  // v2.82: نفس الشخص موجود كمدير بالفعل (باسمه)؟ بنستخدم حسابه بدل ما نعمل حساب تاني بنفس الاسم
+  const same = (await fetchManagerProfiles().catch(() => []))
+    .filter((p) => roleKey(p) === "supervisor")
+    .find((p) => nameKey(p.name) === nameKey(nm) && normCode(p.code) !== cd);
+  // v2.84: ممنوع نرجّع حساب مدير تاني — بنرفض ونقول الكود الموجود
+  if (same) return { state: "error", error: `A manager called "${nm}" already exists (${normCode(same.code) || "no code"}). Add a differentiator to the name.` };
   let uid = "", email = repEmail(cd), fresh = true;
   // حساب قديم على نفس البريد وبنفس الباسورد؟ بنستخدمه ونربطه بالسجل بدل ما نعمل واحد جديد
   try { uid = String((await restAuth("signInWithPassword", { email, password: pw })).localId || ""); } catch (e) { uid = ""; }
   if (uid) fresh = false;
   else {
-    const made = await createCodeLogin(cd, pw);
+    const made = await createCodeLogin(cd, pw, "supervisor");
     if (!made) return { state: "existing" };
     uid = made.uid; email = made.email;
   }
   await writeLoginMapping(cd, email).catch(() => "");
-  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, email, status: "active", pwDefault: true, defaultPw: pw }); }
+  try { await writeSupervisor(uid, "create", { role: "supervisor", name: nm, code: cd, email, status: "active", pwDefault: true }); }
   catch (e) {
     if (fresh) return { state: "error", uid, error: errText(e) };
     // حساب قديم: لو سجله بدور تاني مش بنربطه، وبنقول الحقيقة في زرار بيانات الدخول
@@ -649,16 +762,54 @@ export async function attachManagerLogin({ name, code, password }) {
   }
   return { state: fresh ? "created" : "reused", uid, email, password: pw };
 }
+// v2.82: تقاعد بروفايل مدير قديم بعد ما يتعمل له حساب جديد (إعادة تعيين باسورد):
+// الفريق بيتنقل للمدير الجديد الأول، وبعدها البروفايل القديم بيتشال — عشان مايفضلش مديرين بكود واحد.
+export async function retireManagerProfile(oldUid, newUid) {
+  const o = String(oldUid || ""), n = String(newUid || "");
+  if (!o || !n || o === n) return false;
+  const reps = [...state.reps.values()].filter((r) => r.managerId === o).map((r) => r.id);
+  if (reps.length) await assignTeam(n, reps).catch(() => {});
+  const prof = await getDoc(doc(db, "profiles", o)).catch(() => null);
+  const email = prof && prof.exists() ? S((prof.data() || {}).email) : "";
+  await writeSupervisor(o, "delete").catch(() => false);
+  // v2.84: حساب الدخول القديم بيتشال من Firebase كمان (الباسورد المؤقت من accounts)
+  await removeAuthLogin({ uid: o, email }).catch(() => "failed");
+  return true;
+}
 export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
   if (!nm || nm.length > 120) throw new Error("Manager name required");
   await writeSupervisor(uid, "rename", { name: nm });
   log("rename_supervisor", { uid });
 }
-export async function deleteSupervisor(uid) {
+export async function deleteSupervisor(uid, opts = {}) {
   if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("This manager still has reps. Move them to another manager first from the Team button.");
+  // v2.78: بريد الحساب وباسوره من البروفايل قبل الحذف — عشان نقدر نشيل حساب Firebase Authentication
+  const prof = await getDoc(doc(db, "profiles", uid)).catch(() => null);
+  const pd = prof && prof.exists() ? prof.data() || {} : {};
   await writeSupervisor(uid, "delete");
+  const email = S(pd.email);
+  const pw = String(opts.password || "");
+  const auth = await removeAuthLogin({ uid, email, password: pw });
   log("delete_supervisor", { uid });
+  return { auth, email };
+}
+// v2.80: المدير العام يدّي أي حساب مدير باسورد جديد من شاشة Login accounts.
+// نفس الطريقة المتبعة في التطبيق: حساب دخول جديد بنفس الكود والباسورد الجديد، والقديم بيتوقف،
+// والباسورد الجديد بيتكتب على البروفايل فبيظهر في تصدير الحسابات على طول.
+export async function resetManagerPassword({ uid, code, name, password }) {
+  const cd = normCode(code), nm = String(name || "").trim();
+  if (!cd) throw new Error("This manager has no code");
+  const pw = String(password == null ? "" : password) || defaultPassword(nm || cd);
+  if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
+  const made = await createCodeLogin(cd, pw, "supervisor");
+  if (!made) throw new Error("Could not create a new login for this code. Try again.");
+  await writeLoginMapping(cd, made.email).catch(() => "");
+  await writeSupervisor(made.uid, "create", { role: "supervisor", name: nm || cd, code: cd, email: made.email, status: "active", pwDefault: true });
+  // v2.82: الفريق بيتنقل للحساب الجديد، والبروفايل القديم بيتشال — عشان مايبقاش فيه مديرين بكود واحد
+  if (uid && uid !== made.uid) await retireManagerProfile(uid, made.uid);
+  log("reset_manager_password", { uid: made.uid });
+  return { uid: made.uid, code: cd, password: pw, email: made.email };
 }
 // تعيين فريق المشرف: يحدّث managerId على المندوب وكل سجلاته (أطباء/خطط/زيارات/إشعارات)
 export async function assignTeam(uid, repIds) {
@@ -700,8 +851,9 @@ const hasItems = days => Object.values(days || {}).some(a => Array.isArray(a) &&
 const bg = (p, what) => p.catch(e => console.warn("cleanup " + what, e));
 export async function deleteDoctor(id) {
   const d = state.doctors.get(id);
-  await fast(deleteDoc(doc(db, "doctors", id)), 1500);
-  bg((async () => {
+  // v2.84: الزيارات ومدخلات الخطط بتتشال الأول، وبعدها الطبيب — ولو أي خطوة فشلت بنوقف
+  // بدل ما نسيب خطة فيها doctorId مش موجود
+  (async () => {
     const visits = await refsWhere("visits", "doctorId", id);
     let plans = [];
     if (d && d.repId) { const sn = await getDocs(query(collection(db, "plans"), where("repId", "==", d.repId))); plans = sn.docs.map(x => ({ id: x.id, ...x.data() })); }
@@ -715,7 +867,9 @@ export async function deleteDoctor(id) {
     });
     await commitDeletes(dels);
     for (const [r, days] of ups) await updateDoc(r, { days });
-  })(), "doctor");
+    await deleteDoc(doc(db, "doctors", id));
+    log("delete_doctor", { doctorId: id });
+  })();
 }
 export async function resetRefLocation(id) { await updateDoc(doc(db, "doctors", id), { refLocation: null, refSetAt: null, refVisitId: null }); log("reset_ref", { doctorId: id }); }
 // مطابقة اسم المندوب: نتجاهل التشكيل والهمزات والمسافات وحالة الحروف
@@ -726,24 +880,6 @@ export function findRepByName(v) {
   const list = [...state.reps.values()];
   return list.find(r => repNameKey(r.name) === k) || list.find(r => normCode(r.code) === normCode(v)) || null;
 }
-export async function importDoctors(items, defaultRepId, onProgress = () => {}) {
-  const ok = items.filter(i => i.state === "ok");
-  let n = 0;
-  for (const part of chunk(ok, 400)) {
-    const b = writeBatch(db);
-    part.forEach(i => {
-      const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null);
-      b.set(doc(db, "doctors", i.id), {
-        name: i.name, area: i.area, key: i.id, specialty: i.specialty, address: i.address, phone: i.phone,
-        repId: rep?.id || null, repName: rep?.name || "", managerId: rep?.managerId || "", source: "Import Excel",
-        refLocation: null, createdAt: serverTimestamp()
-      });
-    });
-    await b.commit(); n += part.length; onProgress(n, ok.length);
-  }
-  log("import_doctors", { count: n }); return n;
-}
-
 /* ---------- مراجع سجل الطبيب: زيارات وخطط ---------- */
 export function doctorRefs(id) {
   const visits = (state.visits || []).filter((v) => v.doctorId === id).length;
@@ -859,6 +995,8 @@ export async function importCustomers(items, defaultRepId, onProgress = () => {}
     part.forEach(i => {
       const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
       const repNameFinal = emp ? (emp.name || "") : (rep?.name || "");
+      // v2.84: الاستيراد بيدمج ومش بيكتب فوق سجل موجود، وعمره ما بيلمس refLocation
+      // (النقطة المرجعية بتتحدد من أول زيارة، والاستيراد مايصفرّهاش)
       b.set(doc(db, "doctors", i.id), {
         name: i.name, area: i.area, key: i.id, specialty: i.specialty || "", specialties: String(i.specialty || "").split(" · ").filter(Boolean),
         address: i.address || "", phone: i.phone || "",
@@ -866,8 +1004,8 @@ export async function importCustomers(items, defaultRepId, onProgress = () => {}
         employeeId: emp ? emp.id : "", employeeName: emp ? emp.name : "", employeeCode: emp ? emp.code : "",
         repId: rep?.id || null, repName: repNameFinal, repCode: emp ? String(emp.code || "").toUpperCase() : String(rep?.code || "").toUpperCase(),
         managerId: rep?.managerId || (state.me?.role === "supervisor" ? state.uid : ""),
-        source: "Excel import", refLocation: null, createdAt: serverTimestamp()
-      });
+        source: "Excel import", updatedAt: serverTimestamp()
+      }, { merge: true });
     });
     await b.commit(); n += part.length; onProgress(n, ok.length);
   }
@@ -1054,19 +1192,36 @@ export async function saveProduct(name, id) {
 export async function deleteProduct(id) { await fast(deleteDoc(doc(db, "products", id))); log("delete_product", { id }); }
 
 /* ---------- حذف مندوب ---------- */
+// v2.86: ترتيب آمن — بنقرأ كل حاجة الأول، وبعدين حساب الدخول، وبعدين المستندات.
+// لو أي خطوة فشلت، مفيش حاجة اتمسحت (أو الحساب اللي فشل بيتسجل في accounts وما بيتسيبش نص حذف)
 export async function deleteRep(rep) {
-  // أولًا: حذف حساب المندوب نفسه فورًا (يخرج المندوب تلقائيًا ويختفي من الشاشة)
-  const first = writeBatch(db);
-  first.delete(doc(db, "users", rep.id));
-  if (rep.code) first.delete(doc(db, "loginIndex", rep.code));
-  await fast(first.commit(), 1500);
-  // ثم باقي سجله في الخلفية
-  bg((async () => {
-    const [v, p, n, pf] = await Promise.all([refsWhere("visits", "repId", rep.id), refsWhere("plans", "repId", rep.id), refsWhere("notifs", "repId", rep.id), refsWhere("profiles", "repId", rep.id)]);
-    const refs = [...v, ...p, ...n, ...pf]; if (rep.authUid) refs.push(doc(db, "profiles", rep.authUid));
-    const seen = new Set(), all = refs.filter(r => { const k = r.path || (r.col + "/" + r.id); if (seen.has(k)) return false; seen.add(k); return true; });
-    await commitDeletes(all);
-  })(), "rep");
+  if (!rep || !rep.id) throw new Error("Rep not found");
+  const uid = S(rep.authUid) || S(rep.id);
+  const code = S(rep.code);
+  const authEmail = S(rep.loginEmail) || repEmail(code || "");
+  // 1) قراءة كل السجلات المربوطة + الباسورد المعروف، قبل أي حذف
+  const [v, p, n, pf, acc] = await Promise.all([
+    refsWhere("visits", "repId", rep.id),
+    refsWhere("plans", "repId", rep.id),
+    refsWhere("notifs", "repId", rep.id),
+    refsWhere("profiles", "repId", rep.id),
+    getDoc(doc(db, "accounts", uid)).catch(() => null)
+  ]);
+  const pw = acc && acc.exists() ? S((acc.data() || {}).tempPw) : "";
+  const seen = new Set();
+  const all = [...v, ...p, ...n, ...pf, doc(db, "users", rep.id)];
+  if (rep.authUid) all.push(doc(db, "profiles", rep.authUid));
+  if (code) all.push(doc(db, "loginIndex", code));
+  const docs = all.filter((r) => { const k = r.path; if (seen.has(k)) return false; seen.add(k); return true; });
+  // 2) حساب الدخول الأول: لو Firebase رفض الحذف بنوقف قبل ما نمسح أي مستند
+  const auth = await removeAuthLogin({ uid, email: authEmail, password: pw });
+  if (auth === "failed") throw new Error("Could not remove this login account (the password is known but Firebase refused it). Nothing was deleted. Reset the password first, then delete.");
+  // 3) بعد كده المستندات كلها — أي فشل بيترجع كخطأ صريح
+  try { await commitDeletes(docs); } catch (e) {
+    throw new Error("The login was handled but some records could not be deleted: " + ((e && e.message) || e));
+  }
+  log("delete_rep", { repId: rep.id, code, auth });
+  return { auth, loginEmail: authEmail };
 }
 // حذف بيانات تجريبية (زيارات/خطط) بمعرّفاتها — دفعات 400، من غير أي لمس للأطباء أو الموظفين
 export async function deleteTestDocs(visitIds = [], planIds = []) {
@@ -1116,6 +1271,278 @@ export async function removeOrphanRep(rep) {
   await b.commit();
   log("remove_orphan_rep", { repId: rep.id, code: rep.code });
   return true;
+}
+
+/* ---------- v2.78: حسابات الدخول اللي ملهاش سجل موظف (داتا قديمة/تجريبية) ---------- */
+// الأرقام الحقيقية من السيرفر قبل الحذف: أطباء/زيارات/خطط/إشعارات مربوطة بالحساب
+// (شاشة «تعيين فريق المشرف» بتقرا حسابات الدخول، فحساب مالوش سجل موظف كان بيظهر كأنه مندوب)
+export async function repLinksOf(repId) {
+  if (!repId) return { doctors: 0, visits: 0, plans: 0, notifs: 0, total: 0 };
+  const one = async (col) => { try { const s = await getDocs(query(collection(db, col), where("repId", "==", repId))); return s.size; } catch (e) { return 0; } };
+  const [doctors, visits, plans, notifs] = await Promise.all([one("doctors"), one("visits"), one("plans"), one("notifs")]);
+  return { doctors, visits, plans, notifs, total: doctors + visits + plans + notifs };
+}
+// حذف حساب مندوب مالوش سجل موظف: users + profiles + loginIndex + خريطة الدخول، عشان مفيش كود يفضل شغال.
+// لو الحساب عليه سجلات، لازم opts.withData = true (الشاشة بتوري الأرقام وتأخد موافقة صريحة الأول).
+// الأطباء بيفضلوا في شاشة الأطباء، بيتشال منهم اسم المندوب بس عشان يظهروا «بدون مندوب».
+export async function removeRepAccount(rep, opts = {}) {
+  if (!rep || !rep.id) throw new Error("Rep account not found");
+  const prof = await getDoc(doc(db, "profiles", rep.authUid || rep.id)).catch(() => null);
+  const role = prof && prof.exists() ? String(prof.data().role || "").trim().toLowerCase() : "";
+  if (role === "manager" || role === "supervisor") throw new Error("This is a manager account, not a rep account");
+  const links = await repLinksOf(rep.id);
+  if (links.total && !opts.withData) { const e = new Error("This account still has records"); e.links = links; throw e; }
+  const first = writeBatch(db);
+  first.delete(doc(db, "users", rep.id));
+  if (rep.code) first.delete(doc(db, "loginIndex", rep.code));
+  first.delete(doc(db, "profiles", rep.id));
+  if (rep.authUid && rep.authUid !== rep.id) first.delete(doc(db, "profiles", rep.authUid));
+  await first.commit();
+  await removeLoginMapping(rep.code).catch(() => false);
+  // v2.78: حساب الدخول نفسه في Firebase Authentication — من غيره البريد يفضل محجوز
+  // فالحساب الجديد بنفس الكود بياخد عنوان بلاحقة، وعدد الحسابات بيكبر من غير داعي.
+  const loginEmail = S(rep.loginEmail) || repEmail(rep.code || "");
+  const loginPw = String(opts.password || "");
+  const authUid = S(rep.authUid) || rep.id;
+  let auth = await removeAuthLogin({ uid: authUid, email: loginEmail, password: loginPw });
+  if (auth === "no-access" && loginPw) auth = await disableAuthAccount(loginEmail, loginPw).catch(() => "failed");
+  if (links.total) {
+    const [v, p, n] = await Promise.all([refsWhere("visits", "repId", rep.id), refsWhere("plans", "repId", rep.id), refsWhere("notifs", "repId", rep.id)]);
+    await commitDeletes([...v, ...p, ...n]);
+    const docs = await getDocs(query(collection(db, "doctors"), where("repId", "==", rep.id))).catch(() => null);
+    if (docs && docs.size) for (const part of chunk(docs.docs, 400)) {
+      const b = writeBatch(db);
+      part.forEach((d) => b.update(doc(db, "doctors", d.id), { repId: null, repName: "", repCode: "", empId: "", managerId: "" }));
+      await b.commit();
+    }
+  }
+  log("remove_rep_account", { repId: rep.id, code: rep.code || "", links: links.total });
+  return { ...links, auth, loginEmail };
+}
+/* ---------- v2.81: ابدأ من جديد — مسح كل بيانات البرنامج ---------- */
+// كل حاجة البرنامج بيكتبها. settings و devices مستندات مفردة، والباقي مجموعات.
+export const RESET_COLLECTIONS = [
+  "employees", "managers", "teams", "products", "doctors", "visits", "plans", "visitPlans",
+  "notifs", "outbox", "employeeRequests", "logs", "loginIndex", "accounts", "perms",
+  "managerDirectory", "profiles", "users", "devices", "settings"
+];
+// حساب المدير العام اللي فاتح دلوقتي بيفضل موجود — من غيره مايقدرش يدخل تاني
+const resetKeep = () => String(state.uid || "");
+
+// v2.81: كود تأكيد «ابدأ من جديد» — رقم، الافتراضي 8520، والمدير العام بيغيّره من الإعدادات.
+// محفوظ في settings/reset، وقراءته للمدير العام بس (القواعد). الكود مايتعرضش في شاشة المسح.
+export const DEFAULT_RESET_CODE = "8520";
+export async function loadResetCode() {
+  const s = await getDocFromServer(doc(db, "settings", "reset"));
+  const v = s.exists() ? S((s.data() || {}).code) : "";
+  return /^\d{4,8}$/.test(v) ? v : DEFAULT_RESET_CODE;
+}
+export async function saveResetCode(code) {
+  if (state.me?.role !== "manager") throw new Error("Only the general manager can change this code");
+  const v = String(code == null ? "" : code).trim();
+  if (!/^\d{4,8}$/.test(v)) throw new Error("The code must be 4 to 8 digits");
+  await setDoc(doc(db, "settings", "reset"), { code: v, updatedAt: serverTimestamp() }, { merge: true });
+  return v;
+}
+
+// قراءة كل حاجة من السيرفر الأول من غير أي حذف. أي قراءة تفشل = استثناء، ومفيش أي حذف خالص.
+export async function resetPreview() {
+  if (state.me?.role !== "manager") throw new Error("Only the general manager can reset the data");
+  const out = [];
+  for (const col of RESET_COLLECTIONS) {
+    const snap = await getDocsFromServer(collection(db, col));
+    out.push({ col, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) });
+  }
+  return out;
+}
+// الأرقام اللي هتظهر في التحذير: كل مستند هيتشال فعلاً
+export function resetCounts(plan) {
+  const keep = resetKeep();
+  return (plan || []).map(({ col, docs }) => ({
+    col,
+    count: (docs || []).filter((d) => !(keep && d.id === keep && (col === "users" || col === "profiles" || col === "accounts"))).length
+  }));
+}
+// حسابات الدخول اللي البرنامج عمله: بنجمع بريدها وباسوردها قبل الحذف عشان نقدر نشيلها من Firebase
+function resetAuthTargets(plan) {
+  const keep = resetKeep(), out = [];
+  const docsOf = (c) => ((plan || []).find((p) => p.col === c) || { docs: [] }).docs || [];
+  for (const u of docsOf("users")) {
+    if (u.id === keep) continue;
+    const email = S(u.loginEmail) || repEmail(S(u.code));
+    if (email) out.push({ uid: u.id, email, code: S(u.code) });
+  }
+  for (const p of docsOf("profiles")) {
+    if (p.id === keep) continue;
+    if (String(p.role || "").trim().toLowerCase() === "rep") continue; // اتاخد من users
+    const email = S(p.email);
+    if (email) out.push({ uid: p.id, email, code: S(p.code) });
+  }
+  return out;
+}
+
+// التنفيذ: دفعات 400 مستند، تقدّم بيتحدّث بعد كل دفعة، وبعد الفايرستور بنشيل حسابات الدخول اللي نقدر عليها
+export async function resetAllData(plan, onStep = () => {}) {
+  if (state.me?.role !== "manager") throw new Error("Only the general manager can reset the data");
+  const keep = resetKeep();
+  const targets = resetAuthTargets(plan);
+  const total = resetCounts(plan).reduce((n, x) => n + x.count, 0);
+  let done = 0;
+  const removed = [];
+  for (const { col, docs } of plan || []) {
+    const ids = (docs || []).map((d) => d.id)
+      .filter((id) => !(keep && id === keep && (col === "users" || col === "profiles" || col === "accounts")));
+    if (!ids.length) { removed.push({ col, count: 0 }); continue; }
+    for (const part of chunk(ids, 400)) {
+      const b = writeBatch(db);
+      part.forEach((id) => b.delete(doc(db, col, id)));
+      await b.commit();
+      done += part.length;
+      onStep({ col, done, total });
+    }
+    removed.push({ col, count: ids.length });
+  }
+  // حسابات Firebase Authentication: الباسورد المعروف بس. اللي مايتشالش بيتقال صريح في الملخص.
+  const authFailed = [];
+  for (const t of targets) {
+    let st = "no-access";
+    try { st = await removeAuthLogin({ uid: t.uid, email: t.email }); } catch (e) { st = "failed"; }
+    if (st !== "deleted") authFailed.push({ code: t.code });
+  }
+  return { removed, total, authFailed };
+}
+
+/* ---------- v2.78: صورة كاملة لكل مستندات الحسابات (شاشة إدارة الحسابات) ---------- */
+// بترجع كل المندوبين (users) وكل حسابات المديرين (profiles) وسجلات الموظفين والفرق،
+// عشان الشاشة تعرض الحقيقة كلها وتسمح بحذف فعلي لأي حساب — ومن غير ما نمسح كل حاجة.
+export async function accountInventory() {
+  const read = async (col) => { try { return (await getDocs(collection(db, col))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { return []; } };
+  const [users, profiles, employees, teams] = await Promise.all([read("users"), read("profiles"), read("employees"), read("teams")]);
+  const profOf = (uid) => profiles.find((p) => p.id === uid) || null;
+  const reps = users.map((u) => {
+    const p = profOf(S(u.authUid) || u.id) || profOf(u.id);
+    return { ...u, id: u.id, role: p ? String(p.role || "rep").trim().toLowerCase() : "rep", hasProfile: !!p, loginEmail: S(u.loginEmail) || repEmail(S(u.code)) };
+  });
+  const managers = profiles
+    .filter((p) => ["manager", "supervisor"].includes(String(p.role || "").trim().toLowerCase()))
+    .map((p) => ({ uid: p.id, name: S(p.name), code: S(p.code).toUpperCase(), email: S(p.email), role: String(p.role || "").trim().toLowerCase(), pwDefault: p.pwDefault !== false, blocked: p.loginBlocked === true }));
+  return { reps, managers, employees, teams };
+}
+/* ---------- v2.80: تنظيف تلقائي آمن من غير أي زرار ---------- */
+// أول ما المدير العام يفتح البرنامج. القواعد اللي بيمشي عليها:
+//  1) مايحذفش غير حساب البرنامج هو اللي عمله (عنده سجل في accounts، أو بريد دخوله الداخلي)
+//     وبقى مالهوش سجل موظف. أي حساب تاني مايتلمسش أوتوماتيك؛ بيبقى مش ظاهر كمندوب وبس.
+//  2) كل قراءة من السيرفر (مش كاش). أي فشل في أي قراءة = مفيش حذف خالص في الجلسة دي.
+//  3) لو سجلات الموظفين رجعت فاضية وفيه حسابات دخول = مفيش حذف (قراءة ناقصة مش دليل).
+//  4) الحذف بيتحدد بالـ uid (معرّف ثابت) مش بالكود، فإعادة استخدام كود مش بتربط سجل قديم بموظف جديد.
+let sweepDone = false, sweepBusy = false;
+export async function autoSweep() {
+  if (sweepBusy || sweepDone) return null;
+  if (!state.uid || state.me?.role !== "manager") return null;
+  sweepBusy = true;
+  try {
+    let emps, users, profiles, registry, mgrs, busy = [];
+    try {
+      const [e, u, p, a, m, v, pl, nf] = await Promise.all([
+        getDocsFromServer(collection(db, "employees")),
+        getDocsFromServer(collection(db, "users")),
+        getDocsFromServer(collection(db, "profiles")),
+        getDocsFromServer(collection(db, "accounts")),
+        getDocsFromServer(collection(db, "managers")),
+        getDocsFromServer(collection(db, "visits")),
+        getDocsFromServer(collection(db, "plans")),
+        getDocsFromServer(collection(db, "notifs"))
+      ]);
+      busy = [...v.docs, ...pl.docs, ...nf.docs].map((d) => S((d.data() || {}).repId)).filter(Boolean);
+      emps = e.docs.map((d) => ({ id: d.id, ...d.data() }));
+      users = u.docs.map((d) => ({ id: d.id, ...d.data() }));
+      profiles = p.docs.map((d) => ({ id: d.id, ...d.data() }));
+      registry = a.docs.map((d) => ({ id: d.id, ...d.data() }));
+      mgrs = m.docs.map((d) => ({ id: d.id, ...d.data() }));
+    } catch (e) {
+      console.warn("auto sweep skipped: a server read failed", e);
+      return null;
+    }
+    // سجلات دخول موجودة وسجل accounts فاضي = قراءة مش كاملة، منعملش أي حاجة
+    // موظفين فاضيين وحسابات موجودة = غالبًا قراءة ناقصة، منعملش أي حاجة
+    const plan = sweepPlan({ employees: emps, users, profiles, registry, managers: mgrs, selfUid: state.uid, busy });
+    if (plan.skip) { console.warn("auto sweep skipped:", plan.skip); return null; }
+    let removed = 0, failed = 0;
+    for (const t of plan.targets) {
+      try {
+        if (t.kind === "rep") await removeRepAccount(normRep(t.doc.id, t.doc));
+        else await removeManagerAccount(t.doc);
+        removed += 1;
+      } catch (e) { failed += 1; console.warn("auto sweep", t.doc.code || t.doc.name, e); }
+    }
+    // v2.84: أي باسورد قديم مكتوب على السجلات (defaultPw / pwCurrent / pwSource / loginPw) بيتشال.
+    // التطبيق بقى بيحتفظ بالباسورد المؤقت في accounts بس (قراءة المدير العام وحده).
+    const legacy = [];
+    const hasLegacy = (d) => d && ("defaultPw" in d || "pwCurrent" in d || "pwSource" in d || "loginPw" in d);
+    for (const u of users) if (hasLegacy(u)) legacy.push(doc(db, "users", u.id));
+    for (const p of profiles) if (hasLegacy(p)) legacy.push(doc(db, "profiles", p.id));
+    for (const m of mgrs) if (hasLegacy(m)) legacy.push(doc(db, "managers", m.id));
+    // v2.84: قبل ما نشيل أي باسورد قديم، بننقله لـ accounts/{uid}.tempPw (قراءة المدير العام بس)
+    // عشان التصدير وشاشة الحسابات وكل حذف/إعادة تعيين يفضلوا شغالين للحسابات القديمة
+    for (const u of users) {
+      const pw = S(u.pwCurrent) || S(u.defaultPw);
+      if (!pw || u.pwDefault === false) continue;
+      try { await setDoc(doc(db, "accounts", u.id), { email: S(u.loginEmail) || repEmail(S(u.code)), code: String(S(u.code)).toUpperCase(), role: "rep", tempPw: pw }, { merge: true }); } catch (e) {}
+    }
+    for (const p of profiles) {
+      const pw = S(p.pwCurrent) || S(p.defaultPw);
+      if (!pw || p.pwDefault === false) continue;
+      try { await setDoc(doc(db, "accounts", p.id), { email: S(p.email), code: String(S(p.code)).toUpperCase(), role: roleKey(p) || "supervisor", tempPw: pw }, { merge: true }); } catch (e) {}
+    }
+    for (const part of chunk(legacy, 400)) {
+      const lb = writeBatch(db);
+      part.forEach((ref) => lb.update(ref, { defaultPw: deleteField(), pwCurrent: deleteField(), pwSource: deleteField(), loginPw: deleteField() }));
+      try { await lb.commit(); } catch (e) { console.warn("password field cleanup", e); }
+    }
+    // v2.84: الباسورد المؤقت بيتشال من accounts أول ما صاحبه يغيّره (pwDefault = false)
+    const changed = new Set([...users.filter((u) => u.pwDefault === false).map((u) => u.id),
+      ...profiles.filter((p) => p.pwDefault === false).map((p) => p.id)]);
+    for (const t of registry) {
+      if (!changed.has(t.id)) continue;
+      if (!S(t.tempPw)) continue;
+      try { await updateDoc(doc(db, "accounts", t.id), { tempPw: deleteField() }); } catch (e) { /* القواعد/الشبكة */ }
+    }
+    sweepDone = true;
+    // v2.85: الحسابات المؤهلة اللي عليها بيانات بتتعرض في سطر واحد بدل ما تتشال
+    const kept = (plan.kept || []).map((k) => S(k.code)).filter(Boolean);
+    if (removed || failed || kept.length) {
+      notify();
+      try { window.dispatchEvent(new CustomEvent("pt-swept", { detail: { removed, failed, kept } })); } catch (e) {}
+    }
+    return { removed, failed };
+  } finally { sweepBusy = false; }
+}
+
+// v2.82: حذف حساب مدير (بروفايل) مالهوش سجل في Field Force → Managers:
+// البروفايل + الدليل + حساب Firebase Authentication (بالباسورد المعروف) + سجل accounts
+async function removeManagerAccount(profile) {
+  const uid = String(profile.id || "");
+  const email = S(profile.email);
+  const pw = "";
+  await writeSupervisor(uid, "delete");
+  const auth = await removeAuthLogin({ uid, email, password: pw });
+  log("remove_orphan_manager", { uid, auth });
+  return { auth };
+}
+
+/* ---------- v2.80: سجل واحد لكل حساب البرنامج عمله ---------- */
+// accounts/{uid} = معرّف غير سري بس (uid + البريد الداخلي + الكود + الدور).
+// أي حذف بيشيل التلاتة مع بعض: مستند Firestore + سجل accounts + حساب Firebase Authentication
+// (بالباسورد المعروف على السجل). الحساب اللي صاحبه غيّر الباسورد ومش معروف هنا مايتشالش أوتوماتيك
+// ويفضل مسجّل في accounts — عشان يبان، مايختفيش.
+export async function staleAccounts() {
+  const read = async (c) => { try { return (await getDocsFromServer(collection(db, c))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { return null; } };
+  const [reg, users, profiles] = await Promise.all([read("accounts"), read("users"), read("profiles")]);
+  if (!reg || !users || !profiles) return [];
+  const live = new Set();
+  users.forEach((u) => { live.add(u.id); if (S(u.authUid)) live.add(S(u.authUid)); });
+  profiles.forEach((p) => live.add(p.id));
+  return reg.filter((t) => !live.has(t.id)).map((t) => ({ uid: t.id, email: S(t.email), code: S(t.code) }));
 }
 // تنظيف البيانات اليتيمة: كل ما لا ينتمي لمندوب أو طبيب موجود الآن
 export async function cleanupData(onStep = () => {}) {

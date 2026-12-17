@@ -1,34 +1,48 @@
-import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, errText } from "./dash-data.js";
+import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText } from "./dash-data.js";
 import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js";
-import { esc } from "./shared-utils.js";
+import { esc, displayCode, managerRecordFor } from "./shared-utils.js";
 import { defaultPassword } from "./shared-password.js";
 import { isReady } from "./dash-common.js";
+import { ff, startFF, ffReady, onFF } from "./shared-ff.js";
+// v2.79: قائمة الفريق من سجلات الموظفين بس؛ الحسابات اللي ملهاش سجل بتتشال أوتوماتيك
+import { employeeFor } from "./shared-utils.js";
 
 // توحيد النص للبحث: عربي/إنجليزي، تجاهل التشكيل والهمزات والتاء المربوطة والياء
 const norm = v => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
 const hit = (hay, q) => { const w = norm(q).split(" ").filter(Boolean); const h = norm(hay); return w.every(k => h.indexOf(k) >= 0); };
-const SEARCH = `<input class="form-control tm-q" type="search" autocomplete="off" placeholder="🔍 Search by any part of the name, code or email" style="max-width:420px">`;
+const SEARCH = `<input class="form-control tm-q" type="search" autocomplete="off" placeholder="🔍 Search by any part of the name or code" style="max-width:420px">`;
 
 // صفحة المديرين (المدير العام فقط): إنشاء حسابات المشرفين وتحديد فريق كل مشرف
 export default {
   title: "Managers",
   render(host) {
     if (!isReady("reps")) { host.innerHTML = skeleton(3); return; }
-    host.innerHTML = pageHead("Managers", "Every manager signs in with his own account and sees only his team; you stay the top admin", `<button class="btn btn-gold px-3" id="m-add"><i class="bi bi-person-plus ms-1"></i> Add manager</button>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
-    $("#m-add", host).onclick = () => addModal(() => this.render(host));
+    startFF();
+    // v2.82: المدير بيبدأ من سجل في Field Force → Managers، والحساب بيتعمل معاه تلقائي.
+    // الزرار هنا بيفتح نفس الشاشة، عشان مايتعملش حساب من غير سجل (ده كان بيعمل مدير مكرر).
+    host.innerHTML = pageHead("Managers", "A manager is a Field Force record; saving it creates his sign-in account and he sees only his team", `<a class="btn btn-gold px-3" href="#/ff-managers"><i class="bi bi-person-plus ms-1"></i> Add manager</a>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
+    // سجلات Field Force بتوصل بعد فتح الصفحة — بنعيد الرسم لما توصل
+    if (this._off) this._off();
+    this._off = onFF(() => { const b = $("#m-body", host); if (b && b.isConnected) draw(b, () => this.render(host)); });
     draw($("#m-body", host), () => this.render(host));
-  }
+  },
+  destroy() { if (this._off) { this._off(); this._off = null; } }
 };
 
 async function draw(host, refresh) {
   let sups;
   try { sups = await listSupervisors(); } catch (e) { host.innerHTML = `<div class="alert alert-danger">${esc(errText(e))}</div>`; return; }
+  // v2.82: بنعرض بس المدراء اللي لهم سجل في Field Force → Managers.
+  // حساب دخول مالوش سجل مايظهرش هنا كمدير تاني — بيتشال أوتوماتيك (dash-data → autoSweep).
+  if (!ffReady("managers")) { host.innerHTML = `<div class="text-secondary small">Loading manager records…</div>`; return; }
+  sups = sups.filter((s) => managerRecordFor(ff.managers || [], s));
   if (!sups.length) { host.innerHTML = `<div class="empty"><i class="bi bi-diagram-3"></i>No managers yet. Add the first one from the button above.</div>`; return; }
-  const teamOf = uid => [...state.reps.values()].filter(r => r.managerId === uid);
+  // v2.78: الفريق المعروض على الكارت من سجلات الموظفين بس (حساب بلا سجل موظف مش مندوب)
+  const teamOf = uid => [...state.reps.values()].filter(r => r.managerId === uid && (!ffReady("employees") || employeeFor(ff.employees || [], r)));
   host.innerHTML = `<div class="mb-3">${SEARCH}</div><div class="row g-3" id="m-cards">${sups.map(s => { const team = teamOf(s.uid);
-    return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.email, ...team.map(r => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
+    return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.code, ...team.map(r => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
       <div class="d-flex align-items-center gap-2 mb-2"><span class="avatar-fb" style="width:44px;height:44px"><i class="bi bi-person-badge"></i></span>
-        <div><b>${esc(s.name || "No name")}</b><br><small class="text-secondary">${esc(s.email || "")}</small></div></div>
+        <div><b>${esc(s.name || "No name")}</b><br><small class="text-secondary">${esc(displayCode(s.code) || "—")}</small></div></div>
       <div class="small mb-3"><i class="bi bi-people ms-1"></i> ${team.length ? team.map(r => esc(r.name)).join(", ") : '<span class="text-secondary">No reps yet</span>'}</div>
       <div class="d-flex gap-2">
         <button class="btn btn-gold btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
@@ -51,45 +65,31 @@ async function draw(host, refresh) {
     }
     if (t.dataset.del) {
       if (await confirmBox(`Delete supervisor account ${esc(name)}? They will not be able to sign in to the dashboard any more. (A supervisor who still has reps cannot be deleted)`, "Delete", true)) {
-        try { await deleteSupervisor(uid); toast("Manager deleted", "ok"); refresh(); }
+        try {
+          const res = await deleteSupervisor(uid);
+          toast(res && res.auth === "deleted" ? "Manager and sign-in account deleted" : "Manager deleted — the sign-in account is still in Firebase Authentication (its password is not known here)", "ok", 9000);
+          refresh();
+        }
         catch (x) { toast(errText(x), "err"); }
       }
     }
   };
 }
 
-function addModal(refresh) {
-  modal("Add new manager", `<div class="row g-3">
-    <div class="col-12"><label class="form-label">Full name *</label><input id="sm-name" class="form-control" placeholder="Example: Ahmed Abdullah"></div>
-    <div class="col-12"><label class="form-label">Login email *</label><input id="sm-email" type="email" class="form-control" autocomplete="off" placeholder="name@example.com"></div>
-    <div class="col-12"><label class="form-label">Password * (at least 6 characters)</label><input id="sm-pass" type="text" class="form-control" autocomplete="off" placeholder="Example: ahm48213"></div>
-    <div class="small text-secondary">The supervisor logs in to the dashboard with this email and password and sees his team only. The default password is the first three letters of the name plus five digits, and the app asks them to set their own password at the first sign-in. His name will automatically appear to reps when choosing "with manager" for a double visit.</div>
-    <div id="sm-msg"></div></div>`, {
-    footer: `<button class="btn btn-gold px-4" id="sm-ok">Create account</button>`,
-    onMount: (w, api) => {
-      // v2.74: الباسورد الافتراضي بيتكتب لوحده من الاسم (أول 3 حروف + 5 أرقام) — المدير يقدر يعدّله
-      const nameEl = $("#sm-name", w), passEl = $("#sm-pass", w);
-      let typed = false;
-      passEl.oninput = () => { typed = true; };
-      nameEl.oninput = () => { if (!typed) passEl.value = defaultPassword(nameEl.value); };
-      $("#sm-ok", w).onclick = async () => {
-      const b = $("#sm-ok", w); b.disabled = true;
-      try {
-        await createSupervisor({ name: $("#sm-name", w).value, email: $("#sm-email", w).value, password: $("#sm-pass", w).value });
-        api.close(); toast("Manager account created", "ok"); refresh();
-      } catch (x) { $("#sm-msg", w).innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(errText(x))}</div>`; b.disabled = false; }
-    }; }
-  });
-}
-
 function teamModal(uid, name, refresh) {
-  const reps = [...state.reps.values()].sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  startFF();
+  // v2.78: الحساب بيبقى مندوب هنا بس لو له سجل في Field Force → Employees.
+  // حسابات الدخول القديمة/التجريبية اللي ملهاش سجل موظف ما بتظهرش خلاص (كانت هي سبب أسماء مش موجودة).
+  const all = [...state.reps.values()];
+  const emps = ff.employees || [];
+  const ready = ffReady("employees");
+  const reps = (ready ? all.filter((r) => employeeFor(emps, r)) : all).sort((a, b) => a.name.localeCompare(b.name, "ar"));
   modal(`Supervisor team: ${esc(name)}`, `<div class="small text-secondary mb-2">Pick the reps who report to this supervisor. A rep who already belongs to another manager moves here when selected.</div>
     <div class="mb-2">${SEARCH}</div><div style="max-height:320px;overflow:auto" id="tm-list">${reps.map(r => {
       const owner = r.managerId || "", mine = owner === uid;
-      return `<label class="d-flex align-items-center gap-2 py-1 tm-row" data-q="${esc([r.name, r.code, r.phone, r.email, r.area].join(" "))}"><input type="checkbox" class="form-check-input tm-cb" value="${r.id}" ${mine ? "checked" : ""}>
-        <span>${esc(r.name)} <small class="text-secondary">${esc(r.code)}</small></span>
-        ${owner && !mine ? '<small class="badge-soft b-gold">Belongs to another manager</small>' : ""}</label>`; }).join("") || '<div class="empty"><i class="bi bi-people"></i>No reps yet</div>'}</div>
+      return `<label class="d-flex align-items-center gap-2 py-1 tm-row" data-q="${esc([r.name, r.code, r.phone, r.area].join(" "))}"><input type="checkbox" class="form-check-input tm-cb" value="${r.id}" ${mine ? "checked" : ""}>
+        <span>${esc(r.name)} <small class="text-secondary">${esc(displayCode(r.code))}</small></span>
+        ${owner && !mine ? '<small class="badge-soft b-gold">Belongs to another manager</small>' : ""}</label>`; }).join("") || `<div class="empty"><i class="bi bi-people"></i>${ready ? "No reps yet" : "Employee records are still loading"}</div>`}</div>
     <div id="tm-msg" class="mt-2"></div>`, {
     footer: `<button class="btn btn-gold px-4" id="tm-ok">Save team</button>`,
     onMount: (w, api) => { w.querySelector(".tm-q").oninput = e => { const q = e.target.value; w.querySelectorAll(".tm-row").forEach(r => { r.style.display = hit(r.dataset.q, q) ? "" : "none"; }); };

@@ -73,7 +73,7 @@ function readFiles(input) {
 async function decide(rows, row, status) {
   const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} ${esc(row.employeeName)}'s ${esc(row.type)} request?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
-  await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "", decidedByName: state.me?.email || "" });
+  await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "", decidedByName: state.me?.name || "Manager" });
   toast(status === "approved" ? "Request approved" : "Request rejected", status === "approved" ? "ok" : "err");
   return true;
 }

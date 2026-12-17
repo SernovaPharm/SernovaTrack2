@@ -3,7 +3,6 @@ import { initUpdate } from "./shared-updater.js";
 import { effective, setPref } from "./shared-theme.js";
 import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
-import { soonPage } from "./dash-page-soon.js";
 applyDir();
 initTitleAnim();
 import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice, needsOwnPasswordChange, markOwnPasswordChanged, clearTypedPassword } from "./dash-data.js";
@@ -25,6 +24,8 @@ import repPage from "./dash-page-rep.js";
 import repNew from "./dash-page-repnew.js";
 import managers from "./dash-page-managers.js";
 import { ffPeoplePage } from "./dash-page-ffpeople.js";
+// v2.78: شاشة إدارة الحسابات — كل الحسابات الحقيقية + حذف فعلي
+import accountsPage from "./dash-page-acct.js";
 import ffTeams from "./dash-page-ffteams.js";
 import ffProducts from "./dash-page-ffproducts.js";
 import customersPage from "./dash-page-customers.js";
@@ -39,7 +40,7 @@ const ffManagersPage = ffPeoplePage("managers");
 const PAGES = {
   overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [customersPage, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
-  perms: [permsPage, "bi-shield-lock"],
+  perms: [permsPage, "bi-shield-lock"], accounts: [accountsPage, "bi-key"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
   "b-plans": [bplansPage, "bi-calendar-week"],
@@ -49,7 +50,7 @@ const PAGES = {
   "b-reports": [reports, "bi-file-earmark-bar-graph"], "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "accounts", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -58,6 +59,7 @@ const ADMIN_NAV = [
   { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
+    { key: "accounts", label: "Login accounts", icon: "bi-key" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
     { key: "ff-teams", label: "Team", icon: "bi-people-fill" },
     { key: "ff-products", label: "Products", icon: "bi-box-seam" }
@@ -83,15 +85,12 @@ const ADMIN_NAV = [
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
-    { key: "acc-perms", label: "Accounts", icon: "bi-person-gear", soon: true }
+    { key: "settings", label: "Settings", icon: "bi-gear" },
+    { key: "perms", label: "Permissions", icon: "bi-shield-lock" }
   ] },
   { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
-const ADMIN_SOON = (() => { const s = new Set(); ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { if (i.soon) s.add(i.key); }); else if (n.soon) s.add(n.key); }); return s; })();
-// الصفحات اللي لسه مش مبنية: بند في القائمة + صفحة توضيح (مش وظيفة وهمية)
-const ADMIN_NOTES = { "acc-perms": "This screen is reserved for account permissions. Its content will be defined next; nothing here reads or changes data yet." };
-ADMIN_SOON.forEach(k => { if (!PAGES[k]) PAGES[k] = [soonPage(ADMIN_LABELS[k], ADMIN_NOTES[k]), "bi-hourglass"]; });
 const adminNavHtml = () => {
   const allowed = new Set(Object.keys(PAGES).filter(canPage));
   let i = 0;
@@ -167,13 +166,13 @@ function renderPasswordGate() {
     e.preventDefault();
     const b = $("#pw-ok");
     const n = $("#pw-new").value || "", n2 = $("#pw-new2").value || "";
-    const problem = passwordProblem(n, { defaultPw: me.defaultPw || "" });
+    const problem = passwordProblem(n);
     if (problem) return msg(problem);
     if (n !== n2) return msg("The two passwords do not match");
     b.disabled = true; msg("");
     try {
       await changeOwnPassword(n);
-      await markOwnPasswordChanged();
+      await markOwnPasswordChanged(n);
       clearTypedPassword();
       b.disabled = false;
       signedIn = true;
@@ -190,6 +189,9 @@ function renderShell() {
   if (needsOwnPasswordChange()) { renderPasswordGate(); return; }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   // v1.72: شاشة الأدمن (المدير) بالإنجليزي فقط ومن غير مفتاح لغة. المشرف زي ما هو.
+  // v2.78: العنوان الداخلي للحساب (كود@pharmatrack.local) عمره ما يظهر — بنعرض الاسم
+  // v2.82: مفيش أي بريد بيتعرض — الاسم أو الكود بس
+  const shownId = (state.me && (state.me.name || state.me.code)) || "Manager";
   const admin = !isSup();
     // مجموعات القائمة الجانبية (زي الريل): بند رئيسي، ثم المتابعة، ثم الإدارة
   const NAV_GROUPS = [
@@ -200,7 +202,7 @@ function renderShell() {
   const allowed = Object.keys(PAGES).filter(canPage);
   const used = new Set();
   const groups = NAV_GROUPS.map(g => { const keys = g.keys.filter(k => allowed.includes(k)); keys.forEach(k => used.add(k)); return { label: g.label, keys }; });
-  const rest = allowed.filter(k => !used.has(k) && !ADMIN_SOON.has(k)); // صفحات الأدمن الجديدة ما تظهرش لباقي الأدوار
+  const rest = allowed.filter(k => !used.has(k)); // صفحات الأدمن الجديدة ما تظهرش لباقي الأدوار
   if (rest.length) groups[groups.length - 1].keys.push(...rest);
   let idx = 0;
   const legacyNav = groups.filter(g => g.keys.length).map(g =>
@@ -219,7 +221,7 @@ function renderShell() {
       <div class="tb-tools">
         <button class="btn btn-soft" id="theme-btn" type="button" aria-pressed="false" title="Dark mode"><i class="bi bi-moon-stars"></i></button>
         <button class="btn btn-soft" id="bell" title="Phone notifications"><i class="bi bi-bell"></i></button>
-        <div class="tb-acct"><span class="tb-mail" title="${esc(state.me.email)}">${esc(state.me.email)}</span><button class="btn btn-soft btn-sm" id="out" title="Sign out"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">Sign out</span></button></div>
+        <div class="tb-acct"><span class="tb-mail" title="${esc(shownId)}">${esc(shownId)}</span><button class="btn btn-soft btn-sm" id="out" title="Sign out"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">Sign out</span></button></div>
         <span class="tb-date"><i class="bi bi-calendar3 me-1"></i>${esc(new Date().toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
       </div></div><div class="page" id="page"></div></div>`;
   $("#out").onclick = logout;
@@ -329,6 +331,15 @@ function showHealth() {
   pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger" id="health"><b>Some data could not be loaded:</b> ${errs.map(([k, c]) => `${esc(k)} (${esc(String(c))})`).join(", ")}<br><small>${hint}</small></div>`);
 }
 // تغيّر الصلاحيات لحظيًا: نعيد بناء القائمة والصفحة بدون إعادة تسجيل دخول
+// v2.79: التنظيف التلقائي بيحصل من غير أي زرار — بنقول بس إنه حصل (مفيش أي خطوة مطلوبة)
+window.addEventListener("pt-swept", (ev) => {
+  const d = (ev && ev.detail) || {};
+  const n = (d.removed || 0) + (d.authOnly || 0);
+  if (n) toast(`${n} login account${n === 1 ? "" : "s"} removed automatically`, "ok", 6000);
+  // v2.85: الحسابات اللي عليها بيانات ما بتتحذفش أوتوماتيك — سطر واحد بالكودات، والحذف من شاشة الحسابات
+  const kept = d.kept || [];
+  if (kept.length) toast(`${kept.length} account${kept.length === 1 ? "" : "s"} kept because ${kept.length === 1 ? "it has" : "they have"} data: ${kept.slice(0, 12).join(", ")}${kept.length > 12 ? " +" + (kept.length - 12) : ""} - remove from Login accounts`, "inf", 9000);
+});
 window.addEventListener("pt-perms", () => {
   const j = effSig(state.perms);
   if (j === lastPerms || !signedIn) return;

@@ -84,7 +84,7 @@ export const SPECS = SPECIALTIES;
 export const TITLES = { employees: JOB_TITLES, managers: JOB_TITLES };
 
 // حالة مشتركة بين الشاشات (تتحدّث من Firestore مباشرة)
-export const ff = { employees: [], managers: [], teams: [], ready: {}, err: {} };
+export const ff = { employees: [], managers: [], teams: [], ready: {}, err: {}, live: {} };
 const subs = new Set();
 export const onFF = (fn) => { subs.add(fn); return () => subs.delete(fn); };
 const notify = () => subs.forEach((f) => { try { f(); } catch (e) { console.warn(e); } });
@@ -102,6 +102,8 @@ export function startFF() {
     try { window.__ptFF = ff; } catch (e) {}
     norm(ff[key], field);
     ff.ready[key] = true;
+    // v2.79: live = البيانات جاية من السيرفر مش من الكاش (التنظيف التلقائي مايشتغلش على كاش)
+    if (!s.metadata.fromCache) ff.live[key] = true;
     notify();
   }, (e) => { ff.err[key] = e; ff.ready[key] = true; notify(); });
   w("employees", "employees", "name");
@@ -109,6 +111,8 @@ export function startFF() {
   w("teams", "teams", "name");
 }
 export const ffReady = (k) => !!ff.ready[k];
+// البيانات دي جاية من السيرفر (مش كاش محلي) — شرط التنظيف التلقائي
+export const ffLive = (k) => !!ff.live[k];
 export const ffError = (k) => ff.err[k] || null;
 
 /* ---------- مراجع السجلات: ممنوع نسيب مرجع معلّق ---------- */
@@ -135,12 +139,18 @@ export async function freshProductRefs(name) {
 }
 
 /* ---------- أكواد تلقائية ---------- */
-const maxNum = (list, re) => list.reduce((m, x) => { const v = S(x.code).match(re); return v ? Math.max(m, parseInt(v[1], 10)) : m; }, 0);
+// v2.78: الترقيم بيتحسب من المستندات الموجودة دلوقتي: أصغر رقم فاضي (مش عدّاد بيكبر).
+// فلو اتمسح كل المناديب، أول مندوب جديد ياخد R-0001 تاني — من غير أي عدّاد محفوظ في Firestore.
+const usedNums = (list, re) => new Set((list || []).map((x) => { const v = S(x.code).toUpperCase().match(re); return v ? parseInt(v[1], 10) : 0; }).filter((n) => n > 0));
+const freeNum = (used) => { let n = 1; while (used.has(n)) n += 1; return n; };
+// v2.84: الترقيم متزايد (أكبر رقم + 1) — الكود المتحرر مايتعادش استخدامه طول ما فيه سجلات.
+// ولما المجموعة تبقى فاضية فعلاً، بيرجع 1 (R-0001 / M-0001 / T-01).
+const nextNum = (used) => (used && used.size ? Math.max(...used) + 1 : 1);
 export const nextCode = (kind) => {
   const pad = (n) => String(n).padStart(4, "0");
-  if (kind === "employees") return "R-" + pad(maxNum(ff.employees, /^R-(\d+)$/) + 1);
-  if (kind === "managers") return "M-" + pad(maxNum(ff.managers, /^M-(\d+)$/) + 1);
-  return "T-" + String(maxNum(ff.teams, /^T-(\d+)$/) + 1).padStart(2, "0");
+  if (kind === "employees") return "R-" + pad(nextNum(usedNums(ff.employees, /^R-(\d+)$/)));
+  if (kind === "managers") return "M-" + pad(nextNum(usedNums(ff.managers, /^M-(\d+)$/)));
+  return "T-" + String(nextNum(usedNums(ff.teams, /^T-(\d+)$/))).padStart(2, "0");
 };
 
 /* ---------- حفظ السجلات ---------- */
@@ -183,7 +193,6 @@ export async function saveManagerLogin(id, info = {}) {
   const patch = { loginEmail: S(info.email), loginState: S(info.state || "error"), loginAt: serverTimestamp(), loginError: S(info.error || "") };
   if (info.loginCode) patch.loginCode = S(info.loginCode);
   if (info.uid) patch.loginUid = S(info.uid);
-  if (info.password) patch.loginPw = S(info.password);
   await updateDoc(doc(db, "managers", id), patch);
   return patch;
 }
