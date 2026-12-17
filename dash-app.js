@@ -96,12 +96,20 @@ const adminNavHtml = () => {
     if (n.type === "item") {
       if (!allowed.has(n.key)) return "";
       i += 1;
-      return `<a class="nl" href="#/${n.key}" data-k="${n.key}" style="--i:${i}" title="${esc(n.label)}"><i class="bi ${n.icon}"></i><span class="nl-t">${esc(n.label)}</span>${n.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`;
+      // v3.6: عنوان «Workspace» فوق أول بند — في الوضع الفاتح بس (الداكن زي ما هو بالحرف)
+      const ws = n.key === "overview" ? `<div class="nav-sec ws-sec"><span>Workspace</span></div>` : "";
+      return ws + `<a class="nl" href="#/${n.key}" data-k="${n.key}" style="--i:${i}" title="${esc(n.label)}"><i class="bi ${n.icon}"></i><span class="nl-t">${esc(n.label)}</span>${n.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`;
     }
     const kids = n.items.filter(x => allowed.has(x.key));
     if (!kids.length) return "";
     i += 1;
-    return `<div class="ng" data-g="${n.id}"><button type="button" class="ng-h" data-g="${n.id}" aria-expanded="false" style="--i:${i}"><i class="bi ${n.icon}"></i><span class="ng-t">${esc(n.label)}</span><i class="bi bi-chevron-down ng-c"></i></button><div class="ng-kids"><div>${kids.map(x => `<a class="nl kid" href="#/${x.key}" data-k="${x.key}" title="${esc(x.label)}"><span class="kd"></span><span class="nl-t">${esc(x.label)}</span>${x.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`).join("")}</div></div></div>`;
+    // v3.7: بند Team بأيقونة مجموعة أشخاص وكلاس مميز، والباقي نقط زي ما هو
+    const kidHtml = (x) => {
+      const team = x.key === "ff-teams";
+      const mark = team ? `<i class="bi bi-people-fill kd-i" aria-hidden="true"></i>` : `<span class="kd"></span>`;
+      return `<a class="nl kid${team ? " kid-ico" : ""}" href="#/${x.key}" data-k="${x.key}" title="${esc(x.label)}">${mark}<span class="nl-t">${esc(x.label)}</span>${x.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`;
+    };
+    return `<div class="ng" data-g="${n.id}"><button type="button" class="ng-h" data-g="${n.id}" aria-expanded="false" style="--i:${i}"><i class="bi ${n.icon}"></i><span class="ng-t">${esc(n.label)}</span><i class="bi bi-chevron-down ng-c"></i></button><div class="ng-kids"><div>${kids.map(kidHtml).join("")}</div></div></div>`;
   }).join("");
 };
 let lastRaw = "", current = "overview", signedIn = false, timer = null, active = null, watch = null, lastPerms = "";
