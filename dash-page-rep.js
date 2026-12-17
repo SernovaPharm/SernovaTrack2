@@ -1,4 +1,4 @@
-import { state, setRepStatus, resetPin, deleteRep, sendNote, errText } from "./dash-data.js";
+import { state, setRepStatus, setBrowserVisits, resetPin, deleteRep, sendNote, errText } from "./dash-data.js";
 import { summarize } from "./dash-analytics.js";
 import { $, $$, modal, toast, confirmBox, dataTable, skeleton, locBadge, repAvatar, whoDoc, whoDocT } from "./dash-ui.js";
 import { esc, fmtShortDate, fmtTime, weekStartOf, addDays } from "./shared-utils.js";
@@ -57,6 +57,7 @@ export default {
     } else {
       body.innerHTML = `<div class="card-x"><h6>Account</h6><div class="acct-list">
         <div class="acct-row"><div><b>PIN</b><small>Creating a new PIN stops the old one immediately</small></div><button class="btn btn-soft" id="d-pin"><i class="bi bi-key ms-1"></i> Reset</button></div>
+        <div class="acct-row"><div><b>تسجيل الزيارات من المتصفح (آيفون)</b><small dir="rtl" style="text-align:right;display:block">مفعّل: المندوب يقدر يسجل زيارة من متصفح الآيفون، وكل زيارة من المتصفح بتتحفظ بعلامة «مصدر غير متحقق» وبتدخل المراجعة. مقفول: الزيارة من المتصفح مرفوضة.</small><small>Browser visits for this rep: every browser visit is stored as unverified and goes to review.</small></div><button class="btn ${r.allowBrowserVisits ? "btn-soft text-danger" : "btn-navy"}" id="d-browser">${r.allowBrowserVisits ? "إقفال" : "تفعيل"}</button></div>
         <div class="acct-row"><div><b>Account status</b><small>${r.status === "active" ? "The account is active. Suspending it stops the rep from using the app" : "The account is suspended now"}</small></div><button class="btn ${r.status === "active" ? "btn-soft text-danger" : "btn-navy"}" id="d-stat">${r.status === "active" ? "Suspend account" : "Activate account"}</button></div>
         <div class="acct-row"><div><b>Delete rep</b><small>Removes the rep, his visits, his plans and his notifications, and his sign-in account too when the app still knows his password. This cannot be undone</small></div><button class="btn btn-soft text-danger" id="d-del"><i class="bi bi-trash ms-1"></i> Permanent delete</button></div></div></div>`;
     }
@@ -71,6 +72,13 @@ export default {
           try { await sendNote(r.id, $("#nt-t", w3).value); a3.close(); toast("Note sent to rep", "ok"); }
           catch (e) { $("#nt-msg", w3).innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(errText(e))}</div>`; b.disabled = false; }
         } });
+    if ($("#d-browser", host)) $("#d-browser", host).onclick = async () => {
+      const on = !r.allowBrowserVisits;
+      const q = on ? "السماح للمندوب بتسجيل زيارات من المتصفح؟ كل زيارة من المتصفح بتتحفظ «مصدر غير متحقق» وبتدخل المراجعة." : "إقفال تسجيل الزيارات من المتصفح لهذا المندوب؟";
+      if (!(await confirmBox(q, on ? "تفعيل" : "إقفال"))) return;
+      try { await setBrowserVisits(id, on); toast(on ? "تم التفعيل" : "تم الإقفال", "ok"); }
+      catch (e) { toast(errText(e), "err"); }
+    };
     if ($("#d-stat", host)) $("#d-stat", host).onclick = async () => { const to = r.status === "active" ? "suspended" : "active"; if (await confirmBox(to === "suspended" ? "Suspend this account? The rep won't be able to use the app." : "Activate the account?")) { try { await setRepStatus(id, to); toast("Status updated", "ok"); } catch (e) { toast(errText(e), "err"); } } };
     if ($("#d-del", host)) $("#d-del", host).onclick = async () => {
       if (!(await confirmBox(`Delete rep ${esc(r.name)} for good? This removes the rep, his visits, his plans and his notifications, and his sign-in account too when the app still knows his password. This cannot be undone.`, "Permanent delete", true))) return;

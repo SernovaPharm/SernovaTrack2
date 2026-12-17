@@ -6,12 +6,12 @@ import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js";
 // v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
 import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js";
 import { geoOf, computeRisk } from "./shared-risk.js";
 import { nativeMockFacts } from "./rep-gps.js";
-import { MATCH_RADIUS_M } from "./shared-constants.js";
+import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js";
 import { REQUEST_COLLECTION } from "./shared-work-requests.js";
 import { guardAction } from "./shared-updater.js";
 import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js";
@@ -84,7 +84,11 @@ const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : local
 // v2.93: التغيير الإجباري أول دخول اتشال بطلب صريح منه — الباسورد الافتراضي بيوصل للمندوب
 // مطبوع/في الإكسل، وكل واحد يغيّره من قائمته وقت ما يحب. الدالة باقية (بترجع false دايمًا) عشان
 // أي كود قديم بينادي عليها ما يكسرش.
-export const needsPinChange = () => false;
+export const needsPinChange = () => {
+  try { if (localStorage.getItem("pt-pw-ok-" + String(state.uid || "")) === "1") return false; } catch (e) {}
+  const r = state.rep || {};
+  return r.pwDefault === true;
+};
 
 
 // دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
@@ -420,7 +424,7 @@ function acceptData(key, snap) {
   const docs = snap.docs;
   if (key === "d") state.doctors = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }]; }));
   if (key === "p") state.plans = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, repId: S(x.repId), status: S(x.status), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", days: drDays(x.days), _pending: d.metadata.hasPendingWrites }]; }));
-  if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
+  if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: serverIso(x) || S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
   if (Object.keys(DATA_COLLECTIONS).every(k => state.sources[k] === "server")) state.lastSynced = Date.now();
@@ -599,6 +603,9 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
     deviceTime: now.toISOString(), serverTime: serverTimestamp(),
     // إضافات كشف الفيك لوكيشن (العقد القديm كmا هو فوق)
     geo, distance: ev.distance, platform, risk,
+    // v3.3: مصدر الزيارة صريح: من التطبيق (متحقق) أو من المتصفح (غير متحقق) — والقواعد بتفرض ده
+    source: nmock ? "app" : "browser",
+    verifiedSource: !!nmock,
     // v2.99: الزيارة بموقع متزيّف تتسجل زي أي زيارة، وعليها علامة صريحة بدل ما تتمنع
     ...(nmock ? { mockLocation: !!nmock.flag } : {})
   };
@@ -614,7 +621,19 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
       const already = await getDocFromServer(vref);
       if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
     } else {
-      await batch.commit();
+      try {
+        await batch.commit();
+      } catch (e) {
+        // v3.2: السيرفر بيرفض أي زيارة مش جاية من تطبيق الأندرويد (مفيش حقائق موقع من النظام)
+        if (String((e && e.code) || "").includes("permission-denied")) {
+          const err = new Error(APP_ONLY_MSG);
+          err.code = "visit-app-only";
+          err.title = APP_ONLY_TITLE;
+          err.hint = APP_ONLY_EN;
+          throw err;
+        }
+        throw e;
+      }
       saveAttempt.written = true;
       saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
     }

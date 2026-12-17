@@ -8,13 +8,13 @@ import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js";
 import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js";
 import { loadBranding, writeBranding } from "./shared-branding.js";
 import {
-  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField,
+  collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField, Timestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
 } from "./shared-fb.js";
-import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan } from "./shared-utils.js";
+import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan, serverIso, refDistanceM, locStatusOf } from "./shared-utils.js";
 // v2.76: الدخول بالكود العادي — خريطة الكود → بريد الحساب في settings/branding
 import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js";
-import { PIN_LENGTH } from "./shared-constants.js";
+import { PIN_LENGTH, MATCH_RADIUS_M } from "./shared-constants.js";
 // v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
 import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js";
 import { guardAction } from "./shared-updater.js";
@@ -26,10 +26,18 @@ import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "
 export const state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
-const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status) });
+const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status), allowBrowserVisits: x.allowBrowserVisits === true });
 const normDoc = (id, x) => ({ id, ...x, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) });
 const normPlan = (id, x) => ({ id, ...x, repId: S(x.repId), repName: S(x.repName), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", status: S(x.status), days: drDays(x.days) });
-const normVisit = (id, x) => ({ id, ...x, repId: S(x.repId), repName: S(x.repName), doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), area: S(x.area), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager) });
+// v3.2: المسافة والحالة بتتحسب من النقطة المرجعية للعيادة + الإحداثيات، مش من حقول كتبها العميل.
+const applyRef = (v) => {
+  const ref = (state.doctors.get(v.doctorId) || {}).refLocation || null;
+  v.refDistance = refDistanceM(v, ref);
+  v.locationStatus = locStatusOf(v, ref, MATCH_RADIUS_M);
+  return v;
+};
+// v3.2: وقت الزيارة اللي بيتعرض = وقت السيرفر، واليوم كمان من وقت السيرفر.
+const normVisit = (id, x) => applyRef({ id, ...x, repId: S(x.repId), repName: S(x.repName), doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), area: S(x.area), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: serverIso(x) || S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager) });
 const subs = new Set();
 export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا من الذاكرة المحلية، والأخطاء الحقيقية (صلاحيات) ما زالت تظهر
@@ -189,7 +197,11 @@ function start() {
   startFF();
   state.unsubs.push(onFF(() => { autoSweep().catch(() => {}); }));
   setTimeout(() => { autoSweep().catch(() => {}); }, 2000);
-  state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => { state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())])); mark("doctors"); }, err("doctors")));
+  state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => {
+    state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())]));
+    state.visits.forEach(applyRef);   // النقطة المرجعية وصلت متأخرة: نعيد حساب المسافة
+    mark("doctors");
+  }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
   state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
   state.unsubs.push(onSnapshot(collection(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, s => {
@@ -210,7 +222,7 @@ function start() {
     try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {}
     notify();
   }, e => { console.warn("perms", e); state.perms = null; }));
-  state.unsubs.push(onSnapshot(sup ? query(collection(db, "visits"), where("managerId", "==", myUid)) : query(collection(db, "visits"), where("dayKey", ">=", state.cacheFrom)), s => {
+  state.unsubs.push(onSnapshot(sup ? query(collection(db, "visits"), where("managerId", "==", myUid)) : query(collection(db, "visits"), where("serverTime", ">=", Timestamp.fromDate(new Date(state.cacheFrom + "T00:00:00")))), s => {
     state.visits = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || "")); mark("visits");
   }, err("visits")));
 }
@@ -220,7 +232,9 @@ function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms
 export async function visitsRange(from, to) {
   if (state.me?.role === "supervisor") return state.visits.filter(v => v.dayKey >= from && v.dayKey <= to);
   if (from >= state.cacheFrom) return state.visits.filter(v => v.dayKey >= from && v.dayKey <= to);
-  const s = await getDocs(query(collection(db, "visits"), where("dayKey", ">=", from), where("dayKey", "<=", to)));
+  const s = await getDocs(query(collection(db, "visits"),
+    where("serverTime", ">=", Timestamp.fromDate(new Date(from + "T00:00:00"))),
+    where("serverTime", "<=", Timestamp.fromDate(new Date(to + "T23:59:59.999")))));
   return s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
 }
 export async function plansRange(from, to) {
@@ -276,7 +290,8 @@ async function createAuthUser(email, pin, meta = {}) {
   catch (v) { throw new Error("Login was created but cannot sign in: " + authErrText(v)); }
   // v2.80: السجل ده بيحتفظ بمعرّفات مش أسرار: uid + البريد الداخلي + الكود + الدور.
   // مفيش أي باسورد ولا توكن ولا حاجة تصلح كبيانات دخول (التوكن القديم اتشال من هنا).
-  try { await setDoc(doc(db, "accounts", j.localId), { email, code: String((meta && meta.code) || "").toUpperCase(), role: String((meta && meta.role) || "rep"), tempPw: String(pin || ""), createdAt: serverTimestamp() }); } catch (e) {}
+  // v3.2: مفيش أي باسورد بيتخزن. السجل ده فيه معرّفات وحالة بس.
+  try { await setDoc(doc(db, "accounts", j.localId), { email, code: String((meta && meta.code) || "").toUpperCase(), role: String((meta && meta.role) || "rep"), pwState: "default", createdAt: serverTimestamp() }); } catch (e) {}
   return j.localId;
 }
 
@@ -348,6 +363,12 @@ export async function updateRep(id, f) {
   log("update_rep", { repId: id });
 }
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
+// v3.3: استثناء الآيفون — المدير العام بس. الزيارة من المتصفح بتتحفظ «مصدر غير متحقق» وتدخل المراجعة.
+export async function setBrowserVisits(id, on) {
+  if (String((state.me && state.me.role) || "") !== "manager") throw new Error("Only the general manager can change this");
+  await updateDoc(doc(db, "users", id), { allowBrowserVisits: !!on });
+  log("browser_visits", { repId: id, on: !!on });
+}
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
 // v2.76: الحساب الجديد بياخد البريد العادي للكود لو فاضي (وبيرقّي حساب قديم عليه لاحقة)،
 // والكود اللي المندوب بيكتبه في التطبيق هو كود السجل العادي.
@@ -1497,29 +1518,15 @@ export async function autoSweep() {
     for (const u of users) if (hasLegacy(u)) legacy.push(doc(db, "users", u.id));
     for (const p of profiles) if (hasLegacy(p)) legacy.push(doc(db, "profiles", p.id));
     for (const m of mgrs) if (hasLegacy(m)) legacy.push(doc(db, "managers", m.id));
-    // v2.84: قبل ما نشيل أي باسورد قديم، بننقله لـ accounts/{uid}.tempPw (قراءة المدير العام بس)
-    // عشان التصدير وشاشة الحسابات وكل حذف/إعادة تعيين يفضلوا شغالين للحسابات القديمة
-    for (const u of users) {
-      const pw = S(u.pwCurrent) || S(u.defaultPw);
-      if (!pw || u.pwDefault === false) continue;
-      try { await setDoc(doc(db, "accounts", u.id), { email: S(u.loginEmail) || repEmail(S(u.code)), code: String(S(u.code)).toUpperCase(), role: "rep", tempPw: pw }, { merge: true }); } catch (e) {}
-    }
-    for (const p of profiles) {
-      const pw = S(p.pwCurrent) || S(p.defaultPw);
-      if (!pw || p.pwDefault === false) continue;
-      try { await setDoc(doc(db, "accounts", p.id), { email: S(p.email), code: String(S(p.code)).toUpperCase(), role: roleKey(p) || "supervisor", tempPw: pw }, { merge: true }); } catch (e) {}
-    }
+    // v3.2: مفيش أي باسورد بيتخزن في القاعدة خلاص. الباسوردات القديمة اللي كانت مكتوبة
+    // (على السجلات أو في accounts/tempPw) بتتشال كلها أول ما الداشبورد يتفتح.
     for (const part of chunk(legacy, 400)) {
       const lb = writeBatch(db);
       part.forEach((ref) => lb.update(ref, { defaultPw: deleteField(), pwCurrent: deleteField(), pwSource: deleteField(), loginPw: deleteField() }));
       try { await lb.commit(); } catch (e) { console.warn("password field cleanup", e); }
     }
-    // v2.84: الباسورد المؤقت بيتشال من accounts أول ما صاحبه يغيّره (pwDefault = false)
-    const changed = new Set([...users.filter((u) => u.pwDefault === false).map((u) => u.id),
-      ...profiles.filter((p) => p.pwDefault === false).map((p) => p.id)]);
     for (const t of registry) {
-      if (!changed.has(t.id)) continue;
-      if (!S(t.tempPw)) continue;
+      if (!("tempPw" in (t.data() || {}))) continue;
       try { await updateDoc(doc(db, "accounts", t.id), { tempPw: deleteField() }); } catch (e) { /* القواعد/الشبكة */ }
     }
     sweepDone = true;

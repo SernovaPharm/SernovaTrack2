@@ -8,6 +8,15 @@ export const GPS_TIMEOUT_MS = 15000;
 export const LOGIN_DOMAIN = "pharmatrack.local";
 export const PIN_LENGTH = 8;
 
+// v3.2: الزيارة بتتسجل من تطبيق الأندرويد بس. اللينك ده بيفتح التطبيق، ولو مش متثبت
+// بيروح لصفحة تنزيل التطبيق.
+export const APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" +
+  encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";
+export const APP_ONLY_TITLE = "الزيارة بتتسجل من تطبيق Sernova Track";
+export const APP_ONLY_MSG = "الزيارة مش هتتقبل من المتصفح. افتح تطبيق Sernova Track على الموبايل وسجّل الزيارة من هناك، وبعدها ارجع للتابلت أو الكمبيوتر لو تحب.";
+export const APP_ONLY_EN = "Visits can only be logged from the Sernova Track Android app.";
+export const APP_BROWSER_MSG = "الزيارة دي هتتسجل من المتصفح، فهتتحفظ بعلامة «مصدر غير متحقق» ويدخلها المدير في المراجعة.";
+
 // الأسبوع: السبت → الخميس، والجمعة إجازة
 export const DAYS = [
   { key: "sat", name: "Saturday" },

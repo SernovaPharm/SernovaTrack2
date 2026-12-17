@@ -75,7 +75,7 @@ export default {
         { t: "Single/Double", render: v => v.visitType === "double" ? `<span class="badge-soft b-gold">Double${v.withManager ? " · " + esc(v.withManager) : ""}</span>` : "Single", val: v => v.visitType || "single" },
         { t: "Location", render: v => locBadge(v) + (riskPill(v._risk) ? `<div class="mt-1">${riskPill(v._risk)}</div>` : "") + (riskShort(v._risk) && v._risk.level !== "unknown" ? `<span class="risk-why">${esc(riskShort(v._risk))}</span>` : "") + (v._risk.level === "unknown" ? `<span class="risk-why" style="color:var(--mut)">No location data</span>` : ""), val: v => v._risk.score },
         { t: "GPS accuracy", render: v => (v.accuracy ?? "—") + " m", val: v => v.accuracy },
-        { t: "Distance from clinic", render: v => fmtDist(v.refDistance ?? v.distance), val: v => v.refDistance ?? v.distance ?? -1 },
+        { t: "Distance from clinic", render: v => fmtDist(v.refDistance), val: v => v.refDistance ?? -1 },
         { t: "Review", render: v => reviewChip(v), val: v => (v.review && v.review.status) || "" },
         { t: "Products", render: v => esc((v.products || []).join(", ")) || "—" },
         { t: "Samples", render: v => esc((v.samples || []).join(", ")) || "—" },
@@ -102,7 +102,7 @@ export default {
     draw();
     const vPart = () => ({ name: "Visits",
       headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
-      rows: rows.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? v.distance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map(f => f.label).join(" | "), (v.review && REVIEW_STATUS[v.review.status]) || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng]) });
+      rows: rows.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map(f => f.label).join(" | "), (v.review && REVIEW_STATUS[v.review.status]) || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng]) });
     $("#v-exp", host).onclick = () => exportParts({ filename: `${L("visits-log","visits-log")}-${f.from}-${f.to}.xlsx`, parts: [vPart()] });
     const vPrintPart = () => ({ name: "Visits", headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
       rows: rows.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes]) });

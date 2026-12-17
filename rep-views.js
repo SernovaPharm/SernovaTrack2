@@ -15,7 +15,8 @@ const locPhaseTxt = (i, n, ph) => ph === "net"
 const askLocPerm = () => { try { if (window.AndroidNative && window.AndroidNative.askPermission) window.AndroidNative.askPermission(); } catch (e) {} };
 import { $, $$, toast, openSheet, confirmBox, skeleton, empty, locBadge, chipInput, searchList } from "./rep-ui.js";
 import { stripDr, parseDoctorRows, haversine, esc, dayKeyOf, weekStartOf, addDays, planDayKey, fmtDate, fmtShortDate, fmtTime, fmtDist, pct, normText, mapsLink, dayIndexInWeek, S } from "./shared-utils.js";
-import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, LOC_STATUS } from "./shared-constants.js";
+import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, LOC_STATUS, APP_ANDROID_OPEN, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN, APP_BROWSER_MSG } from "./shared-constants.js";
+import { hybridNative } from "./shared-native.js";
 import { PASSWORD_MIN } from "./shared-password.js";
 import { printReport, exportParts } from "./shared-reportkit.js";
 
@@ -145,6 +146,9 @@ function openVisitSheet(doctor, kind, planDate) {
       <span class="badge-soft b-navy ms-auto me-0" style="margin-right:auto">${VISIT_KIND[kind]}</span></div>
     <div class="mb-2 small"><i class="bi bi-geo-alt text-warning"></i> ${esc(doctor.area)}${doctor.address ? " - " + esc(doctor.address) : ""}</div>
     ${doctor.refLocation ? "" : `<div class="small text-secondary mb-2"><i class="bi bi-info-circle"></i> This is the first logged visit: your current location becomes the clinic reference location.</div>`}
+    ${hybridNative ? "" : (state.rep && state.rep.allowBrowserVisits
+      ? `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>مصدر غير متحقق</b><br>${esc(APP_BROWSER_MSG)}</div>`
+      : `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}<div class="mt-1"><a class="fw-bold" href="${APP_ANDROID_OPEN}">افتح التطبيق</a></div></div>`)}
     <div class="loc-card mt-2" id="f-loc"><div class="loc-ic"><i class="bi bi-geo-alt"></i></div>
       <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment.</small></div>
       <button type="button" class="btn btn-navy btn-sm" id="loc-go"><i class="bi bi-crosshair ms-1"></i> Locate me</button></div>
@@ -228,7 +232,14 @@ function openVisitSheet(doctor, kind, planDate) {
             r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
           toast(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, (r.mock || r.locationStatus === "mismatch") ? "err" : "ok", 5000);
         } catch (e) {
-          msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
+          if (e && e.code === "visit-app-only") {
+            msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
+              <b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}
+              <div class="mt-2" dir="ltr" style="font-size:.85em;opacity:.85;text-align:left">${esc(APP_ONLY_EN)}</div>
+              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">افتح تطبيق Sernova Track</a></div>`;
+          } else {
+            msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
+          }
           btn.disabled = false; btn.innerHTML = `<i class="bi bi-arrow-repeat ms-1"></i> Try again`;
         }
       };
@@ -411,24 +422,17 @@ function importForm() {
       };
     });
 }
+// v3.2: المندوب مبقاش يضيف أو يعدّل أطباء (القواعد بترفض). الشاشة دي عرض للقراءة بس.
 function doctorForm(d) {
-  openSheet(`<h5 class="fw-bold mb-3" style="color:var(--title)">${d ? "Edit doctor" : "Add doctor"}</h5>
-    <div class="mb-2"><label class="form-label">Doctor name *</label><input id="df-name" class="form-control" value="${esc(d?.name || "")}"></div>
-    <div class="row g-2 mb-2"><div class="col-6"><label class="form-label">Specialty</label><input id="df-spec" class="form-control" value="${esc(d?.specialty || "")}"></div>
-    <div class="col-6"><label class="form-label">Area *</label><input id="df-area" class="form-control" value="${esc(d?.area || "")}"></div></div>
-    <div class="mb-2"><label class="form-label">Address</label><input id="df-addr" class="form-control" value="${esc(d?.address || "")}"></div>
-    <div class="mb-3"><label class="form-label">Phone</label><input id="df-phone" type="tel" class="form-control" value="${esc(d?.phone || "")}"></div>
-    <div id="df-msg"></div>
-    <div class="d-flex gap-2"><button class="btn btn-gold flex-fill" id="df-save">Save</button>${d ? '<button class="btn btn-soft text-danger" id="df-del"><i class="bi bi-trash"></i></button>' : ""}</div>
-    ${d?.refLocation ? '<div class="small text-secondary mt-2"><i class="bi bi-pin-map"></i> The clinic reference location is recorded and only the manager can change it.</div>' : ""}`,
+  if (!d) return;
+  openSheet(`<h5 class="fw-bold mb-3" style="color:var(--title)">${esc(d.name)}</h5>
+    <div class="small text-secondary mb-1">${esc(d.specialty || "")}${d.specialty ? " · " : ""}${esc(d.area || "")}</div>
+    ${d.address ? `<div class="small mb-1"><i class="bi bi-geo-alt"></i> ${esc(d.address)}</div>` : ""}
+    ${d.phone ? `<div class="small mb-1"><i class="bi bi-telephone"></i> ${esc(d.phone)}</div>` : ""}
+    <div class="small text-secondary mt-2"><i class="bi bi-lock"></i> Doctor details are managed by the manager.</div>
+    ${d.refLocation ? '<div class="small text-secondary mt-2"><i class="bi bi-pin-map"></i> The clinic reference location is recorded and only the manager can change it.</div>' : ""}
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-soft flex-fill" data-close>Close</button><button class="btn btn-soft text-danger" id="df-del" title="Remove from my list"><i class="bi bi-trash"></i></button></div>`,
     (sh, close) => {
-      $("#df-save", sh).onclick = async () => {
-        const btn = $("#df-save", sh); btn.disabled = true;
-        try {
-          await saveDoctor({ name: $("#df-name", sh).value, specialty: $("#df-spec", sh).value, area: $("#df-area", sh).value, address: $("#df-addr", sh).value, phone: $("#df-phone", sh).value }, d?.id);
-          close(); toast("Saved", "ok");
-        } catch (e) { $("#df-msg", sh).innerHTML = `<div class="alert alert-danger py-2">${esc(authErrorText(e))}</div>`; btn.disabled = false; }
-      };
       const del = $("#df-del", sh);
       if (del) del.onclick = async () => { if (await confirmBox("Remove this doctor from your list? Their visit history is kept.", "Delete", true)) { try { await removeDoctor(d.id); close(); toast("Deleted", "ok"); } catch (e) { toast(authErrorText(e), "err"); } } };
     });

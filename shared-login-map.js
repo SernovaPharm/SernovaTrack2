@@ -6,7 +6,10 @@ import { db } from "./shared-firebase-config.js";
 import { doc, getDoc, setDoc, updateDoc, deleteField } from "./shared-fb.js";
 import { normCode, repEmail } from "./shared-utils.js";
 
-const brandingDoc = () => doc(db, "settings", "branding");
+// v3.2: خريطة الدخول بقت في مستند لوحدها (settings/loginMap) بدل ما تكون جوه البراندنج.
+// لسه مقروءة من غير تسجيل دخول لأن شاشة الدخول بتقراها قبل ما المستخدم يدخل،
+// بس مفيش فيها أي حاجة تانية غير الخريطة.
+const brandingDoc = () => doc(db, "settings", "loginMap");
 const TTL = 20000;              // الخريطة بتتقرأ مرة كل 20 ثانية على الأكثر
 let cache = null;               // { map, at }
 
@@ -33,6 +36,14 @@ export async function readLoginMap(force = false) {
     const d = s && s.exists() ? s.data() || {} : {};
     map = normMap(d.logins);
   } catch (e) { /* شبكة/صلاحيات: بنكمّل بالكاش أو بخريطة فاضية */ }
+  // انتقال: الخريطة القديمة كانت جوه settings/branding لحد ما الداشبورد يعيد كتابتها
+  if (!Object.keys(map).length) {
+    try {
+      const s2 = await getDoc(doc(db, "settings", "branding"));
+      const d2 = s2 && s2.exists() ? s2.data() || {} : {};
+      map = normMap(d2.logins);
+    } catch (e) {}
+  }
   cache = { map, at: Date.now() };
   return map;
 }

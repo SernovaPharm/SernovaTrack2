@@ -268,7 +268,7 @@ export function ffPeoplePage(kind) {
         host.innerHTML = pageHead(
           label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
-          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created, with the password the app knows"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
+          `${isAdmin ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">

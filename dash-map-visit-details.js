@@ -30,7 +30,7 @@ export function openMapVisitDetails(visit, number, origin) {
   const summary = [["Visit time", time], ["Location reference", locations[visit.locationStatus] || "—"], ["Visit type", kinds[visit.kind] || "—"]];
   const device = visit.geo?.mock?.model;
   const server = toDate(visit.serverTime), sec = new Intl.DateTimeFormat("en-GB", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit", second:"2-digit" });
-  const distance = visit.refDistance ?? visit.distance;
+  const distance = visit.refDistance;
   const limit = Number.isFinite(visit.radius) ? visit.radius : 150;
   const attempts = Number.isFinite(visit.attempts) && visit.attempts > 0 ? ` (${visit.attempts} ${visit.attempts === 1 ? "attempt" : "attempts"})` : "";
   const detailType = double ? `Double · With manager: ${val(companion)}` : "Single";

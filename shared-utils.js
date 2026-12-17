@@ -1,4 +1,4 @@
-import { DAYS, LOGIN_DOMAIN } from "./shared-constants.js";
+import { DAYS, LOGIN_DOMAIN, MATCH_RADIUS_M } from "./shared-constants.js";
 import { dateLoc, isEn } from "./shared-i18n.js";
 
 /* ---------- نصوص ---------- */
@@ -70,6 +70,27 @@ export function haversine(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.asin(Math.sqrt(a));
 }
 // يرجع { status, distance } — status: reference | matched | mismatch
+// v3.2: المسافة والحالة بتتحسب من النقطة المرجعية للعيادة، مش من حقول العميل
+export function refDistanceM(v, ref) {
+  if (!v || !ref || typeof ref.lat !== 'number' || typeof ref.lng !== 'number') return null;
+  const lat = Number(v.lat), lng = Number(v.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  return Math.round(haversine(lat, lng, ref.lat, ref.lng));
+}
+export function locStatusOf(v, ref, radius) {
+  const d = refDistanceM(v, ref);
+  if (d == null) return 'reference';
+  return d <= (radius || MATCH_RADIUS_M) ? 'matched' : 'mismatch';
+}
+// وقت الزيارة اللي بيتعرض = وقت السيرفر (serverTime) مش وقت الجهاز
+export function serverIso(x) {
+  const t = x && x.serverTime;
+  if (!t) return '';
+  try {
+    const d = typeof t.toDate === 'function' ? t.toDate() : (t instanceof Date ? t : (typeof t.seconds === 'number' ? new Date(t.seconds * 1000) : null));
+    return d && !isNaN(d.getTime()) ? d.toISOString() : '';
+  } catch (e) { return ''; }
+}
 export function evalLocation(pos, ref, radius) {
   if (!ref || typeof ref.lat !== "number" || typeof ref.lng !== "number") return { status: "reference", distance: null };
   const d = haversine(pos.lat, pos.lng, ref.lat, ref.lng);

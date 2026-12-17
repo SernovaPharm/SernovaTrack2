@@ -16,10 +16,16 @@ export function namePrefix(name) {
   }
   return out;
 }
-const fiveDigits = () => String(Math.floor(10000 + Math.random() * 90000));
-// الباسورد الافتراضي اللي بيتسلّم لصاحب الحساب — بيتغيّر إجباري أول دخول
+// v3.2: الباسورد الافتراضي بقى 8 أرقام عشوائية بدل 5 (90 ألف احتمال كان قليل جدًا)،
+// ومفيش أي علاقة بينه وبين تاريخ أو رقم موبايل. الباسورد اللي بيتسلّم مرة واحدة بس.
+const eightDigits = () => {
+  const b = new Uint32Array(1);
+  if (globalThis.crypto && globalThis.crypto.getRandomValues) globalThis.crypto.getRandomValues(b);
+  else b[0] = Math.floor(Math.random() * 4294967296);
+  return String(10000000 + (b[0] % 90000000));
+};
 export function defaultPassword(name) {
-  return (namePrefix(name) || "usr") + fiveDigits();
+  return (namePrefix(name) || "usr") + eightDigits();
 }
 // هل الباسورد اللي المستخدم كتبه هو نفسه الافتراضي اللي على السجل؟
 export function isDefaultPassword(pw, rec) {

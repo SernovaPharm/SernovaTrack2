@@ -36,6 +36,25 @@ service cloud.firestore {
         && request.resource.data.review.byName is string && request.resource.data.review.byName.size() <= 120
         && request.resource.data.review.note is string && request.resource.data.review.note.size() <= 300;
     }
+    // بيانات الطبيب مرة واحدة (نفس القراءة بتتخزن فمش بتتحسب مرتين)
+    function docData(id) { return get(/databases/$(database)/documents/doctors/$(id)).data; }
+    // مطابقة النقطة المرجعية: بنقارن مربع المسافة (مفيش جذر تربيعي في القواعد).
+    // 0.0000025 درجة مربعة تقريبًا 150 متر عند خط عرض مصر، وأوسع شوية عشان الزيارة الشرعية ما تترفضش.
+    function nearRef(ref) {
+      return ref == null
+        || (request.resource.data.lat - ref.lat) * (request.resource.data.lat - ref.lat)
+         + (request.resource.data.lng - ref.lng) * (request.resource.data.lng - ref.lng) <= 0.0000025;
+    }
+    // v3.3: استثناء الآيفون — علم على سجل المندوب، المدير العام بس بيقدر يكتبه
+    function repAllowsBrowser() {
+      return get(/databases/$(database)/documents/users/$(prof().repId)).data.get('allowBrowserVisits', false) == true;
+    }
+    // الزيارة من تطبيق الأندرويد: حقائق الموقع من نظام التشغيل (mock) لازم تكون موجودة
+    function appFacts() {
+      return request.resource.data.get('geo', null) is map
+        && request.resource.data.get('geo', {}).get('mock', null) is map
+        && request.resource.data.get('geo', {}).get('mock', {}).get('flag', null) is bool;
+    }
     function mgrFieldOk() {
       return request.resource.data.get('managerId', '') is string
         && request.resource.data.get('managerId', '').size() <= 128;
@@ -55,7 +74,9 @@ service cloud.firestore {
         && request.resource.data.get('code', '').size() > 0
         && request.resource.data.get('code', '').size() <= 40
         && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
-        && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('uid', '') == request.auth.uid);
+        && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('uid', '') == request.auth.uid
+        // v3.2: رقم السجل لازم يكون هو نفسه اللي الإدارة كتبته على الكود
+        && request.resource.data.get('repId', '') == get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('repId', ''));
       allow update, delete: if isFull();
       // v2.84: صاحب الحساب يشيل علامة «الباسورد الافتراضي» بعد ما يغيّره — علامة وبس، مفيش باسورد في الوثيقة
       allow update: if signedIn() && request.auth.uid == uid
@@ -78,6 +99,8 @@ service cloud.firestore {
         && request.resource.data.status == 'active'
         && request.resource.data.get('name', '') is string
         && request.resource.data.get('name', '').size() <= 120
+        // v3.3: المندوب مينفعش يكتب العلم ده لنفسه وهو بيعمل سجله
+        && !request.resource.data.keys().hasAny(['allowBrowserVisits'])
         && exists(/databases/$(database)/documents/loginIndex/$(request.resource.data.code))
         && get(/databases/$(database)/documents/loginIndex/$(request.resource.data.code)).data.get('uid', '') == request.auth.uid);
       // المدير العام يدير كل البيانات، والمندوب يغيّر صورته الشخصية فقط في ملفه
@@ -103,7 +126,7 @@ service cloud.firestore {
     // Public branding; other settings are restricted to managers.
     match /settings/{id} {
       // v2.81: كود تأكيد «ابدأ من جديد» (settings/reset) يقراه المدير العام بس — مش أي مستخدم
-      allow read: if id == 'branding' || (id == 'reset' ? isFull() : isManager());
+      allow read: if id == 'branding' || id == 'loginMap' || (id == 'reset' ? isFull() : isManager());
       allow create, update, delete: if isFull();
     }
 
@@ -231,25 +254,27 @@ service cloud.firestore {
       // الحسابات العادية بريدها مشتق من الكود نفسه، فمفيش حاجة تتقري.
       // مستند الفهرسة بيتبقى بس للحسابات اللي أُعيد تعيين رقمها السري (legacy)، والمدير العام.
       // v2.23: أي مستخدم مسجّل يقدر يقرأ خريطة الكود → سجل المندوب (مفيش فيها أي بيانات حساسة)
-      allow get: if isFull() || signedIn();
+      // v3.2: القراءة لصاحب السجل بس أو للمدير العام (كانت لأي مستخدم مسجّل)
+      allow get: if isFull() || (signedIn() && resource.data.get('uid', '') == request.auth.uid);
       allow list: if isFull();
       allow create, update, delete: if isFull();
     }
 
     match /doctors/{id} {
       allow read: if isFull() || mine() || (isRep() && (resource == null || resource.data.repId == repId()));
+      // v3.2: المندوب مبقاش ينشئ أطباء. الأطباء من لوحة المدير أو بالاستيراد بس.
       allow create: if isFull() || (
-        isRep() && request.resource.data.repId == repId()
-        && isStr(request.resource.data.name, 120) && isStr(request.resource.data.area, 120)
-        && mgrFieldOk()) || (
         isSup() && mineIn() && teamRep(request.resource.data.repId)
         && isStr(request.resource.data.name, 120) && isStr(request.resource.data.area, 120));
+      // v3.2: المندوب مبقاش يعدّل بيانات الطبيب. الاستثناء الوحيد: أول زيارة بتسجّل النقطة المرجعية
+      // للعيادة (التطبيق بيعملها في نفس الحفظة)، وبعد كده ممنوع يغيّرها.
       allow update: if isFull() || (
-        isRep() && resource.data.repId == repId() && request.resource.data.repId == repId()
-        && isStr(request.resource.data.name, 120) && isStr(request.resource.data.area, 120)
-        // الموقع المرجعي يُسجَّل مرة واحدة فقط، ولا يغيّره المندوب بعد ذلك
-        && (resource.data.get('refLocation', null) == null
-            || request.resource.data.get('refLocation', null) == resource.data.get('refLocation', null))) || (
+        isRep() && resource.data.repId == repId()
+        && resource.data.get('refLocation', null) == null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['refLocation', 'refSetAt', 'refVisitId'])
+        && request.resource.data.get('refLocation', null) is map
+        && request.resource.data.get('refLocation', {}).get('lat', null) is number
+        && request.resource.data.get('refLocation', {}).get('lng', null) is number) || (
         isSup() && mine() && mineIn()
         && request.resource.data.repId == resource.data.repId
         && isStr(request.resource.data.name, 120) && isStr(request.resource.data.area, 120));
@@ -297,8 +322,20 @@ service cloud.firestore {
         // الزيارة لازم تكون على طبيب موجود وتابع لنفس المندوب (أو طبيب غير مسند لسه)
         && isStr(request.resource.data.doctorId, 128)
         && exists(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId))
-        && (get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.get('repId', '') == repId()
-            || get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.get('repId', '') == '')
+        && (docData(request.resource.data.doctorId).get('repId', '') == repId()
+            || docData(request.resource.data.doctorId).get('repId', '') == '')
+        // v3.2: الزيارة من تطبيق الأندرويد. v3.3: أو من المتصفح لو المندوب عليه استثناء،
+        // وفي الحالة دي لازم تكون معلّمة صريح إن مصدرها غير متحقق (مينفعش تبان زي زيارة التطبيق)
+        && (
+             (appFacts() && request.resource.data.get('verifiedSource', null) != false)
+             || (repAllowsBrowser()
+                 && request.resource.data.get('verifiedSource', null) == false
+                 && request.resource.data.get('source', null) == 'browser')
+           )
+        // v3.2: «مطابق» السيرفر بيتحقق منها بنفسه من النقطة المرجعية، مش كلام العميل
+        && (request.resource.data.locationStatus != 'matched'
+            || docData(request.resource.data.doctorId).get('refLocation', null) == null
+            || nearRef(docData(request.resource.data.doctorId).get('refLocation', null)))
         // أسماء وأحجام محدودة حتى لا تُكتب نصوص ضخمة أو ملفقة
         && isStr(request.resource.data.doctorName, 120)
         && request.resource.data.area is string && request.resource.data.area.size() <= 120
@@ -411,7 +448,7 @@ service cloud.firestore {
     // سجل العمليات: إضافة، والمدير العام وحده يقرأه ويمسحه
     match /logs/{id} {
       allow read: if isFull();
-      allow create: if hasProf() && request.resource.data.uid == request.auth.uid
+      allow create: if isFull() && request.resource.data.uid == request.auth.uid
         && request.resource.data.serverTime == request.time;
       allow update: if false;
       allow delete: if isFull();

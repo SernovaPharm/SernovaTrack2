@@ -1,5 +1,5 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
-import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout } from "./rep-data.js";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
@@ -196,7 +196,13 @@ function pushBlockHtml() {
   if (inApp() && !hybridNative) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Android notifications are on for this app</small>
     <small class="text-secondary d-block mt-1">They arrive as phone notifications while the app is open or in the background.</small>`;
   if (!pushConfigured()) return `<small class="text-secondary d-block">${esc(t("Notifications are not enabled in this version yet (no push key)."))}</small>`;
-  if (!pushSupported()) return `<small class="text-secondary d-block">${esc(t("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app."))}</small>`;
+  if (!pushSupported()) {
+    // v3.4: آيفون — الإشعارات بتشتغل بعد «إضافة إلى الشاشة الرئيسية» على iOS 16.4+
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    return ios
+      ? `<small class="text-secondary d-block">${esc(t("On iPhone, add the app to the Home Screen from Safari to get phone notifications."))}</small>`
+      : `<small class="text-secondary d-block">${esc(t("This browser does not support phone notifications. Open the site in Chrome, not inside a WebView app."))}</small>`;
+  }
   if (pushPermission() === "granted") {
     if (state.push && state.push.ok) return `<small class="text-success d-block fw-bold"><i class="bi bi-check-circle-fill me-1"></i>Notifications are connected to the server</small>
       <small class="text-secondary d-block mt-1">${esc(t("Notifications work on this device"))}</small>`;
@@ -239,9 +245,41 @@ subscribe(updateBell);
 tab = fixTab();
 
 // v2.74: أول دخول بالباسورد الافتراضي (أول 3 حروف من الاسم + 5 أرقام): لازم يغيّره قبل ما يكمّل
+// v3.2: أول دخول بالباسورد الافتراضي — لازم يختار باسورد بتاعه قبل أي شاشة
+function renderPasswordGate() {
+  const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">ST</div>`;
+  $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
+    <span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1>
+    <p style="font-size:.85rem;opacity:.85;margin:0 0 14px;text-align:center">Your manager gave you a temporary password.<br>Choose your own now.</p>
+    <form class="box" id="pg" autocomplete="off">
+      <label class="form-label fw-bold">New password</label>
+      <input id="pg1" type="password" class="form-control mb-2" maxlength="128" autocomplete="new-password" placeholder="At least ${PASSWORD_MIN} characters">
+      <label class="form-label fw-bold">Repeat the password</label>
+      <input id="pg2" type="password" class="form-control mb-3" maxlength="128" autocomplete="new-password" placeholder="Same password again">
+      <div id="pg-msg"></div>
+      <button class="btn btn-gold w-100 py-2" id="pg-btn">Save and continue</button></form></div>`;
+  const msg = $("#pg-msg");
+  $("#pg").onsubmit = async e => {
+    e.preventDefault();
+    const a = $("#pg1").value, b = $("#pg2").value;
+    if (String(a).length < PASSWORD_MIN) { msg.innerHTML = `<div class="alert alert-danger py-2">At least ${PASSWORD_MIN} characters</div>`; return; }
+    if (a !== b) { msg.innerHTML = `<div class="alert alert-danger py-2">The two passwords are not the same</div>`; return; }
+    const btn = $("#pg-btn"); btn.disabled = true; btn.textContent = "Saving...";
+    try { await changePassword(a); }
+    catch (x) {
+      if (x && x.code === "record-update-refused") { try { toast(x.message, "err", 9000); } catch (e2) {} }
+      else { msg.innerHTML = `<div class="alert alert-danger py-2">${esc(x.message || authErrorText(x))}</div>`; btn.disabled = false; btn.textContent = "Save and continue"; return; }
+    }
+    clearPinChange();
+    try { startAfterPinChange(); } catch (e3) {}
+    openSignedIn();
+  };
+  initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (m && n && !$("#pg")?.dataset.done) { m.outerHTML = brandMark(state.branding, "logo brand-img") || `<div class="logo" id="brand-mark">ST</div>`; n.textContent = state.branding.name; } }).catch(() => {});
+}
 async function openSignedIn() {
   clearKick();
   const uid = state.uid;
+  if (needsPinChange()) { signedIn = true; renderPasswordGate(); return; }
   // v2.99: الشاشة بتطلع فورًا بالهوية المخزنة على الجهاز، وقراءة الهوية من السيرفر بتحدّثها بعدين
   state.branding = brandNow();
   signedIn = true; renderShell();

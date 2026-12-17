@@ -105,7 +105,15 @@ export function riskForVisit(v, all = [], ref = null) {
     geo: o.geo,
     atMs: num(o.geo.saveAt) || (o.deviceTime ? Date.parse(o.deviceTime) || 0 : 0)
   }));
-  return computeRisk({ ...v.geo, saveAt: atMs }, { ref, history });
+  const base = computeRisk({ ...v.geo, saveAt: atMs }, { ref, history });
+  // v3.3: زيارة من غير تحقق من التطبيق (متصفح/آيفون) بتتعلّم وبتدخل المراجعة على طول
+  if (v.verifiedSource === false) {
+    const flags = [{ code: "unverified_source", label: "Unverified source: logged from the browser, not the app", weight: 60 }].concat(base.flags || []);
+    const score = Math.min(100, flags.reduce((s, f) => s + f.weight, 0));
+    const level = score >= RISK_SUSPECT ? "suspect" : "check";
+    return { ...base, score, level, flags, label: RISK_LABEL[level] };
+  }
+  return base;
 }
 
 // مصدر تسجيل الزيارة: تطبيق أندرويد ولا متصفح — بيظهر للمدير عشان يعرف الزيارة جاية منين.

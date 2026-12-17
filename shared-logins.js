@@ -33,7 +33,7 @@ export function userForEmployee(employee, users) {
 //   pwSource = "admin"   المدير العام حدده
 //   pwSource = "owner"   صاحبه غيّره جوه التطبيق (2.80 بتكتبه على السجل)
 //   pwSource = "unknown" اتغيّر من برّه التطبيق (أو قبل 2.80) — بنقولها صريحة مش بنعرض قيمة قديمة
-export const UNKNOWN_NOTE = "Password unknown: the owner changed it. Set a new one from this row (Reset password).";
+export const UNKNOWN_NOTE = "Not stored. The app keeps no passwords: set a new one from this row (Reset password) if the rep needs it.";
 // v2.84: مفيش باسورد على السجلات. اللي التطبيق يعرفه هو الباسورد المؤقت اللي المدير العام حدده،
 // ومحفوظ في accounts/{uid} (قراءة المدير العام بس) وبيتشال أول ما صاحبه يغيّره (pwDefault = false).
 export function knownPassword(rec) {
