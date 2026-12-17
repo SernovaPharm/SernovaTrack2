@@ -284,3 +284,6 @@ export function bindPicker(root, id, onChange) {
   setVal(hid.value);
   return { get value() { return hid.value; }, set value(v) { setVal(v); } };
 }
+
+/* v4.0: مؤشر شغل جوه الزرار نفسه (سبينر صغير) — مش شاشة تحميل */
+export const busy = (el, on = true) => { try { if (el) el.classList.toggle("is-busy", !!on); } catch (e) {} };

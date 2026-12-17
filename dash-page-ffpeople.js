@@ -12,7 +12,8 @@ import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, 
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, saveManagerLogin, setManagerLoginFlag, deleteEmployee, managerUsers,
-  comboHtml, dateHtml, wireFF, val, clearManagerLoginPw
+  comboHtml, dateHtml, wireFF, val, clearManagerLoginPw,
+  ffUpsert, ffRemove, ffRemoveMany, ffRevert, newRecordId
 } from "./shared-ff.js";
 import { openTeamForm } from "./dash-page-ffteams.js";
 // v2.79: الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (dash-data.js → autoSweep) — مفيش زرار هنا
@@ -233,6 +234,19 @@ function repsUnderManager(r, uidArg) {
   const nm = String((r && r.name) || "").trim();
   return (ff.employees || []).filter((e) => String(e.manager || "").trim() === nm).length;
 }
+// v4.0: كاش لكود المدير → uid حسابه. قبل كده كان بيتقرا من Firestore صف ورا صف
+// في كل رسم للشاشة، فكان الجدول بياخد وقت كبير على كل حفظ.
+const uidCache = new Map();
+async function uidOf(code) {
+  const k = String(code || "");
+  if (!k) return "";
+  if (uidCache.has(k)) return uidCache.get(k);
+  let u = "";
+  try { u = await managerUidByCode(k); } catch (e) { u = ""; }
+  if (u) uidCache.set(k, u);
+  return u;
+}
+
 export function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
   const label = isMgr ? "Managers" : "Employees";
@@ -252,7 +266,7 @@ export function ffPeoplePage(kind) {
         if (kind === "managers") {
           for (const r of rows) {
             let u = String(r.loginUid || "");
-            if (!u) { try { u = await managerUidByCode(r.code); } catch (e) { u = ""; } }
+            if (!u) { try { u = await uidOf(r.code); } catch (e) { u = ""; } }
             mgrUid.set(r.id, u);
           }
         }
@@ -371,7 +385,10 @@ export function ffPeoplePage(kind) {
         wireBulk(host, async (ids) => {
           if (!(await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Records still referenced by others are skipped.</span>`, "Delete", true))) { draw(); return; }
           let done = 0, skipped = 0;
+          const beforeBulk = ffRemoveMany(kind, ids);
+          draw();
           for (const id of ids) { try { await deleteEmployee(kind, id); done += 1; } catch (e) { skipped += 1; } }
+          if (skipped) { ffRevert(kind, beforeBulk); }
           toast(`Deleted ${done}${skipped ? `, skipped ${skipped}` : ""}`, skipped ? "inf" : "ok");
           draw();
         });
@@ -393,6 +410,9 @@ export function ffPeoplePage(kind) {
                 : "his employee record";
             if (!(await confirmBox(`Delete ${one} <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes ${removes}. It cannot be undone.</span>`, "Delete", true))) return;
             b.disabled = true;
+            // v4.0: الصف بيتشال من الجدول فورًا، ولو الحذف فشل بيرجع تاني
+            const beforeDel = ffRemove(kind, r.id);
+            draw();
             try {
               // حساب الدخول الأول — لو رفض، السجل بيفضل زي ما هو
               if (isMgr) {
@@ -406,6 +426,8 @@ export function ffPeoplePage(kind) {
               draw();
             } catch (e) {
               b.disabled = false;
+              ffRevert(kind, beforeDel);
+              draw();
               const m = e.message || errText(e);
               if (/^Cannot|still loading|still has reps/.test(m)) blockedMsg("Cannot delete", esc(m));
               else toast(m, "err");
@@ -492,8 +514,11 @@ export function ffPeoplePage(kind) {
           const makeLogin = () => createRep({ name: f.name, code: f.code, pin: f.pw || defaultPassword(f.name), area: f.area, phone: "" });
           if (isEdit) toast("Saved", "ok");
           else if (!isMgr) credsBox(f.name, f.code, isMgr, f.pw);
+          // v4.0: الصف بيتضاف/يتعدل في الجدول في نفس اللحظة، والكتابة بتحصل في الخلفية
+          const recId = row ? row.id : newRecordId(kind);
+          const before = ffUpsert(kind, { id: recId, ...f });
           refresh();
-          saveEmployee(kind, f, row ? row.id : null)
+          saveEmployee(kind, f, row ? row.id : null, { id: recId })
             .then((rec) => {
               if (isEdit) return null;
               // كل سجل جديد بياخد حساب دخول، وصاحبه يغيّرها بعد كده
@@ -503,7 +528,7 @@ export function ffPeoplePage(kind) {
               });
               return makeLogin().then(() => credsStatus(true)).catch(() => credsStatus(false));
             })
-            .catch((e) => toast(errText(e) || e.message, "err", 8000));
+            .catch((e) => { ffRevert(kind, before); refresh(); toast(errText(e) || e.message, "err", 8000); });
         };
       }
     });

@@ -5,7 +5,8 @@ import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc } from "./shared-utils.js";
 import {
   ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
-  comboHtml, multiHtml, wireFF, val, pickVals
+  comboHtml, multiHtml, wireFF, val, pickVals,
+  ffUpsert, ffRemove, ffRevert, newRecordId
 } from "./shared-ff.js";
 import { openProductForm } from "./dash-page-ffproducts.js";
 
@@ -63,7 +64,10 @@ export default {
           const used = teamUsers(r.name);
           if (used.length) return blockedMsg("Cannot delete team", `<b>${esc(r.name)}</b> is used by ${used.length} employee record${used.length === 1 ? "" : "s"}. Update them first.`);
           if (!(await confirmBox(`Delete team <b>${esc(r.name)}</b> (${esc(r.code)})?<br><span class="small">This removes the record only. Nothing else is changed.</span>`, "Delete", true))) return;
-          try { await deleteTeam(r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete team", esc(m)); else toast(m, "err"); }
+          // v4.0: الفريق بيتشال من الجدول فورًا، ولو الحذف فشل بيرجع تاني
+          const beforeDel = ffRemove("teams", r.id);
+          draw();
+          try { await deleteTeam(r.id); toast("Deleted", "ok"); } catch (e) { ffRevert("teams", beforeDel); draw(); const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) blockedMsg("Cannot delete team", esc(m)); else toast(m, "err"); }
         };
       });
     };
@@ -118,8 +122,12 @@ function form(row, refresh) {
           if (!f.name) { toast("Team name is required", "err"); b.disabled = false; return; }
           if (!f.specialties || !f.specialties.length) { toast("Specialty is required", "err"); b.disabled = false; return; }
           // النافذة والرسالة فورًا، والكتابة على السيرفر بعدها
+          // v4.0: الفريق بيتضاف/يتعدل في الجدول فورًا، والكتابة بتحصل في الخلفية
+          const recId = row ? row.id : newRecordId("teams");
+          const specs = (f.specialties || []).filter(Boolean);
+          const before = ffUpsert("teams", { id: recId, name: f.name, code: f.code, products: f.products || [], specialties: specs, specialty: specs.join(" · ") });
           api.close(); toast(isEdit ? "Saved" : "Added", "ok"); refresh();
-          saveTeam(f, row ? row.id : null).catch((e) => toast(e.message || errText(e), "err", 8000));
+          saveTeam(f, row ? row.id : null, { id: recId }).catch((e) => { ffRevert("teams", before); refresh(); toast(e.message || errText(e), "err", 8000); });
         } catch (e) { const m = e.message || errText(e); if (/^Cannot|still loading/.test(m)) { b.disabled = false; blockedMsg("Cannot save team", esc(m)); } else { toast(m, "err"); b.disabled = false; } }
       };
     }

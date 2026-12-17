@@ -103,13 +103,7 @@ const adminNavHtml = () => {
     const kids = n.items.filter(x => allowed.has(x.key));
     if (!kids.length) return "";
     i += 1;
-    // v3.7: بند Team بأيقونة مجموعة أشخاص وكلاس مميز، والباقي نقط زي ما هو
-    const kidHtml = (x) => {
-      const team = x.key === "ff-teams";
-      const mark = team ? `<i class="bi bi-people-fill kd-i" aria-hidden="true"></i>` : `<span class="kd"></span>`;
-      return `<a class="nl kid${team ? " kid-ico" : ""}" href="#/${x.key}" data-k="${x.key}" title="${esc(x.label)}">${mark}<span class="nl-t">${esc(x.label)}</span>${x.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`;
-    };
-    return `<div class="ng" data-g="${n.id}"><button type="button" class="ng-h" data-g="${n.id}" aria-expanded="false" style="--i:${i}"><i class="bi ${n.icon}"></i><span class="ng-t">${esc(n.label)}</span><i class="bi bi-chevron-down ng-c"></i></button><div class="ng-kids"><div>${kids.map(kidHtml).join("")}</div></div></div>`;
+    return `<div class="ng" data-g="${n.id}"><button type="button" class="ng-h" data-g="${n.id}" aria-expanded="false" style="--i:${i}"><i class="bi ${n.icon}"></i><span class="ng-t">${esc(n.label)}</span><i class="bi bi-chevron-down ng-c"></i></button><div class="ng-kids"><div>${kids.map(x => `<a class="nl kid" href="#/${x.key}" data-k="${x.key}" title="${esc(x.label)}"><span class="kd"></span><span class="nl-t">${esc(x.label)}</span>${x.soon ? `<span class="soon-tag">Soon</span>` : ""}</a>`).join("")}</div></div></div>`;
   }).join("");
 };
 let lastRaw = "", current = "overview", signedIn = false, timer = null, active = null, watch = null, lastPerms = "";
@@ -257,6 +251,16 @@ function renderShell() {
   go();
 }
 function closeSide() { $("#side")?.classList.remove("open"); $("#bd")?.classList.remove("show"); document.body.classList.remove("nav-open"); }
+// v4.0: حركة خفيفة عند التنقل بين الشاشات — المحتوى يظهر فورًا والحركة عليه بس،
+// ومفيش أي حركة لو النظام طالب تقليل الحركة (prefers-reduced-motion).
+const noMotion = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; } };
+function pageIn() {
+  const pg = $("#page");
+  if (!pg || noMotion()) return;
+  pg.classList.remove("page-in");
+  void pg.offsetWidth;
+  pg.classList.add("page-in");
+}
 function go() {
   if (!signedIn) return;
   let raw = location.hash.replace("#/", "") || firstAllowed();
@@ -267,6 +271,7 @@ function go() {
   const [page] = entry || PAGES.overview;
   if (active && active !== page && active.destroy) active.destroy();
   if (active !== page || lastRaw !== raw) { const h = $("#page"); if (h) { delete h.dataset.built; h.innerHTML = ""; } }
+  const routeChanged = lastRaw !== raw;
   lastRaw = raw; active = page;
   $$(".nl").forEach(a => a.classList.toggle("active", a.dataset.k === current));
   if (!isSup()) $$(".ng").forEach(g => { const has = !!g.querySelector(`.nl.kid[data-k="${current}"]`); g.classList.toggle("open", has); const h = g.querySelector(".ng-h"); if (h) h.setAttribute("aria-expanded", String(has)); });
@@ -279,6 +284,7 @@ function go() {
   }
   try { startFF(); } catch (e) {}
   try { applyMobile($("#page")); } catch (e) {}
+  if (routeChanged) pageIn();
   closeSide();
   if (!page.blank) showHealth();
   clearTimeout(watch);

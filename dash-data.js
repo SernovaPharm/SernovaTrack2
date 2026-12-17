@@ -1210,14 +1210,31 @@ export async function clearPerms(uid) {
 }
 
 /* ---------- المنتجات ---------- */
-export async function saveProduct(name, id) {
+export async function saveProduct(name, id, opts = {}) {
   const n = (name || "").trim();
   if (!n || n.length > 80) throw new Error("Product name required (up to 80 chars)");
   if (id) { await fast(updateDoc(doc(db, "products", id), { name: n, updatedAt: serverTimestamp() })); }
-  else await fast(setDoc(doc(collection(db, "products")), { name: n, createdAt: serverTimestamp() }));
+  else {
+    const ref = opts.id ? doc(db, "products", opts.id) : doc(collection(db, "products"));
+    await fast(setDoc(ref, { name: n, createdAt: serverTimestamp() }));
+    return ref.id;
+  }
   log("save_product", { name: n });
 }
 export async function deleteProduct(id) { await fast(deleteDoc(doc(db, "products", id))); log("delete_product", { id }); }
+
+/* ---------- v4.0: المنتج بيتحدّث في الشاشة فورًا ---------- */
+export const newProductId = () => doc(collection(db, "products")).id;
+export function productUpsert(rec) {
+  const before = state.products.get(rec.id) || null;
+  state.products.set(rec.id, { ...(before || {}), ...rec });
+  notify();
+  return before;
+}
+export function productRestore(id, before) {
+  if (before) state.products.set(id, before); else state.products.delete(id);
+  notify();
+}
 
 /* ---------- حذف مندوب ---------- */
 // v2.86: ترتيب آمن — بنقرأ كل حاجة الأول، وبعدين حساب الدخول، وبعدين المستندات.

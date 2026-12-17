@@ -122,13 +122,14 @@ export const productTeams = (name) => (ff.teams || []).filter((t) => (t.products
 const loading = (k) => !ff.ready[k];
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // فحص المراجع من السيرفر لحظة العملية (مش من الذاكرة) — أي فشل في الفحص = العملية بتترفض
+// v4.0: استعلام مفلتر بدل قراءة مجموعة employees كلها (كان بيقرا كل السجلات في كل حفظ/حذف)
 export async function freshTeamUsers(name) {
-  const s = await getDocs(collection(db, "employees"));
-  return s.docs.map((d) => d.data()).filter((e) => String(e.team || "").trim() === String(name || "").trim()).length;
+  const s = await getDocs(query(collection(db, "employees"), where("team", "==", String(name || "").trim())));
+  return s.size;
 }
 export async function freshManagerUsers(name) {
-  const s = await getDocs(collection(db, "employees"));
-  return s.docs.map((d) => d.data()).filter((e) => String(e.manager || "").trim() === String(name || "").trim()).length;
+  const s = await getDocs(query(collection(db, "employees"), where("manager", "==", String(name || "").trim())));
+  return s.size;
 }
 // المنتج بيتربط بفرق (teams.products) وبزيارات (visits.products) — الاتنين بنفحصهم من السيرفر
 export async function freshProductRefs(name) {
@@ -137,6 +138,33 @@ export async function freshProductRefs(name) {
   const vs = await getDocs(query(collection(db, "visits"), where("products", "array-contains", name)));
   return { teams, visits: vs.size };
 }
+
+/* ---------- v4.0: تحديث فوري في الذاكرة قبل ما Firestore يرد ---------- */
+// الصف بيتضاف/يتعدل/يتشال في الشاشة في نفس اللحظة، والكتابة بتحصل في الخلفية.
+// لو الكتابة فشلت، بنرجّع القايمة زي ما كانت وبنطلع رسالة.
+export const newRecordId = (col) => doc(collection(db, col)).id;
+const SORT_KEY = { employees: "name", managers: "name", teams: "name" };
+const apply = (key, list) => { const k = SORT_KEY[key]; if (k) norm(list, k); ff[key] = list; notify(); };
+export function ffUpsert(key, rec) {
+  const before = ff[key];
+  const list = (ff[key] || []).slice();
+  const i = list.findIndex((x) => x.id === rec.id);
+  if (i >= 0) list[i] = { ...list[i], ...rec }; else list.push(rec);
+  apply(key, list);
+  return before;
+}
+export function ffRemove(key, id) {
+  const before = ff[key];
+  apply(key, (ff[key] || []).filter((x) => x.id !== id));
+  return before;
+}
+export function ffRemoveMany(key, ids) {
+  const before = ff[key];
+  const set = new Set(ids || []);
+  apply(key, (ff[key] || []).filter((x) => !set.has(x.id)));
+  return before;
+}
+export function ffRevert(key, before) { if (before) { ff[key] = before; notify(); } }
 
 /* ---------- أكواد تلقائية ---------- */
 // v2.78: الترقيم بيتحسب من المستندات الموجودة دلوقتي: أصغر رقم فاضي (مش عدّاد بيكبر).
@@ -156,7 +184,7 @@ export const nextCode = (kind) => {
 /* ---------- حفظ السجلات ---------- */
 const clean = (o) => { const out = {}; for (const k in o) out[k] = typeof o[k] === "string" ? o[k].trim() : o[k]; return out; };
 
-export async function saveEmployee(kind, f, id) {
+export async function saveEmployee(kind, f, id, opts = {}) {
   const col = kind === "employees" ? "employees" : "managers";
   const data = clean({
     name: f.name, code: f.code, title: f.title, team: f.team, manager: f.manager, area: f.area, hiredAt: f.hiredAt
@@ -182,7 +210,7 @@ export async function saveEmployee(kind, f, id) {
     await updateDoc(doc(db, col, id), { ...data, updatedAt: serverTimestamp() });
     return { ...data, id };
   }
-  const ref = doc(collection(db, col));
+  const ref = opts.id ? doc(db, col, opts.id) : doc(collection(db, col));
   await setDoc(ref, { ...data, createdAt: serverTimestamp() });
   return { ...data, id: ref.id };
 }
@@ -219,7 +247,7 @@ export async function deleteEmployee(kind, id) {
   await deleteDoc(doc(db, kind === "employees" ? "employees" : "managers", id));
 }
 
-export async function saveTeam(f, id) {
+export async function saveTeam(f, id, opts = {}) {
   const specs = Array.isArray(f.specialties) ? f.specialties.filter(Boolean) : (f.specialty ? [f.specialty] : []);
   const data = clean({ name: f.name, code: f.code, products: f.products || [], specialties: specs, specialty: specs.join(" · ") });
   if (!data.name) throw new Error("Team name is required");
@@ -233,7 +261,11 @@ export async function saveTeam(f, id) {
     }
   }
   if (id) await updateDoc(doc(db, "teams", id), { ...data, updatedAt: serverTimestamp() });
-  else await setDoc(doc(collection(db, "teams")), { ...data, createdAt: serverTimestamp() });
+  else {
+    const ref = opts.id ? doc(db, "teams", opts.id) : doc(collection(db, "teams"));
+    await setDoc(ref, { ...data, createdAt: serverTimestamp() });
+    return { ...data, id: ref.id };
+  }
   return data;
 }
 export async function deleteTeam(id) {

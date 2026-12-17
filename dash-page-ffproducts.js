@@ -1,5 +1,5 @@
 // ===== Field Force: Products =====
-import { state, subscribe, saveProduct, deleteProduct, errText } from "./dash-data.js";
+import { state, subscribe, saveProduct, deleteProduct, errText, newProductId, productUpsert, productRestore } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 import { esc } from "./shared-utils.js";
 import { startFF, freshProductRefs } from "./shared-ff.js";
@@ -56,7 +56,10 @@ export default {
           if (refs.teams.length) return blockedMsg("Cannot delete product", `<b>${esc(r.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t) => esc(t)).join(", ")}. Remove it from those teams first.`);
           const hist = refs.visits ? `<br><span class="small">Recorded visits keep the product name as history and are not changed.</span>` : "";
           if (!(await confirmBox(`Delete product <b>${esc(r.name)}</b>?<br><span class="small">This removes the record only. Nothing else is changed.</span>${hist}`, "Delete", true))) return;
-          try { await deleteProduct(r.id); toast("Deleted", "ok"); } catch (e) { toast(e.message || errText(e), "err"); }
+          // v4.0: المنتج بيتشال من الجدول فورًا، ولو الحذف فشل بيرجع تاني
+          const beforeDel = state.products.get(r.id) || null;
+          productRestore(r.id, null);
+          try { await deleteProduct(r.id); toast("Deleted", "ok"); } catch (e) { productRestore(r.id, beforeDel); toast(e.message || errText(e), "err"); }
         };
       });
     };
@@ -92,8 +95,11 @@ function form(refresh, row) {
           }
           if (!nm) { toast("Product name is required", "err"); b.disabled = false; return; }
           // النافذة والرسالة فورًا، والكتابة على السيرفر بعدها
+          // v4.0: المنتج بيتضاف/يتعدل في الجدول فورًا، والكتابة بتحصل في الخلفية
+          const pid = row ? row.id : newProductId();
+          const before = productUpsert({ id: pid, name: nm });
           api.close(); toast(row ? "Saved" : "Added", "ok"); refresh();
-          saveProduct(nm, row ? row.id : null).catch((e) => toast(e.message || errText(e), "err", 8000));
+          saveProduct(nm, row ? row.id : null, { id: pid }).catch((e) => { productRestore(pid, before); refresh(); toast(e.message || errText(e), "err", 8000); });
         } catch (e) { toast(e.message || errText(e), "err"); b.disabled = false; }
       };
     }
