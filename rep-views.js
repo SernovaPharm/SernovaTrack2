@@ -491,52 +491,38 @@ export function viewMore(el) {
   $$("[data-work-form]", el).forEach(b => b.onclick = () => { if (sectionEnabled(MORE_SECTIONS[b.dataset.workForm])) openWorkRequest(b.dataset.workForm, () => sectionEnabled(MORE_SECTIONS[b.dataset.workForm])); });
 }
 
-export function openMenu() {
-  openSheet(`<div class="text-center mb-3"><div class="mx-auto mb-1" style="width:64px;height:64px">${avatarHtml(state.rep, 64)}</div>
-    <div class="fw-bold mt-2">${esc(state.rep.name)}</div><small class="text-secondary">Code: ${esc(state.rep.code)} · ${esc(state.rep.area || "")}</small></div>
-    <button class="btn btn-soft w-100 mb-2" id="m-photo"><i class="bi bi-camera ms-1"></i> ${state.rep.photo ? "Change profile photo" : "Add a profile photo"}</button>
-    <input type="file" id="m-photofile" accept="image/*" hidden>
-    <div class="small fw-bold mb-1" style="color:var(--title)">Theme</div>${themeSegHtml()}
-
-    <button class="btn btn-gold w-100 mb-2" id="m-install"><i class="bi bi-phone ms-1"></i> Install the app on the home screen</button>
-    <button class="btn btn-soft w-100 mb-2" id="m-pin"><i class="bi bi-key ms-1"></i> Change password</button>
-    <button class="btn btn-danger w-100" id="m-out"><i class="bi bi-box-arrow-left ms-1"></i> Sign out</button>`, (sh, close) => {
-    bindThemeSeg(sh);
-    $("#m-install", sh).onclick = async () => {
-      const installEvt = getInstallEvent();
-      if (installEvt) { clearInstallEvent(); installEvt.prompt(); await installEvt.userChoice.catch(() => {}); close(); return; }
-      // لا يوجد حدث Install: التطبيق mثبّت بالفعل,  or داخل WebView,  or الmتصفح لا يسmح
-      const installed = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-      const inWebView = /wv\)|; wv|WebView/i.test(navigator.userAgent);
-      close();
-      if (installed) { toast("The app is already installed on the home screen.", "ok"); return; }
-      if (inWebView) { toast("Installing works from Chrome only, not inside the APK app.", "err", 6000); return; }
-      openSheet(`<h5 class="fw-bold mb-3"><i class="bi bi-phone ms-1"></i> Install the app</h5>
-        <div class="nitem"><i class="bi bi-android2"></i><div><div class="nt">Android (Chrome)</div><small>Tap the three-dot menu ⋮ in the browser menu, then "Install the app" or "Add to home screen".</small></div></div>
-        <div class="nitem"><i class="bi bi-apple"></i><div><div class="nt">iPhone (Safari)</div><small>Tap the share button (square with an arrow), then "Add to home screen" then "Add".</small></div></div>
-        <div class="nitem"><i class="bi bi-laptop"></i><div><div class="nt">Computer</div><small>From the address bar tap the install icon, or use the browser menu. "Install Sernova Track".</small></div></div>
-        <button class="btn btn-soft w-100 mt-2" data-close>Got it</button>`);
+/* ===================== أوامر الحساب من الشريط العلوي ===================== */
+// v2.99: مفيش شيت حساب. تغيير الباسورد وصورة الحساب بقوا أيقونتين في الشريط نفسه.
+export function openPasswordSheet() {
+  openSheet(`<h5 class="fw-bold mb-3"><i class="bi bi-key ms-1"></i> Change password</h5>
+    <input id="p-old" type="password" maxlength="128" autocomplete="current-password" class="form-control mb-2" placeholder="Current password">
+    <input id="p-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2" placeholder="New password (at least ${PASSWORD_MIN} characters)">
+    <div id="p-msg"></div><button class="btn btn-gold w-100" id="p-ok">Save</button>`, (s2, c2) => {
+    $("#p-ok", s2).onclick = async () => {
+      const o = $("#p-old", s2).value, n = $("#p-new", s2).value;
+      if (String(n).length < PASSWORD_MIN) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">The new password must be at least ${PASSWORD_MIN} characters</div>`; return; }
+      try { await changePassword(n, o); c2(); toast("Password changed", "ok"); } catch (e) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">${esc(e.message || authErrorText(e))}</div>`; }
     };
-    const pf = $("#m-photofile", sh);
-    $("#m-photo", sh).onclick = () => pf.click();
-    pf.onchange = async () => {
-      const f = pf.files && pf.files[0]; if (!f) return;
-      try {
-        const url = await compressImage(f);
-        await savePhoto(url);
-        state.rep.photo = url; toast("Photo saved", "ok"); close(); openMenu();
-      } catch (e) { toast(authErrorText(e) || e.message, "err"); }
-    };
-    $("#m-out", sh).onclick = async () => { close(); await logout(); };
-    $("#m-pin", sh).onclick = () => { close(); openSheet(`<h5 class="fw-bold mb-3">Change password</h5>
-      <input id="p-old" type="password" maxlength="128" autocomplete="current-password" class="form-control mb-2" placeholder="Current password">
-      <input id="p-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2" placeholder="New password (at least ${PASSWORD_MIN} characters)">
-      <div id="p-msg"></div><button class="btn btn-gold w-100" id="p-ok">Save</button>`, (s2, c2) => {
-      $("#p-ok", s2).onclick = async () => {
-        const o = $("#p-old", s2).value, n = $("#p-new", s2).value;
-        if (String(n).length < PASSWORD_MIN) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">The new password must be at least ${PASSWORD_MIN} characters</div>`; return; }
-        try { await changePassword(n, o); c2(); toast("Password changed", "ok"); } catch (e) { $("#p-msg", s2).innerHTML = `<div class="alert alert-danger py-2">${esc(e.message || authErrorText(e))}</div>`; }
-      };
-    }); };
   });
+}
+
+// صورة الحساب: الضغط على الصورة في الشريط بيفتح اختيار الصورة على طول
+export function openPhotoPicker(onDone) {
+  const inp = document.createElement("input");
+  inp.type = "file"; inp.accept = "image/*"; inp.style.display = "none";
+  document.body.appendChild(inp);
+  const done = () => { try { inp.remove(); } catch (e) {} };
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) { done(); return; }
+    try {
+      const url = await compressImage(f);
+      await savePhoto(url);
+      state.rep.photo = url;
+      toast("Photo saved", "ok");
+      if (typeof onDone === "function") onDone();
+    } catch (e) { toast(authErrorText(e) || e.message, "err"); }
+    finally { done(); }
+  };
+  inp.click();
 }

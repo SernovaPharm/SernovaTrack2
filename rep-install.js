@@ -3,7 +3,18 @@ const standalone = () => window.matchMedia("(display-mode: standalone)").matches
 let evt = null, bar = null, installedNow = false;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
 // جوه الـAPK التطبيق مثبّت خلاص: مفيش دعوة تثبيت خالص
-export const inApp = () => /SernovaTrack\//.test(navigator.userAgent) || /;\s*wv\)/.test(navigator.userAgent) || !!window.AndroidNative;
+// v2.99: كشف الـAPK بقى متين — جسر التطبيق نفسه,  ثم بصمة WebView في الـUser Agent,
+// وبعدها شكل نسخة الـWebView (Version/x.x Chrome/...) اللي مش موجود في Chrome العادي.
+export const inApp = () => {
+  try {
+    if (window.AndroidNative || window.SernovaTransport) return true;
+    const ua = String(navigator.userAgent || "");
+    if (/SernovaTrack\//i.test(ua)) return true;
+    if (/;\s*wv\)/i.test(ua)) return true;
+    if (/Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua)) return true;
+  } catch (e) {}
+  return false;
+};
 const isAndroidOrDesktopChromium = () => "onbeforeinstallprompt" in window;
 
 function css() {
@@ -32,10 +43,10 @@ function show() {
     try { e.prompt(); const r = await e.userChoice; if (r && r.outcome === "accepted") installedNow = true; } catch (x) {}
   };
 }
-window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); evt = e; if (!standalone()) show(); });
+if (!inApp()) window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); evt = e; if (!standalone()) show(); });
 window.addEventListener("appinstalled", () => { installedNow = true; evt = null; hide(); });
 window.matchMedia("(display-mode: standalone)").addEventListener?.("change", e => { if (e.matches) hide(); });
 export function getInstallEvent() { return evt; }
 export function clearInstallEvent() { evt = null; }
 // iOS mا فيهوش حدث Install: نعرض التعليmات mرة لو mش mثبّت
-if (isIOS && !standalone()) window.addEventListener("load", () => setTimeout(show, 1500));
+if (isIOS && !standalone() && !inApp()) window.addEventListener("load", () => setTimeout(show, 1500));

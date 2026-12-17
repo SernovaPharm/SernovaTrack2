@@ -1,6 +1,6 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout } from "./rep-data.js";
-import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openMenu, avatarHtml } from "./rep-views.js";
+import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
@@ -10,7 +10,7 @@ import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js";
 import { inApp } from "./rep-install.js";
 import { setPref, effective } from "./shared-theme.js";
 import { esc } from "./shared-utils.js";
-import { brandMark } from "./shared-branding.js";
+import { brandMark, brandNow } from "./shared-branding.js";
 import { PASSWORD_MIN } from "./shared-password.js";
 import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js";
 import { APP_BUILD, initUpdate } from "./shared-updater.js";
@@ -35,7 +35,8 @@ let tab = "today", signedIn = false, paintedTab = null;
 // عند الفتح وعند الرجوع للتطبيق وكل 5 دقائق وقبل أي عmلية mهmة,  ويعرض «done Refresh التطبيق» then يحدّث.
 if (!hybridNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 startNative(APP_BUILD);
-initUpdate();
+// v2.99: فحص التحديث بيتأجل لما الشاشة تطلع — الفتح بقى أسرع ومفيش شبكة بتزاحم أول رسم
+try { const go = () => { try { initUpdate(); } catch (e) {} }; (window.requestIdleCallback || ((f) => setTimeout(f, 1200)))(go); } catch (e) { initUpdate(); }
 window.addEventListener("pt-error", e => toast(e.detail, "err", 6000));
 // تغيّرت صلاحياتي from لوحة الmدير: نعيد بناء التابات فورًا بدون إعادة تسجيل Sign in
 let lastPermsJ = "";
@@ -72,15 +73,27 @@ function renderLogin(err = "", notice = "") {
 function renderShell() {
   paintedTab = null;
   const tabs = tabsNow();
-  $("#app").innerHTML = `<div class="topbar"><div class="d-flex justify-content-between align-items-center">
-      <div class="brand">${brandMark(state.branding, "brand-logo-tb") || '<i class="bi bi-capsule-pill fs-4"></i>'}<div><span class="app-name">Sernova Track Dashboard</span><div class="sub d-flex align-items-center gap-1">${avatarHtml(state.rep, 22)} ${esc(state.rep.name)}</div></div></div>
-      <div class="d-flex align-items-center gap-2"><span id="net" class="net">Online</span>
-      <button class="iconbtn themebtn" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
-      <button class="iconbtn bell" id="bell"><i class="bi bi-bell"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
-      <button class="iconbtn" id="menu"><i class="bi bi-list"></i></button></div></div></div>
-    <div class="content"><div class="rep-sync no-print"><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
+  const me = state.rep || {};
+  const codeLine = [me.code, me.area].filter(Boolean).map((x) => esc(x)).join(" · ");
+  $("#app").innerHTML = `<div class="topbar">
+    <div class="tb-row">
+      ${brandMark(state.branding, "brand-logo-tb tb-logo") || ""}
+      <button class="me-photo" id="tb-photo" type="button" title="${me.photo ? "Change profile photo" : "Add a profile photo"}" aria-label="Profile photo">${avatarHtml(me, 36)}<span class="me-cam" aria-hidden="true"><i class="bi bi-camera"></i></span></button>
+      <div class="tb-name"><div class="me-name">${esc(me.name || "")}</div><div class="me-sub"><span id="net" class="netdot" title="Online" aria-label="Online"></span>${codeLine ? `<span class="mc">${codeLine}</span>` : ""}</div></div>
+      <div class="tb-acts">
+        <button class="iconbtn themebtn" type="button" data-themebtn title="Theme" aria-label="Theme"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
+        <button class="iconbtn bell" id="bell" type="button" title="Notifications" aria-label="Notifications"><i class="bi bi-bell" aria-hidden="true"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
+        <button class="iconbtn" id="tb-pw" type="button" title="Change password" aria-label="Change password"><i class="bi bi-key" aria-hidden="true"></i></button>
+        <button class="iconbtn" id="tb-out" type="button" title="Sign out" aria-label="Sign out"><i class="bi bi-box-arrow-right" aria-hidden="true"></i></button>
+      </div>
+    </div>
+  </div>
+  <div class="content"><div class="rep-sync no-print"><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
     ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map(t => `<button type="button" data-t="${t[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t[2]}"></i><span>${t[1]}</span></button>`).join("")}</div></nav>` : ""}`;
-  $("#menu").onclick = openMenu;
+  // v2.99: كل أوامر الحساب في الشريط — صورة الحساب من الصورة نفسها، الباسورد والخروج أيقونتين
+  $("#tb-pw").onclick = () => openPasswordSheet();
+  $("#tb-out").onclick = () => { logout(); };
+  $("#tb-photo").onclick = () => openPhotoPicker(() => { if (signedIn) renderShell(); });
   $("#rep-refresh").onclick = async () => {
     if (!navigator.onLine) return toast("Offline. Connect to the internet to refresh.", "err");
     try { if (await refreshRepData()) { renderView(); toast("Refreshed from Firebase", "ok"); } }
@@ -198,7 +211,17 @@ function paintSyncStatus() {
   const btn = $("#rep-refresh"); if (!btn) return;
   btn.disabled = !!state.refreshing;
 }
-function updateNet() { const n = $("#net"); if (n) { n.textContent = navigator.onLine ? "Online" : "Offline"; n.classList.toggle("off", !navigator.onLine); } }
+function paintBrand() {
+  try {
+    const b = state.branding || {};
+    const mark = brandMark(b, "brand-logo-tb");
+    const logo = document.querySelector(".topbar .brand-logo-tb");
+    if (mark && logo) logo.outerHTML = mark;
+    const nm = document.querySelector(".topbar .app-name");
+    if (nm && b.name) nm.textContent = b.name;
+  } catch (e) {}
+}
+function updateNet() { const n = $("#net"); if (!n) return; const on = navigator.onLine; n.classList.toggle("off", !on); const lbl = on ? "Online" : "Offline"; n.setAttribute("title", lbl); n.setAttribute("aria-label", lbl); }
 window.addEventListener("online", () => { updateNet(); paintSyncStatus(); if (signedIn) refreshRepData().catch(() => {});  });
 window.addEventListener("offline", () => { updateNet(); paintSyncStatus();  });
 window.addEventListener("hashchange", () => renderView({ navigate: true }));
@@ -219,9 +242,10 @@ tab = fixTab();
 async function openSignedIn() {
   clearKick();
   const uid = state.uid;
-  await initBranding();
-  if (!uid || uid !== state.uid) return;
+  // v2.99: الشاشة بتطلع فورًا بالهوية المخزنة على الجهاز، وقراءة الهوية من السيرفر بتحدّثها بعدين
+  state.branding = brandNow();
   signedIn = true; renderShell();
+  initBranding().then(() => { if (signedIn && state.uid === uid) paintBrand(); }).catch(() => {});
   // v2.92: حساب ناقص الإعداد بيترفض كل حفظ منه — نقولها مرة عند الدخول
   if (state.setupProblem) setTimeout(() => { if (signedIn) toast(state.setupProblem, "err", 14000); }, 700);
   syncDeviceToken().then(() => scheduleRender()).catch(() => {});

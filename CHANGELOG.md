@@ -6,6 +6,86 @@ matter for the current build.
 
 ---
 
+# Sernova Track 3.0: the rep header is one compact row, and the bottom bar moves nicely
+
+He asked for the 2.99 header to come back down: the controls were on two rows and took too much space.
+
+## 1. One row, everything on it
+
+| Row 2.99 | Row 3.0 |
+| --- | --- |
+| Logo + app name, then a second row with photo, name, code, Online, key and sign out | One row: logo, photo (tap to change it), name, code and area with the status dot, theme, notifications, Change password, Sign out |
+
+The header is roughly half its 2.99 height. On a 360px phone the name, the code and all four controls still fit on that single line: the icons drop to 31px, the gaps to 4px, and the status becomes a dot instead of the word.
+
+## 2. The rest of the screen uses the height that came back
+
+The content starts closer to the header, the refresh strip is tighter, and the first card sits higher on the screen. No content was removed.
+
+## 3. The bottom bar moves
+
+A soft gold pill now slides behind the active tab (280ms, transform only, so it stays light), the icon lifts and grows a little, and the label gains a touch of weight. With reduced motion turned on, everything is still: no sliding, no scaling.
+
+## 4. Everything from 2.99 stays
+
+No install invitation inside the app, no update check or reload at open, branding from the device cache, fonts that do not block the first paint.
+
+---
+
+# Sernova Track 2.99: rep app — account controls in the top bar, nothing over the screen, faster open
+
+Five changes in the rep app, all of them about what he sees in the first two seconds.
+
+## 1. "Updating Sernova Track…" over the screen
+
+That bar is drawn by the **app shell around the page** — Chrome's notice for an installed web app / Trusted
+Web Activity while it refreshes itself. It is outside the page: no CSS or JavaScript in the site can paint it
+or take it away. What the site was doing is triggering the work that makes it appear, and that is now gone:
+
+| Before | Now |
+| --- | --- |
+| Every open: fetch `version.json`, compare builds, clear the caches, download every file again, then reload the page | Inside the app shell the update check does not run at all — no fetch, no cache purge, no reload |
+| Service worker waits to be told to take over | Already instant: `skipWaiting` on install, `clients.claim` on activate |
+
+The app shell is detected from the native bridge (`SernovaTransport` / `AndroidNative`) and from the WebView
+signature in the user agent. In a normal browser the silent update still runs exactly as before, because a
+browser install does have to refresh itself.
+
+If that bar still appears, it is the APK opening the site as a Trusted Web Activity: only the APK side can
+stop it, by wrapping the site in a plain WebView instead of a TWA.
+
+## 2. No install invitation inside the app
+
+The install bar and the "Install the app on the home screen" button are gone from the app shell. The
+detection is now: native bridge present, or `SernovaTrack/` in the user agent, or the WebView signature
+(`; wv)` or `Version/x.x Chrome/`), or `AndroidNative`. In a phone browser the invitation still works.
+
+## 3. Account controls are icons in the top bar
+
+The profile sheet is gone. The top bar now carries them:
+
+| Row | What is on it |
+| --- | --- |
+| Top | Company logo, app name, theme switch, notifications (with the unread badge) |
+| Second | Profile photo (tap it to add or change the photo), name, code and area, Online, Change password, Sign out |
+
+One tap for the theme, one for the password, one for signing out. Nothing is hidden behind a menu any more.
+
+## 4. A bigger, calmer header
+
+The header is taller, the name is larger, the photo is 48px with a small camera badge, and the code and area
+sit under the name. At 360px wide the Online pill steps aside so nothing crowds; the icons shrink to 34px and
+the app name stays readable.
+
+## 5. Faster first paint
+
+- The branding (name and logo) is cached on the device, so the screen paints with the real logo and name
+  immediately and refreshes when the server answers.
+- The Google Fonts stylesheet no longer blocks the first paint.
+- The update check starts after the screen is up instead of competing with it.
+
+---
+
 # Sernova Track 2.98: a new rep can sign in with his code and default password, first time
 
 One bug, one line, plus the numbering decision that was already settled. This build contains both.

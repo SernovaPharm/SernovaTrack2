@@ -6,15 +6,29 @@ import { primeLoginMap } from "./shared-login-map.js";
 
 export const DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
 
+// v2.99: الهوية بتتخزن على الجهاز — الشاشة تطلع على طول بالشعار والاسم من غير ما تستنى قراءة
+// من Firestore، وبعد ما القراءة توصل بنحدّثها لو اتغيّرت.
+const BK = "pt-brand";
+export function brandNow() {
+  try {
+    const j = JSON.parse(localStorage.getItem(BK) || "null");
+    if (j && typeof j.name === "string" && j.name.trim()) return { name: j.name.trim(), logo: typeof j.logo === "string" && j.logo.startsWith("data:image/") ? j.logo : "" };
+  } catch (e) {}
+  return { ...DEFAULT_BRAND };
+}
+export function brandCache(b) { try { localStorage.setItem(BK, JSON.stringify({ name: b && b.name || "", logo: b && b.logo || "" })); } catch (e) {} }
+
 export async function loadBranding() {
   try {
     const s = await getDoc(doc(db, "settings", "branding"));
     const d = s.exists() ? s.data() || {} : {};
     primeLoginMap(d.logins);
-    return {
+    const out = {
       name: typeof d.name === "string" && d.name.trim() ? d.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
       logo: typeof d.logo === "string" && d.logo.startsWith("data:image/") ? d.logo : ""
     };
+    brandCache(out);
+    return out;
   } catch (e) { return { ...DEFAULT_BRAND }; }
 }
 

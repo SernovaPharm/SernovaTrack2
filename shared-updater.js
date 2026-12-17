@@ -62,6 +62,16 @@ const GIVEUP = "pt-upd-giveup";  // نسخة استسلمنا فيها: مفيش
 
 let last = 0, busy = false, started = false, lastSw = 0, deferFrom = 0, deferTimer = null;
 
+// v2.99: جوه تطبيق الأندرويد (WebView/TWA) مفيش تحديث نبحث عنه: التطبيق بيفتح الموقع الحالي
+// بنفسه، فكل فحص نسخة أو إعادة تحميل تلقائية بتضيّع وقت الفتح وتقدر تطلّع شريط تحديث فوق الشاشة.
+const inApk = () => {
+  try {
+    if (window.SernovaTransport || window.AndroidNative) return true;
+    const ua = String(navigator.userAgent || "");
+    return /SernovaTrack\//i.test(ua) || /;\s*wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua));
+  } catch (e) { return false; }
+};
+
 const $ = (s) => document.querySelector(s);
 const readLS = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
 const writeLS = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
@@ -165,6 +175,7 @@ async function silentUpdate(build) {
 
 /* ---------- الفحص ---------- */
 export async function checkNow(force) {
+  if (inApk()) return false;          // v2.99: مفيش فحص ولا تحديث جوه التطبيق
   if (busy) return true;
   const t = Date.now();
   if (!force && t - last < GAP) return false;
@@ -209,6 +220,7 @@ export async function guardAction() {
 
 export function initUpdate() {
   if (started) return;
+  if (inApk()) { started = true; return; }   // v2.99: الفتح على طول من غير أي فحص نسخة
   started = true;
   checkNow(true);
   setInterval(() => checkNow(), EVERY);
