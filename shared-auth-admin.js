@@ -64,13 +64,14 @@ export async function setTempPassword(uid) {
 }
 
 // فحص إن الخدمة متظبطة وبتقبل جلسة المدير العام — من غير ما يحذف أي حاجة
-// ready | not-configured | not-manager | unauthorized | failed
+// v4.8: بيرجّع { status, reason, detail } عشان الشاشة تقول سبب الرفض بالظبط
+// status: ready | not-configured | not-manager | unauthorized | failed
 export async function checkDeletionService() {
-  if (!authAdminReady()) return "not-configured";
+  if (!authAdminReady()) return { status: "not-configured", reason: "empty-address", detail: "AUTH_ADMIN_URL is empty in shared-firebase-config.js" };
   const user = auth.currentUser;
-  if (!user) return "unauthorized";
+  if (!user) return { status: "unauthorized", reason: "no-session", detail: "not signed in" };
   let token = "";
-  try { token = await user.getIdToken(); } catch (e) { return "unauthorized"; }
+  try { token = await user.getIdToken(); } catch (e) { return { status: "unauthorized", reason: "token-error", detail: String(e && e.message || e) }; }
   try {
     const r = await fetch(AUTH_ADMIN_URL, {
       method: "POST",
@@ -78,11 +79,13 @@ export async function checkDeletionService() {
       body: JSON.stringify({ action: "ping" })
     });
     const j = await r.json().catch(() => ({}));
-    if (r.ok && j && j.ok) return "ready";
-    if (r.status === 403) return "not-manager";
-    if (r.status === 401) return "unauthorized";
-    return "failed";
-  } catch (e) { return "failed"; }
+    if (r.ok && j && j.ok) return { status: "ready", reason: "", detail: "project=" + String(j.project || "") };
+    if (r.status === 403) return { status: "not-manager", reason: String(j.reason || "role-check"), detail: String(j.detail || "") };
+    if (r.status === 401) return { status: "unauthorized", reason: String(j.reason || "bad-token"), detail: String(j.detail || "") };
+    return { status: "failed", reason: String(j.error || ("http-" + r.status)), detail: String(j.detail || "") };
+  } catch (e) {
+    return { status: "failed", reason: "network", detail: String(e && e.message || e) };
+  }
 }
 
 // نص واحد للنتيجة يظهر للمدير في أي شاشة

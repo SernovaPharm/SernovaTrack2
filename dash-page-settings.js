@@ -136,13 +136,14 @@ export default {
       svcBtn.disabled = true;
       const r = await checkDeletionService();
       svcBtn.disabled = false;
+      const why = r.reason ? ` <span class="text-secondary">(${esc(r.reason)}${r.detail ? ": " + esc(r.detail) : ""})</span>` : "";
       const map = {
-        ready: `<span class="text-success fw-bold">Ready.</span> Deleting an account now removes it from Firebase Authentication automatically, with no password.`,
-        "not-configured": `<span class="text-danger fw-bold">Not set up.</span> The service address is empty in this build. Do the one-time setup steps, then upload <b>shared-firebase-config.js</b> with the address filled in.`,
-        "not-manager": `<span class="text-danger fw-bold">Refused.</span> The service answered but did not accept this session as the general manager. Check that your profile role is <b>manager</b>.`,
-        unauthorized: `<span class="text-danger fw-bold">Refused.</span> The service could not verify your sign-in token. Sign out, sign in again, then check again.`
+        ready: `<span class="text-success fw-bold">Ready.</span> Deleting an account now removes it from Firebase Authentication automatically, with no password.${why}`,
+        "not-configured": `<span class="text-danger fw-bold">Not set up.</span> The service address is empty in this build. Upload <b>shared-firebase-config.js</b> with the address filled in.${why}`,
+        "not-manager": `<span class="text-danger fw-bold">Refused: not the general manager.</span> The service verified your sign-in, but your profile role is not <b>manager</b>.${why}`,
+        unauthorized: `<span class="text-danger fw-bold">Refused: the sign-in token was not accepted.</span>${why}`
       };
-      if (msg) msg.innerHTML = map[r] || `<span class="text-danger fw-bold">No answer.</span> The address is set but the service did not answer correctly. Check the Worker deployment and its variables.`;
+      if (msg) msg.innerHTML = map[r.status] || `<span class="text-danger fw-bold">The service did not answer correctly.</span>${why}`;
     };
     const codeSet = $("#rs-code-set", host);
     if (codeSet) loadResetCode().then((c) => { codeSet.value = c; }).catch(() => {});

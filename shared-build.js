@@ -1,3 +1,3 @@
 // رقم نسخة التطبيق — المصدر الوحيد هو version.json.
 // الملف ده بيتولّد أوتوماتيك بـ build.mjs، ومينفعش يتعدّل بالإيد.
-export const APP_BUILD = "4.6";
+export const APP_BUILD = "4.8";
