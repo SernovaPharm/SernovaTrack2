@@ -8,7 +8,7 @@ import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode, repEmail, displayCode } from "./shared-utils.js";
 import { exportParts } from "./shared-reportkit.js";
 import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js";
-import { setTempPassword } from "./shared-auth-admin.js";
+import { setTempPassword, authWarnText } from "./shared-auth-admin.js";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
@@ -428,14 +428,18 @@ export function ffPeoplePage(kind) {
             draw();
             try {
               // حساب الدخول الأول — لو رفض، السجل بيفضل زي ما هو
+              let res = null;
               if (isMgr) {
                 const uid = String(mgrUid.get(r.id) || "");
-                if (uid) await deleteSupervisor(uid);
+                if (uid) res = await deleteSupervisor(uid);
               } else if (acc) {
-                await removeRepAccount(acc, { withData: true });
+                res = await removeRepAccount(acc, { withData: true });
               }
               await deleteEmployee(kind, r.id);
-              toast(`${isMgr ? "Manager" : "Employee"} deleted with the login account`, "ok");
+              // v4.9: لو خدمة الحذف مش بترد، بنقول السبب وقت الحذف — مش بنسكت
+              const warn = authWarnText(res && res.auth);
+              if (warn) toast(`${isMgr ? "Manager" : "Employee"} deleted — but ${warn}`, "inf", 14000);
+              else toast(`${isMgr ? "Manager" : "Employee"} deleted with the login account`, "ok");
               draw();
             } catch (e) {
               b.disabled = false;

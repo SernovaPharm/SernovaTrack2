@@ -84,11 +84,9 @@ const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : local
 // v2.93: التغيير الإجباري أول دخول اتشال بطلب صريح منه — الباسورد الافتراضي بيوصل للمندوب
 // مطبوع/في الإكسل، وكل واحد يغيّره من قائمته وقت ما يحب. الدالة باقية (بترجع false دايمًا) عشان
 // أي كود قديم بينادي عليها ما يكسرش.
-export const needsPinChange = () => {
-  try { if (localStorage.getItem("pt-pw-ok-" + String(state.uid || "")) === "1") return false; } catch (e) {}
-  const r = state.rep || {};
-  return r.pwDefault === true;
-};
+// v5.2: مفيش إجبار على تغيير الباسورد. المندوب بيدخل بالباسورد اللي المدير اداهاله على طول،
+// وتغيير الباسورد باقي اختياري من أيقونة المفتاح فوق. الدالة بترجع false دايمًا عشان أي كود قديم ما يكسرش.
+export const needsPinChange = () => false;
 
 
 // دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
@@ -100,7 +98,7 @@ function enterApp(uid, repId, d) {
   // v2.89: بنحتفظ بالكود زي ما هو مكتوب في السجل (rawCode) جنب الشكل المعروض بالحروف الكبيرة.
   // القواعد بتقارن كود الطلب بكود السجل بالحرف، فلازم نبعت القيمة المخزنة نفسها.
   state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase(), rawCode: String((d && d.code) || "") };
-  if (!needsPinChange()) startListeners();
+  startListeners();
 }
 export function startAfterPinChange() { if (state.rep && state.uid === auth.currentUser?.uid) startListeners(); }
 
@@ -176,7 +174,10 @@ async function performLogin(code, pin) {
     // (loginIndex بيتكتب من الداشبورد، والقواعد بتسمح لأي مستخدم مسجّل يقراه)
     try {
       const u = auth.currentUser;
-      const idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
+      // v5.1: بعض المستندات القديمة اتحفظت بحروف صغيرة — بنجرب الحالتين
+      let idx = await getDoc(doc(db, "loginIndex", c)).catch(() => null);
+      if (!idx || !idx.exists()) idx = await getDoc(doc(db, "loginIndex", c.toLowerCase())).catch(() => null);
+      if (!idx || !idx.exists()) idx = await getDoc(doc(db, "loginIndex", c.toUpperCase())).catch(() => null);
       const rid = idx && idx.exists() && idx.data() ? idx.data().repId : "";
       if (u && rid) {
         await setDoc(doc(db, "profiles", u.uid), { role: "rep", repId: rid, code: c });
@@ -289,7 +290,7 @@ export function watchAuth(onUser, onNone, onError) {
       // فالسطر القديم كان بيتبعت ويترفض في صمت. بنقولها بصوت عالي والمدير يعيد إنشاء الحساب.
       if (!pd) console.warn("rep profile missing for", u.uid, "- the manager must recreate this account");
       pendingNotice = ""; state.uid = u.uid; state.repId = snap.id; state.rep = { id: snap.id, ...rd, code: String(rd.code || '').toUpperCase(), rawCode: String(rd.code || '') };
-      if (!needsPinChange()) startListeners();
+      startListeners();
       onUser(state.rep);
     } catch (e) { stopListeners(); onError(e); }
   });
@@ -425,6 +426,7 @@ function acceptData(key, snap) {
   if (key === "d") state.doctors = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }]; }));
   if (key === "p") state.plans = new Map(docs.map(d => { const x = d.data(); return [d.id, { ...x, id: d.id, repId: S(x.repId), status: S(x.status), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", days: drDays(x.days), _pending: d.metadata.hasPendingWrites }]; }));
   if (key === "v") state.visits = docs.map(d => { const x = d.data(); return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: serverIso(x) || S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites }; }).sort((a,b) => b.deviceTime.localeCompare(a.deviceTime));
+  if (state.errors) delete state.errors[key];
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
   if (Object.keys(DATA_COLLECTIONS).every(k => state.sources[k] === "server")) state.lastSynced = Date.now();
@@ -432,19 +434,25 @@ function acceptData(key, snap) {
 }
 function reportDataError(key, error) {
   console.warn(DATA_COLLECTIONS[key], error?.code || error?.message);
+  try { state.errors = state.errors || {}; state.errors[key] = String((error && (error.code || error.message)) || "error"); } catch (e) {}
   if (String(error?.code || "").includes("permission-denied")) {
     state[DATA_PROPS[key]] = key === "v" ? [] : new Map();
   }
   state.sources[key] = "error";
   state.ready[key] = true; notify();
 }
+// v5.1: قراءة السيرفر بمهلة — لو الشبكة ساكتة، بنقول للمندوب بدل سكلتون مالوش آخر
+const withTimeout = (p, ms) => Promise.race([
+  p,
+  new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("The server did not answer"), { code: "deadline-exceeded" })), ms))
+]);
 export async function refreshRepData() {
   if (!state.repId || state.refreshing) return false;
   const rid = state.repId, session = dataSession;
   state.refreshing = true; notify();
   try {
     const outcomes = await Promise.allSettled(Object.keys(DATA_COLLECTIONS).map(async key => {
-      try { const snap = await getDocsFromServer(repQuery(key, rid)); if (session === dataSession) acceptData(key, snap); }
+      try { const snap = await withTimeout(getDocsFromServer(repQuery(key, rid)), 12000); if (session === dataSession) acceptData(key, snap); }
       catch (e) { if (session === dataSession) reportDataError(key, e); throw e; }
     }));
     if (session !== dataSession) return false;
@@ -456,7 +464,7 @@ export async function refreshRepData() {
 function stopListeners() {
   ++dataSession;
   clearInterval(accessTimer);
-  state.sources = {}; state.refreshing = false; state.lastSynced = null;
+  state.sources = {}; state.errors = {}; state.refreshing = false; state.lastSynced = null;
   state.perms = null;
   state.listeners.forEach(u => u()); state.listeners = [];
   state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = []; state.notifs = []; state.requests = []; state.managers = []; state.managerDirectoryReady = false; state.productsReady = false; state.ready = { d: false, p: false, v: false };
@@ -652,6 +660,17 @@ export async function saveDeviceToken(token) {
     uid: state.uid, token, role: "rep", repId: state.repId,
     ua: String(navigator.userAgent || "").slice(0, 180), updatedAt: serverTimestamp()
   }, { merge: true });
+  // v5.1: تنظيف الرمز القديم في الخلفية — من غير ما نأخّر واجهة المندوب ولا نستنى الشبكة
+  try {
+    const mine = tokenKey(token), ua = String(navigator.userAgent || "").slice(0, 180), uid = state.uid;
+    (async () => {
+      try {
+        const snap = await getDocsFromServer(query(collection(db, "devices"), where("uid", "==", uid)));
+        const stale = snap.docs.filter((d) => d.id !== mine && String((d.data() || {}).ua || "") === ua);
+        if (stale.length) { const b = writeBatch(db); stale.forEach((d) => b.delete(d.ref)); await b.commit(); }
+      } catch (e) {}
+    })();
+  } catch (e) {}
   state.push = { ok: true, rid: state.repId, at: Date.now() };
   return state.repId;
 }

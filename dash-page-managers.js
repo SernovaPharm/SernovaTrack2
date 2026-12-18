@@ -1,4 +1,5 @@
 import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText } from "./dash-data.js";
+import { authWarnText } from "./shared-auth-admin.js";
 import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js";
 import { esc, displayCode, managerRecordFor } from "./shared-utils.js";
 import { defaultPassword } from "./shared-password.js";
@@ -67,7 +68,9 @@ async function draw(host, refresh) {
       if (await confirmBox(`Delete supervisor account ${esc(name)}? They will not be able to sign in to the dashboard any more. (A supervisor who still has reps cannot be deleted)`, "Delete", true)) {
         try {
           const res = await deleteSupervisor(uid);
-          toast(res && res.auth === "deleted" ? "Manager and sign-in account deleted" : "Manager deleted — the sign-in account is still in Firebase Authentication (its password is not known here)", "ok", 9000);
+          // v4.9: نجاح = الحساب اتشال فعلًا؛ غير كده بنقول السبب وقت الحذف
+          const warn = authWarnText(res && res.auth);
+          toast(warn ? `Manager deleted — but ${warn}` : "Manager and sign-in account deleted", warn ? "inf" : "ok", warn ? 14000 : 9000);
           refresh();
         }
         catch (x) { toast(errText(x), "err"); }

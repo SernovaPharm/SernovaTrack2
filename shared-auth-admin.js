@@ -9,14 +9,29 @@ import { auth, AUTH_ADMIN_URL } from "./shared-firebase-config.js";
 
 export const authAdminReady = () => !!String(AUTH_ADMIN_URL || "").trim();
 
+// v4.9: آخر سبب رفض من الخدمة — بيتعرض في التنبيه وقت الحذف بس
+let lastReason = "";
+export const authReason = () => lastReason;
+let svcState = null, primeP = null;
+// فحص صامت مرة واحدة عند فتح اللوحة (من غير أي كارت ولا رسالة)
+export function primeDeletionService() {
+  if (!primeP) {
+    primeP = checkDeletionService()
+      .then((r) => { svcState = r; return r; })
+      .catch(() => { svcState = { status: "failed", reason: "network", detail: "" }; return svcState; });
+  }
+  return primeP;
+}
+export const serviceStatus = () => svcState;
+
 async function callWorker(action, uid) {
   const id = String(uid || "").trim();
   if (!id) return "none";
-  if (!authAdminReady()) return "not-configured";
+  if (!authAdminReady()) { lastReason = "empty-address"; return "not-configured"; }
   const user = auth.currentUser;
-  if (!user) return "no-access";
+  if (!user) { lastReason = "no-session"; return "no-access"; }
   let token = "";
-  try { token = await user.getIdToken(); } catch (e) { return "no-access"; }
+  try { token = await user.getIdToken(); } catch (e) { lastReason = "token-error"; return "no-access"; }
   try {
     const r = await fetch(AUTH_ADMIN_URL, {
       method: "POST",
@@ -24,11 +39,13 @@ async function callWorker(action, uid) {
       body: JSON.stringify({ action, uid: id })
     });
     const j = await r.json().catch(() => ({}));
+    lastReason = j && (j.reason || j.detail) ? [j.reason, j.detail].filter(Boolean).join(": ") : (j && j.error) || ("http-" + r.status);
     if (!r.ok) return j && j.result === "disabled" ? "disabled" : "failed";
-    if (j && j.result === "deleted") return "deleted";
-    if (j && j.result === "disabled") return "disabled";
+    if (j && j.result === "deleted") { lastReason = ""; return "deleted"; }
+    if (j && j.result === "disabled") { lastReason = ""; return "disabled"; }
     return "failed";
   } catch (e) {
+    lastReason = "network: " + String((e && e.message) || e);
     return "failed";
   }
 }
@@ -56,11 +73,12 @@ export async function setTempPassword(uid) {
       body: JSON.stringify({ action: "password", uid: id })
     });
     const j = await r.json().catch(() => ({}));
-    if (r.ok && j && j.password) return { status: "ok", password: String(j.password) };
+    if (r.ok && j && j.password) { lastReason = ""; return { status: "ok", password: String(j.password) }; }
+    lastReason = j && (j.reason || j.detail) ? [j.reason, j.detail].filter(Boolean).join(": ") : (j && j.error) || ("http-" + r.status);
     if (r.status === 403) return { status: "not-manager" };
     if (r.status === 401) return { status: "unauthorized" };
     return { status: "failed" };
-  } catch (e) { return { status: "failed" }; }
+  } catch (e) { lastReason = "network: " + String((e && e.message) || e); return { status: "failed" }; }
 }
 
 // فحص إن الخدمة متظبطة وبتقبل جلسة المدير العام — من غير ما يحذف أي حاجة
@@ -95,3 +113,13 @@ export const authResultText = (auth) => auth === "deleted" ? "sign-in account de
   : auth === "no-access" ? "sign-in account kept: the deletion service did not accept this session"
   : auth === "none" ? "no sign-in account was linked"
   : "the sign-in account could not be removed";
+
+// v4.9: تحذير قصير وقت الحذف — بيرجع فاضي لو كله تمام
+// (ده اللي بيظهر للمدير بدل ما الحذف يفشل في السكوت)
+export const authWarnText = (auth) => {
+  if (!auth || auth === "deleted" || auth === "disabled" || auth === "none") return "";
+  const why = lastReason ? ` (${lastReason})` : "";
+  if (auth === "not-configured") return `the deletion service address is empty${why}`;
+  if (auth === "no-access") return `the deletion service did not accept the session${why}`;
+  return `the deletion service did not remove the sign-in account${why}`;
+};

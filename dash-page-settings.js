@@ -1,10 +1,9 @@
 import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js";
-import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers } from "./dash-data.js";
+import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers, dbJunkScan, dbJunkRun, DB_WINDOWS } from "./dash-data.js";
 import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js";
 import { esc, toDate } from "./shared-utils.js";
 import { compressLogo } from "./shared-branding.js";
 import { PASSWORD_MIN } from "./shared-password.js";
-import { checkDeletionService } from "./shared-auth-admin.js";
 
 const ACTIONS = { create_rep: "Create rep", update_rep: "Edit rep", rep_status: "Change rep status", reset_pin: "Reset PIN", add_doctor: "Add doctor", edit_doctor: "Edit doctor", delete_doctor: "Delete doctor", import_doctors: "Import doctors", reset_ref: "Reset reference location", reopen_plan: "Reopen plan", approve_plan: "Approve plan", delete_plan: "Delete plan", delete_visit: "Delete visit", delete_rep: "Delete rep", send_note: "Send note", save_product: "Save product", save_branding: "Save company identity", delete_product: "Delete product", visit: "Log visit", submit_plan: "Approve plan", save_draft: "Save draft", add_doctor_rep: "Add doctor", change_pin: "Change PIN" };
 export default {
@@ -20,11 +19,8 @@ export default {
           <div class="col-12 col-md-5"><button class="btn btn-soft text-danger w-100" id="rs-open"><i class="bi bi-trash3 ms-1"></i> Start fresh</button></div>
         </div>
         <div class="small text-secondary mt-2">The code is asked for before anything is deleted. It is never shown on the Start fresh screen.</div></div>
-      <div class="card-x" id="svc-card"><h6>Automatic account deletion</h6>
-        <p class="small text-secondary mb-2">Deleting a rep or a manager removes his records and his sign-in account. The app keeps no passwords: the sign-in account is removed by a small service (Cloudflare Worker) that the general manager sets up once. Press the button to check that the service is ready.</p>
-        <button class="btn btn-soft" id="svc-check"><i class="bi bi-shield-check ms-1"></i> Check deletion service</button>
-        <div id="svc-msg" class="small mt-2"></div></div>
       <div id="acct-leftovers"></div>
+      <div id="db-junk"></div>
 `;
     host.innerHTML = `<div class="row g-3"><div class="col-12"><div class="card-x"><h6>Company identity (shown on login screens, the top of the app and printed reports)</h6>
       <div class="row g-3 align-items-end">
@@ -126,25 +122,50 @@ export default {
       };
       paintLeftovers();
     }
+    // v5.0: كارت «تنضيف المخلفات» — بيعدّ الأول، والمسح بعد تأكيد، وبيختفي لو مفيش حاجة
+    const junkHost = $("#db-junk", host);
+    if (junkHost) {
+      const paintJunk = async () => {
+        let plan = null;
+        try { plan = await dbJunkScan(); } catch (e) { plan = null; }
+        if (!plan || !plan.total) { junkHost.innerHTML = ""; return; }
+        const rows = [
+          ["devices", "Old device records (the same browser's previous notification tokens, newest one kept)", plan.devices.length],
+          ["loginIndex", "Login index entries duplicated in lower case", plan.loginIndex.length],
+          ["notifs", `Notifications older than ${DB_WINDOWS.notifs} days`, plan.notifs.length],
+          ["outbox", `Outbox rows older than ${DB_WINDOWS.outbox} days`, plan.outbox.length],
+          ["logs", `Operation log rows older than ${DB_WINDOWS.logs} days`, plan.logs.length]
+        ].filter((r) => r[2] > 0);
+        junkHost.innerHTML = `<div class="card-x"><h6>Database cleanup</h6>
+          <p class="small text-secondary mb-2">These records are leftovers, not live data. Nothing else is touched: employees, managers, doctors, visits, plans, products, login accounts and settings are never deleted here.</p>
+          <ul class="small mb-2">${rows.map((r) => `<li>${esc(r[1])}: <b>${r[2]}</b></li>`).join("")}</ul>
+          <button class="btn btn-soft text-danger" id="db-clean"><i class="bi bi-eraser ms-1"></i> Clean up ${plan.total} record${plan.total === 1 ? "" : "s"}</button>
+          <div id="db-clean-msg" class="small mt-2"></div></div>`;
+        const btn = $("#db-clean", junkHost);
+        if (btn) btn.onclick = async () => {
+          const msg = $("#db-clean-msg", junkHost);
+          const list = rows.map((r) => `${r[2]} × ${esc(r[1])}`).join("<br>");
+          if (!(await confirmBox(`Delete these records?<br><span class="small">${list}</span><br><span class="small text-secondary">Retention: notifications ${DB_WINDOWS.notifs} days, outbox ${DB_WINDOWS.outbox} days, logs ${DB_WINDOWS.logs} days. This cannot be undone.</span>`, "Clean up", true))) return;
+          btn.disabled = true;
+          if (msg) msg.textContent = "Working…";
+          try {
+            const out = await dbJunkRun(plan, (n, t) => { if (msg) msg.textContent = `Working… ${n}/${t}`; });
+            const total = out.devices + out.loginIndex + out.notifs + out.outbox + out.logs;
+            toast(`Cleaned up ${total} record${total === 1 ? "" : "s"}`, "ok", 8000);
+          } catch (e) {
+            toast(errText(e), "err");
+          }
+          await paintJunk();
+        };
+      };
+      paintJunk();
+    }
     // v2.81: ابدأ من جديد + كود التأكيد
     const rsBtn = $("#rs-open", host);
     if (rsBtn) rsBtn.onclick = () => openResetFlow();
     // v4.3: فحص خدمة حذف حسابات الدخول (من غير ما يحذف أي حاجة)
-    const svcBtn = $("#svc-check", host);
-    if (svcBtn) svcBtn.onclick = async () => {
-      const msg = $("#svc-msg", host);
-      svcBtn.disabled = true;
-      const r = await checkDeletionService();
-      svcBtn.disabled = false;
-      const why = r.reason ? ` <span class="text-secondary">(${esc(r.reason)}${r.detail ? ": " + esc(r.detail) : ""})</span>` : "";
-      const map = {
-        ready: `<span class="text-success fw-bold">Ready.</span> Deleting an account now removes it from Firebase Authentication automatically, with no password.${why}`,
-        "not-configured": `<span class="text-danger fw-bold">Not set up.</span> The service address is empty in this build. Upload <b>shared-firebase-config.js</b> with the address filled in.${why}`,
-        "not-manager": `<span class="text-danger fw-bold">Refused: not the general manager.</span> The service verified your sign-in, but your profile role is not <b>manager</b>.${why}`,
-        unauthorized: `<span class="text-danger fw-bold">Refused: the sign-in token was not accepted.</span>${why}`
-      };
-      if (msg) msg.innerHTML = map[r.status] || `<span class="text-danger fw-bold">The service did not answer correctly.</span>${why}`;
-    };
+    // v4.9: كارت فحص خدمة الحذف اتشال من الإعدادات — الفحص بقى صامت في الخلفية
+    // (dash-data → primeDeletionService)، والتنبيه بيظهر بس وقت الحذف لو الخدمة مش بترد.
     const codeSet = $("#rs-code-set", host);
     if (codeSet) loadResetCode().then((c) => { codeSet.value = c; }).catch(() => {});
     if ($("#rs-code-save", host)) $("#rs-code-save", host).onclick = async (e) => {

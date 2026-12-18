@@ -21,6 +21,7 @@ import { guardAction } from "./shared-updater.js";
 import { ff, startFF, onFF } from "./shared-ff.js";
 // v2.78: حذف/إيقاف حساب الدخول نفسه في Firebase Authentication (REST، من غير ما المدير يتطرد)
 import { setSessionPw } from "./shared-logins.js";
+import { primeDeletionService } from "./shared-auth-admin.js";
 import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
@@ -197,7 +198,7 @@ function start() {
   // v2.79: التنظيف التلقائي بيتشغل كمان لما سجلات الموظفين توصل من السيرفر
   startFF();
   state.unsubs.push(onFF(() => { autoSweep().catch(() => {}); }));
-  setTimeout(() => { autoSweep().catch(() => {}); }, 2000);
+  setTimeout(() => { autoSweep().catch(() => {}); primeDeletionService(); }, 2000);
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => {
     state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);   // النقطة المرجعية وصلت متأخرة: نعيد حساب المسافة
@@ -1053,10 +1054,22 @@ const tokenKey = tk => {
 };
 export async function saveDeviceToken(token) {
   if (!token || !state.uid) return;
+  const ua = String(navigator.userAgent || "").slice(0, 180);
   await setDoc(doc(db, "devices", tokenKey(token)), {
     uid: state.uid, token, role: state.me?.role || "", repId: state.me?.role === "rep" ? (state.me?.repId || state.uid) : "",
-    ua: String(navigator.userAgent || "").slice(0, 180), updatedAt: serverTimestamp()
+    ua, updatedAt: serverTimestamp()
   }, { merge: true });
+  // v5.1: تنظيف الرمز القديم في الخلفية (من غير تأخير الواجهة)
+  try {
+    const mine = tokenKey(token), uid = state.uid;
+    (async () => {
+      try {
+        const snap = await getDocs(query(collection(db, "devices"), where("uid", "==", uid)));
+        const stale = snap.docs.filter((d) => d.id !== mine && String((d.data() || {}).ua || "") === ua);
+        if (stale.length) { const b = writeBatch(db); stale.forEach((d) => b.delete(d.ref)); await b.commit(); }
+      } catch (e) {}
+    })();
+  } catch (e) {}
 }
 async function pushOut(repId, title, body, kind = "note", link = "") {
   if (!repId || !body) return;
@@ -1504,6 +1517,89 @@ export async function purgeAccountLeftovers(onStep) {
   }
   log("purge_account_leftovers", { removed, kept });
   return { removed, kept, stopped, total: leftovers.length };
+}
+
+/* ---------- v5.0: تنظيف المخلفات (devices / loginIndex / notifs / outbox / logs) ---------- */
+// بيعدّ بس ومش بيمسح حاجة. المسح بيحصل بعد تأكيد من المدير العام، ومحدود بالفئات دي بس.
+export const DB_WINDOWS = { notifs: 90, outbox: 30, logs: 180 };
+const tsOf = (v) => {
+  try {
+    if (!v) return 0;
+    if (typeof v.toDate === "function") return v.toDate().getTime();
+    if (typeof v.seconds === "number") return v.seconds * 1000;
+    if (typeof v === "number") return v;
+    const t = new Date(v).getTime();
+    return isNaN(t) ? 0 : t;
+  } catch (e) { return 0; }
+};
+const olderThan = (days) => Timestamp.fromDate(new Date(Date.now() - days * 86400000));
+
+export async function dbJunkScan() {
+  const [devSnap, idxSnap, usersSnap, profSnap, notifsSnap, outboxSnap, logsSnap] = await Promise.all([
+    getDocs(collection(db, "devices")).catch(() => null),
+    getDocs(collection(db, "loginIndex")).catch(() => null),
+    getDocs(collection(db, "users")).catch(() => null),
+    getDocs(collection(db, "profiles")).catch(() => null),
+    getDocs(query(collection(db, "notifs"), where("serverTime", "<", olderThan(DB_WINDOWS.notifs)))).catch(() => null),
+    getDocs(query(collection(db, "outbox"), where("createdAt", "<", olderThan(DB_WINDOWS.outbox)))).catch(() => null),
+    getDocs(query(collection(db, "logs"), where("serverTime", "<", olderThan(DB_WINDOWS.logs)))).catch(() => null)
+  ]);
+
+  // devices: بنحتفظ بأحدث رمز لكل (مستخدم + متصفح/جهاز)، والباقي رموز قديمة اتبدلت
+  const live = new Set([...(usersSnap ? usersSnap.docs : []).map((d) => d.id), ...(profSnap ? profSnap.docs : []).map((d) => d.id)]);
+  const groups = new Map();
+  (devSnap ? devSnap.docs : []).forEach((d) => {
+    const v = d.data() || {};
+    const uid = String(v.uid || "");
+    if (!uid) return;
+    const key = uid + "|" + String(v.ua || "");
+    const arr = groups.get(key) || [];
+    arr.push({ id: d.id, t: tsOf(v.updatedAt), uid });
+    groups.set(key, arr);
+  });
+  const devices = [];
+  groups.forEach((arr) => {
+    arr.sort((a, b) => b.t - a.t);
+    const keep = arr[0];
+    arr.forEach((x) => {
+      const dead = !live.has(x.uid);            // جهاز لحساب اتحذف خلاص
+      if (dead || x.id !== keep.id) devices.push(x.id);
+    });
+  });
+
+  // loginIndex: التوأم بحروف صغيرة اللي ليه نسخة بحروف كبيرة
+  const ids = new Set((idxSnap ? idxSnap.docs : []).map((d) => d.id));
+  const loginIndex = [];
+  (idxSnap ? idxSnap.docs : []).forEach((d) => {
+    const up = d.id.toUpperCase();
+    if (d.id !== up && ids.has(up)) loginIndex.push(d.id);
+  });
+
+  const pick = (snap) => (snap ? snap.docs.map((d) => d.id) : []);
+  const notifs = pick(notifsSnap), outbox = pick(outboxSnap), logs = pick(logsSnap);
+  return { devices, loginIndex, notifs, outbox, logs, total: devices.length + loginIndex.length + notifs.length + outbox.length + logs.length };
+}
+
+export async function dbJunkRun(plan, onStep) {
+  const groups = [
+    ["devices", plan.devices], ["loginIndex", plan.loginIndex],
+    ["notifs", plan.notifs], ["outbox", plan.outbox], ["logs", plan.logs]
+  ];
+  const out = { devices: 0, loginIndex: 0, notifs: 0, outbox: 0, logs: 0 };
+  let done = 0;
+  const total = plan.total || 0;
+  for (const [col, list] of groups) {
+    for (const part of chunk(list || [], 400)) {
+      const b = writeBatch(db);
+      part.forEach((id) => b.delete(doc(db, col, id)));
+      await b.commit();
+      out[col] += part.length;
+      done += part.length;
+      if (onStep) { try { onStep(done, total); } catch (e) {} }
+    }
+  }
+  log("cleanup_junk", out);
+  return out;
 }
 
 /* ---------- v2.80: تنظيف تلقائي آمن من غير أي زرار ---------- */

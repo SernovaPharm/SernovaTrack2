@@ -279,7 +279,7 @@ function renderPasswordGate() {
 async function openSignedIn() {
   clearKick();
   const uid = state.uid;
-  if (needsPinChange()) { signedIn = true; renderPasswordGate(); return; }
+  // v5.2: مفيش شاشة إجبار على تغيير الباسورد — الدخول مباشر، والتغيير اختياري من أيقونة المفتاح
   // v2.99: الشاشة بتطلع فورًا بالهوية المخزنة على الجهاز، وقراءة الهوية من السيرفر بتحدّثها بعدين
   state.branding = brandNow();
   signedIn = true; renderShell();

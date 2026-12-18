@@ -1,7 +1,7 @@
 import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js";
 import { sectionEnabled } from "./shared-sections.js";
 import { openWorkRequest } from "./rep-work-requests.js";
-import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePassword, logout, authErrorText, savePhoto, can, areaAllowed } from "./rep-data.js";
+import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePassword, logout, authErrorText, savePhoto, can, areaAllowed, refreshRepData } from "./rep-data.js";
 import { themeSegHtml, bindThemeSeg } from "./shared-theme.js";
 import { getInstallEvent, clearInstallEvent } from "./rep-install.js";
 import { getValidPosition } from "./rep-gps.js";
@@ -47,9 +47,36 @@ function compressImage(file, size = 160) {
 
 
 /* ===================== Today ===================== */
+// v5.1: لو البيانات مش واصلة، بنقول السبب بدل سكلتون مالوش آخر
+let diagTimer = null;
+function diagHtml() {
+  const src = state.sources || {}, err = state.errors || {};
+  const rows = [["doctors", "d"], ["plans", "p"], ["visits", "v"]]
+    .map(([n, k]) => `<div class="d-flex justify-content-between small"><span>${n}</span><b>${esc(src[k] || "no answer")}${err[k] ? " · " + esc(err[k]) : ""}</b></div>`).join("");
+  return `<h6 class="text-danger mb-2">Data is not arriving</h6>
+    <div class="small text-secondary mb-2">The app asked Firebase for the data and nothing came back. This is not your password and not your code — it is either the connection or the account link.</div>
+    ${rows}
+    <div class="small mt-2" style="opacity:.75">code ${esc(String(state.rep?.code || "-"))} · repId ${esc(String(state.repId || "-"))} · uid ${esc(String(state.uid || "-"))}</div>
+    <button class="btn btn-soft btn-sm w-100 mt-2" id="today-retry"><i class="bi bi-arrow-clockwise ms-1"></i> Try again</button>`;
+}
+function mountDiag(el) {
+  clearTimeout(diagTimer);
+  diagTimer = setTimeout(() => {
+    const box = el.querySelector("#today-diag");
+    if (!box || (state.ready.p && state.ready.v && state.ready.d)) return;
+    box.style.display = "block";
+    box.innerHTML = diagHtml();
+    const b = box.querySelector("#today-retry");
+    if (b) b.onclick = () => { b.disabled = true; b.textContent = "Trying…"; refreshRepData().catch(() => {}).then(() => { try { b.disabled = false; b.textContent = "Try again"; } catch (e) {} }); };
+  }, 6000);
+}
 export function viewToday(el) {
   const today = dayKeyOf();
-  if (!state.ready.p || !state.ready.v || !state.ready.d) { el.innerHTML = skeleton(5); return; }
+  if (!state.ready.p || !state.ready.v || !state.ready.d) {
+    el.innerHTML = skeleton(5) + `<div id="today-diag" class="pcard" style="display:none"></div>`;
+    mountDiag(el);
+    return;
+  }
   const items = todayItems(today), done = visitedSet(), late = overdueItems(today);
   const doneToday = items.filter(i => done.has(i.dayKey + "|" + i.doctorId)).length;
   const unplannedToday = state.visits.filter(v => v.dayKey === today && v.kind === "unplanned");
