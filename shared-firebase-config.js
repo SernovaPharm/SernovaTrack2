@@ -23,4 +23,4 @@ export const db = initializeFirestore(app, { localCache: memoryLocalCache() });
 // (Cloudflare Worker، خطوات الإعداد في ملف «خطوات-حذف-الحسابات.txt»).
 // سايبه فاضي = الخدمة مش متظبطة، والتطبيق هيقول كده بوضوح بدل ما يفشل في السكوت.
 // الصق رابط الـWorker هنا بين العلامتين وبعدين ارفع الملف ده لوحده.
-export const AUTH_ADMIN_URL = "";
+export const AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
