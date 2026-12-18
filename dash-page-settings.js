@@ -1,5 +1,5 @@
 import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js";
-import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE, changeOwnPassword, passwordProblem, markOwnPasswordChanged } from "./dash-data.js";
+import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, resetPreview, resetCounts, resetAllData, logout, loadResetCode, saveResetCode, DEFAULT_RESET_CODE, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers } from "./dash-data.js";
 import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js";
 import { esc, toDate } from "./shared-utils.js";
 import { compressLogo } from "./shared-branding.js";
@@ -24,6 +24,7 @@ export default {
         <p class="small text-secondary mb-2">Deleting a rep or a manager removes his records and his sign-in account. The app keeps no passwords: the sign-in account is removed by a small service (Cloudflare Worker) that the general manager sets up once. Press the button to check that the service is ready.</p>
         <button class="btn btn-soft" id="svc-check"><i class="bi bi-shield-check ms-1"></i> Check deletion service</button>
         <div id="svc-msg" class="small mt-2"></div></div>
+      <div id="acct-leftovers"></div>
 `;
     host.innerHTML = `<div class="row g-3"><div class="col-12"><div class="card-x"><h6>Company identity (shown on login screens, the top of the app and printed reports)</h6>
       <div class="row g-3 align-items-end">
@@ -100,6 +101,31 @@ export default {
       catch (x) { toast("Could not read image", "err"); }
     };
     $("#br-clear", host).onclick = e => { e.preventDefault(); brLogo = ""; $("#br-prev", host).innerHTML = '<span class="text-secondary small">The logo will be removed on save</span>'; };
+    // v4.5: بقايا سجلات الحسابات — الكارت بيظهر بس لو فيه بقايا، وبيختفي لوحده لما العدد يبقى صفر
+    const leftHost = $("#acct-leftovers", host);
+    if (leftHost) {
+      const paintLeftovers = async () => {
+        let info = null;
+        try { info = await accountLeftovers(); } catch (e) { info = null; }
+        if (!info || !info.leftovers.length) { leftHost.innerHTML = ""; return; }
+        leftHost.innerHTML = `<div class="card-x"><h6>Leftover account records</h6>
+          <p class="small text-secondary mb-2">The database holds <b>${info.total}</b> account records, and <b>${info.leftovers.length}</b> of them belong to sign-in accounts that no longer exist. They are leftovers from deletions made before the automatic deletion service existed. Removing them deletes the old sign-in account from Firebase Authentication first, then the record.</p>
+          <button class="btn btn-soft text-danger" id="acct-purge"><i class="bi bi-eraser ms-1"></i> Clean up ${info.leftovers.length} leftover record${info.leftovers.length === 1 ? "" : "s"}</button>
+          <div id="acct-purge-msg" class="small mt-2"></div></div>`;
+        const btn = $("#acct-purge", leftHost);
+        if (btn) btn.onclick = async () => {
+          const msg = $("#acct-purge-msg", leftHost);
+          if (!(await confirmBox(`Remove <b>${info.leftovers.length}</b> leftover account record${info.leftovers.length === 1 ? "" : "s"}?<br><span class="small">Their sign-in accounts are deleted from Firebase Authentication first. Records that still belong to a live account are not touched.</span>`, "Clean up", true))) return;
+          btn.disabled = true;
+          if (msg) msg.textContent = "Working…";
+          const out = await purgeAccountLeftovers((n, total) => { if (msg) msg.textContent = `Working… ${n}/${total}`; });
+          if (out.stopped === "not-configured") { if (msg) msg.innerHTML = `<span class="text-danger">The deletion service is not set up yet, so nothing was removed. Do the setup steps first.</span>`; btn.disabled = false; return; }
+          toast(`Cleaned up ${out.removed} account record${out.removed === 1 ? "" : "s"}${out.kept ? ` · ${out.kept} kept` : ""}`, out.kept ? "inf" : "ok", 9000);
+          await paintLeftovers();
+        };
+      };
+      paintLeftovers();
+    }
     // v2.81: ابدأ من جديد + كود التأكيد
     const rsBtn = $("#rs-open", host);
     if (rsBtn) rsBtn.onclick = () => openResetFlow();

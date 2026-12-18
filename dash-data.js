@@ -1475,6 +1475,37 @@ export async function accountInventory() {
     .map((p) => ({ uid: p.id, name: S(p.name), code: S(p.code).toUpperCase(), email: S(p.email), role: String(p.role || "").trim().toLowerCase(), pwDefault: p.pwDefault !== false, blocked: p.loginBlocked === true }));
   return { reps, managers, employees, teams };
 }
+/* ---------- v4.5: بقايا سجلات الحسابات (مستندات مالهاش حساب حقيقي) ---------- */
+// accounts/{uid} بيتكتب لكل حساب دخول اتولد. الحسابات اللي اتشالت قبل الـWorker كانت بتسيب مستندها،
+// فبقى فيه مستندات يتيمه. الدالتين دول بيعدّوها وبيشيلوها (والزرار بيختفي لوحده لما العدد يبقى صفر).
+export async function accountLeftovers() {
+  const [acc, users, profiles] = await Promise.all([
+    getDocsFromServer(collection(db, "accounts")),
+    getDocsFromServer(collection(db, "users")),
+    getDocsFromServer(collection(db, "profiles"))
+  ]);
+  const live = new Set([...users.docs.map((d) => d.id), ...profiles.docs.map((d) => d.id)]);
+  const all = acc.docs.map((d) => ({ id: d.id, code: S((d.data() || {}).code).toUpperCase() }));
+  const leftovers = all.filter((a) => !live.has(a.id));
+  return { total: all.length, leftovers };
+}
+// بيحذف حساب الدخول من Firebase الأول، وبعدين مستنده — بس لو الحذف نجح أو الحساب مش موجود.
+export async function purgeAccountLeftovers(onStep) {
+  const { leftovers } = await accountLeftovers();
+  let removed = 0, kept = 0, stopped = "";
+  for (const a of leftovers) {
+    const st = await deleteAuthAccount(a.id).catch(() => "failed");
+    if (st === "not-configured") { stopped = "not-configured"; break; }
+    if (st === "deleted" || st === "disabled") {
+      try { await deleteDoc(doc(db, "accounts", a.id)); removed += 1; }
+      catch (e) { kept += 1; }
+    } else kept += 1;
+    if (onStep) { try { onStep(removed + kept, leftovers.length); } catch (e) {} }
+  }
+  log("purge_account_leftovers", { removed, kept });
+  return { removed, kept, stopped, total: leftovers.length };
+}
+
 /* ---------- v2.80: تنظيف تلقائي آمن من غير أي زرار ---------- */
 // أول ما المدير العام يفتح البرنامج. القواعد اللي بيمشي عليها:
 //  1) مايحذفش غير حساب البرنامج هو اللي عمله (عنده سجل في accounts، أو بريد دخوله الداخلي)
