@@ -26,6 +26,7 @@ import managers from "./dash-page-managers.js";
 import { ffPeoplePage } from "./dash-page-ffpeople.js";
 import ffTeams from "./dash-page-ffteams.js";
 import ffProducts from "./dash-page-ffproducts.js";
+import appLogPage from "./dash-page-applog.js";
 import customersPage from "./dash-page-customers.js";
 import permsPage from "./dash-page-perms.js";
 import { effSig } from "./shared-perms.js";
@@ -38,7 +39,7 @@ const ffManagersPage = ffPeoplePage("managers");
 const PAGES = {
   overview: [overview, "bi-speedometer2"], reps: [reps, "bi-people"], managers: [managers, "bi-diagram-3"], doctors: [customersPage, "bi-person-vcard"], plans: [plans, "bi-calendar-week"],
   visits: [visits, "bi-clipboard2-check"], map: [map, "bi-map"], reports: [reports, "bi-file-earmark-bar-graph"], settings: [settings, "bi-gear"],
-  perms: [permsPage, "bi-shield-lock"],
+  perms: [permsPage, "bi-shield-lock"], "app-log": [appLogPage, "bi-phone"],
   "ff-employees": [ffEmployees, "bi-person-badge"], "ff-managers": [ffManagersPage, "bi-diagram-3"],
   "ff-teams": [ffTeams, "bi-people-fill"], "ff-products": [ffProducts, "bi-box-seam"],
   "b-plans": [bplansPage, "bi-calendar-week"],
@@ -48,7 +49,7 @@ const PAGES = {
   "b-reports": [reports, "bi-file-earmark-bar-graph"], "b-requests": [requestsPageObj, "bi-inbox"], "b-events": [eventsPageObj, "bi-calendar-event"],
 };
 // المشرف (مدير الفريق) لا يرى إدارة المناديب والمشرفين والإعدادات
-const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
+const ADMIN_ONLY = new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "app-log", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 const isSup = () => state.me?.role === "supervisor";
 const HIDDEN = { rep: [repPage, "reps"], "rep-new": [repNew, "reps"] };
 
@@ -83,7 +84,8 @@ const ADMIN_NAV = [
   ] },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
     { key: "settings", label: "Settings", icon: "bi-gear" },
-    { key: "perms", label: "Permissions", icon: "bi-shield-lock" }
+    { key: "perms", label: "Permissions", icon: "bi-shield-lock" },
+    { key: "app-log", label: "App sign-ins", icon: "bi-phone" }
   ] },
   { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];

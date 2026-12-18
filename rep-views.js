@@ -165,7 +165,7 @@ function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = new Set(),
 }
 
 /* ===================== Log a visit ===================== */
-function openVisitSheet(doctor, kind, planDate) {
+export function openVisitSheet(doctor, kind, planDate) {
   openSheet(`
     <div class="d-flex align-items-center gap-3 mb-3"><div class="av vitem" style="width:48px;height:48px;padding:0;justify-content:center;border:0"><i class="bi bi-person-badge"></i></div>
       <div><div class="fw-bold fs-5" style="color:var(--title)">${esc(doctor.name)}</div>

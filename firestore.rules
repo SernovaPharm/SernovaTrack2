@@ -227,7 +227,9 @@ service cloud.firestore {
           && amountOk(d.costPerDoctor) && amountOk(d.amount);
       }
       // v2.77: المشرف بيقرأ طلبات فريقه (managerId)، والمدير العام كل حاجة، والمندوب طلباته هو
-      allow read: if isFull() || mine() || (isRep() && resource.data.repId == repId());
+      // v6.2: المشرف بيقرا كمان الزيارة اللي هو مشارك فيها (زيارة مزدوجة اختاره فيها المندوب)
+      allow read: if isFull() || mine() || (isSup() && resource.data.get('withManagerId', '') == request.auth.uid)
+        || (isRep() && resource.data.repId == repId());
       allow create: if isRep() && repRequestBase(request.resource.data)
         && ((request.resource.data.kind in ['leave','timeoff'] && absenceOk(request.resource.data))
           || (request.resource.data.kind == 'expense' && expenseOk(request.resource.data))
@@ -354,11 +356,43 @@ service cloud.firestore {
         && request.resource.data.get('visitType', 'single') in ['single', 'double']
         && request.resource.data.get('withManager', '') is string
         && request.resource.data.get('withManager', '').size() <= 120;
+      // v6.1: المدير بيسجل زيارته بنفسه — الزيارة باسمه (repId = uid) وmanagerId = uid،
+      // ومراجعتها للمدير العام بس (المشرف مايقدرش يعتمد زيارته هو).
+      allow create: if isManager()
+        && request.resource.data.get('repId', '') == request.auth.uid
+        && request.resource.data.get('managerId', '') == request.auth.uid
+        && request.resource.data.serverTime == request.time
+        && request.resource.data.notes is string && request.resource.data.notes.size() <= 2000
+        && isStr(request.resource.data.doctorId, 128)
+        && exists(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId))
+        && (isFull()
+            || docData(request.resource.data.doctorId).get('managerId', '') == request.auth.uid
+            || docData(request.resource.data.doctorId).get('repId', '') == '')
+        && request.resource.data.lat is number && request.resource.data.lng is number
+        && request.resource.data.lat >= -90 && request.resource.data.lat <= 90
+        && request.resource.data.lng >= -180 && request.resource.data.lng <= 180
+        && request.resource.data.accuracy is number
+        && request.resource.data.locationStatus in ['matched', 'mismatch', 'reference']
+        && request.resource.data.kind in ['planned', 'late', 'unplanned']
+        && request.resource.data.dayKey is string && request.resource.data.dayKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.deviceTime is string && request.resource.data.deviceTime.size() <= 40
+        && request.resource.data.get('visitType', 'single') in ['single', 'double']
+        && request.resource.data.get('withManager', '') is string && request.resource.data.get('withManager', '').size() <= 120
+        && request.resource.data.get('products', []) is list && request.resource.data.get('products', []).size() <= 20
+        && request.resource.data.get('samples', []) is list && request.resource.data.get('samples', []).size() <= 20
+        // نفس شرط المصدر: من التطبيق (متحقق) أو من المتصفح لو عنده استثناء، ومعلّمة إنها غير متحققة
+        && (
+             (appFacts() && request.resource.data.get('verifiedSource', null) != false)
+             || (hasProf() && prof().get('repId', '') is string && repAllowsBrowser()
+                 && request.resource.data.get('verifiedSource', null) == false
+                 && request.resource.data.get('source', null) == 'browser')
+           );
       // تحديث الزيارة ممنوع، باستثناء أن يضيف المدير العام حقل managerId فقط (عند ضم مندوب قديم لفريق)
       allow update: if isFull() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['managerId']);
       // مراجعة الموقع (كاشف الفيك لوكيشن): المدير العام أو مدير الفريق صاحب الزيارة يكتب حقل review فقط
       allow update: if isManager()
-        && (isFull() || resource.data.managerId == request.auth.uid)
+        && (isFull() || (resource.data.managerId == request.auth.uid
+             && resource.data.get('repId', '') != resource.data.get('managerId', '')))
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['review'])
         && reviewOk();
       allow delete: if isFull();
@@ -446,6 +480,20 @@ service cloud.firestore {
     }
 
     // سجل العمليات: إضافة، والمدير العام وحده يقرأه ويمسحه
+    // v6.0: سجل دخول التطبيق (مندوب أو مدير) — كل واحد بيكتب عن نفسه بس، والمدير العام بيقراه
+    match /appSessions/{id} {
+      allow read: if isFull();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.at == request.time
+        && request.resource.data.role is string && request.resource.data.role.size() <= 20
+        && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 120
+        && request.resource.data.get('code', '') is string && request.resource.data.get('code', '').size() <= 40
+        && request.resource.data.get('platform', '') is string && request.resource.data.get('platform', '').size() <= 20
+        && request.resource.data.get('agent', '') is string && request.resource.data.get('agent', '').size() <= 200;
+      allow update, delete: if isFull();
+    }
+
     match /logs/{id} {
       allow read: if isFull();
       allow create: if isFull() && request.resource.data.uid == request.auth.uid

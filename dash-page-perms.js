@@ -14,25 +14,11 @@ const matches = (u, q) => { const n = norm(q); if (!n) return true; return n.spl
 function css() {
   if (document.getElementById("pm-css")) return;
   const s = document.createElement("style"); s.id = "pm-css";
-  s.textContent = `.pm-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}
-.pm-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:12px;padding:10px 12px;cursor:pointer;margin:0}
-.pm-row span{font-size:.92rem}
-.pm-row input{width:20px;height:20px;cursor:pointer;flex:none}
-.pm-row.off{opacity:.55}
-.pm-sec{margin-top:14px}
-.pm-sec h6{display:flex;align-items:center;gap:8px;margin:0 0 10px}
-.pm-sec h6 .badge-soft{font-weight:700}
-.pm-areas{display:flex;flex-wrap:wrap;gap:8px}
-.pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:999px;padding:7px 12px;cursor:pointer;font-size:.9rem;margin:0}
-.pm-chip input{width:16px;height:16px}
+  // v5.4: تنسيق الشاشة: صف واحد لكل صلاحية، مربع الاختيار في الأول، الاسم في النص، والتواريخ على اليمين
+  s.textContent = `
 .pm-top{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
-.pm-top>div{flex:1;min-width:220px}
-.pm-rng{display:flex;gap:6px;align-items:center;flex-wrap:wrap;width:100%;font-size:.78rem;color:var(--muted,#9aa7bd)}
-.pm-rng input[type=date]{flex:1;min-width:120px;padding:3px 6px;font-size:.8rem;height:30px}
-.pm-row{flex-wrap:wrap}
-.pm-row .pm-h{display:flex;align-items:center;justify-content:space-between;width:100%;gap:10px}
-.pm-tag{font-size:.7rem;border-radius:999px;padding:1px 8px;margin-inline-start:6px}
-.pm-tag.act{background:rgba(201,162,75,.18);color:var(--gold,#C9A24B)}.pm-tag.exp{background:rgba(220,80,80,.18);color:#e07a7a}.pm-tag.bef{background:rgba(120,150,220,.18);color:#8fb0ee}
+.pm-top>div{flex:1;min-width:240px}
+.pm-top>div.pm-fit{flex:none;min-width:0}
 .pm-cb{position:relative}
 .pm-btn{text-align:start;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pm-panel{position:absolute;z-index:50;inset-inline:0;top:100%;margin-top:4px;background:var(--card,#101c33);border:1px solid var(--gold,#C9A24B);border-radius:12px;padding:10px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
@@ -42,7 +28,32 @@ function css() {
 .pm-item{padding:8px 10px;border-radius:8px;cursor:pointer;display:flex;flex-direction:column}
 .pm-item small{color:var(--muted,#9aa7bd)}
 .pm-item:hover,.pm-item.cur{background:rgba(201,162,75,.16)}
-.pm-note{font-size:.85rem;color:var(--muted,#9aa7bd);margin-top:8px}`;
+.pm-note{font-size:.82rem;color:var(--muted,#9aa7bd);margin:6px 0 0}
+.pm-state{font-size:.85rem;margin-top:10px;padding:8px 12px;border-radius:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08))}
+.pm-sec{margin:0;padding:11px 0;border-top:1px solid var(--line,rgba(255,255,255,.08))}
+.pm-sec:first-of-type{border-top:0;padding-top:0}
+.pm-sec h6{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:.92rem}
+.pm-sec h6 .badge-soft{font-weight:700}
+.pm-rows{display:flex;flex-direction:column;gap:4px}
+.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;grid-template-areas:"cb name range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
+.pm-row.off{opacity:.5}
+.pm-row>input[type=checkbox]{grid-area:cb;width:18px;height:18px;margin:0;cursor:pointer}
+.pm-name{grid-area:name;font-size:.9rem;display:flex;align-items:center;gap:6px;min-width:0}
+.pm-name>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pm-rng{grid-area:range;display:flex;gap:6px;align-items:center;font-size:.74rem;color:var(--muted,#9aa7bd);white-space:nowrap}
+.pm-rng input[type=date]{width:120px;padding:1px 6px;font-size:.75rem;height:26px}
+.pm-tag{font-size:.68rem;border-radius:999px;padding:1px 7px;white-space:nowrap}
+.pm-tag.act{background:rgba(201,162,75,.18);color:var(--gold,#C9A24B)}
+.pm-tag.exp{background:rgba(220,80,80,.18);color:#e07a7a}
+.pm-tag.bef{background:rgba(120,150,220,.18);color:#8fb0ee}
+.pm-areas{display:flex;flex-wrap:wrap;gap:8px}
+.pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.86rem;margin:0}
+.pm-chip input{width:16px;height:16px;margin:0}
+@media (max-width:900px){
+  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "range range"}
+  .pm-rng{justify-content:flex-start}
+  .pm-rng input[type=date]{width:calc(50% - 34px);min-width:110px}
+}`;
   document.head.appendChild(s);
 }
 
@@ -70,15 +81,16 @@ function bodyHtml() {
   const secs = groups.map((g) => {
     const off = g.items.filter((it) => !can(p, g.g, it.k)).length;
     return `<div class="pm-sec"><h6>${esc(g.l)}<span class="badge-soft b-${off ? "danger" : "success"}">${off ? off + " blocked" : "All allowed"}</span></h6>
-      <div class="pm-grid">${g.items.map((it) => {
+      <div class="pm-rows">${g.items.map((it) => {
         const on = p && p[g.g] && p[g.g][it.k] === false ? false : true;
         const rg = rangeOf(p, g.g, it.k), rs = rangeState(p, g.g, it.k);
         const tag = rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "";
-        return `<div class="pm-row ${can(p, g.g, it.k) ? "" : "off"}"><label class="pm-h" style="margin:0;cursor:pointer"><span>${esc(it.l)}${tag}</span><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}></label>
-          <div class="pm-rng"><span>From</span><input type="date" class="form-control" data-rg="from" data-g="${g.g}" data-k="${it.k}" value="${rg.from}"><span>To</span><input type="date" class="form-control" data-rg="to" data-g="${g.g}" data-k="${it.k}" value="${rg.to}"></div></div>`;
+        return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
+          <span class="pm-name"><span>${esc(it.l)}</span>${tag}</span>
+          <span class="pm-rng"><span>From</span><input type="date" class="form-control" data-rg="from" data-g="${g.g}" data-k="${it.k}" value="${rg.from}"><span>To</span><input type="date" class="form-control" data-rg="to" data-g="${g.g}" data-k="${it.k}" value="${rg.to}"></span></label>`;
       }).join("")}</div></div>`;
   }).join("");
-  const note = `<div class="pm-note">The "from / to" fields are optional: if you set them, the permission (while enabled) applies only inside the range and locks itself outside it without changing back. Leave them empty for no date limit.</div>`;
+  const note = `<div class="pm-note">The “from / to” fields are optional: if you set them, the permission (while enabled) applies only inside the range and locks itself outside it without changing back. Leave them empty for no date limit.</div>`;
   const areaSec = `<div class="pm-sec"><h6>Allowed areas<span class="badge-soft b-${areasSel.length ? "gold" : "success"}">${areasSel.length ? areasSel.length + " areas" : "All areas"}</span></h6>
     <div class="pm-areas">${st.areas.length ? st.areas.map((a) => `<label class="pm-chip"><input type="checkbox" class="form-check-input" data-area="${esc(a)}" ${areasSel.includes(a) ? "checked" : ""}>${esc(a)}</label>`).join("") : `<span class="pm-note">No areas registered yet (they are added with doctors and reps).</span>`}</div>
     <div class="pm-note">If you pick no area, all areas are allowed and the filter lists show everything.</div></div>`;
@@ -99,16 +111,16 @@ function readForm(host) {
 function paint(host) {
   const u = userOf(), p = permsOf(st.uid), n = restrictedCount(p);
   host.innerHTML = `<div class="card-x"><div class="pm-top">
-      <div class="pm-cb"><label class="form-label fw-bold">User</label>
+      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} — ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
           <input id="pm-q" class="form-control" type="search" autocomplete="off" placeholder="🔍 Search by any part of the name or code">
           <div class="pm-cnt" id="pm-cnt"></div>
           <div id="pm-list" class="pm-list"></div></div></div>
-      <div style="flex:none"><button class="btn btn-gold px-4" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
-      <div style="flex:none"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
+      <div class="pm-fit"><button class="btn btn-gold" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
     </div>
-    <div class="pm-note" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions — they see everything as it is now."} · Changes reach the user immediately without signing in again.</div></div>
+    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions — they see everything as it is now."} · Changes reach the user immediately without signing in again.</div></div>
     <div class="card-x mt-3" id="pm-body">${bodyHtml()}</div>`;
   const panel = $("#pm-panel", host), qi = $("#pm-q", host), list = $("#pm-list", host);
   const fill = () => {

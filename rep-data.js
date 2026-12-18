@@ -46,6 +46,8 @@ const repDocOf = async (u) => {
 };
 const fast = (p, ms = 1200) => Promise.race([p, new Promise(r => setTimeout(() => r("queued"), ms))]);
 function notify() { subs.forEach(f => f()); }
+// v6.0: تحديث الشاشة من موديولات تانية (وضع المدير)
+export const bump = () => notify();
 
 /* ---------- Permissions ---------- */
 export const can = (g, k) => canPerm(state.perms, g, k);
@@ -89,12 +91,22 @@ const writeDef = (v) => { try { v ? localStorage.setItem(PWDEF_KEY, "1") : local
 export const needsPinChange = () => false;
 
 
+// v6.0: دخول المدير/مدير الفريق لوضع المدير جوه التطبيق
+function enterManagerApp(u, pd) {
+  stopListeners();
+  state.uid = u.uid; state.repId = u.uid;
+  state.me = { ...(state.me || {}), role: String((pd && pd.role) || "").trim().toLowerCase(), name: String((pd && pd.name) || (pd && pd.code) || "Manager") };
+  state.rep = { id: u.uid, name: state.me.name, code: String((pd && pd.code) || ""), role: state.me.role };
+  state.mode = "manager";
+  pendingNotice = "";
+}
 // دخول مباشر بعد الإنشاء الذاتي (نفس اللي watchAuth بيعمله)
 function enterApp(uid, repId, d) {
   try { stopListeners(); } catch (e) {}
   pendingNotice = "";
   state.uid = uid;
   state.repId = repId;
+  state.mode = "rep";
   // v2.89: بنحتفظ بالكود زي ما هو مكتوب في السجل (rawCode) جنب الشكل المعروض بالحروف الكبيرة.
   // القواعد بتقارن كود الطلب بكود السجل بالحرف، فلازم نبعت القيمة المخزنة نفسها.
   state.rep = { id: repId, ...(d || {}), code: String((d && d.code) || "").toUpperCase(), rawCode: String((d && d.code) || "") };
@@ -167,6 +179,14 @@ async function performLogin(code, pin) {
           try { await signOut(auth); } catch (e) {}
           throw new Error("This account does not exist.");
         }
+      }
+    }
+    // v6.0: مدير أو مدير فريق بيدخل بنفس الكود — بنفتح له وضعه هو
+    {
+      const u1 = auth.currentUser;
+      if (u1) {
+        const { pd, role } = await repDocOf(u1);
+        if (role && String(role).trim().toLowerCase() !== "rep") { enterManagerApp(u1, pd); finish(); return "ok"; }
       }
     }
     if (await linked()) { finish(); await enterFromCurrent(); return "ok"; }
@@ -277,10 +297,11 @@ export function watchAuth(onUser, onNone, onError) {
     if (!u) { stopListeners(); state.uid = null; state.repId = null; state.rep = null; return onNone(); }
     try {
       const { pd, role, snap } = await repDocOf(u);
-      if (role && role !== "rep") {
-        pendingNotice = "This device is signed in as a manager. The rep app opens with a rep code and password.";
-        await signOut(auth); stopListeners();
-        return onNone();
+      // v6.0: المدير/مدير الفريق بيدخل التطبيق بصورته — شاشته هو، بفريقه بس
+      if (role && String(role).trim().toLowerCase() !== "rep") {
+        enterManagerApp(u, pd);
+        onUser(state.rep);
+        return;
       }
       if (signingIn || auth.currentUser?.uid !== u.uid) return;
       if (!snap) throw new Error("Your account was not found. Contact the manager.");
@@ -600,7 +621,9 @@ export async function saveVisit({ doctor, kind, planDate, products, samples, not
   const ua = String(navigator.userAgent || "");
   const platform = { type: /android/i.test(ua) ? "android" : /iphone|ipad|ipod/i.test(ua) ? "ios" : "web", desc: ua.slice(0, 140) };
   const data = {
-    repId: state.repId, repName: state.rep.name, repCode: state.rep.code, managerId: state.rep.managerId || "",
+    repId: state.repId, repName: state.rep.name, repCode: state.rep.code,
+    // v6.1: زيارة المدير بتتسجل باسمه هو، ومراجعتها للمدير العام
+    managerId: state.mode === "manager" ? state.uid : (state.rep.managerId || ""),
     doctorId: doctor.id, doctorName: doctor.name, specialty: doctor.specialty || "", area: doctor.area, address: doctor.address || "",
     dayKey: dayKeyOf(now), planDate: planDate || null, kind,
     visitType: visitType === "double" ? "double" : "single", withManager: manager ? manager.name : "", ...(manager?.id ? { withManagerId: manager.id } : {}),

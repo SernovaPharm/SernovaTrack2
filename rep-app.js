@@ -1,6 +1,7 @@
 import { sectionEnabled, watchSections } from "./shared-sections.js";
 import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js";
 import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js";
+import { MGR_TABS, startManager, logAppSession } from "./rep-manager.js";
 import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js";
 import { initTitleAnim } from "./shared-title.js";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
@@ -20,7 +21,9 @@ import { effSig } from "./shared-perms.js";
 const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory], ["more", "More", "bi-three-dots", viewMore]];
 // التابات الmسmوحة لهذا Rep from شاشة الصلاحيات (تاب mحجوب لا يظهر ولا يُفتح حتى بالرابط)
 const REP_TAB_SECTIONS = { today: "b-visits", history: "b-visits", plan: "b-plans", doctors: "doctors" };
-const tabsNow = () => TABS.filter(([key]) => can("tabs", key) && (key === "more" ? moreAvailable() : sectionEnabled(REP_TAB_SECTIONS[key])));
+const tabsNow = () => state.mode === "manager"
+  ? MGR_TABS
+  : TABS.filter(([key]) => can("tabs", key) && (key === "more" ? moreAvailable() : sectionEnabled(REP_TAB_SECTIONS[key])));
 const firstTab = () => tabsNow()[0]?.[0];
 function fixTab() {
   const want = (location.hash || "#" + firstTab()).slice(1);
@@ -57,8 +60,8 @@ function renderLogin(err = "", notice = "") {
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
     <form class="box" id="lf" autocomplete="off">
-      <label class="form-label fw-bold">Rep code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="e.g. R-0001">
-      <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Password from your manager">
+      <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
+      <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
       <div id="l-err"></div>
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
   $("#lf").onsubmit = async e => {
@@ -74,12 +77,13 @@ function renderShell() {
   paintedTab = null;
   const tabs = tabsNow();
   const me = state.rep || {};
+  const isMgr = state.mode === "manager";
   const codeLine = [me.code, me.area].filter(Boolean).map((x) => esc(x)).join(" · ");
   $("#app").innerHTML = `<div class="topbar">
     <div class="tb-row">
       ${brandMark(state.branding, "brand-logo-tb tb-logo") || ""}
       <button class="me-photo" id="tb-photo" type="button" title="${me.photo ? "Change profile photo" : "Add a profile photo"}" aria-label="Profile photo">${avatarHtml(me, 36)}<span class="me-cam" aria-hidden="true"><i class="bi bi-camera"></i></span></button>
-      <div class="tb-name"><div class="me-name">${esc(me.name || "")}</div><div class="me-sub"><span id="net" class="netdot" title="Online" aria-label="Online"></span>${codeLine ? `<span class="mc">${codeLine}</span>` : ""}</div></div>
+      <div class="tb-name"><div class="me-name">${esc(me.name || "")}</div><div class="me-sub"><span id="net" class="netdot" title="Online" aria-label="Online"></span>${codeLine ? `<span class="mc">${codeLine}</span>` : ""}${isMgr ? `<span class="mc">${state.me?.role === "manager" ? "General manager" : "Team manager"}</span>` : ""}</div></div>
       <div class="tb-acts">
         <button class="iconbtn themebtn" type="button" data-themebtn title="Theme" aria-label="Theme"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
         <button class="iconbtn bell" id="bell" type="button" title="Notifications" aria-label="Notifications"><i class="bi bi-bell" aria-hidden="true"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
@@ -96,7 +100,10 @@ function renderShell() {
   $("#tb-photo").onclick = () => openPhotoPicker(() => { if (signedIn) renderShell(); });
   $("#rep-refresh").onclick = async () => {
     if (!navigator.onLine) return toast("Offline. Connect to the internet to refresh.", "err");
-    try { if (await refreshRepData()) { renderView(); toast("Refreshed from Firebase", "ok"); } }
+    try {
+      if (state.mode === "manager") { await startManager(); renderView(); toast("Refreshed from Firebase", "ok"); return; }
+      if (await refreshRepData()) { renderView(); toast("Refreshed from Firebase", "ok"); }
+    }
     catch (e) { renderView(); toast(authErrorText(e), "err"); }
   };
   paintSyncStatus();
@@ -286,7 +293,13 @@ async function openSignedIn() {
   initBranding().then(() => { if (signedIn && state.uid === uid) paintBrand(); }).catch(() => {});
   // v2.92: حساب ناقص الإعداد بيترفض كل حفظ منه — نقولها مرة عند الدخول
   if (state.setupProblem) setTimeout(() => { if (signedIn) toast(state.setupProblem, "err", 14000); }, 700);
-  syncDeviceToken().then(() => scheduleRender()).catch(() => {});
+  if (state.mode === "manager") {
+    // v6.0: سجل دخول التطبيق + بيانات الفريق (بفريقه هو بس)
+    logAppSession();
+    startManager().catch(() => {});
+  } else {
+    syncDeviceToken().then(() => scheduleRender()).catch(() => {});
+  }
   setTimeout(() => { if (signedIn && state.sources.p === "server" && state.sources.v === "server") { const n = overdueItems().length; if (n) toast("Alert: you have a missed visit", "err", 7000); } }, 2500);
 }
 watchAuth(

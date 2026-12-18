@@ -92,14 +92,29 @@
   setTimeout(function () {
     var app = document.getElementById("app");
     var empty = !app || app.children.length === 0 || (app.innerText || "").trim().length < 2;
-    if (!empty || window.__bootOk) return;
+    // v5.3: شاشة التحميل نفسها مش «محتوى» — لو لسه واقفين عليها بعد ١٢ ثانية بنقولها ونعطي زرار
+    var stuck = !empty && !!(document.querySelector("#app .boot") || document.getElementById("boot-txt"));
+    if ((!empty && !stuck) || window.__bootOk) return;
+    if (stuck) {
+      var t = document.getElementById("boot-txt");
+      if (t) t.textContent = "Still loading — the connection is slow.";
+      var b0 = document.getElementById("boot-reload-2");
+      if (!b0 && app) {
+        var wrap = document.createElement("div");
+        wrap.style.cssText = "margin-top:14px";
+        wrap.innerHTML = '<button id="boot-reload-2" style="background:#C9962B;color:#0F1B33;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer">Reload</button>';
+        app.appendChild(wrap);
+        document.getElementById("boot-reload-2").onclick = function () { location.reload(); };
+      }
+      return;
+    }
     var d = document.createElement("div");
     d.setAttribute("dir", "ltr");
     d.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0F1B33;color:#fff;font:15px/1.5 system-ui,sans-serif;text-align:center;padding:24px";
     d.innerHTML = '<div style="max-width:420px"><h2 style="font-size:18px;margin:0 0 8px">This screen did not load</h2><p style="margin:0 0 16px;color:#c9d3e4">If you just updated the app, reload to finish. Otherwise check your connection and reload.</p><button id="boot-reload" style="background:#C9962B;color:#0F1B33;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer">Reload</button></div>';
     document.body.appendChild(d);
     document.getElementById("boot-reload").onclick = function () { location.reload(); };
-  }, 7000);
+  }, 12000);
   </script>
 </body>
 </html>
