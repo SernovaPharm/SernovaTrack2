@@ -1,77 +1,94 @@
-// v2.78: إدارة حسابات الدخول نفسها (Firebase Authentication) من المتصفح، من غير سيرفر مدفوع
-// ومن غير ما المدير يتطرد من جلسته. الطريقة: REST بنفس مفتاح المشروع —
-//   signInWithPassword بيدي توكن للحساب، وبعدها accounts:delete (حذف نهائي) أو
-//   accounts:update مع disableUser (إيقاف). مفيش أي SDK على جهاز المدير.
-// البريد المحلي بيبقى محجوز في Firebase طالما الحساب موجود، وده اللي كان بيخلي التطبيق
-// يولّد عناوين بلاحقة (r-0002-7f3a@pharmatrack.local) كل مرة يتعمل حساب جديد بنفس الكود.
-import { firebaseConfig } from "./shared-firebase-config.js";
+// v4.1: إدارة حسابات الدخول (Firebase Authentication) من غير أي باسورد محفوظ ومن غير أي باسورد مكتوب.
+// الطريقة: التطبيق بيبعت توكن جلسته للمدير العام لخدمة صغيرة (Cloudflare Worker، مجانية)،
+// والخدمة هي اللي بتتحقق من التوكن ومن إن صاحبه مدير عام، وبعدها بتحذف/توقف الحساب بمفتاح خدمة
+// محفوظ عندها هي بس. مفيش أي مفتاح ولا باسورد في التطبيق ولا في القاعدة.
+//
+// لو الخدمة مش متظبطة (AUTH_ADMIN_URL فاضي) أو رجعت خطأ: بنرجّع حالة واضحة،
+// والتطبيق بيقول للمدير إن حساب الدخول لسه في Firebase Authentication بدل ما يفشل في السكوت.
+import { auth, AUTH_ADMIN_URL } from "./shared-firebase-config.js";
 
-const API = "https://identitytoolkit.googleapis.com/v1/accounts:";
+export const authAdminReady = () => !!String(AUTH_ADMIN_URL || "").trim();
 
-async function post(path, body) {
-  const r = await fetch(API + path + "?key=" + encodeURIComponent(firebaseConfig.apiKey), {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-  });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) {
-    const m = String((j && j.error && j.error.message) || ("HTTP " + r.status));
-    const e = new Error(m);
-    e.code = m.split(" ")[0];
-    throw e;
-  }
-  return j;
-}
-
-export const authAdminReady = () => !!(firebaseConfig && firebaseConfig.apiKey);
-
-// توكن الحساب من بريده وباسوره — "" معناها باسورد غلط أو الحساب مش موجود
-export async function tokenFor(email, password) {
-  if (!email || !password) return "";
-  try { const j = await post("signInWithPassword", { email, password, returnSecureToken: true }); return j.idToken || ""; }
-  catch (e) { return ""; }
-}
-
-// حذف حساب الدخول نهائيًا — البريد بيتفضى ويتستخدم تاني بنفس الكود من غير لاحقة
-export async function deleteAuthAccount(email, password) {
-  if (!email) return "none";
-  const t = await tokenFor(email, password);
-  if (!t) return "no-access";
-  try { await post("delete", { idToken: t }); return "deleted"; }
-  catch (e) { return "failed"; }
-}
-
-// توكن من refresh token محفوظ — بيفضل شغال بعد ما صاحب الحساب يغيّر الباسورد،
-// فبيقدر التطبيق يشيل الحساب من غير ما يعرف الباسورد الحالي.
-export async function tokenForRefresh(refreshToken) {
-  if (!refreshToken) return "";
+async function callWorker(action, uid) {
+  const id = String(uid || "").trim();
+  if (!id) return "none";
+  if (!authAdminReady()) return "not-configured";
+  const user = auth.currentUser;
+  if (!user) return "no-access";
+  let token = "";
+  try { token = await user.getIdToken(); } catch (e) { return "no-access"; }
   try {
-    const r = await fetch("https://securetoken.googleapis.com/v1/token?key=" + encodeURIComponent(firebaseConfig.apiKey), {
-      method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: "grant_type=refresh_token&refresh_token=" + encodeURIComponent(refreshToken)
+    const r = await fetch(AUTH_ADMIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ action, uid: id })
     });
     const j = await r.json().catch(() => ({}));
-    return r.ok ? String(j.id_token || "") : "";
-  } catch (e) { return ""; }
-}
-export async function deleteAuthAccountByToken(refreshToken) {
-  const t = await tokenForRefresh(refreshToken);
-  if (!t) return "no-access";
-  try { await post("delete", { idToken: t }); return "deleted"; }
-  catch (e) { return "failed"; }
+    if (!r.ok) return j && j.result === "disabled" ? "disabled" : "failed";
+    if (j && j.result === "deleted") return "deleted";
+    if (j && j.result === "disabled") return "disabled";
+    return "failed";
+  } catch (e) {
+    return "failed";
+  }
 }
 
+// حذف حساب الدخول نهائيًا (البريد بيتفضى ويتستخدم تاني) — بالـuid بس، من غير أي باسورد
+export const deleteAuthAccount = (uid) => callWorker("delete", uid);
 // بديل لما الحذف مش ممكن: إيقاف الحساب (ما يقدرش يدخل، بس البريد يفضل محجوز)
-export async function disableAuthAccount(email, password) {
-  if (!email) return "none";
-  const t = await tokenFor(email, password);
-  if (!t) return "no-access";
-  try { await post("update", { idToken: t, disableUser: true }); return "disabled"; }
-  catch (e) { return "failed"; }
+export const disableAuthAccount = (uid) => callWorker("disable", uid);
+
+// v4.3: باسورد مؤقت جديد للحساب — بيتولّد ويتحط في Firebase من الـWorker،
+// وبيرجع للتطبيق يعرضه مرة واحدة. مفيش أي تخزين: لا Firestore ولا localStorage.
+// بترجع { status: "ok", password } أو { status: "not-configured" | "not-manager" | "unauthorized" | "failed" }
+export async function setTempPassword(uid) {
+  const id = String(uid || "").trim();
+  if (!id) return { status: "failed" };
+  if (!authAdminReady()) return { status: "not-configured" };
+  const user = auth.currentUser;
+  if (!user) return { status: "unauthorized" };
+  let token = "";
+  try { token = await user.getIdToken(); } catch (e) { return { status: "unauthorized" }; }
+  try {
+    const r = await fetch(AUTH_ADMIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ action: "password", uid: id })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j && j.password) return { status: "ok", password: String(j.password) };
+    if (r.status === 403) return { status: "not-manager" };
+    if (r.status === 401) return { status: "unauthorized" };
+    return { status: "failed" };
+  } catch (e) { return { status: "failed" }; }
+}
+
+// فحص إن الخدمة متظبطة وبتقبل جلسة المدير العام — من غير ما يحذف أي حاجة
+// ready | not-configured | not-manager | unauthorized | failed
+export async function checkDeletionService() {
+  if (!authAdminReady()) return "not-configured";
+  const user = auth.currentUser;
+  if (!user) return "unauthorized";
+  let token = "";
+  try { token = await user.getIdToken(); } catch (e) { return "unauthorized"; }
+  try {
+    const r = await fetch(AUTH_ADMIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify({ action: "ping" })
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok && j && j.ok) return "ready";
+    if (r.status === 403) return "not-manager";
+    if (r.status === 401) return "unauthorized";
+    return "failed";
+  } catch (e) { return "failed"; }
 }
 
 // نص واحد للنتيجة يظهر للمدير في أي شاشة
 export const authResultText = (auth) => auth === "deleted" ? "sign-in account deleted"
   : auth === "disabled" ? "sign-in account disabled (it could not be deleted)"
-  : auth === "no-access" ? "the sign-in account is still in Firebase Authentication (its password is not known here)"
+  : auth === "not-configured" ? "sign-in account kept: the deletion service is not set up yet (see the setup steps file)"
+  : auth === "no-access" ? "sign-in account kept: the deletion service did not accept this session"
   : auth === "none" ? "no sign-in account was linked"
   : "the sign-in account could not be removed";

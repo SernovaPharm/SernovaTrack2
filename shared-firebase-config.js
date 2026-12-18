@@ -18,3 +18,9 @@ export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 // Keep query data only in memory. Persistent snapshots from older builds are not opened.
 export const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+
+// v4.1: عنوان الخدمة اللي بتحذف حسابات الدخول من Firebase Authentication
+// (Cloudflare Worker، خطوات الإعداد في ملف «خطوات-حذف-الحسابات.txt»).
+// سايبه فاضي = الخدمة مش متظبطة، والتطبيق هيقول كده بوضوح بدل ما يفشل في السكوت.
+// الصق رابط الـWorker هنا بين العلامتين وبعدين ارفع الملف ده لوحده.
+export const AUTH_ADMIN_URL = "";

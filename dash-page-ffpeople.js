@@ -1,13 +1,14 @@
 import { currentManagerProfiles } from "./shared-manager-roster.js";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor } from "./dash-data.js";
+import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor, markTempPassword } from "./dash-data.js";
 import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js";
 // v2.88: زر الفريق على صفوف Field Force → Managers — نفس نافذة اختيار المناديب القديمة
 import { teamModal } from "./dash-page-managers.js";
 import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js";
 import { esc, normCode, repEmail, displayCode } from "./shared-utils.js";
 import { exportParts } from "./shared-reportkit.js";
-import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL } from "./shared-logins.js";
+import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js";
+import { setTempPassword } from "./shared-auth-admin.js";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
 import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js";
 import {
@@ -33,18 +34,18 @@ const isStopped = (u) => {
 // v2.76: اللي بيظهر هو كود السجل العادي (M-0001) والباسورد بس. مفيش لاحقة ومفيش بريد دخول في الواجهة.
 function credsBox(name, code, isMgr, pw, opts = {}) {
   const ready = !!opts.ready;
+  // v4.4: نفس شكل نافذة الباسورد المؤقت — الباسورد ظاهر مرة واحدة مع زرار Copy (مفيش Show مستتر)
   modal("Login ready", `<div class="alert alert-success py-2 mb-3"><b>${esc(name)}</b></div>
     <div class="row g-2"><div class="col-12 col-sm-6"><label class="form-label">Code</label><input class="form-control" readonly value="${esc(code)}"></div>
-    <div class="col-12 col-sm-6"><label class="form-label">Password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-creds-pw" value=""><button type="button" class="btn btn-soft flex-shrink-0" id="pt-creds-show">Show</button></div></div></div>
-    <div class="small text-secondary mt-3">Hand these to ${esc(name)}. ${isMgr ? "They sign in to the dashboard with this code and password" : "They sign in to the rep app with this code and password"}. They can change it from their own account screen whenever they want.</div>
+    <div class="col-12 col-sm-6"><label class="form-label">Temporary password</label><div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="pt-creds-pw" value="${esc(pw || "")}" style="font-family:ui-monospace,monospace"><button type="button" class="btn btn-soft flex-shrink-0" id="pt-creds-copy"><i class="bi bi-clipboard ms-1"></i> Copy</button></div></div></div>
+    <div class="small text-secondary mt-3">Shown once — the app does not save it. Send it to ${esc(name)} on WhatsApp. ${isMgr ? "He signs in to the dashboard" : "He signs in to the rep app"} with this code and password, and must change it the first time he signs in.</div>
     <div id="pt-creds-status" class="small mt-2" style="color:${ready ? "var(--ok)" : "var(--gold-ink)"}">${ready ? "Login created." : "Creating the login…"}</div>`,
     { footer: `<button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>` });
-  // الباسورد مش بيتكتب في الخانة: بيظهر بس لما المدير يدوس Show
-  const showBtn = document.getElementById("pt-creds-show");
-  if (showBtn) showBtn.onclick = () => {
-    const i = document.getElementById("pt-creds-pw");
-    if (i) i.value = pw || "";
-    showBtn.remove();
+  const copyBtn = document.getElementById("pt-creds-copy");
+  if (copyBtn) copyBtn.onclick = async () => {
+    try { await navigator.clipboard.writeText(pw || ""); }
+    catch (e) { const i = document.getElementById("pt-creds-pw"); if (i) { i.select(); try { document.execCommand("copy"); } catch (x) {} } }
+    copyBtn.innerHTML = `<i class="bi bi-check2 ms-1"></i> Copied`;
   };
 }
 // تحديث سطر الحالة في نافذة بيانات الدخول بعد ما السيرفر يرد (من غير ما النافذة تستنى)
@@ -85,11 +86,9 @@ async function mgrCredsModal(r, refresh) {
   const email = r.loginEmail || repEmail(code);
   const uid = String(r.loginUid || "");
   const acc = uid ? await managerAccount(uid) : null;
+  // v4.1: مفيش باسورد مخزّن — الصندوق بيعرض الحالة بس
   let pw = "", changed = false, caveat = "";
-  if (acc && acc.pwDefault !== false && acc.tempPw) pw = acc.tempPw;
-  // البروفايل مقروء وقال إن صاحبه غيّر الباسورد: مش بنعرض نسخة قديمة من السجل
-  else if (acc) changed = true;
-  else if (acc) changed = true;
+  if (acc) changed = acc.pwDefault === false;
   const stopped = acc ? acc.blocked === true : r.loginBlocked === true;
   const note = stopped
     ? "This account is stopped: it cannot sign in to the dashboard until you activate it again."
@@ -102,10 +101,11 @@ async function mgrCredsModal(r, refresh) {
           : "No login is saved for this code yet. Use Reset password to create one.";
   modal("Login details", `${loginBox(code, pw)}<div class="small text-secondary mt-3">${esc(note)}</div>
     <div class="small mt-2">${stateBadge(stopped ? "Stopped" : pw || changed || r.loginState === "existing" ? "Active" : "No login")}</div>`,
-    { footer: `<button class="btn btn-soft px-3" id="mc-reset">Reset password</button><button class="btn btn-soft px-3" id="mc-stop">${stopped ? "Activate account" : "Stop account"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
+    { footer: `<button class="btn btn-soft px-3" id="mc-temp"><i class="bi bi-shuffle ms-1"></i> New temp password</button><button class="btn btn-soft px-3" id="mc-reset">Reset password</button><button class="btn btn-soft px-3" id="mc-stop">${stopped ? "Activate account" : "Stop account"}</button><button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
       onMount: (w, api) => {
         wireLoginBox(w);
-        const rb = w.querySelector("#mc-reset"), sb = w.querySelector("#mc-stop");
+        const rb = w.querySelector("#mc-reset"), sb = w.querySelector("#mc-stop"), tb = w.querySelector("#mc-temp");
+        if (tb) tb.onclick = () => tempPwFlow(String(r.loginUid || ""), r.name, refresh, tb);
         if (rb) rb.onclick = async () => {
           rb.disabled = true; if (sb) sb.disabled = true;
           const out = await managerResetLogin(r, refresh);
@@ -136,17 +136,52 @@ const repForRow = (r) => {
 };
 // v2.96: زرار واحد «Login» في صف الموظف بيفتح كل حاجة عن الحساب في نافذة واحدة:
 // الكود والباسورد الحالي، تعيين باسورد جديد، وإيقاف/تفعيل الدخول. المفتاح والدرع وزر الإيقاف اتشالوا من الصف.
+// v4.3: باسورد مؤقت جديد — الـWorker بيولّده ويحطه في Firebase، وبيتعرض مرة واحدة هنا
+// (مع زرار نسخ)، وبيتحفظ في الذاكرة بس عشان يطلع في التصدير، ومش بيتكتب في أي مكان.
+function showTempPw(name, pw) {
+  modal("Temporary password", `<div class="alert alert-warning py-2 mb-3">Shown once. Copy it now — the app does not save it anywhere.</div>
+    <label class="form-label">Account</label><input class="form-control mb-2" readonly value="${esc(name || "")}">
+    <label class="form-label">Temporary password</label>
+    <div class="d-flex gap-2"><input class="form-control flex-grow-1" readonly id="tpw-val" value="${esc(pw)}" style="font-family:ui-monospace,monospace"><button type="button" class="btn btn-gold flex-shrink-0" id="tpw-copy"><i class="bi bi-clipboard ms-1"></i> Copy</button></div>
+    <div class="small text-secondary mt-2">Send it to ${esc(name || "this account")} on WhatsApp. He must change it the first time he signs in.</div>`,
+    { footer: `<button class="btn btn-soft px-4" data-bs-dismiss="modal">Done</button>` });
+  const btn = document.getElementById("tpw-copy");
+  if (btn) btn.onclick = async () => {
+    try { await navigator.clipboard.writeText(pw); }
+    catch (e) { const i = document.getElementById("tpw-val"); if (i) { i.select(); try { document.execCommand("copy"); } catch (x) {} } }
+    btn.innerHTML = `<i class="bi bi-check2 ms-1"></i> Copied`;
+  };
+}
+
+async function tempPwFlow(uid, name, refresh, btn) {
+  const id = String(uid || "");
+  if (!id) { toast("This record has no login account yet.", "err"); return; }
+  if (btn) btn.classList.add("is-busy");
+  const out = await setTempPassword(id);
+  if (btn) btn.classList.remove("is-busy");
+  if (out.status === "not-configured") return blockedMsg("Deletion service is not set up", "The address of the service is empty in this build. Do the one-time setup steps, then upload <b>shared-firebase-config.js</b> with the address filled in.");
+  if (out.status === "not-manager") return blockedMsg("Service refused", "The service did not accept this session as the general manager. Check that your profile role is <b>manager</b>.");
+  if (out.status === "unauthorized") return blockedMsg("Service refused the session", "Sign out and sign in again, then try once more.");
+  if (out.status !== "ok") { toast("Could not set a new password. Try again.", "err"); return; }
+  setSessionPw(id, out.password);
+  try { await markTempPassword(id); } catch (e) {}
+  showTempPw(name, out.password);
+  if (refresh) refresh();
+}
+
 async function empCredsModal(row, u, refresh) {
   const login = employeeLogin(row, [...state.reps.values()], await loginPasswords().catch(() => new Map()));
   modal("Login", `${loginBox(row.code, login.password)}<div class="small text-secondary mt-3">${esc(login.note)}</div>
     <div class="small mt-2">${stateBadge(login.state)}</div>`,
     // v2.96: النافذة فيها الكود والباسورد و«Reset password» بس — إيقاف/تفعيل الدخول اتشال
-    { footer: `<button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "Reset password" : "Create the login"}</button>
+    { footer: `<button class="btn btn-soft px-3" id="ld-temp"><i class="bi bi-shuffle ms-1"></i> New temp password</button><button class="btn btn-soft px-3" id="ld-newpw">${login.password ? "Reset password" : "Create the login"}</button>
         <button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
       onMount: (w, api) => {
         wireLoginBox(w);
         const b = w.querySelector("#ld-newpw");
         if (b) b.onclick = () => { api.close(); passwordModal(row, u, refresh); };
+        const tb = w.querySelector("#ld-temp");
+        if (tb) tb.onclick = () => tempPwFlow(String((u && (u.authUid || u.id)) || row.id || ""), row.name, refresh, tb);
       } });
 }
 
@@ -329,38 +364,16 @@ export function ffPeoplePage(kind) {
             const accounts = await managerAccounts();
             const mgrRows = managerRows(ff.managers || [], accounts, pwMap);
             const emp = loginSummary(empRows), mgr = loginSummary(mgrRows);
-            // v2.80: قبل ما الباسورد يطلع في الشيت بنتأكد إنه لسه شغال فعلاً.
-            // اللي اتغيّر من برّه التطبيق (إيميل إعادة تعيين من Firebase) بيتعلّم «مش معروف»
-            // بدل ما يتكتب في الشيت باسورد قديم مش شغال.
-            const verify = async (rows) => {
-              const out = [];
-              for (let i = 0; i < rows.length; i += 5) {
-                const part = rows.slice(i, i + 5);
-                out.push(...await Promise.all(part.map(async (r) => {
-                  const row2 = r.slice();
-                  const pw = String(row2[PW_COL] || ""), em = String(row2[EMAIL_COL] || "");
-                  if (!pw || !em) return row2;
-                  const verdict = await passwordWorks(em, pw).catch(() => "unknown");
-                  if (verdict === "changed" || verdict === "gone") {
-                    row2[PW_COL] = "";
-                    row2[NOTE_COL] = "Password unknown: it was changed outside the app. Set a new one from this row (Reset password).";
-                  } else if (verdict === "unknown") {
-                    row2[NOTE_COL] = String(row2[NOTE_COL] || "") + " (Not confirmed with the server just now.)";
-                  }
-                  return row2;
-                })));
-              }
-              return out;
-            };
-            const empOut = await verify(empRows), mgrOut = await verify(mgrRows);
+            // v4.3: مفيش تحقق بتسجيل دخول — الباسوردات في الشيت هي اللي اتولّدت في الفتحة دي بس
+            const empOut = empRows, mgrOut = mgrRows;
             const emp2 = loginSummary(empOut), mgr2 = loginSummary(mgrOut);
             const written = await exportParts({
               dir: "ltr",
               filename: `SernovaTrack-logins-${new Date().toLocaleDateString("en-CA")}.xlsx`,
               parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: stripMeta(empOut) }, { name: "Managers", headers: LOGIN_HEADERS, rows: stripMeta(mgrOut) }],
             });
-            const known = emp2.known + mgr2.known, unknown = emp2.unknown + mgr2.unknown;
-            toast(`Logins exported: ${emp2.total + mgr2.total} records · ${known} with a password the app knows${unknown ? ` · ${unknown} marked in the Note column` : ""}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12000);
+            const tempCount = [...sessionPw.values()].filter(Boolean).length;
+            toast(`Logins exported: ${emp2.total + mgr2.total} records · ${tempCount ? `${tempCount} temporary password${tempCount === 1 ? "" : "s"} in the “باسورد مؤقت” column` : "no temporary passwords in this session (press New temp password on a row first)"}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12000);
           } catch (e) { toast(errText(e) || "Could not export the logins", "err", 8000); }
           finally { exp.disabled = false; }
         };

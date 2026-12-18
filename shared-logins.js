@@ -9,7 +9,7 @@ const S = (v) => (v == null ? "" : String(v).trim());
 export const normCode = (v) => S(v).toUpperCase();
 
 // الأعمدة في الشيت — نفس اللي طلبه صاحب الشركة + الدور
-export const LOGIN_HEADERS = ["Code", "Full name", "Role", "Job title", "Team", "Manager", "Password", "Login state", "Note"];
+export const LOGIN_HEADERS = ["Code", "Full name", "Role", "Job title", "Team", "Manager", "باسورد مؤقت", "Login state", "Note"];
 // خلية زيادة في آخر كل صف (مش بتتكتب في الشيت): البريد الداخلي، بيتستخدم بس للتأكد إن الباسورد شغال
 export const EMAIL_COL = LOGIN_HEADERS.length;
 export const PW_COL = 6, STATE_COL = 7, NOTE_COL = 8;
@@ -34,24 +34,26 @@ export function userForEmployee(employee, users) {
 //   pwSource = "owner"   صاحبه غيّره جوه التطبيق (2.80 بتكتبه على السجل)
 //   pwSource = "unknown" اتغيّر من برّه التطبيق (أو قبل 2.80) — بنقولها صريحة مش بنعرض قيمة قديمة
 export const UNKNOWN_NOTE = "Not stored. The app keeps no passwords: set a new one from this row (Reset password) if the rep needs it.";
-// v2.84: مفيش باسورد على السجلات. اللي التطبيق يعرفه هو الباسورد المؤقت اللي المدير العام حدده،
-// ومحفوظ في accounts/{uid} (قراءة المدير العام بس) وبيتشال أول ما صاحبه يغيّره (pwDefault = false).
-export function knownPassword(rec) {
-  const r = rec || {};
-  const temp = S(r.tempPw);
-  if (!temp) return { password: "", source: "unknown", note: UNKNOWN_NOTE };
-  if (r.pwDefault === false) return { password: "", source: "unknown", note: UNKNOWN_NOTE };
-  return { password: temp, source: "admin", note: "Set by the general manager, not changed yet." };
+// v4.1: التطبيق مش بيحتفظ بأي باسورد خلاص ومش بيرجّعه لأي شاشة ولا لأي تصدير.
+// الدالة سايبينها بنفس الشكل عشان باقي الشاشات تشتغل، وبترجع دايمًا من غير باسورد.
+export function knownPassword() {
+  return { password: "", source: "unknown", note: UNKNOWN_NOTE };
 }
 
-// حساب الموظف: الباسورد معروف للتطبيق طول ما هو محفوظ على السجل (افتراضي أو متغيّر جوه التطبيق)
+// v4.3: باسوردات مؤقتة اتولّدت في الفتحة الحالية — في الذاكرة بس، ومبتتخزنش في أي مكان.
+// بتظهر في التصدير عشان المدير يبعتها، وبتختفي أول ما الصفحة تتقفل.
+export const sessionPw = new Map();
+export const setSessionPw = (uid, pw) => { const k = S(uid); if (k) sessionPw.set(k, String(pw || "")); };
+export const getSessionPw = (uid) => sessionPw.get(S(uid)) || "";
+
+// حساب الموظف: v4.3 — مفيش باسورد مخزّن؛ اللي يظهر هو اللي اتولّد في الفتحة دي بس
 export function employeeLogin(employee, users, pwMap) {
   const u = userForEmployee(employee, users);
   if (!u) return { password: "", state: "No login yet", note: "No login yet. Use New password.", email: "" };
   const stopped = isStoppedUser(u);
   const uid = S(u.authUid) || S(u.id);
-  const k = knownPassword({ pwDefault: u.pwDefault, tempPw: pwMap && pwMap.get ? pwMap.get(uid) : "" });
-  return { password: k.password, state: stopped ? "Stopped" : "Active", note: (stopped ? "Account stopped. " : "") + k.note, email: S(u.loginEmail) || S(u.email) };
+  const k = knownPassword({ pwDefault: u.pwDefault, tempPw: "" });
+  return { uid, password: k.password, state: stopped ? "Stopped" : "Active", note: (stopped ? "Account stopped. " : "") + k.note, email: S(u.loginEmail) || S(u.email) };
 }
 
 // حساب المدير: بروفايل المدير هو المصدر (pwCurrent / pwSource / pwDefault / defaultPw / loginBlocked)،
@@ -61,8 +63,8 @@ export function managerLogin(manager, account, pwMap) {
   const stopped = a && a.blocked != null ? a.blocked === true : m.loginBlocked === true;
   const hasLogin = !!(S(m.loginUid) || S(m.loginEmail) || (a && a.hasLogin));
   if (!hasLogin) return { password: "", state: "No login yet", note: "No login yet. Use Reset password.", email: "" };
-  const k = knownPassword({ pwDefault: a ? a.pwDefault : m.pwDefault, tempPw: pwMap && pwMap.get ? pwMap.get(S(m.loginUid)) : "" });
-  return { password: k.password, state: stopped ? "Stopped" : "Active", note: (stopped ? "Account stopped. " : "") + k.note, email: S(m.loginEmail) || S(a && a.email) || "" };
+  const k = knownPassword({ pwDefault: a ? a.pwDefault : m.pwDefault, tempPw: "" });
+  return { uid: S(m.loginUid), password: k.password, state: stopped ? "Stopped" : "Active", note: (stopped ? "Account stopped. " : "") + k.note, email: S(m.loginEmail) || S(a && a.email) || "" };
 }
 
 // صف واحد بالشكل اللي بيتصدّر (+ البريد الداخلي في الآخر للفحص)
@@ -74,7 +76,7 @@ const cleanCode = (v) => {
   const m = s.split("@")[0].match(/^([rm])-(\d+)/i);
   return m ? m[1].toUpperCase() + "-" + m[2] : s.split("@")[0].toUpperCase();
 };
-const row = (code, name, role, title, team, manager, login) => [cleanCode(code), S(name), S(role), S(title), S(team), S(manager), login.password, login.state, login.note, S(login.email)];
+const row = (code, name, role, title, team, manager, login) => [cleanCode(code), S(name), S(role), S(title), S(team), S(manager), getSessionPw(login.uid) || "", login.state, login.note, S(login.email)];
 
 // كل حسابات الموظفين: سجلات employees الأول، وبعدها أي حساب users مالوش سجل (اتعمل من شاشة تانية)
 export function employeeRows(employees, users, pwMap) {

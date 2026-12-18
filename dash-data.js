@@ -20,6 +20,7 @@ import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, chan
 import { guardAction } from "./shared-updater.js";
 import { ff, startFF, onFF } from "./shared-ff.js";
 // v2.78: حذف/إيقاف حساب الدخول نفسه في Firebase Authentication (REST، من غير ما المدير يتطرد)
+import { setSessionPw } from "./shared-logins.js";
 import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js";
 import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js";
 
@@ -295,17 +296,14 @@ async function createAuthUser(email, pin, meta = {}) {
   return j.localId;
 }
 
-// حذف حساب الدخول نفسه: بالبريد والباسورد المعروفين على السجل (الباسورد الافتراضي لحد ما صاحبه يغيّره).
-// v2.80: مفيش توكن محفوظ في القاعدة — الحذف بيتم بالطريق المسموح (تسجيل دخول بنفس الباسورد ثم حذف).
-async function removeAuthLogin({ uid, email, password }) {
-  let st = "none";
-  let pw = String(password || "");
-  // v2.84: الباسورد المؤقت بقى في accounts/{uid} (قراءة المدير العام بس) — مفيش باسورد على السجلات
-  if (!pw && uid) { try { const a = await getDoc(doc(db, "accounts", uid)); pw = a.exists() ? S((a.data() || {}).tempPw) : ""; } catch (e) { pw = ""; } }
-  if (email && pw) st = await deleteAuthAccount(email, pw).catch(() => "failed");
-  if (st !== "deleted" && email && !pw) st = "no-access";
-  if (st === "deleted" && uid) await deleteDoc(doc(db, "accounts", uid)).catch(() => {});
-  else if (st !== "deleted" && uid) { try { await setDoc(doc(db, "accounts", uid), { email, pendingRemoval: true }, { merge: true }); } catch (e) {} }
+// حذف حساب الدخول نفسه — v4.1: بالـuid بس، من غير أي باسورد مخزّن ولا مكتوب.
+// الخدمة (Worker) هي اللي بتحذف الحساب بمفتاحها هي، والتطبيق مش بيعرف أي باسورد.
+async function removeAuthLogin({ uid, email }) {
+  if (!uid) return "none";
+  let st = await deleteAuthAccount(uid).catch(() => "failed");
+  if (st === "no-access" || st === "not-configured") st = await disableAuthAccount(uid).catch(() => st);
+  if (st === "deleted" || st === "disabled") await deleteDoc(doc(db, "accounts", uid)).catch(() => {});
+  else if (uid) { try { await setDoc(doc(db, "accounts", uid), { email: S(email), pendingRemoval: true }, { merge: true }); } catch (e) {} }
   return st;
 }
 // v2.74: الحد الأدنى بقى 6 حروف زي Firebase (الباسورد الافتراضي أول 3 حروف من الاسم + 5 أرقام)
@@ -314,13 +312,9 @@ const pwOk = p => String(p == null ? "" : p).length >= PASSWORD_MIN;
 // v2.78: إنشاء حساب دخول — لو البريد محجوز بحساب قديم بنفس الباسورد، بنشيل القديم ونستخدم البريد،
 // بدل ما نولّد عنوان جديد بلاحقة كل مرة (ده كان بيكبّر حسابات Firebase من غير أي داعي).
 async function createAuthUserReclaiming(email, pw, meta = {}) {
-  try { return await createAuthUser(email, pw, meta); }
-  catch (e) {
-    if (!String(e.code || "").includes("email-already-in-use")) throw e;
-    const st = await deleteAuthAccount(email, pw).catch(() => "failed");
-    if (st !== "deleted") throw e;
-    return await createAuthUser(email, pw, meta);
-  }
+  // v4.1: مفيش استرجاع لعنوان محجوز بحذف حساب قديم — الحذف محتاج باسورد قديم ومفيش باسوردات مخزنة.
+  // لو العنوان محجوز، createCodeLogin بيجرب اللاحقة الداخلية زي ما هو.
+  return await createAuthUser(email, pw, meta);
 }
 // v2.76: إنشاء حساب دخول بكود السجل العادي. البريد العادي (r-0001@pharmatrack.local) هو الأساس،
 // واللاحقة الداخلية بديل لما يكون العنوان محجوز بحساب قديم. اللي بتشوفه الواجهة: الكود العادي بس.
@@ -356,6 +350,7 @@ export async function createRep(f) {
   await b.commit(); log("create_rep", { repId: uid, code });
   // الخريطة بتتربط بعد ما السجل يتسجل — لو فشلت الداشبورد بيصلّحها لوحده عند فتحه
   await writeLoginMapping(code, email).catch(() => "");
+  setSessionPw(uid, pw);   // v4.4: الباسورد اللي اتولد دلوقتي بيتعرض مرة واحدة وبيطلع في التصدير
   return { uid, code: code.toUpperCase(), email, password: pw };
 }
 export async function updateRep(id, f) {
@@ -363,6 +358,17 @@ export async function updateRep(id, f) {
   log("update_rep", { repId: id });
 }
 export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
+// v4.3: بعد ما المدير العام يدّي باسورد مؤقت، بنعلّم السجل إنه مؤقت — التطبيق بيطلب تغييره أول دخول.
+// العلامة دي بوليان بس، مفيش أي باسورد في المستند.
+export async function markTempPassword(uid) {
+  const id = String(uid || "");
+  if (!id) return false;
+  let ok = false;
+  try { await updateDoc(doc(db, "users", id), { pwDefault: true, pwSetAt: serverTimestamp() }); ok = true; } catch (e) {}
+  try { await updateDoc(doc(db, "profiles", id), { pwDefault: true, pwChangedAt: deleteField(), pwChangedBy: deleteField() }); ok = true; } catch (e) {}
+  log("temp_password", { uid: id });
+  return ok;
+}
 // v3.3: استثناء الآيفون — المدير العام بس. الزيارة من المتصفح بتتحفظ «مصدر غير متحقق» وتدخل المراجعة.
 export async function setBrowserVisits(id, on) {
   if (String((state.me && state.me.role) || "") !== "manager") throw new Error("Only the general manager can change this");
@@ -392,6 +398,7 @@ export async function resetPin(rep, pin) {
   // لو الباسورد مش معروف، الحساب بيتسجّل pendingRemoval في accounts ويظهر في شاشة الحسابات.
   const oldUid = String(rep.authUid || ""), oldEmail = S(rep.loginEmail) || repEmail(code);
   if (oldUid && oldUid !== uid) await removeAuthLogin({ uid: oldUid, email: oldEmail }).catch(() => "failed");
+  setSessionPw(uid, pw);
   return { uid, email, password: pw };
 }
 
@@ -667,29 +674,24 @@ export async function managerAccount(uid) {
     const s = await getDoc(doc(db, "profiles", id));
     if (!s.exists()) return null;
     const d = s.data() || {};
-    let tempPw = "";
-    try { const a = await getDoc(doc(db, "accounts", id)); tempPw = a.exists() ? S((a.data() || {}).tempPw) : ""; } catch (e) { tempPw = ""; }
-    return { hasLogin: true, blocked: d.loginBlocked === true, pwDefault: d.pwDefault !== false, tempPw, email: S(d.email) };
+    // v4.1: مفيش أي باسورد مخزّن — الدالة بترجع الحالة بس
+    return { hasLogin: true, blocked: d.loginBlocked === true, pwDefault: d.pwDefault !== false, tempPw: "", email: S(d.email) };
   } catch (e) { return null; }
 }
 // نفس الحاجة لكل المدرين مرة واحدة — للتصدير
 export async function managerAccounts() {
   const out = new Map();
   const profiles = await fetchManagerProfiles().catch(() => []);
-  const reg = await getDocsFromServer(collection(db, "accounts")).catch(() => null);
-  const tempOf = (uid) => { const d = reg && reg.docs.find((x) => x.id === uid); return d ? S((d.data() || {}).tempPw) : ""; };
+  // v4.1: مفيش باسوردات مخزّنة خلاص — بنرجّع الحالة بس
+  const tempOf = () => "";
   for (const p of profiles) out.set(String(p.uid || ""), { hasLogin: true, blocked: p.loginBlocked === true, pwDefault: p.pwDefault !== false, tempPw: tempOf(String(p.uid || "")), email: S(p.email) });
   return out;
 }
 // v2.78: المدير بيتعمل بكود + اسم + باسورد بس. مفيش خانة إيميل في الواجهة؛
 // التطبيق بيعمل عنوان داخلي من الكود (M-0001@pharmatrack.local) ومش بيعرضه في أي شاشة.
-// v2.84: باسوردات الحسابات المؤقتة (اللي المدير العام حددها) — قراءة المدير العام بس من accounts
+// v4.1: مفيش باسوردات مخزّنة — الخريطة دي بقت فاضية دايمًا، وسايبينها عشان باقي الشاشات تشتغل زي ما هي
 export async function loginPasswords() {
-  const out = new Map();
-  const snap = await getDocsFromServer(collection(db, "accounts")).catch(() => null);
-  if (!snap) return out;
-  snap.docs.forEach((d) => { const t = S((d.data() || {}).tempPw); if (t) out.set(d.id, t); });
-  return out;
+  return new Map();
 }
 export async function createSupervisor({ name, code, password }) {
   const nm = (name || "").trim(), cd = normCode(code);
@@ -711,10 +713,11 @@ export async function createSupervisor({ name, code, password }) {
     await writeSupervisor(made.uid, "create", { role: "supervisor", name: nm, code: cd, email: made.email, status: "active", pwDefault: true });
   } catch (e) {
     // v2.82: لو الحساب اتعمل والبروفايل مااتكتبش، بنشيل الحساب الجديد — إعادة المحاولة ما تعملش حساب تاني
-    await deleteAuthAccount(made.email, String(password)).catch(() => "failed");
+    await deleteAuthAccount(made.uid).catch(() => "failed");
     throw e;
   }
   log("create_supervisor", { uid: made.uid });
+  setSessionPw(made.uid, String(password));
   return { uid: made.uid, code: cd, email: made.email };
 }
 // أول كود مدير فاضي (M-0001، M-0002 …) من البروفايلات الموجودة
@@ -781,6 +784,7 @@ export async function attachManagerLogin({ name, code, password }) {
     const role = prof ? roleKey(prof) : "";
     if (role && role !== "supervisor") return { state: "existing", error: "This code belongs to another kind of account" };
   }
+  setSessionPw(uid, pw);
   return { state: fresh ? "created" : "reused", uid, email, password: pw };
 }
 // v2.82: تقاعد بروفايل مدير قديم بعد ما يتعمل له حساب جديد (إعادة تعيين باسورد):
@@ -810,8 +814,7 @@ export async function deleteSupervisor(uid, opts = {}) {
   const pd = prof && prof.exists() ? prof.data() || {} : {};
   await writeSupervisor(uid, "delete");
   const email = S(pd.email);
-  const pw = String(opts.password || "");
-  const auth = await removeAuthLogin({ uid, email, password: pw });
+  const auth = await removeAuthLogin({ uid, email });
   // v2.94: الحذف بيشيل كل حاجة: سجل الحساب في accounts، ومدخل loginIndex، وخريطة الكود
   const code = normCode(pd.code);
   try { await deleteDoc(doc(db, "accounts", uid)); } catch (e) {}
@@ -837,6 +840,7 @@ export async function resetManagerPassword({ uid, code, name, password }) {
   // v2.82: الفريق بيتنقل للحساب الجديد، والبروفايل القديم بيتشال — عشان مايبقاش فيه مديرين بكود واحد
   if (uid && uid !== made.uid) await retireManagerProfile(uid, made.uid);
   log("reset_manager_password", { uid: made.uid });
+  setSessionPw(made.uid, pw);
   return { uid: made.uid, code: cd, password: pw, email: made.email };
 }
 // تعيين فريق المشرف: يحدّث managerId على المندوب وكل سجلاته (أطباء/خطط/زيارات/إشعارات)
@@ -1244,23 +1248,21 @@ export async function deleteRep(rep) {
   const uid = S(rep.authUid) || S(rep.id);
   const code = S(rep.code);
   const authEmail = S(rep.loginEmail) || repEmail(code || "");
-  // 1) قراءة كل السجلات المربوطة + الباسورد المعروف، قبل أي حذف
-  const [v, p, n, pf, acc] = await Promise.all([
+  // 1) قراءة كل السجلات المربوطة، قبل أي حذف
+  const [v, p, n, pf] = await Promise.all([
     refsWhere("visits", "repId", rep.id),
     refsWhere("plans", "repId", rep.id),
     refsWhere("notifs", "repId", rep.id),
-    refsWhere("profiles", "repId", rep.id),
-    getDoc(doc(db, "accounts", uid)).catch(() => null)
+    refsWhere("profiles", "repId", rep.id)
   ]);
-  const pw = acc && acc.exists() ? S((acc.data() || {}).tempPw) : "";
   const seen = new Set();
   const all = [...v, ...p, ...n, ...pf, doc(db, "users", rep.id)];
   if (rep.authUid) all.push(doc(db, "profiles", rep.authUid));
   if (code) all.push(doc(db, "loginIndex", code));
   const docs = all.filter((r) => { const k = r.path; if (seen.has(k)) return false; seen.add(k); return true; });
-  // 2) حساب الدخول الأول: لو Firebase رفض الحذف بنوقف قبل ما نمسح أي مستند
-  const auth = await removeAuthLogin({ uid, email: authEmail, password: pw });
-  if (auth === "failed") throw new Error("Could not remove this login account (the password is known but Firebase refused it). Nothing was deleted. Reset the password first, then delete.");
+  // 2) حساب الدخول الأول: لو الخدمة رجعت فشل بنوقف قبل ما نمسح أي مستند
+  const auth = await removeAuthLogin({ uid, email: authEmail });
+  if (auth === "failed") throw new Error("Could not remove this login account (the deletion service refused it). Nothing was deleted. Try again, or delete the account from Firebase Console → Authentication.");
   // 3) بعد كده المستندات كلها — أي فشل بيترجع كخطأ صريح
   try { await commitDeletes(docs); } catch (e) {
     throw new Error("The login was handled but some records could not be deleted: " + ((e && e.message) || e));
@@ -1348,10 +1350,9 @@ export async function removeRepAccount(rep, opts = {}) {
   // v2.78: حساب الدخول نفسه في Firebase Authentication — من غيره البريد يفضل محجوز
   // فالحساب الجديد بنفس الكود بياخد عنوان بلاحقة، وعدد الحسابات بيكبر من غير داعي.
   const loginEmail = S(rep.loginEmail) || repEmail(rep.code || "");
-  const loginPw = String(opts.password || "");
   const authUid = S(rep.authUid) || rep.id;
-  let auth = await removeAuthLogin({ uid: authUid, email: loginEmail, password: loginPw });
-  if (auth === "no-access" && loginPw) auth = await disableAuthAccount(loginEmail, loginPw).catch(() => "failed");
+  let auth = await removeAuthLogin({ uid: authUid, email: loginEmail });
+  if (auth === "no-access") auth = await disableAuthAccount(authUid).catch(() => "failed");
   if (links.total) {
     const [v, p, n, rq] = await Promise.all([refsWhere("visits", "repId", rep.id), refsWhere("plans", "repId", rep.id), refsWhere("notifs", "repId", rep.id), refsWhere("employeeRequests", "repId", rep.id)]);
     await commitDeletes([...v, ...p, ...n, ...rq]);
@@ -1562,18 +1563,16 @@ export async function autoSweep() {
 async function removeManagerAccount(profile) {
   const uid = String(profile.id || "");
   const email = S(profile.email);
-  const pw = "";
   await writeSupervisor(uid, "delete");
-  const auth = await removeAuthLogin({ uid, email, password: pw });
+  const auth = await removeAuthLogin({ uid, email });
   log("remove_orphan_manager", { uid, auth });
   return { auth };
 }
 
 /* ---------- v2.80: سجل واحد لكل حساب البرنامج عمله ---------- */
 // accounts/{uid} = معرّف غير سري بس (uid + البريد الداخلي + الكود + الدور).
-// أي حذف بيشيل التلاتة مع بعض: مستند Firestore + سجل accounts + حساب Firebase Authentication
-// (بالباسورد المعروف على السجل). الحساب اللي صاحبه غيّر الباسورد ومش معروف هنا مايتشالش أوتوماتيك
-// ويفضل مسجّل في accounts — عشان يبان، مايختفيش.
+// v4.1: مفيش باسورد ولا توكن في أي مستند. الحذف بيمشي على خدمة الحذف بالـuid،
+// والحساب اللي الخدمة ما قدرتش تشيله بيتسجل pendingRemoval عشان يبان في شاشة الحسابات.
 export async function staleAccounts() {
   const read = async (c) => { try { return (await getDocsFromServer(collection(db, c))).docs.map((d) => ({ id: d.id, ...d.data() })); } catch (e) { return null; } };
   const [reg, users, profiles] = await Promise.all([read("accounts"), read("users"), read("profiles")]);

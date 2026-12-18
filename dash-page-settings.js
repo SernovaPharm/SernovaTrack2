@@ -4,6 +4,7 @@ import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.
 import { esc, toDate } from "./shared-utils.js";
 import { compressLogo } from "./shared-branding.js";
 import { PASSWORD_MIN } from "./shared-password.js";
+import { checkDeletionService } from "./shared-auth-admin.js";
 
 const ACTIONS = { create_rep: "Create rep", update_rep: "Edit rep", rep_status: "Change rep status", reset_pin: "Reset PIN", add_doctor: "Add doctor", edit_doctor: "Edit doctor", delete_doctor: "Delete doctor", import_doctors: "Import doctors", reset_ref: "Reset reference location", reopen_plan: "Reopen plan", approve_plan: "Approve plan", delete_plan: "Delete plan", delete_visit: "Delete visit", delete_rep: "Delete rep", send_note: "Send note", save_product: "Save product", save_branding: "Save company identity", delete_product: "Delete product", visit: "Log visit", submit_plan: "Approve plan", save_draft: "Save draft", add_doctor_rep: "Add doctor", change_pin: "Change PIN" };
 export default {
@@ -19,6 +20,10 @@ export default {
           <div class="col-12 col-md-5"><button class="btn btn-soft text-danger w-100" id="rs-open"><i class="bi bi-trash3 ms-1"></i> Start fresh</button></div>
         </div>
         <div class="small text-secondary mt-2">The code is asked for before anything is deleted. It is never shown on the Start fresh screen.</div></div>
+      <div class="card-x" id="svc-card"><h6>Automatic account deletion</h6>
+        <p class="small text-secondary mb-2">Deleting a rep or a manager removes his records and his sign-in account. The app keeps no passwords: the sign-in account is removed by a small service (Cloudflare Worker) that the general manager sets up once. Press the button to check that the service is ready.</p>
+        <button class="btn btn-soft" id="svc-check"><i class="bi bi-shield-check ms-1"></i> Check deletion service</button>
+        <div id="svc-msg" class="small mt-2"></div></div>
 `;
     host.innerHTML = `<div class="row g-3"><div class="col-12"><div class="card-x"><h6>Company identity (shown on login screens, the top of the app and printed reports)</h6>
       <div class="row g-3 align-items-end">
@@ -98,6 +103,21 @@ export default {
     // v2.81: ابدأ من جديد + كود التأكيد
     const rsBtn = $("#rs-open", host);
     if (rsBtn) rsBtn.onclick = () => openResetFlow();
+    // v4.3: فحص خدمة حذف حسابات الدخول (من غير ما يحذف أي حاجة)
+    const svcBtn = $("#svc-check", host);
+    if (svcBtn) svcBtn.onclick = async () => {
+      const msg = $("#svc-msg", host);
+      svcBtn.disabled = true;
+      const r = await checkDeletionService();
+      svcBtn.disabled = false;
+      const map = {
+        ready: `<span class="text-success fw-bold">Ready.</span> Deleting an account now removes it from Firebase Authentication automatically, with no password.`,
+        "not-configured": `<span class="text-danger fw-bold">Not set up.</span> The service address is empty in this build. Do the one-time setup steps, then upload <b>shared-firebase-config.js</b> with the address filled in.`,
+        "not-manager": `<span class="text-danger fw-bold">Refused.</span> The service answered but did not accept this session as the general manager. Check that your profile role is <b>manager</b>.`,
+        unauthorized: `<span class="text-danger fw-bold">Refused.</span> The service could not verify your sign-in token. Sign out, sign in again, then check again.`
+      };
+      if (msg) msg.innerHTML = map[r] || `<span class="text-danger fw-bold">No answer.</span> The address is set but the service did not answer correctly. Check the Worker deployment and its variables.`;
+    };
     const codeSet = $("#rs-code-set", host);
     if (codeSet) loadResetCode().then((c) => { codeSet.value = c; }).catch(() => {});
     if ($("#rs-code-save", host)) $("#rs-code-save", host).onclick = async (e) => {
