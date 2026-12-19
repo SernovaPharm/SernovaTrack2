@@ -1104,7 +1104,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.31";
+var APP_BUILD = "6.37";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2388,6 +2388,11 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   const startDoctor = { ...old && old.startDoctor || {}, [dayKey]: startDoctorId || "" };
   const startDoctorPM = { ...old && old.startDoctorPM || {}, [dayKey]: pmStartDoctorId || "" };
   const dayStatus = { ...old && old.dayStatus || {}, [dayKey]: submit ? "submitted" : "draft" };
+  const reopenedDays = (() => {
+    const m = { ...old && old.reopenedDays || {} };
+    delete m[dayKey];
+    return Object.keys(m).length ? m : null;
+  })();
   const daySubmittedAt = { ...old && old.daySubmittedAt || {} };
   if (submit) daySubmittedAt[dayKey] = (0, shared_fb_exports.serverTimestamp)();
   const anySent = Object.values(dayStatus).some((v) => v === "submitted");
@@ -2403,6 +2408,7 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     startDoctorPM,
     dayStatus,
     daySubmittedAt,
+    reopenedDays,
     status: anySent ? "submitted" : "draft",
     updatedAt: (0, shared_fb_exports.serverTimestamp)(),
     submittedAt: old && old.submittedAt || (anySent ? (0, shared_fb_exports.serverTimestamp)() : null),
@@ -4712,6 +4718,7 @@ function viewPlan(el) {
   const dk = planDayKey(ws, idx);
   const list = pv.days[pv.day] || [];
   const daySt = dayStatusOf(saved, pv.day, dk);
+  const dayReopened = !!(saved && saved.reopenedDays && (saved.reopenedDays[pv.day] || saved.reopenedDays[dk]));
   const locked = daySt !== "draft";
   const dayDoctorCount = {};
   DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
@@ -4734,6 +4741,7 @@ function viewPlan(el) {
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(lastDate))}</div>
         ${saved ? saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.partiallyApproved ? `<span class="badge-soft b-gold">Partially approved${saved.approvedCount ? ` (${saved.approvedCount})` : ""}</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Not sent</span>` : `<span class="badge-soft b-secondary">Not sent</span>`}
       </div>
+      ${dayReopened ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-unlock ms-1"></i> The manager unlocked this day so you can edit it. Fix what is needed and send it again for approval.</div>` : ""}
       ${saved && ((saved.rejectedDays || []).length || (saved.rejectedVisitIds || []).length) ? `<div class="warn-dup d-block mb-2">Returned for editing: ${esc((saved.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", ") || "some visits")}. Fix it and submit again.</div>` : ""}
       <div class="daytabs">${DAYS.map((d, i) => {
     const k = planDayKey(ws, i);
@@ -4741,7 +4749,7 @@ function viewPlan(el) {
   }).join("")}</div>
       <div class="d-flex justify-content-between align-items-center mt-3 mb-2"><b style="color:var(--title)">Visits ${DAYS[idx].name} \xB7 ${esc(fmtShortDate(dk))}</b><span class="ms-2">${DAY_ST[daySt]}</span></div>
       <div id="pl-list">${list.length ? list.map((x, i) => `<div class="vitem plan-item"><div class="av">${i + 1}</div>
-        <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "\xB7" : ""} ${esc(x.area || "")}</small>${dayDoctorCount[x.doctorId] > 1 ? `<br><span class="warn-dup">repeated this week (${dayDoctorCount[x.doctorId]} times)</span>` : ""}</div>
+        <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "\xB7" : ""} ${esc(x.area || "")}</small></div>
         ${locked ? `<span class="small">${esc(x.shift || "\u2014")}</span>` : `<div class="plan-ctrls"><select class="form-select form-select-sm plan-shift-sel" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" title="Move up" aria-label="Move up" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
         <button class="btn btn-soft btn-sm" data-dn="${i}" title="Move down" aria-label="Move down" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
         <button class="btn btn-soft btn-sm text-danger" data-rm="${i}" title="Remove" aria-label="Remove"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>

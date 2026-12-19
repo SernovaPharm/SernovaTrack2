@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.31";
+var APP_BUILD = "6.37";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7085,8 +7085,20 @@ var fmtDT = (ts) => {
   return d ? `${d.toLocaleDateString(dateLoc(), { day: "numeric", month: "short" })}, ${fmtTime(ts)}` : "\u2014";
 };
 var stOf = (p) => p && STATUS2[S4(p.status)] || STATUS2.none;
+var approvedCount = (p) => DAYS.reduce((n, d) => {
+  const list3 = dayOf(p, d.key);
+  if (!Array.isArray(list3)) return n;
+  return n + list3.filter((x2) => (p.approvedDays || []).includes(d.key) || (p.approvedVisits?.[d.key] || []).includes(S4(x2.doctorId))).length;
+}, 0);
+var planStatusBadge = (p) => {
+  if (!p) return stOf(p);
+  const total = visitsOf(p), appr = approvedCount(p);
+  if (S4(p.status) === "approved") return { t: "Approved", c: "b-success" };
+  if (appr > 0) return { t: `Partially approved (${appr}/${total})`, c: "b-navy" };
+  return stOf(p);
+};
 var badge = (p) => {
-  const s = stOf(p);
+  const s = planStatusBadge(p);
   return `<span class="badge-soft ${s.c}">${s.t}</span>`;
 };
 var dayOf = (p, k) => p && p.days && p.days[k] || null;
@@ -7144,6 +7156,29 @@ function approvePatch(plan, { days = [], visits = [] } = {}) {
     approved,
     total,
     all
+  };
+}
+function unlockPatch(plan, dayKey) {
+  const ad = (plan.approvedDays || []).filter((k) => k !== dayKey);
+  const av = (plan.approvedVisitIds || []).filter((k) => !String(k).startsWith(dayKey + "|"));
+  const map2 = { ...plan.approvedVisits || {} };
+  delete map2[dayKey];
+  const ds = { ...plan.dayStatus || {} };
+  ds[dayKey] = "draft";
+  const reopened = { ...plan.reopenedDays || {} };
+  reopened[dayKey] = (0, shared_fb_exports.serverTimestamp)();
+  const rj = new Set((plan.rejectedDays || []).filter((k) => k !== dayKey));
+  return {
+    approvedDays: ad.length ? ad : null,
+    approvedVisitIds: av.length ? av : null,
+    approvedVisits: Object.keys(map2).length ? map2 : null,
+    dayStatus: ds,
+    reopenedDays: reopened,
+    rejectedDays: rj.size ? [...rj] : null,
+    // الخطة كلها لو كانت معتمدة بترجع "مستنية اعتماد" عشان المندوب يقدر يعدّل اليوم المفتوح
+    status: S4(plan.status) === "approved" ? "submitted" : S4(plan.status),
+    reopenedAt: (0, shared_fb_exports.serverTimestamp)(),
+    reopenedBy: state.uid || ""
   };
 }
 function rejectPatch(plan, { days = [], visits = [] } = {}) {
@@ -7260,6 +7295,19 @@ function drawList(host, arg) {
     </div>
     <div id="bp-tbl"></div>
   </div>`;
+  wireReport(host, "bp", {
+    title: "Visits Plans",
+    name: "Visits Plans",
+    filename: `visits-plans-${ws2}.xlsx`,
+    meta: () => [`Week ${ws2}`, `${list3.length} employees`],
+    getPart: () => {
+      try {
+        return partFromCols(BP_COLS, list3, "Visits Plans");
+      } catch (e) {
+        return partFromTable(host, "Visits Plans");
+      }
+    }
+  });
   bindWeek(host);
   const rb = $("#bp-retry", host);
   if (rb) rb.onclick = async () => {
@@ -7303,7 +7351,6 @@ function drawList(host, arg) {
     { t: "", cls: "text-end", render: (x2) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x2.e.id)}"><i class="bi bi-eye"></i> View</button>${x2.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x2.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
   dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50 });
-  wireReport(host, "bp", { title: "Visits Plans", name: "Visits Plans", filename: `visits-plans-${ws2}.xlsx`, getPart: () => partFromCols(BP_COLS, list3, "Visits Plans"), meta: () => [`Week ${ws2}`, `${list3.length} employees`] });
   const dayCks = () => $$(".plan-day-ck", host);
   const bulk = $("#bp-approve-days", host);
   const syncBulk = () => {
@@ -7332,6 +7379,7 @@ function drawList(host, arg) {
       const res = approvePatch(row2.plan, { days: [...info.days] });
       try {
         await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, pid), res.patch);
+        if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
         if (info.rep) {
           const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
           await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws2}.`, "plan").catch(() => {
@@ -7342,7 +7390,10 @@ function drawList(host, arg) {
         toast2(e.message || String(e), "err");
       }
     }
-    if (done) toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
+    if (done) {
+      toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
+      draw();
+    }
     await reload(host);
   };
   $$("[data-view]", host).forEach((b) => {
@@ -7415,10 +7466,11 @@ async function drawPlan(host, empId) {
     if (!arr.length) return null;
     const appr = arr.filter((x2) => (plan.approvedDays || []).includes(key) || (plan.approvedVisits?.[key] || []).includes(S4(x2.doctorId))).length;
     if (rejectedDays.has(key)) return { t: "Returned for editing", c: "b-danger" };
+    if ((plan?.reopenedDays || {})[key] && !(plan.approvedDays || []).includes(key) && !(plan.approvedVisits?.[key] || []).length) return { t: "Unlocked \xB7 waiting on the rep", c: "b-navy" };
     if (appr === arr.length) return { t: "Approved", c: "b-success" };
-    if (appr > 0) return { t: `Partially approved (${appr}/${arr.length})`, c: "b-gold" };
+    if (appr > 0) return { t: `${appr} of ${arr.length} approved`, c: "b-navy" };
     if (S4(plan?.status) === "draft") return { t: "Draft at rep", c: "b-secondary" };
-    return { t: "Awaiting approval", c: "b-gold" };
+    return { t: "Awaiting approval", c: "b-secondary" };
   };
   const canDecide = ["submitted", "approved"].includes(S4(plan?.status));
   const dayTbl = `<table class="table table-sm plan-days-tbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>${DAYS.map((d, i) => {
@@ -7427,7 +7479,7 @@ async function drawPlan(host, empId) {
     const n = (dayOf(plan, d.key) || []).length;
     return `<tr><td><b>${esc(DAY_EN[d.key] || d.key)}</b> <small class="text-secondary">${esc(fmtShortDate(planDayKey(ws2, i)))}</small></td>
       <td><span class="badge-soft ${st22.c}">${st22.t}</span></td><td>${n}</td><td>${esc(fmtDT(plan?.submittedAt))}</td>
-      ${canDecide ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${d.key}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${d.key}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>`;
+      ${canDecide ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${d.key}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${d.key}"><i class="bi bi-x"></i> Reject</button>${((plan.approvedDays || []).includes(d.key) || (plan.approvedVisits?.[d.key] || []).length) && !(plan.reopenedDays || {})[d.key] ? `<button class="btn btn-soft btn-sm" data-dayunlock="${d.key}" title="Let the rep edit this day again"><i class="bi bi-unlock"></i> Unlock</button>` : ""}</div></td>` : ""}</tr>`;
   }).join("")}</tbody></table>`;
   const confirmed = confirmedDays(plan);
   const pending2 = pendingDays(plan);
@@ -7444,7 +7496,7 @@ async function drawPlan(host, empId) {
   <div class="rep-hero">
     <div class="rh-av"><div class="avatar-fb" style="width:66px;height:66px;font-size:1.3rem">${esc(ini5 || "?")}</div></div>
     <div class="rh-info">
-      <div class="rh-name">${esc(e.name || "\u2014")} <span class="badge-soft ${st4.c}" style="font-size:.72rem">${st4.t}</span></div>
+      <div class="rh-name">${esc(e.name || "\u2014")} <span class="badge-soft ${planStatusBadge(plan).c}" style="font-size:.72rem">${planStatusBadge(plan).t}</span></div>
       <div class="rh-meta">
         <span><i class="bi bi-upc"></i>${esc(e.code || "\u2014")}</span>
         <span><i class="bi bi-person-badge"></i>${esc(e.title || "\u2014")}</span>
@@ -7455,6 +7507,7 @@ async function drawPlan(host, empId) {
         ${S4(plan?.status) === "submitted" ? `<button class="btn btn-gold btn-sm" data-approve="${esc(plan.id)}"><i class="bi bi-check2-circle"></i> Approve plan</button>` : ""}
         ${["submitted", "approved"].includes(S4(plan?.status)) ? `<button class="btn btn-soft btn-sm" data-reopen="${esc(plan.id)}"><i class="bi bi-arrow-counterclockwise"></i> ${plan.status === "submitted" ? "Return for editing" : "Reopen"}</button>` : ""}
         ${plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan2="${esc(plan.id)}"><i class="bi bi-trash"></i> Delete plan</button>` : ""}
+        ${reportButtons("bpd")}
         <button class="btn btn-soft btn-sm" data-back="1"><i class="bi bi-arrow-left"></i> All plans</button>
       </div>
     </div>
@@ -7504,6 +7557,8 @@ async function drawPlan(host, empId) {
     busy2 = true;
     try {
       await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), res.patch);
+      plans.set(S4(rep?.id || plan.repId), { ...plan, ...res.patch, approvedAt: plan.approvedAt });
+      draw();
       if (rep) await notifyRep(S4(rep.id), res.all ? `The manager approved your whole plan for week ${ws2}.` : `The manager approved ${res.approved} of ${res.total} visits in your plan for week ${ws2}.`, "plan").catch(() => {
       });
       toast2(res.all ? "Whole plan approved" : `${res.approved} of ${res.total} visits approved`, "ok");
@@ -7519,7 +7574,9 @@ async function drawPlan(host, empId) {
     if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
     busy2 = true;
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), rejectPatch(plan, { days, visits }));
+      const rp = rejectPatch(plan, { days, visits });
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), rp);
+      plans.set(S4(rep?.id || plan.repId), { ...plan, ...rp, reopenedAt: plan.reopenedAt });
       const what = days.length ? days.map((k) => DAY_EN[k] || k).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
       if (rep) await notifyRep(S4(rep.id), `The manager returned ${what} in your plan for week ${ws2} for editing. Fix it and resend.`, "plan").catch(() => {
       });
@@ -7530,6 +7587,21 @@ async function drawPlan(host, empId) {
     busy2 = false;
     await reload(host);
   };
+  wireReport(host, "bpd", {
+    title: "Plan review",
+    name: `Plan ${e.name || ""}`.trim(),
+    filename: `plan-${e.code || e.id}-${ws2}.xlsx`,
+    sub: () => `${e.name || ""} \xB7 week ${ws2}`,
+    meta: () => [`${visitsOf(plan)} planned visits`, planStatusBadge(plan).t],
+    getPart: () => ({
+      name: "Plan review",
+      headers: ["Day", "Date", "Status", "Visits", "Submitted at"],
+      rows: DAYS.map((d, i) => {
+        const st22 = dayStatus(d.key);
+        return st22 ? [DAY_EN[d.key] || d.key, planDayKey(ws2, i), st22.t, (dayOf(plan, d.key) || []).length, fmtDT(plan?.submittedAt)] : null;
+      }).filter(Boolean)
+    })
+  });
   $("[data-approve]", host)?.addEventListener("click", async () => {
     if (busy2) return;
     const days = [], visits = [];
@@ -7596,6 +7668,26 @@ async function drawPlan(host, empId) {
   $$("[data-dayno]", host).forEach((b) => {
     b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day");
   });
+  $$("[data-dayunlock]", host).forEach((b) => {
+    b.onclick = async () => {
+      if (!plan || busy2) return;
+      const dk = b.dataset.dayunlock, dayName = DAY_EN[dk] || dk;
+      if (!await confirmBox(`Unlock ${dayName} so the rep can edit it again? The approval of that day is removed and the rep is notified; he can change it and send it again for approval.`, "Unlock", true)) return;
+      busy2 = true;
+      try {
+        const up = unlockPatch(plan, dk);
+        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), up);
+        plans.set(S4(rep?.id || plan.repId), { ...plan, ...up, approvedAt: plan.approvedAt });
+        if (rep) await notifyRep(S4(rep.id), `The manager unlocked ${dayName} in your plan for week ${ws2}. You can edit that day and send it again for approval.`, "plan").catch(() => {
+        });
+        toast2(`${dayName} unlocked \u2014 waiting on the rep`, "ok");
+      } catch (x2) {
+        toast2(x2.message || String(x2), "err");
+      }
+      busy2 = false;
+      await reload(host);
+    };
+  });
   $$("[data-vno]", host).forEach((b) => {
     b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit");
   });
@@ -7633,8 +7725,21 @@ function draw() {
   else drawList(cur.host, cur.arg);
 }
 onFF(() => draw());
+function mergeLivePlans() {
+  let any = false;
+  [...state.plans.values()].forEach((p) => {
+    if (S4(p.weekStart) !== S4(ws2)) return;
+    plans.set(S4(p.repId), p);
+    any = true;
+  });
+  return any;
+}
 subscribe(() => {
-  if (cur.host && !cur.arg) draw();
+  if (!cur.host || !cur.host.isConnected) return;
+  const el = document.activeElement;
+  if (el && cur.host.contains(el) && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
+  mergeLivePlans();
+  draw();
 });
 var dash_page_bplans_default = {
   title: "Visits Plans",
@@ -7957,10 +8062,6 @@ function makePage(kind) {
         $("#rq-tbl", host).innerHTML = skeleton(2);
         return;
       }
-      if (!list3.length) {
-        $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet.");
-        return;
-      }
       const RQ_COLS = [
         { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "\u2014")}</b>`, val: (r) => S5(r.employeeName) },
         { t: "Code", render: (r) => esc(r.code || "\u2014"), val: (r) => S5(r.code) },
@@ -7986,8 +8087,12 @@ function makePage(kind) {
           return `<div class="rq-act">${atts}${act}${tools}</div>`;
         } }
       ];
-      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails });
       wireReport(host, "rq", { title: isLeave ? "Leave requests" : "Time off territory requests", name: isLeave ? "Leaves" : "Time off", filename: `${isLeave ? "leaves" : "timeoff"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, getPart: () => partFromCols(RQ_COLS, list3, isLeave ? "Leaves" : "Time off"), meta: () => [`${list3.length} requests`] });
+      if (!list3.length) {
+        $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet.");
+        return;
+      }
+      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails });
       $("#rq-tbl", host).onclick = async (event) => {
         const b = event.target.closest("[data-ok],[data-no],[data-att]");
         if (!b || b.disabled) return;
@@ -8633,10 +8738,22 @@ var visitsLogPage = (() => {
       }
     };
   }
+  let liveTimer2 = null, offLive = null;
+  const startLive = () => {
+    if (offLive) return;
+    offLive = subscribe(() => {
+      if (!host || !host.isConnected) return;
+      clearTimeout(liveTimer2);
+      liveTimer2 = setTimeout(() => {
+        if (host && host.isConnected) load2();
+      }, 600);
+    });
+  };
   return {
     title: "Visits Log",
     render(h) {
       host = h;
+      startLive();
       const existing = $("#v-tracking", host);
       if (!existing) {
         loaded2 = false;
@@ -8645,6 +8762,11 @@ var visitsLogPage = (() => {
       load2();
     },
     destroy() {
+      clearTimeout(liveTimer2);
+      if (offLive) {
+        offLive();
+        offLive = null;
+      }
       ++mapGeneration;
       ++tableGeneration;
       if (map2) map2.remove();
@@ -8851,6 +8973,7 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
     bindRowTools();
     const addBtn = $("#e-add", host);
     if (addBtn) addBtn.onclick = () => form4(() => reload2(), null);
+    wireReport(host, "e", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.employeeName} ${r.type}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
     const refreshBtn = $("#e-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => {
       refreshBtn.disabled = true;
@@ -8880,7 +9003,6 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
         return;
       }
       dataTable($("#e-tbl", host), cols(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
-      wireReport(host, "e", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), list3, title), meta: () => [`${list3.length} records`] });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -9097,6 +9219,7 @@ function marketingPage(kind, title, addLabel, cols, form4) {
         </div>
         <div id="k-tbl"></div>
       </div>`;
+    wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
     const refreshBtn = $("#k-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => {
       refreshBtn.disabled = true;
@@ -9144,7 +9267,6 @@ function marketingPage(kind, title, addLabel, cols, form4) {
         return;
       }
       dataTable($("#k-tbl", host), cols(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
-      wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), list3, title), meta: () => [`${list3.length} records`] });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -9584,8 +9706,22 @@ var dash_page_managers_default = {
       host.innerHTML = skeleton(3);
       return;
     }
+    wireReport(host, "mgr", {
+      title: "Managers",
+      name: "Managers",
+      filename: `managers-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
+      meta: () => [`${lastSups.length} managers`],
+      getPart: () => ({
+        name: "Managers",
+        headers: ["Manager", "Code", "Team size", "Team"],
+        rows: lastSups.map((s) => {
+          const team = [...state.reps.values()].filter((r) => r.managerId === s.uid);
+          return [s.name || "", displayCode(s.code) || "", team.length, team.map((r) => r.name).join(", ")];
+        })
+      })
+    });
     startFF();
-    host.innerHTML = pageHead("Managers", "A manager is a Field Force record; saving it creates his sign-in account and he sees only his team", `<a class="btn btn-gold px-3" href="#/ff-managers"><i class="bi bi-person-plus ms-1"></i> Add manager</a>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
+    host.innerHTML = pageHead("Managers", "A manager is a Field Force record; saving it creates his sign-in account and he sees only his team", `${reportButtons("mgr")}<a class="btn btn-gold px-3" href="#/ff-managers"><i class="bi bi-person-plus ms-1"></i> Add manager</a>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
     if (this._off) this._off();
     this._off = onFF(() => {
       const b = $("#m-body", host);
@@ -9600,6 +9736,7 @@ var dash_page_managers_default = {
     }
   }
 };
+var lastSups = [];
 async function draw2(host, refresh) {
   let sups;
   try {
@@ -9608,29 +9745,8 @@ async function draw2(host, refresh) {
     host.innerHTML = `<div class="alert alert-danger">${esc(errText(e))}</div>`;
     return;
   }
-  if (!ffReady("managers")) {
-    host.innerHTML = `<div class="text-secondary small">Loading manager records\u2026</div>`;
-    return;
-  }
-  sups = sups.filter((s) => managerRecordFor(ff.managers || [], s));
-  if (!sups.length) {
-    host.innerHTML = `<div class="empty"><i class="bi bi-diagram-3"></i>No managers yet. Add the first one from the button above.</div>`;
-    return;
-  }
-  const teamOf2 = (uid) => [...state.reps.values()].filter((r) => r.managerId === uid && (!ffReady("employees") || employeeFor(ff.employees || [], r)));
-  host.innerHTML = `<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">${SEARCH}${reportButtons("mgr")}</div><div class="row g-3" id="m-cards">${sups.map((s) => {
-    const team = teamOf2(s.uid);
-    return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.code, ...team.map((r) => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
-      <div class="d-flex align-items-center gap-2 mb-2"><span class="avatar-fb" style="width:44px;height:44px"><i class="bi bi-person-badge"></i></span>
-        <div><b>${esc(s.name || "No name")}</b><br><small class="text-secondary">${esc(displayCode(s.code) || "\u2014")}</small></div></div>
-      <div class="small mb-3"><i class="bi bi-people ms-1"></i> ${team.length ? team.map((r) => esc(r.name)).join(", ") : '<span class="text-secondary">No reps yet</span>'}</div>
-      <div class="d-flex gap-2">
-        <button class="btn btn-gold btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
-        <button class="btn btn-soft btn-sm" data-ren="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-pencil"></i></button>
-        <button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>
-      </div></div></div>`;
-  }).join("")}</div>`;
-  wireReport(host, "mgr", {
+  const headerBar = `<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">${SEARCH}${reportButtons("mgr")}</div>`;
+  const wireMgrReport = () => wireReport(host, "mgr", {
     title: "Managers",
     name: "Managers",
     filename: `managers-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
@@ -9644,6 +9760,32 @@ async function draw2(host, refresh) {
       })
     })
   });
+  if (!ffReady("managers")) {
+    host.innerHTML = headerBar + `<div class="text-secondary small">Loading manager records\u2026</div>`;
+    wireMgrReport();
+    return;
+  }
+  sups = sups.filter((s) => managerRecordFor(ff.managers || [], s));
+  lastSups = sups;
+  if (!sups.length) {
+    host.innerHTML = headerBar + `<div class="empty"><i class="bi bi-diagram-3"></i>No managers yet. Add the first one from the button above.</div>`;
+    wireMgrReport();
+    return;
+  }
+  const teamOf2 = (uid) => [...state.reps.values()].filter((r) => r.managerId === uid && (!ffReady("employees") || employeeFor(ff.employees || [], r)));
+  host.innerHTML = headerBar + `<div class="row g-3" id="m-cards">${sups.map((s) => {
+    const team = teamOf2(s.uid);
+    return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.code, ...team.map((r) => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
+      <div class="d-flex align-items-center gap-2 mb-2"><span class="avatar-fb" style="width:44px;height:44px"><i class="bi bi-person-badge"></i></span>
+        <div><b>${esc(s.name || "No name")}</b><br><small class="text-secondary">${esc(displayCode(s.code) || "\u2014")}</small></div></div>
+      <div class="small mb-3"><i class="bi bi-people ms-1"></i> ${team.length ? team.map((r) => esc(r.name)).join(", ") : '<span class="text-secondary">No reps yet</span>'}</div>
+      <div class="d-flex gap-2">
+        <button class="btn btn-gold btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
+        <button class="btn btn-soft btn-sm" data-ren="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-pencil"></i></button>
+        <button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>
+      </div></div></div>`;
+  }).join("")}</div>`;
+  wireMgrReport();
   host.querySelector(".tm-q").oninput = (e) => {
     const q2 = e.target.value;
     host.querySelectorAll(".m-card").forEach((c) => {
@@ -10734,7 +10876,8 @@ var dash_page_applog_default = {
       err = String(e && (e.code || e.message) || e);
     }
     if (err) {
-      host.innerHTML = `<div class="card-x"><h6 class="text-danger">Could not load the sign-ins</h6><div class="small text-secondary">${esc(err)}</div></div>`;
+      host.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2"><div><h6 class="text-danger mb-1">Could not load the sign-ins</h6><div class="small text-secondary">${esc(err)}</div></div><div class="d-flex gap-2">${reportButtons("apl")}</div></div></div>`;
+      wireReport(host, "apl", { title: "App sign-ins", name: "App sign-ins", filename: `app-signins-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => ["No records loaded"] });
       return;
     }
     const managers = rows2.filter((r) => String(r.role || "") !== "rep").length;
