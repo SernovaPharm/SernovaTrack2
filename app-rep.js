@@ -1137,7 +1137,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.52";
+var APP_BUILD = "6.55";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5725,18 +5725,35 @@ function openPhotoPicker(onDone) {
 var today = () => dayKeyOf();
 var mgr = () => state.mgr = state.mgr || { reps: [], visits: [], doctors: [], ready: false, error: "", repId: "" };
 var isFull = () => String(state.me?.role || "") === "manager";
+var loggedUid = "";
 async function logAppSession() {
+  const uid = String(state.uid || "");
+  if (!uid || loggedUid === uid) return;
+  loggedUid = uid;
   try {
     const ua = String(navigator.userAgent || "");
-    const platform = /android/i.test(ua) ? "Android" : /iphone|ipad|ipod/i.test(ua) ? "iPhone" : "Browser";
+    const caps = (() => {
+      try {
+        return window.__sernovaNativeCaps || {};
+      } catch (e) {
+        return {};
+      }
+    })();
+    const d = deviceNow();
+    const inApp2 = !!(caps && (caps.model || caps.androidVersion || caps.appVer));
+    const platform = inApp2 || /android/i.test(ua) ? "Android" : /iphone|ipad|ipod/i.test(ua) ? "iPhone" : "Browser";
     await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "appSessions")), {
-      uid: String(state.uid || ""),
+      uid,
       name: String(state.me?.name || state.rep?.name || "").slice(0, 120),
-      role: String(state.me?.role || "rep"),
+      role: String(state.me?.role || "rep").slice(0, 20),
       code: String(state.rep?.code || state.me?.code || "").slice(0, 40),
       at: (0, shared_fb_exports.serverTimestamp)(),
+      surface: "app",
       platform,
-      appVer: String(window.__APP_BUILD || "").slice(0, 20),
+      model: String(d.model || "").slice(0, 60),
+      os: String(d.os || "").slice(0, 60),
+      appVer: String(caps && caps.appVer || window.__APP_BUILD || "").slice(0, 20),
+      deviceId: String(d.id || "").slice(0, 40),
       agent: ua.slice(0, 180)
     });
   } catch (e) {
@@ -6523,8 +6540,8 @@ async function enterShell() {
   if (state.setupProblem) setTimeout(() => {
     if (signedIn) toast2(state.setupProblem, "err", 14e3);
   }, 700);
+  logAppSession();
   if (state.mode === "manager") {
-    logAppSession();
     startManager().catch(() => {
     });
   } else {

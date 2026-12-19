@@ -237,9 +237,12 @@ service cloud.firestore {
           || (request.resource.data.kind == 'crequest' && customerOk(request.resource.data))
           || (request.resource.data.kind == 'event' && eventOk(request.resource.data)));
       // v2.77: الاعتماد والرفض لكل الأنواع (كان للإجازات والمصروفات بس، فمصروف العربية وطلب العميل والفعالية كانوا بيفضلوا Pending للأبد)
+      // v6.52: الاعتماد والرفض. التطبيق بيكتب rejectReason مع كل قرار (فاضي في الاعتماد)،
+      // وكان مش في قايمة الحقول المسموحة، فكل approve و reject كان بيترفض permission-denied.
       allow update: if (isFull() || (isSup() && resource.data.get('managerId', '') == request.auth.uid))
         && resource.data.get('status', 'pending') == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt','decidedBy','decidedByName'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','decidedAt','decidedBy','decidedByName','rejectReason'])
+        && request.resource.data.get('rejectReason', '') is string && request.resource.data.get('rejectReason', '').size() <= 300
         && request.resource.data.status in ['approved','rejected']
         && request.resource.data.decidedAt == request.time && request.resource.data.decidedBy == request.auth.uid;
       allow delete: if isFull();
@@ -502,6 +505,9 @@ service cloud.firestore {
 
     // سجل العمليات: إضافة، والمدير العام وحده يقرأه ويمسحه
     // v6.0: سجل دخول التطبيق (مندوب أو مدير) — كل واحد بيكتب عن نفسه بس، والمدير العام بيقراه
+    // v6.54: مع كل سطر دخول بقى بيتكتب موديل الموبايل وإصدار النظام ونسخة التطبيق ومعرّف الجهاز
+    // والمصدر (تطبيق ولا داشبورد). الحقول دي كانت مش في القايمة، فكان لازم تتضاف هنا وإلا
+    // الكتابة كلها تترفض ويسجل يفضل فاضي.
     match /appSessions/{id} {
       allow read: if isFull();
       allow create: if signedIn()
@@ -510,7 +516,12 @@ service cloud.firestore {
         && request.resource.data.role is string && request.resource.data.role.size() <= 20
         && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 120
         && request.resource.data.get('code', '') is string && request.resource.data.get('code', '').size() <= 40
-        && request.resource.data.get('platform', '') is string && request.resource.data.get('platform', '').size() <= 20
+        && request.resource.data.get('platform', '') is string && request.resource.data.get('platform', '').size() <= 40
+        && request.resource.data.get('model', '') is string && request.resource.data.get('model', '').size() <= 60
+        && request.resource.data.get('os', '') is string && request.resource.data.get('os', '').size() <= 60
+        && request.resource.data.get('appVer', '') is string && request.resource.data.get('appVer', '').size() <= 20
+        && request.resource.data.get('deviceId', '') is string && request.resource.data.get('deviceId', '').size() <= 40
+        && request.resource.data.get('surface', '') is string && request.resource.data.get('surface', '').size() <= 12
         && request.resource.data.get('agent', '') is string && request.resource.data.get('agent', '').size() <= 200;
       allow update, delete: if isFull();
     }

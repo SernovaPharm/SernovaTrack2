@@ -1487,3 +1487,8 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
 .dev-banner{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(198,40,40,.12);border:1px solid rgba(198,40,40,.45);font-size:.85rem;line-height:1.5}
 .dev-banner i,.dev-banner b{color:#e53935}
 .dev-banner i{margin-inline-end:6px}
+
+/* v6.53: نوع الموبايل بلون مميز في سطر الزيارة */
+.dev-model{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:800;color:#f0b429;white-space:nowrap}
+.dev-model i{font-size:.85rem}
+.dev-os{font-size:.7rem;color:var(--mut);margin-top:1px}
