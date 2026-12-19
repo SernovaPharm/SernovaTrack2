@@ -598,7 +598,7 @@ var notifications = false;
 var booted = false;
 var hybridNative = nativeReady();
 var post = (obj) => tp().postMessage(JSON.stringify(obj));
-var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
+var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3, biometric: 6e4 };
 var MSG = {
   locate: "The phone did not return a location. Try again.",
   saveFile: "This app version cannot save the file on the phone.",
@@ -684,6 +684,8 @@ var getNativePosition = () => call("locate");
 var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
 var nativePrintHtml = (html) => call("print", { html });
 var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
+var nativeBiometricReady = () => !!(device && device.biometric);
+var nativeBiometric = (reason = "Unlock") => call("biometric", { reason });
 var nativePushPermission = () => notifications ? "granted" : "default";
 var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
 
@@ -1109,7 +1111,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.43";
+var APP_BUILD = "6.44";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1674,6 +1676,18 @@ var isBlocked = (d) => {
 };
 var repDocOf = async (u) => {
   if (!u) return null;
+  try {
+    const live = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", u.uid));
+    if (live && !live.exists()) {
+      const prof0 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
+      const role0 = prof0 && prof0.exists() ? String((prof0.data() || {}).role || "").toLowerCase() : "";
+      if (!role0 || role0 === "rep") throw new Error("This account no longer exists. Ask the manager.");
+    } else if (live && live.exists() && isBlocked(live.data() || {})) {
+      throw new Error("Your account is disabled. Contact the manager.");
+    }
+  } catch (e) {
+    if (/no longer exists|is disabled/.test(String(e && e.message))) throw e;
+  }
   const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
   const pd = p && p.exists() ? p.data() : null;
   if (pd && pd.role && pd.role !== "rep") return { pd, role: pd.role, snap: null };
@@ -2093,6 +2107,38 @@ function watchAccess() {
 }
 function setKickHandler(f) {
   onKicked = f;
+}
+async function checkAccount() {
+  const rid = state.repId || state.uid;
+  if (!rid) return { ok: false, message: "Sign in with your code and password." };
+  try {
+    const r = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid));
+    if (!r.exists()) {
+      try {
+        await (0, shared_fb_exports.signOut)(auth);
+      } catch (e) {
+      }
+      return { ok: false, message: "This account no longer exists. Ask the manager." };
+    }
+    const dd = r.data() || {};
+    if (isBlocked(dd)) {
+      try {
+        await (0, shared_fb_exports.signOut)(auth);
+      } catch (e) {
+      }
+      return { ok: false, message: "Your account is disabled. Contact the manager." };
+    }
+    return { ok: true };
+  } catch (e) {
+    if ((e.code || "").includes("permission-denied")) {
+      try {
+        await (0, shared_fb_exports.signOut)(auth);
+      } catch (e2) {
+      }
+      return { ok: false, message: "Your account is disabled. Contact the manager." };
+    }
+    return { ok: true, offline: true };
+  }
 }
 function startListeners() {
   stopListeners();
@@ -4007,10 +4053,10 @@ var nativePrintOff = false;
 async function saveBlob(blob, filename) {
   if (nativeReady() && !nativeFileOff) {
     const type = blob.type || "application/octet-stream";
-    const b64 = await toB64(blob).catch(() => "");
-    if (b64) {
+    const b642 = await toB64(blob).catch(() => "");
+    if (b642) {
       try {
-        await nativeSaveFile(filename, type, b64);
+        await nativeSaveFile(filename, type, b642);
         kitNote(`Saved: ${filename}`);
         return "native";
       } catch (e) {
@@ -4020,7 +4066,7 @@ async function saveBlob(blob, filename) {
       }
       if (!nativeFileOff) {
         try {
-          await nativeShareFile(filename, type, b64);
+          await nativeShareFile(filename, type, b642);
           return "native-share";
         } catch (e) {
         }
@@ -4293,14 +4339,14 @@ function showReportImage(url, filename = "report.png") {
   if (dl) dl.addEventListener("click", async (ev) => {
     if (!nativeReady()) return;
     ev.preventDefault();
-    const b64 = String(url).indexOf("data:") === 0 ? String(url).split(",")[1] || "" : "";
-    if (!b64) {
+    const b642 = String(url).indexOf("data:") === 0 ? String(url).split(",")[1] || "" : "";
+    if (!b642) {
       if (st) st.textContent = "Nothing to save.";
       return;
     }
     if (st) st.textContent = "Saving\u2026";
     try {
-      await nativeSaveFile(filename, "image/png", b64);
+      await nativeSaveFile(filename, "image/png", b642);
       if (st) st.textContent = "Saved to Downloads: " + filename;
     } catch (e) {
       if (st) st.textContent = "Could not save from here \u2014 press and hold the image and choose Save image.";
@@ -4323,6 +4369,95 @@ function openReportImage(opts = {}) {
     }
     return "";
   }
+}
+
+// shared-biometric.js
+var KEY3 = "st-bio-v1";
+var b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+var unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+var bioRecord = () => {
+  try {
+    const r = JSON.parse(localStorage.getItem(KEY3) || "null");
+    return r && r.id ? r : null;
+  } catch (e) {
+    return null;
+  }
+};
+var bioEnabledFor = (uid) => {
+  const r = bioRecord();
+  return !!(r && uid && String(r.uid) === String(uid));
+};
+var bioForget = () => {
+  try {
+    localStorage.removeItem(KEY3);
+  } catch (e) {
+  }
+};
+var bioName = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent || "") ? "Face ID / Touch ID" : "Fingerprint";
+var webAuthnOk = async () => {
+  try {
+    if (!window.PublicKeyCredential || !navigator.credentials) return false;
+    if (typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable !== "function") return false;
+    return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+  } catch (e) {
+    return false;
+  }
+};
+async function bioAvailable() {
+  if (nativeBiometricReady()) return true;
+  return webAuthnOk();
+}
+var rand = () => {
+  const a = new Uint8Array(32);
+  crypto.getRandomValues(a);
+  return a;
+};
+var rpId = () => {
+  const h = String(location.hostname || "");
+  if (!h || /^[\d.]+$/.test(h) || h.includes(":")) return null;
+  return h;
+};
+async function bioEnroll(uid, name) {
+  if (!uid) throw new Error("Sign in first");
+  if (nativeBiometricReady()) {
+    await nativeBiometric("Enable fingerprint login");
+    localStorage.setItem(KEY3, JSON.stringify({ k: "native", uid: String(uid), name: String(name || ""), at: Date.now() }));
+    return true;
+  }
+  if (!await webAuthnOk()) throw new Error("This device has no fingerprint sensor for the browser");
+  const cred = await navigator.credentials.create({
+    publicKey: {
+      challenge: rand(),
+      rp: { name: "Sernova Track", ...rpId() ? { id: rpId() } : {} },
+      user: { id: new TextEncoder().encode(String(uid)), name: String(name || uid), displayName: String(name || uid) },
+      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred", requireResidentKey: false },
+      timeout: 6e4,
+      attestation: "none"
+    }
+  });
+  if (!cred || !cred.rawId) throw new Error("Fingerprint was not set up");
+  localStorage.setItem(KEY3, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
+  return true;
+}
+async function bioVerify(reason = "Unlock Sernova Track") {
+  const rec = bioRecord();
+  if (!rec) return false;
+  if (rec.k === "native" || nativeBiometricReady()) {
+    await nativeBiometric(reason);
+    return true;
+  }
+  if (!await webAuthnOk()) return false;
+  const res = await navigator.credentials.get({
+    publicKey: {
+      challenge: rand(),
+      ...rpId() ? { rpId: rpId() } : {},
+      allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
+      userVerification: "required",
+      timeout: 6e4
+    }
+  });
+  return !!res;
 }
 
 // rep-views.js
@@ -5257,11 +5392,36 @@ function viewMore(el) {
   });
 }
 function openPasswordSheet() {
-  openSheet(`<h5 class="fw-bold mb-3"><i class="bi bi-key ms-1"></i> Change password</h5>
+  const bioOn = bioEnabledFor(state.uid);
+  openSheet(`<h5 class="fw-bold mb-3"><i class="bi bi-key ms-1"></i> Account and password</h5>
+    <div class="bio-row"><div><b>${esc(bioName())}</b><small>${bioOn ? "Sign in without typing the password" : "Turn on to sign in without typing"}</small></div><button class="btn ${bioOn ? "btn-soft" : "btn-gold"} btn-sm" id="bio-tgl">${bioOn ? "Turn off" : "Turn on"}</button></div>
     <input id="p-old" type="password" maxlength="128" autocomplete="current-password" class="form-control mb-2" placeholder="Current password">
     <input id="p-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2" placeholder="New password (at least ${PASSWORD_MIN} characters)">
     <div id="p-msg"></div>
     <div class="form-actions mt-2"><button type="button" class="btn btn-soft" data-close>Cancel</button><button class="btn btn-gold" id="p-ok">Save</button></div>`, (s2, c2) => {
+    const bt = $("#bio-tgl", s2);
+    if (bt) bt.onclick = async () => {
+      bt.disabled = true;
+      try {
+        if (bioEnabledFor(state.uid)) {
+          bioForget();
+          toast2(`${bioName()} login is off`, "ok");
+          c2();
+          return;
+        }
+        if (!await bioAvailable()) {
+          toast2("This device does not offer a fingerprint sensor to the app.", "err", 7e3);
+          bt.disabled = false;
+          return;
+        }
+        await bioEnroll(state.uid, state.rep?.code || state.rep?.name || "");
+        toast2(`${bioName()} login is on`, "ok");
+        c2();
+      } catch (e) {
+        toast2(String(e && e.message || e).slice(0, 90), "err", 8e3);
+        bt.disabled = false;
+      }
+    };
     $("#p-ok", s2).onclick = async () => {
       const o = $("#p-old", s2).value, n = $("#p-new", s2).value;
       if (String(n).length < PASSWORD_MIN) {
@@ -5577,6 +5737,8 @@ function fixTab() {
 var tab = "today";
 var signedIn = false;
 var paintedTab = null;
+var unlockedOnce = false;
+var lockBusy = false;
 if (!hybridNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {
 });
 startNative(APP_BUILD);
@@ -5636,7 +5798,11 @@ function renderLogin(err = "", notice = "") {
     b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     try {
       await login($("#l-code").value, $("#l-pin").value);
-      if (state.rep) await openSignedIn();
+      unlockedOnce = true;
+      if (state.rep) {
+        await openSignedIn();
+        setTimeout(offerBiometric, 900);
+      }
     } catch (x) {
       b.disabled = false;
       b.textContent = "Sign in";
@@ -5685,6 +5851,7 @@ function renderShell() {
     ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map((t2) => `<button type="button" data-t="${t2[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t2[2]}"></i><span>${t2[1]}</span></button>`).join("")}</div></nav>` : ""}`;
   $("#tb-pw").onclick = () => openPasswordSheet();
   $("#tb-out").onclick = () => {
+    unlockedOnce = false;
     logout();
   };
   $("#tb-photo").onclick = () => openPhotoPicker(() => {
@@ -5905,7 +6072,103 @@ subscribe(scheduleRender);
 subscribe(paintSyncStatus);
 subscribe(updateBell);
 tab = fixTab();
+function renderLock() {
+  const me = state.rep || {};
+  const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">ST</div>`;
+  $("#app").innerHTML = `<div class="lock">
+    <div class="lock-in">
+      <span id="lock-mark">${mark}</span>
+      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <div class="lock-name">${esc(me.name || "")}</div>
+      <button class="btn btn-gold w-100 lock-btn" id="lock-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
+      <div id="lock-msg" class="lock-msg"></div>
+      <button class="btn btn-link lock-alt" id="lock-pw">Use the password instead</button>
+    </div>
+  </div>`;
+  const go = async () => {
+    if (lockBusy) return;
+    lockBusy = true;
+    const b = $("#lock-bio"), m = $("#lock-msg");
+    if (b) {
+      b.disabled = true;
+      b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    }
+    if (m) m.textContent = "";
+    try {
+      const ok = await bioVerify("Unlock Sernova Track");
+      if (!ok) throw new Error("not-verified");
+      unlockedOnce = true;
+      openSignedIn();
+    } catch (e) {
+      if (m) m.textContent = "Fingerprint was not accepted. Try again or use the password.";
+      if (b) {
+        b.disabled = false;
+        b.innerHTML = `<i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}`;
+      }
+    } finally {
+      lockBusy = false;
+    }
+  };
+  $("#lock-bio").onclick = go;
+  $("#lock-pw").onclick = async () => {
+    try {
+      await logout();
+    } catch (e) {
+    }
+    unlockedOnce = false;
+    signedIn = false;
+    renderLogin();
+  };
+  setTimeout(go, 350);
+}
+async function offerBiometric() {
+  try {
+    if (!state.uid || bioEnabledFor(state.uid)) return;
+    if (!await bioAvailable()) return;
+    openSheet(`<h5 class="fw-bold mb-2"><i class="bi bi-fingerprint ms-1"></i> Sign in with ${esc(bioName())}?</h5>
+      <div class="small text-secondary mb-3">Next time you open the app, ${esc(bioName())} signs you in without typing. Your password is never saved on the phone \u2014 only a key for this device. You can turn it off any time from the key icon.</div>
+      <div class="form-actions"><button type="button" class="btn btn-soft" data-close>Not now</button><button class="btn btn-gold" id="bio-on">Enable ${esc(bioName())}</button></div>`, (sh, close) => {
+      $("#bio-on", sh).onclick = async () => {
+        const b = $("#bio-on", sh);
+        b.disabled = true;
+        b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+        try {
+          await bioEnroll(state.uid, state.rep?.code || state.rep?.name || "");
+          close();
+          toast2(`${bioName()} login is on`, "ok");
+        } catch (e) {
+          b.disabled = false;
+          b.textContent = "Enable " + bioName();
+          toast2(String(e && e.message || e).slice(0, 90), "err", 8e3);
+        }
+      };
+    });
+  } catch (e) {
+  }
+}
 async function openSignedIn() {
+  const chk = await checkAccount();
+  if (!chk.ok) {
+    unlockedOnce = false;
+    signedIn = false;
+    try {
+      localStorage.removeItem("st-bio-v1");
+    } catch (e) {
+    }
+    renderLogin("", chk.message);
+    setTimeout(() => {
+      try {
+        toast2(chk.message, "err", 12e3);
+      } catch (e) {
+      }
+    }, 400);
+    return;
+  }
+  if (!unlockedOnce && bioEnabledFor(state.uid)) {
+    signedIn = true;
+    renderLock();
+    return;
+  }
   clearKick();
   retryPendingPwMark().catch(() => {
   });
@@ -5983,3 +6246,6 @@ document.addEventListener("click", (e) => {
   if (!b) return;
   setPref(effective() === "dark" ? "light" : "dark");
 });
+export {
+  renderLock
+};
