@@ -581,6 +581,9 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .lock-btn{min-height:52px;font-weight:800;font-size:1rem;display:flex;align-items:center;justify-content:center;gap:8px}
 .lock-msg{min-height:22px;color:#ffc2c8;font-size:.82rem;margin-top:10px}
 .lock-alt{color:#B9C4D4;text-decoration:none;font-size:.85rem;margin-top:4px;border:0;background:none}
+/* v6.48: قفل البصمة كطبقة فوق التطبيق — الشاشة اللي تحته بتفضل زي ما هي */
+.lock.lock-overlay{position:fixed;inset:0;z-index:6000;min-height:0;height:100dvh;overflow:auto}
+
 .bio-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:14px}
 .bio-row b{display:block;color:var(--title);font-size:.92rem}
 .bio-row small{color:var(--mut);font-size:.76rem}

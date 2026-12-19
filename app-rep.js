@@ -598,7 +598,7 @@ var notifications = false;
 var booted = false;
 var hybridNative = nativeReady();
 var post = (obj) => tp().postMessage(JSON.stringify(obj));
-var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3, biometric: 6e4 };
+var TIMEOUTS = { caps: 6e3, locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3, biometric: 6e4 };
 var MSG = {
   locate: "The phone did not return a location. Try again.",
   saveFile: "This app version cannot save the file on the phone.",
@@ -684,7 +684,20 @@ var getNativePosition = () => call("locate");
 var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
 var nativePrintHtml = (html) => call("print", { html });
 var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
-var nativeBiometricReady = () => !!(device && device.biometric);
+var injectedCaps = () => {
+  try {
+    return window.__sernovaNativeCaps || null;
+  } catch (e) {
+    return null;
+  }
+};
+var nativeCapsSync = () => injectedCaps();
+var nativeCaps = () => call("caps");
+var nativeBiometricReady = () => {
+  const c = injectedCaps();
+  if (c && c.biometric) return true;
+  return !!(device && device.biometric);
+};
 var nativeBiometric = (reason = "Unlock") => call("biometric", { reason });
 var nativePushPermission = () => notifications ? "granted" : "default";
 var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
@@ -1111,7 +1124,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.45";
+var APP_BUILD = "6.48";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1608,6 +1621,53 @@ async function existingToken() {
   }
 }
 
+// shared-repdoc.js
+var BLOCKED = /* @__PURE__ */ new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted", "disabled "]);
+var isBlocked = (d) => {
+  if (!d) return false;
+  if (d.active === false) return true;
+  const st = String(d.status == null ? "" : d.status).trim().toLowerCase();
+  return !!st && BLOCKED.has(st);
+};
+var MSG_DISABLED = "Your account is disabled. Contact the manager.";
+var MSG_GONE = "This account no longer exists. Ask the manager.";
+var MSG_UNLINKED = "Your rep record could not be found under its saved link. Ask the manager to open Employees and save this account again.";
+var ex = (s) => !!(s && (typeof s.exists === "function" ? s.exists() : s.exists));
+var dat = (s) => s && (typeof s.data === "function" ? s.data() : s.data) || {};
+async function resolveRepDoc(u, io) {
+  if (!u) return { pd: null, role: "", snap: null, error: "" };
+  const prof = await io.profile(u.uid);
+  const pd = ex(prof) ? dat(prof) : null;
+  const role = pd && pd.role ? String(pd.role) : "";
+  if (role && role.trim().toLowerCase() !== "rep") return { pd, role, snap: null, error: "" };
+  const repId = pd && pd.repId || u.uid;
+  let live = null, readOk = false;
+  try {
+    live = await io.usersServer(repId);
+    readOk = true;
+  } catch (e) {
+    readOk = false;
+  }
+  if (!ex(live) && repId !== u.uid) {
+    try {
+      const alt = await io.usersServer(u.uid);
+      if (ex(alt)) {
+        live = alt;
+        readOk = true;
+      }
+    } catch (e) {
+    }
+  }
+  if (ex(live) && isBlocked(dat(live))) return { pd, role: "rep", snap: live, error: MSG_DISABLED };
+  if (readOk && !ex(live)) {
+    if (!pd) return { pd, role: "rep", snap: null, error: MSG_GONE };
+    return { pd, role: "rep", snap: null, error: MSG_UNLINKED };
+  }
+  let r = ex(live) ? live : await io.usersCache(repId);
+  if (!ex(r) && repId !== u.uid) r = await io.usersCache(u.uid);
+  return { pd, role: "rep", snap: ex(r) ? r : null, error: "" };
+}
+
 // shared-password.js
 var PASSWORD_MIN = 6;
 function passwordProblem(pw, opts = {}) {
@@ -1667,35 +1727,17 @@ function subscribe(fn) {
   subs.add(fn);
   return () => subs.delete(fn);
 }
-var BLOCKED = /* @__PURE__ */ new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted", "disabled "]);
-var isBlocked = (d) => {
-  if (!d) return false;
-  if (d.active === false) return true;
-  const st = String(d.status == null ? "" : d.status).trim().toLowerCase();
-  return !!st && BLOCKED.has(st);
-};
 var repDocOf = async (u) => {
   if (!u) return null;
-  try {
-    const live = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", u.uid));
-    if (live && !live.exists()) {
-      const prof0 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
-      const role0 = prof0 && prof0.exists() ? String((prof0.data() || {}).role || "").toLowerCase() : "";
-      if (!role0 || role0 === "rep") throw new Error("This account no longer exists. Ask the manager.");
-    } else if (live && live.exists() && isBlocked(live.data() || {})) {
-      throw new Error("Your account is disabled. Contact the manager.");
-    }
-  } catch (e) {
-    if (/no longer exists|is disabled/.test(String(e && e.message))) throw e;
-  }
-  const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
-  const pd = p && p.exists() ? p.data() : null;
-  if (pd && pd.role && pd.role !== "rep") return { pd, role: pd.role, snap: null };
-  const repId = pd && pd.repId || u.uid;
-  let r = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", repId)).catch(() => null);
-  if ((!r || !r.exists()) && repId !== u.uid) r = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", u.uid)).catch(() => null);
-  state.setupProblem = !pd ? "Your account has no role record, so the server refuses everything you save. Ask the manager to save your record again in Employees." : pd.role && String(pd.role).trim().toLowerCase() !== "rep" ? `Your account is set up as "${pd.role}", not a rep. Ask the manager to fix it.` : "";
-  return { pd, role: pd && pd.role ? pd.role : "rep", snap: r && r.exists() ? r : null };
+  const r = await resolveRepDoc(u, {
+    profile: (uid) => (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", uid)).catch(() => null),
+    usersServer: (id) => (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", id)),
+    usersCache: (id) => (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", id)).catch(() => null)
+  });
+  if (r.error) throw new Error(r.error);
+  if (r.role && String(r.role).trim().toLowerCase() !== "rep") return { pd: r.pd, role: r.role, snap: null };
+  state.setupProblem = !r.pd ? "Your account has no role record, so the server refuses everything you save. Ask the manager to save your record again in Employees." : r.pd.role && String(r.pd.role).trim().toLowerCase() !== "rep" ? `Your account is set up as "${r.pd.role}", not a rep. Ask the manager to fix it.` : "";
+  return { pd: r.pd, role: r.role || "rep", snap: r.snap };
 };
 var fast = (p, ms2 = 1200) => Promise.race([p, new Promise((r) => setTimeout(() => r("queued"), ms2))]);
 function notify() {
@@ -1830,6 +1872,15 @@ async function performLogin(code, pin) {
       try {
         const s0 = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", u0.uid));
         gone = !!s0 && !s0.exists();
+        if (gone) {
+          const prof0 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u0.uid)).catch(() => null);
+          const pd0 = prof0 && prof0.exists() ? prof0.data() : null;
+          const rid0 = pd0 && pd0.repId || "";
+          if (rid0 && rid0 !== u0.uid) {
+            const r0 = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid0)).catch(() => null);
+            if (r0 && r0.exists()) gone = false;
+          }
+        }
       } catch (e) {
         gone = false;
       }
@@ -2087,10 +2138,6 @@ async function verifyAccess() {
     }
     return true;
   } catch (e) {
-    if ((e.code || "").includes("permission-denied")) {
-      state.kick && state.kick("Your account was disabled by the manager and you were signed out. Contact the manager.");
-      return false;
-    }
     return true;
   }
 }
@@ -2109,16 +2156,26 @@ function setKickHandler(f) {
   onKicked = f;
 }
 async function checkAccount() {
-  const rid = state.repId || state.uid;
+  const uid = state.uid;
+  let rid = state.repId || uid;
   if (!rid) return { ok: false, message: "Sign in with your code and password." };
+  if (!state.repId && uid) {
+    const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", uid)).catch(() => null);
+    const pd = p && p.exists() ? p.data() : null;
+    if (pd && pd.repId) rid = pd.repId;
+  }
   try {
-    const r = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid));
+    let r = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid));
+    if (!r.exists() && uid && rid !== uid) {
+      const alt = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", uid)).catch(() => null);
+      if (alt && alt.exists()) r = alt;
+    }
     if (!r.exists()) {
       try {
         await (0, shared_fb_exports.signOut)(auth);
       } catch (e) {
       }
-      return { ok: false, message: "This account no longer exists. Ask the manager." };
+      return { ok: false, message: MSG_GONE };
     }
     const dd = r.data() || {};
     if (isBlocked(dd)) {
@@ -2131,11 +2188,7 @@ async function checkAccount() {
     return { ok: true };
   } catch (e) {
     if ((e.code || "").includes("permission-denied")) {
-      try {
-        await (0, shared_fb_exports.signOut)(auth);
-      } catch (e2) {
-      }
-      return { ok: false, message: "Your account is disabled. Contact the manager." };
+      return { ok: true, unverified: true };
     }
     return { ok: true, offline: true };
   }
@@ -4378,7 +4431,7 @@ var unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 var bioRecord = () => {
   try {
     const r = JSON.parse(localStorage.getItem(KEY3) || "null");
-    return r && r.id ? r : null;
+    return r && (r.uid || r.id) ? r : null;
   } catch (e) {
     return null;
   }
@@ -4412,7 +4465,7 @@ var friendlyError = (e) => {
 };
 function bioPossible() {
   try {
-    if (nativeBiometricReady()) return true;
+    if (nativeReady()) return nativeBiometricReady();
     if (typeof window === "undefined") return false;
     if (!window.isSecureContext) return false;
     if (!window.PublicKeyCredential || !navigator.credentials || typeof navigator.credentials.create !== "function") return false;
@@ -4431,17 +4484,27 @@ var webAuthnOk = async () => {
   }
 };
 async function bioReady() {
+  const caps = nativeCapsSync();
+  if (caps) return !!caps.biometric;
   if (await bioAvailable()) return true;
   if (!nativeReady()) return false;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 5; i++) {
     await new Promise((r) => setTimeout(r, 300));
     if (await bioAvailable()) return true;
   }
   return false;
 }
 async function bioAvailable() {
+  if (nativeReady()) {
+    if (nativeBiometricReady()) return true;
+    try {
+      const c = await nativeCaps();
+      return !!(c && c.biometric);
+    } catch (e) {
+      return false;
+    }
+  }
   if (!bioPossible()) return false;
-  if (nativeBiometricReady()) return true;
   return webAuthnOk();
 }
 var rand = () => {
@@ -5472,8 +5535,12 @@ function openPasswordSheet() {
           return;
         }
         if (!await bioReady()) {
-          toast2("This device does not offer fingerprint to the app. Use your password.", "inf", 7e3);
-          bt.disabled = false;
+          try {
+            bt.remove();
+          } catch (e) {
+          }
+          const note = $("#bio-note", s2);
+          if (note) note.textContent = "Not available on this device. Sign in with your password.";
           return;
         }
         await bioEnroll(state.uid, state.rep?.code || state.rep?.name || "");
@@ -6118,8 +6185,22 @@ window.addEventListener("offline", () => {
 });
 window.addEventListener("hashchange", () => renderView({ navigate: true }));
 var lastSync = 0;
+var hiddenAt = 0;
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "visible" || !signedIn) return;
+  if (document.visibilityState === "hidden") {
+    hiddenAt = Date.now();
+    return;
+  }
+  if (!signedIn) {
+    hiddenAt = 0;
+    return;
+  }
+  const away = hiddenAt ? Date.now() - hiddenAt : 0;
+  hiddenAt = 0;
+  if (state.uid && bioEnabledFor(state.uid) && away > 2e4) {
+    lockOverlay();
+    return;
+  }
   if (Date.now() - lastSync < 6e4) return;
   lastSync = Date.now();
   syncDeviceToken().then(() => {
@@ -6147,7 +6228,7 @@ function renderLock() {
       <button class="btn btn-link lock-alt" id="lock-pw">Use the password instead</button>
     </div>
   </div>`;
-  const go = async (auto = false) => {
+  const go = async (auto2 = false) => {
     if (lockBusy) return;
     lockBusy = true;
     const b = $("#lock-bio"), m = $("#lock-msg");
@@ -6155,7 +6236,7 @@ function renderLock() {
       b.disabled = true;
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
-    if (m && !auto) m.textContent = "";
+    if (m && !auto2) m.textContent = "";
     try {
       const ok = await bioVerify("Unlock Sernova Track");
       if (!ok) throw new Error("not-verified");
@@ -6163,7 +6244,7 @@ function renderLock() {
       openSignedIn();
       return;
     } catch (e) {
-      if (m && !auto) m.textContent = bioFriendly(e);
+      if (m && !auto2) m.textContent = bioFriendly(e);
     } finally {
       lockBusy = false;
       const bb = $("#lock-bio");
@@ -6183,7 +6264,89 @@ function renderLock() {
     signedIn = false;
     renderLogin();
   };
-  setTimeout(() => go(true), 450);
+  let autoTries = 0;
+  const auto = async () => {
+    await go(true);
+    const m = $("#lock-msg");
+    if (m && /could not start|did not work/i.test(m.textContent || "") && autoTries < 1) {
+      autoTries++;
+      setTimeout(auto, 1e3);
+    }
+  };
+  setTimeout(auto, 600);
+}
+function lockOverlay() {
+  if (!state.uid || !bioEnabledFor(state.uid)) return;
+  if (document.getElementById("bio-lock")) return;
+  const me = state.rep || {};
+  const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">ST</div>`;
+  const el = document.createElement("div");
+  el.id = "bio-lock";
+  el.className = "lock lock-overlay";
+  el.innerHTML = `<div class="lock-in">
+      ${mark}
+      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <div class="lock-name">${esc(me.name || "")}</div>
+      <button class="btn btn-gold w-100 lock-btn" id="ov-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
+      <div id="ov-msg" class="lock-msg"></div>
+      <button class="btn btn-link lock-alt" id="ov-pw">Use the password instead</button>
+    </div>`;
+  document.body.appendChild(el);
+  let busy2 = false, autoTries = 0;
+  const close = () => {
+    try {
+      el.remove();
+    } catch (e) {
+    }
+  };
+  const go = async (auto = false) => {
+    if (busy2) return;
+    busy2 = true;
+    const b = el.querySelector("#ov-bio"), m = el.querySelector("#ov-msg");
+    if (b) {
+      b.disabled = true;
+      b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+    }
+    try {
+      const ok = await bioVerify("Unlock Sernova Track");
+      if (!ok) throw new Error("not-verified");
+      unlockedOnce = true;
+      close();
+      try {
+        scheduleRender();
+      } catch (e) {
+      }
+      return;
+    } catch (e) {
+      const msg = bioFriendly(e);
+      if (auto && /could not start|did not work/i.test(msg) && autoTries < 1) {
+        autoTries++;
+        busy2 = false;
+        setTimeout(() => go(true), 1e3);
+        return;
+      }
+      if (m) m.textContent = msg;
+    } finally {
+      busy2 = false;
+      const bb = el.querySelector("#ov-bio");
+      if (bb) {
+        bb.disabled = false;
+        bb.innerHTML = `<i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}`;
+      }
+    }
+  };
+  el.querySelector("#ov-bio").onclick = () => go(false);
+  el.querySelector("#ov-pw").onclick = async () => {
+    close();
+    try {
+      await logout();
+    } catch (e) {
+    }
+    unlockedOnce = false;
+    signedIn = false;
+    renderLogin();
+  };
+  setTimeout(() => go(true), 350);
 }
 async function offerBiometric() {
   try {
@@ -6312,5 +6475,6 @@ document.addEventListener("click", (e) => {
   setPref(effective() === "dark" ? "light" : "dark");
 });
 export {
+  lockOverlay,
   renderLock
 };
