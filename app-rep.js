@@ -273,6 +273,19 @@ function drDays(days) {
   });
   return o;
 }
+function duplicateDoctorInDay(list) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const x of list || []) {
+    const id = String(x && x.doctorId || "");
+    if (!id) continue;
+    if (seen.has(id)) {
+      const nm = String(x && x.doctorName || "").trim();
+      return (nm ? nm + " is" : "The same doctor is") + " added twice in this day. Remove the duplicate and send again.";
+    }
+    seen.add(id);
+  }
+  return "";
+}
 
 // shared-manager-roster.js
 var MANAGER_DIRECTORY = "managerDirectory";
@@ -1124,7 +1137,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.48";
+var APP_BUILD = "6.52";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1668,6 +1681,48 @@ async function resolveRepDoc(u, io) {
   return { pd, role: "rep", snap: ex(r) ? r : null, error: "" };
 }
 
+// shared-device.js
+var KEY = "st-device-id";
+var capsOf = () => {
+  try {
+    return window.__sernovaNativeCaps || null;
+  } catch (e) {
+    return null;
+  }
+};
+function deviceId() {
+  const c = capsOf();
+  if (c && c.deviceId) return String(c.deviceId);
+  try {
+    let id = localStorage.getItem(KEY);
+    if (!id) {
+      id = "w" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      localStorage.setItem(KEY, id);
+    }
+    return id;
+  } catch (e) {
+    return "w-unknown";
+  }
+}
+function deviceNow() {
+  const c = capsOf();
+  const ua = String(typeof navigator !== "undefined" && navigator.userAgent || "");
+  let model = "", os = "", app2 = "";
+  if (c && (c.model || c.androidVersion)) {
+    model = [c.manufacturer, c.model].filter(Boolean).join(" ").trim();
+    os = c.androidVersion ? "Android " + c.androidVersion : "";
+    app2 = c.appVer ? "app " + c.appVer : "";
+  } else {
+    const m = ua.match(/Android\s+([\d.]+)/i);
+    if (m) os = "Android " + m[1];
+    const mm = ua.match(/;\s*([^;()]+?)\s+Build\//i);
+    if (mm) model = mm[1].trim();
+    if (!os) os = /iPhone|iPad|iPod/.test(ua) ? "iOS" : "Browser";
+    app2 = "web";
+  }
+  return { id: deviceId(), model, os, app: app2, at: Date.now() };
+}
+
 // shared-password.js
 var PASSWORD_MIN = 6;
 function passwordProblem(pw, opts = {}) {
@@ -1953,6 +2008,13 @@ async function performLogin(code, pin) {
   lockFail(c);
   throw new Error("This code is not registered yet. Ask the manager to add it from Employees.");
 }
+var hasSession = () => {
+  try {
+    return !!auth.currentUser;
+  } catch (e) {
+    return false;
+  }
+};
 function logout() {
   stopListeners();
   state.uid = null;
@@ -1965,7 +2027,11 @@ function authErrorText(e) {
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or password is incorrect";
   if (c.includes("too-many-requests")) return "Too many wrong attempts. Wait a moment and try again.";
   if (c.includes("network")) return "No internet connection. The first sign-in needs internet.";
-  if (c.includes("permission-denied")) return "You do not have permission. Contact the manager.";
+  if (c.includes("permission-denied")) {
+    const st = String(state.rep && state.rep.status || "").trim().toLowerCase();
+    if (st !== "active") return "Your account is not marked active on the server, so the server refuses this save. Ask the manager to press Activate on your account in Employees.";
+    return "You do not have permission. Contact the manager.";
+  }
   return e.message || "Something went wrong";
 }
 async function changePassword(newPw, oldPw = "") {
@@ -2106,6 +2172,9 @@ function watchAuth(onUser, onNone, onError) {
       state.uid = u.uid;
       state.repId = snap.id;
       state.rep = { id: snap.id, ...rd, code: String(rd.code || "").toUpperCase(), rawCode: String(rd.code || "") };
+      if (!state.setupProblem && String(rd.status || "").trim().toLowerCase() !== "active") {
+        state.setupProblem = 'Your account is not marked active on the server (status: "' + String(rd.status == null ? "" : rd.status) + '"), so the server refuses every save. Ask the manager to open Employees and press Activate on your account.';
+      }
       startListeners();
       onUser(state.rep);
     } catch (e) {
@@ -2319,6 +2388,7 @@ function repVisit(x) {
   const o = { ...x };
   delete o.risk;
   delete o.mockLocation;
+  delete o.device;
   if (o.geo && typeof o.geo === "object") {
     const g = { ...o.geo };
     delete g.mock;
@@ -2469,6 +2539,37 @@ function visitsTargetValue() {
   const n = Number(v);
   return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
 }
+async function confirmPlanWrite(id, expect = {}) {
+  let snap = null;
+  try {
+    snap = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id));
+  } catch (e) {
+    const code = String(e && e.code || "");
+    if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code)) {
+      const w = new Error("The server has not confirmed your plan yet. Keep the plan open, check your connection, then press Submit again.");
+      w.code = "offline-pending";
+      throw w;
+    }
+    throw e;
+  }
+  if (!snap || !snap.exists() || snap.metadata.hasPendingWrites) {
+    const e = new Error("Your plan did not reach the server. Check your connection and press Submit again.");
+    e.code = "not-confirmed";
+    throw e;
+  }
+  const d = snap.data() || {};
+  if (expect.dayKey && expect.dayStatus && String((d.dayStatus || {})[expect.dayKey] || "") !== expect.dayStatus) {
+    const e = new Error("The server saved the plan but not this day. Open the plan again and press Submit.");
+    e.code = "not-confirmed";
+    throw e;
+  }
+  if (expect.status && String(d.status || "") !== expect.status) {
+    const e = new Error("The server saved the plan but not with the submitted status. Open the plan again and press Submit.");
+    e.code = "not-confirmed";
+    throw e;
+  }
+  return d;
+}
 function planId(weekStart) {
   return `${state.repId}_${weekStart}`;
 }
@@ -2486,6 +2587,10 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   if (old && old.status !== "draft" && old.dayStatus && old.dayStatus[dayKey] && old.dayStatus[dayKey] !== "draft") throw new Error("This day is already sent and locked until the manager reviews it.");
   if (!old && !submit) throw new Error("Send the day to the manager.");
   const clean2 = (dayList || []).map((x) => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {} }));
+  {
+    const dup = duplicateDoctorInDay(clean2);
+    if (dup) throw new Error(dup);
+  }
   const days = { ...old && old.days || {}, [dayKey]: clean2 };
   const sh = { ...old && old.shifts || {} };
   sh[dayKey] = shifts[dayKey] || {};
@@ -2523,6 +2628,7 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
+  await confirmPlanWrite(id, submit ? { dayKey, dayStatus: "submitted", status: "submitted" } : {});
   addLog("submit_plan", { weekStart, day: dayKey });
 }
 async function savePhoto(dataUrl) {
@@ -2613,6 +2719,8 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
     distance: ev.distance,
     platform,
     risk,
+    // v6.50: هوية الجهاز اللي اتسجلت منه الزيارة (للمدير بس — بتتشال قبل ما توصل للمندوب)
+    device: deviceNow(),
     // v3.3: مصدر الزيارة صريح: من التطبيق (متحقق) أو من المتصفح (غير متحقق) — والقواعد بتفرض ده
     source: nmock ? "app" : "browser",
     verifiedSource: !!nmock,
@@ -2721,12 +2829,12 @@ async function initBranding() {
 var MAPTILER_PUBLIC_KEY = "";
 
 // shared-map-style.js
-var KEY = "sernova-map-appearance-v1";
+var KEY2 = "sernova-map-appearance-v1";
 var defaults = { base: "hd", rep: "circle", visit: "circle", color: "#1755af", line: true, names: true };
 var normalize = (p) => ({ ...defaults, base: defaults.base });
 var read = () => {
   try {
-    return normalize(JSON.parse(localStorage.getItem(KEY)));
+    return normalize(JSON.parse(localStorage.getItem(KEY2)));
   } catch {
     return { ...defaults };
   }
@@ -2735,7 +2843,7 @@ var mapAppearance = read();
 var subs2 = /* @__PURE__ */ new Set();
 var tell = () => subs2.forEach((fn) => fn());
 window.addEventListener("storage", (e) => {
-  if (e.key === KEY || e.key === null) {
+  if (e.key === KEY2 || e.key === null) {
     Object.assign(mapAppearance, read());
     tell();
   }
@@ -3755,10 +3863,10 @@ function openExpensePoint(title, previous, onPick) {
 }
 
 // shared-theme.js
-var KEY2 = "pt-theme";
+var KEY3 = "pt-theme";
 function getPref() {
   try {
-    return localStorage.getItem(KEY2) || "dark";
+    return localStorage.getItem(KEY3) || "dark";
   } catch (e) {
     return "dark";
   }
@@ -3777,7 +3885,7 @@ function applyTheme() {
 }
 function setPref(p) {
   try {
-    localStorage.setItem(KEY2, p);
+    localStorage.setItem(KEY3, p);
   } catch (e) {
   }
   applyTheme();
@@ -4425,12 +4533,12 @@ function openReportImage(opts = {}) {
 }
 
 // shared-biometric.js
-var KEY3 = "st-bio-v1";
+var KEY4 = "st-bio-v1";
 var b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 var unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 var bioRecord = () => {
   try {
-    const r = JSON.parse(localStorage.getItem(KEY3) || "null");
+    const r = JSON.parse(localStorage.getItem(KEY4) || "null");
     return r && (r.uid || r.id) ? r : null;
   } catch (e) {
     return null;
@@ -4442,7 +4550,7 @@ var bioEnabledFor = (uid) => {
 };
 var bioForget = () => {
   try {
-    localStorage.removeItem(KEY3);
+    localStorage.removeItem(KEY4);
   } catch (e) {
   }
 };
@@ -4522,7 +4630,7 @@ async function bioEnroll(uid, name) {
   if (!bioPossible()) throw friendlyError(new Error("NotSupported"));
   if (nativeBiometricReady()) {
     await nativeBiometric("Enable fingerprint login");
-    localStorage.setItem(KEY3, JSON.stringify({ k: "native", uid: String(uid), name: String(name || ""), at: Date.now() }));
+    localStorage.setItem(KEY4, JSON.stringify({ k: "native", uid: String(uid), name: String(name || ""), at: Date.now() }));
     return true;
   }
   if (!await webAuthnOk()) throw friendlyError(new Error("NotSupported"));
@@ -4543,7 +4651,7 @@ async function bioEnroll(uid, name) {
     throw friendlyError(e);
   }
   if (!cred || !cred.rawId) throw friendlyError(new Error("NotAllowed"));
-  localStorage.setItem(KEY3, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
+  localStorage.setItem(KEY4, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
   return true;
 }
 async function bioVerify(reason = "Unlock Sernova Track") {
@@ -4980,7 +5088,16 @@ function viewPlan(el) {
     pv.startDocPM = { ...saved?.startDoctorPM || {} };
     DAYS.forEach(({ key }) => {
       const visits = saved?.days?.[key];
-      pv.days[key] = Array.isArray(visits) ? visits.map((x) => ({ ...x })) : [];
+      pv.days[key] = Array.isArray(visits) ? (() => {
+        const seen = /* @__PURE__ */ new Set();
+        return visits.map((x) => ({ ...x })).filter((x) => {
+          const id = String(x.doctorId || "");
+          if (!id) return true;
+          if (seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        });
+      })() : [];
       pv.shifts[key] = {};
       for (const shift of ["AM", "PM"]) pv.shifts[key][shift] = { ...saved?.shifts?.[key]?.[shift] || {} };
     });
@@ -5137,13 +5254,17 @@ function viewPlan(el) {
     redraw();
   });
   $("#pl-add", el).onclick = () => {
-    const usedWeek = /* @__PURE__ */ new Set();
-    DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => usedWeek.add(x.doctorId)));
+    const usedDay = new Set((pv.days[pv.day] || []).map((x) => String(x.doctorId || "")));
     pickDoctorSheet((d) => {
+      if (usedDay.has(String(d.id))) {
+        toast2("This doctor is already in this day.", "err");
+        return;
+      }
+      usedDay.add(String(d.id));
       pv.days[pv.day].push({ doctorId: d.id, doctorName: d.name, area: d.area, specialty: d.specialty || "" });
       pv.dirty = true;
       redraw();
-    }, { title: "Add a doctor to this day", exclude: usedWeek, filters: true });
+    }, { title: "Add a doctor to this day", exclude: usedDay, filters: true });
   };
   $("#pl-list", el).addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -5868,6 +5989,7 @@ var signedIn = false;
 var paintedTab = null;
 var unlockedOnce = false;
 var lockBusy = false;
+var manualOut = false;
 if (!hybridNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {
 });
 startNative(APP_BUILD);
@@ -5915,6 +6037,7 @@ function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
+    ${notice ? `<div class="alert alert-warning py-2" id="l-note" style="max-width:420px">${esc(notice)}</div>` : ""}
     <form class="box" id="lf" autocomplete="off">
       <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
       <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
@@ -5980,6 +6103,7 @@ function renderShell() {
     ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map((t2) => `<button type="button" data-t="${t2[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t2[2]}"></i><span>${t2[1]}</span></button>`).join("")}</div></nav>` : ""}`;
   $("#tb-pw").onclick = () => openPasswordSheet();
   $("#tb-out").onclick = () => {
+    manualOut = true;
     unlockedOnce = false;
     logout();
   };
@@ -6241,7 +6365,7 @@ function renderLock() {
       const ok = await bioVerify("Unlock Sernova Track");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
-      openSignedIn();
+      await openSignedIn();
       return;
     } catch (e) {
       if (m && !auto2) m.textContent = bioFriendly(e);
@@ -6374,29 +6498,17 @@ async function offerBiometric() {
   } catch (e) {
   }
 }
-async function openSignedIn() {
-  const chk = await checkAccount();
-  if (!chk.ok) {
-    unlockedOnce = false;
-    signedIn = false;
-    try {
-      localStorage.removeItem("st-bio-v1");
-    } catch (e) {
-    }
-    renderLogin("", chk.message);
-    setTimeout(() => {
-      try {
-        toast2(chk.message, "err", 12e3);
-      } catch (e) {
-      }
-    }, 400);
-    return;
+async function waitSession(ms2 = 6e3) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms2) {
+    if (state.uid && state.repId) return true;
+    await new Promise((r) => setTimeout(r, 150));
   }
-  if (!unlockedOnce && bioEnabledFor(state.uid)) {
-    signedIn = true;
-    renderLock();
-    return;
-  }
+  return !!(state.uid && state.repId);
+}
+var accountOkAt = 0;
+var ACCOUNT_FRESH_MS = 5 * 60 * 1e3;
+async function enterShell() {
   clearKick();
   retryPendingPwMark().catch(() => {
   });
@@ -6426,11 +6538,61 @@ async function openSignedIn() {
     }
   }, 2500);
 }
+async function openSignedIn() {
+  let chk = { ok: true };
+  if (!(accountOkAt && Date.now() - accountOkAt < ACCOUNT_FRESH_MS)) {
+    chk = await checkAccount();
+    if (!chk.ok && /Sign in with your code and password/i.test(String(chk.message || ""))) {
+      await waitSession(5e3);
+      chk = await checkAccount();
+    }
+  }
+  if (!chk.ok) {
+    unlockedOnce = false;
+    signedIn = false;
+    accountOkAt = 0;
+    if (/no longer exists|disabled|could not be found/i.test(String(chk.message || ""))) {
+      try {
+        localStorage.removeItem("st-bio-v1");
+      } catch (e) {
+      }
+    }
+    renderLogin("", chk.message);
+    setTimeout(() => {
+      try {
+        toast2(chk.message, "err", 12e3);
+      } catch (e) {
+      }
+    }, 400);
+    return;
+  }
+  accountOkAt = Date.now();
+  if (!unlockedOnce && bioEnabledFor(state.uid)) {
+    signedIn = true;
+    renderLock();
+    return;
+  }
+  await enterShell();
+}
 watchAuth(
   openSignedIn,
   () => {
-    signedIn = false;
-    renderLogin();
+    if (manualOut) {
+      manualOut = false;
+      signedIn = false;
+      unlockedOnce = false;
+      renderLogin();
+      return;
+    }
+    setTimeout(() => {
+      if (hasSession()) {
+        openSignedIn();
+        return;
+      }
+      signedIn = false;
+      unlockedOnce = false;
+      renderLogin();
+    }, 1500);
   },
   (e) => {
     signedIn = false;
@@ -6476,5 +6638,6 @@ document.addEventListener("click", (e) => {
 });
 export {
   lockOverlay,
+  openSignedIn,
   renderLock
 };

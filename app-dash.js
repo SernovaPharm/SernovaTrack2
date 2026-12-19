@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.48";
+var APP_BUILD = "6.52";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -168,9 +168,9 @@ function uiBusy() {
 }
 async function pokeSw(force) {
   if (!("serviceWorker" in navigator)) return;
-  const t2 = Date.now();
-  if (!force && t2 - lastSw < SW_EVERY) return;
-  lastSw = t2;
+  const t3 = Date.now();
+  if (!force && t3 - lastSw < SW_EVERY) return;
+  lastSw = t3;
   try {
     const regs = await navigator.serviceWorker.getRegistrations();
     for (const r of regs) {
@@ -332,9 +332,9 @@ async function apkCheck() {
 async function checkNow(force) {
   if (inApk()) return false;
   if (busy) return true;
-  const t2 = Date.now();
-  if (!force && t2 - last < GAP) return false;
-  last = t2;
+  const t3 = Date.now();
+  if (!force && t3 - last < GAP) return false;
+  last = t3;
   let b = "";
   try {
     const ac = new AbortController();
@@ -346,7 +346,7 @@ async function checkNow(force) {
     }, 4e3);
     let r;
     try {
-      r = await fetch(VURL + "?t=" + t2, { cache: "no-store", signal: ac.signal });
+      r = await fetch(VURL + "?t=" + t3, { cache: "no-store", signal: ac.signal });
     } finally {
       clearTimeout(to);
     }
@@ -450,11 +450,11 @@ function effective() {
   return p === "auto" ? window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" : p;
 }
 function applyTheme() {
-  const t2 = effective(), h = document.documentElement;
-  h.setAttribute("data-theme", t2);
-  h.setAttribute("data-bs-theme", t2);
+  const t3 = effective(), h = document.documentElement;
+  h.setAttribute("data-theme", t3);
+  h.setAttribute("data-bs-theme", t3);
   const m = document.querySelector('meta[name="theme-color"]');
-  if (m) m.setAttribute("content", t2 === "dark" ? "#0A1424" : "#0B1F3A");
+  if (m) m.setAttribute("content", t3 === "dark" ? "#0A1424" : "#0B1F3A");
   window.dispatchEvent(new Event("pt-theme"));
 }
 function setPref(p) {
@@ -623,10 +623,10 @@ function locStatusOf(v, ref, radius) {
   return d <= (radius || MATCH_RADIUS_M) ? "matched" : "mismatch";
 }
 function serverIso(x2) {
-  const t2 = x2 && x2.serverTime;
-  if (!t2) return "";
+  const t3 = x2 && x2.serverTime;
+  if (!t3) return "";
   try {
-    const d = typeof t2.toDate === "function" ? t2.toDate() : t2 instanceof Date ? t2 : typeof t2.seconds === "number" ? new Date(t2.seconds * 1e3) : null;
+    const d = typeof t3.toDate === "function" ? t3.toDate() : t3 instanceof Date ? t3 : typeof t3.seconds === "number" ? new Date(t3.seconds * 1e3) : null;
     return d && !isNaN(d.getTime()) ? d.toISOString() : "";
   } catch (e) {
     return "";
@@ -640,10 +640,10 @@ var S = (v) => typeof v === "string" ? v : v == null ? "" : String(v);
 var DAYKEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 var validDayKey = (k) => typeof k === "string" && DAYKEY_RE.test(k);
 function serverDayKey(x2) {
-  const t2 = x2 && x2.serverTime;
-  if (!t2) return "";
+  const t3 = x2 && x2.serverTime;
+  if (!t3) return "";
   try {
-    const d = typeof t2.toDate === "function" ? t2.toDate() : t2 instanceof Date ? t2 : typeof t2.seconds === "number" ? new Date(t2.seconds * 1e3) : null;
+    const d = typeof t3.toDate === "function" ? t3.toDate() : t3 instanceof Date ? t3 : typeof t3.seconds === "number" ? new Date(t3.seconds * 1e3) : null;
     return d && !isNaN(d.getTime()) ? dayKeyOf(d) : "";
   } catch (e) {
     return "";
@@ -768,7 +768,7 @@ function sweepPlan({ employees, users, profiles, registry, managers, selfUid, bu
   const emps = employees || [], us = users || [], pr = profiles || [], reg = registry || [], mgrs = managers || [];
   if ((us.length || pr.length) && !reg.length) return { skip: "registry-empty", targets: [], kept: [] };
   if (!emps.length && (us.length || pr.length)) return { skip: "employees-empty", targets: [], kept: [] };
-  const map2 = new Map(reg.map((t2) => [t2.id, t2]));
+  const map2 = new Map(reg.map((t3) => [t3.id, t3]));
   const busyIds = new Set(busy3 || []);
   const targets = [];
   const kept = [];
@@ -916,11 +916,11 @@ function parseBranding(d) {
   });
   const types = [];
   if (Array.isArray(raw.leaveTypes)) {
-    raw.leaveTypes.forEach((t2) => {
-      if (!t2 || typeof t2 !== "object") return;
-      const nm = String(t2.name || "").trim().slice(0, 40);
-      const days = Number(t2.days);
-      const who = t2.who === "rep" || t2.who === "manager" ? t2.who : "all";
+    raw.leaveTypes.forEach((t3) => {
+      if (!t3 || typeof t3 !== "object") return;
+      const nm = String(t3.name || "").trim().slice(0, 40);
+      const days = Number(t3.days);
+      const who = t3.who === "rep" || t3.who === "manager" ? t3.who : "all";
       if (nm) types.push({ name: nm, days: Number.isFinite(days) && days > 0 ? Math.min(365, days) : 0, who });
     });
   }
@@ -1008,10 +1008,10 @@ async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveType
     patch.leaveBalances = map2;
   }
   if (leaveTypes != null) {
-    const list3 = (Array.isArray(leaveTypes) ? leaveTypes : []).map((t2) => {
-      const nm = String(t2 && t2.name || "").trim().slice(0, 40);
-      const n = Number(t2 && t2.days);
-      const who = t2 && (t2.who === "rep" || t2.who === "manager") ? t2.who : "all";
+    const list3 = (Array.isArray(leaveTypes) ? leaveTypes : []).map((t3) => {
+      const nm = String(t3 && t3.name || "").trim().slice(0, 40);
+      const n = Number(t3 && t3.days);
+      const who = t3 && (t3.who === "rep" || t3.who === "manager") ? t3.who : "all";
       return nm ? { name: nm, days: Number.isFinite(n) && n > 0 ? Math.min(365, n) : 0, who } : null;
     }).filter(Boolean);
     patch.leaveTypes = list3;
@@ -1366,7 +1366,7 @@ async function freshManagerUsers(name) {
 }
 async function freshProductRefs(name) {
   const ts = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "teams"));
-  const teams = ts.docs.map((d) => d.data()).filter((t2) => (t2.products || []).indexOf(name) !== -1).map((t2) => String(t2.name || "")).filter(Boolean);
+  const teams = ts.docs.map((d) => d.data()).filter((t3) => (t3.products || []).indexOf(name) !== -1).map((t3) => String(t3.name || "")).filter(Boolean);
   const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("products", "array-contains", name)));
   return { teams, visits: vs.size };
 }
@@ -1439,7 +1439,7 @@ async function saveEmployee(kind, f4, id, opts = {}) {
   if (!data.title) throw new Error("Job title is required");
   if (!data.hiredAt) throw new Error("Hiring date is required");
   const curEmp = id ? ((kind === "managers" ? ff.managers : ff.employees) || []).find((x2) => x2.id === id) : null;
-  if (data.team && String(curEmp ? curEmp.team || "" : "").trim() !== data.team && !(ff.teams || []).some((t2) => String(t2.name || "").trim() === data.team))
+  if (data.team && String(curEmp ? curEmp.team || "" : "").trim() !== data.team && !(ff.teams || []).some((t3) => String(t3.name || "").trim() === data.team))
     throw new Error(`Team "${data.team}" does not exist. Pick it from the list.`);
   if (data.manager && String(curEmp ? curEmp.manager || "" : "").trim() !== data.manager && !(ff.managers || []).some((m) => String(m.name || "").trim() === data.manager))
     throw new Error(`Manager "${data.manager}" does not exist. Pick it from the list.`);
@@ -1989,10 +1989,10 @@ function rangeOf(perms, g, k) {
   return { from: DK.test(r.from || "") ? r.from : "", to: DK.test(r.to || "") ? r.to : "" };
 }
 function rangeState(perms, g, k, today2) {
-  const r = rangeOf(perms, g, k), t2 = today2 || todayKey();
+  const r = rangeOf(perms, g, k), t3 = today2 || todayKey();
   if (!r.from && !r.to) return "none";
-  if (r.from && t2 < r.from) return "before";
-  if (r.to && t2 > r.to) return "expired";
+  if (r.from && t3 < r.from) return "before";
+  if (r.to && t3 > r.to) return "expired";
   return "active";
 }
 function can(perms, g, k, today2) {
@@ -2002,10 +2002,10 @@ function can(perms, g, k, today2) {
   return st4 === "none" || st4 === "active";
 }
 function effSig(perms, today2) {
-  const t2 = today2 || todayKey();
+  const t3 = today2 || todayKey();
   const o = [];
   GROUPS.forEach((gr) => gr.items.forEach((it) => {
-    if (!can(perms, gr.g, it.k, t2)) o.push(gr.g + "." + it.k);
+    if (!can(perms, gr.g, it.k, t3)) o.push(gr.g + "." + it.k);
   }));
   return o.join(",") + "|" + (areaList(perms) || []).join(",");
 }
@@ -3106,10 +3106,10 @@ async function deleteVisit(id) {
   log("delete_visit", { visitId: id });
 }
 async function sendNote(repId, text) {
-  const t2 = (text || "").trim();
-  if (!t2) throw new Error("Write the note text");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t2, kind: "note", read: false, serverTime: (0, shared_fb_exports.serverTimestamp)() });
-  await pushOut(repId, "Message from manager", t2, "note");
+  const t3 = (text || "").trim();
+  if (!t3) throw new Error("Write the note text");
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t3, kind: "note", read: false, serverTime: (0, shared_fb_exports.serverTimestamp)() });
+  await pushOut(repId, "Message from manager", t3, "note");
   log("send_note", { repId });
 }
 async function listPerms() {
@@ -3278,8 +3278,8 @@ var tsOf = (v) => {
     if (typeof v.toDate === "function") return v.toDate().getTime();
     if (typeof v.seconds === "number") return v.seconds * 1e3;
     if (typeof v === "number") return v;
-    const t2 = new Date(v).getTime();
-    return isNaN(t2) ? 0 : t2;
+    const t3 = new Date(v).getTime();
+    return isNaN(t3) ? 0 : t3;
   } catch (e) {
     return 0;
   }
@@ -3389,20 +3389,20 @@ async function autoSweep() {
       return null;
     }
     let removed = 0, failed = 0;
-    for (const t2 of plan.targets) {
+    for (const t3 of plan.targets) {
       try {
-        if (t2.kind === "rep") await removeRepAccount(normRep(t2.doc.id, t2.doc));
+        if (t3.kind === "rep") await removeRepAccount(normRep(t3.doc.id, t3.doc));
         else {
-          if (t2.reassignTo) {
-            const mine = users.filter((u) => String(u.managerId || "") === String(t2.doc.id || ""));
-            for (const u of mine) await setRepManager(u.id, t2.reassignTo);
+          if (t3.reassignTo) {
+            const mine = users.filter((u) => String(u.managerId || "") === String(t3.doc.id || ""));
+            for (const u of mine) await setRepManager(u.id, t3.reassignTo);
           }
-          await removeManagerAccount(t2.doc);
+          await removeManagerAccount(t3.doc);
         }
         removed += 1;
       } catch (e) {
         failed += 1;
-        console.warn("auto sweep", t2.doc.code || t2.doc.name, e);
+        console.warn("auto sweep", t3.doc.code || t3.doc.name, e);
       }
     }
     const legacy = [];
@@ -3419,10 +3419,10 @@ async function autoSweep() {
         console.warn("password field cleanup", e);
       }
     }
-    for (const t2 of registry) {
-      if (!("tempPw" in (t2.data() || {}))) continue;
+    for (const t3 of registry) {
+      if (!("tempPw" in (t3.data() || {}))) continue;
       try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "accounts", t2.id), { tempPw: (0, shared_fb_exports.deleteField)() });
+        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "accounts", t3.id), { tempPw: (0, shared_fb_exports.deleteField)() });
       } catch (e) {
       }
     }
@@ -3556,8 +3556,8 @@ var tp = () => {
   }
 };
 var nativeReady = () => {
-  const t2 = tp();
-  return !!(t2 && typeof t2.postMessage === "function");
+  const t3 = tp();
+  return !!(t3 && typeof t3.postMessage === "function");
 };
 var handlers = /* @__PURE__ */ new Set();
 var inflight = /* @__PURE__ */ new Map();
@@ -3599,12 +3599,12 @@ function onMessage(ev) {
   else pending2.resolve(m.data);
 }
 function bind() {
-  const t2 = tp();
-  if (!t2) return false;
-  if (!t2.__ptBound) {
+  const t3 = tp();
+  if (!t3) return false;
+  if (!t3.__ptBound) {
     try {
-      t2.__ptBound = true;
-      t2.onmessage = onMessage;
+      t3.__ptBound = true;
+      t3.onmessage = onMessage;
     } catch (e) {
     }
   }
@@ -4120,7 +4120,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
   }
   let y = PAD;
   for (const b of blocks) y += b.h;
-  for (const t2 of tables) y += 22 + t2.headH + t2.laid.reduce((a, r) => a + r.h, 0) + 14;
+  for (const t3 of tables) y += 22 + t3.headH + t3.laid.reduce((a, r) => a + r.h, 0) + 14;
   const H = Math.max(260, y + 44);
   const cv = document.createElement("canvas");
   cv.width = W * IMG_DPR;
@@ -4149,27 +4149,27 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
     cy += b.lines.length * LH + b.gapAfter;
   }
   const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
-  for (const t2 of tables) {
+  for (const t3 of tables) {
     cy += 22;
     ctx.font = F.sec;
     ctx.fillStyle = "#0F2440";
-    ctx.fillText(t2.name, PAD, cy + 12);
+    ctx.fillText(t3.name, PAD, cy + 12);
     ctx.fillStyle = "#C9A24B";
     ctx.fillRect(PAD, cy + 17, 34, 2);
     cy += 26;
     ctx.fillStyle = "#0F2440";
-    ctx.fillRect(PAD, cy, AVAIL, t2.headH);
+    ctx.fillRect(PAD, cy, AVAIL, t3.headH);
     let x2 = PAD;
-    t2.headCells.forEach((cellLines, i) => {
+    t3.headCells.forEach((cellLines, i) => {
       drawLines(cellLines, F.th, "#FFFFFF", x2 + PX, cy + PY);
-      x2 += t2.widths[i];
-      if (i < t2.widths.length - 1) {
+      x2 += t3.widths[i];
+      if (i < t3.widths.length - 1) {
         ctx.fillStyle = "rgba(255,255,255,.22)";
-        ctx.fillRect(x2, cy + 5, 1, t2.headH - 10);
+        ctx.fillRect(x2, cy + 5, 1, t3.headH - 10);
       }
     });
-    cy += t2.headH;
-    t2.laid.forEach((row2, ri) => {
+    cy += t3.headH;
+    t3.laid.forEach((row2, ri) => {
       if (ri % 2 === 1) {
         ctx.fillStyle = "#F4F6FA";
         ctx.fillRect(PAD, cy, AVAIL, row2.h);
@@ -4177,8 +4177,8 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
       x2 = PAD;
       row2.cells.forEach((cellLines, i) => {
         drawLines(cellLines, F.td, "#1C2433", x2 + PX, cy + PY);
-        x2 += t2.widths[i];
-        if (i < t2.widths.length - 1) {
+        x2 += t3.widths[i];
+        if (i < t3.widths.length - 1) {
           ctx.fillStyle = "#E1E6EF";
           ctx.fillRect(x2, cy + 4, 1, row2.h - 8);
         }
@@ -4368,7 +4368,7 @@ function confirmBox(msg, okText = "Confirm", danger = false) {
   });
 }
 var skeleton = (n = 4) => `<div class="row g-3">${Array.from({ length: n }, () => '<div class="col-6 col-lg-3"><div class="skel"></div></div>').join("")}</div>`;
-var empty = (icon, t2) => `<div class="empty"><i class="bi ${icon}"></i>${t2}</div>`;
+var empty = (icon, t3) => `<div class="empty"><i class="bi ${icon}"></i>${t3}</div>`;
 function partFromTable(host, name = "Report") {
   const tbl = host.querySelector("table");
   if (!tbl) return null;
@@ -4845,8 +4845,8 @@ var repOk = (f4, obj) => {
 };
 var areasList = () => [...new Set([...state.doctors.values()].map((d) => S(d.area)).concat([...state.reps.values()].map((r) => S(r.area))).filter(Boolean))].filter((a) => areaAllowed(a)).sort((a, b) => a.localeCompare(b, "ar"));
 function newFilters(preset = "today") {
-  const t2 = today();
-  return { rep: "", area: "", from: preset === "week" ? weekStartOf(t2) : preset === "month" ? t2.slice(0, 8) + "01" : t2, to: t2 };
+  const t3 = today();
+  return { rep: "", area: "", from: preset === "week" ? weekStartOf(t3) : preset === "month" ? t3.slice(0, 8) + "01" : t3, to: t3 };
 }
 var isReady = (...k) => k.every((x2) => state.ready[x2]);
 
@@ -5161,6 +5161,64 @@ function drawTracking(L2, map2, visits, style, { layer, repName, onVisit } = {})
   return { layer, pins };
 }
 
+// shared-device.js
+var deviceLabel = (d) => {
+  if (!d) return "";
+  return [d.model, d.os, d.app].filter(Boolean).join(" \xB7 ") || "Unknown device";
+};
+var t2 = (v) => Date.parse(v && v.deviceTime || "") || 0;
+function deviceChanges(visits) {
+  const out = /* @__PURE__ */ new Map();
+  const list3 = (visits || []).filter((v) => v && v.device && v.device.id);
+  const byRep2 = /* @__PURE__ */ new Map();
+  for (const v of list3.slice().sort((a, b) => t2(a) - t2(b))) {
+    if (!byRep2.has(v.repId)) byRep2.set(v.repId, []);
+    byRep2.get(v.repId).push(v);
+  }
+  for (const arr of byRep2.values()) {
+    let prev = null;
+    for (const v of arr) {
+      const id = v.device.id;
+      if (prev && prev.id !== id) out.set(v.id, { changed: true, prev });
+      prev = v.device;
+    }
+  }
+  return out;
+}
+function deviceChangeFor(v, visits) {
+  if (!v || !v.device || !v.device.id) return null;
+  const before = (visits || []).filter((x2) => x2 && x2.id !== v.id && x2.repId === v.repId && x2.device && x2.device.id && t2(x2) && t2(x2) <= t2(v)).sort((a, b) => t2(b) - t2(a))[0];
+  if (!before) return null;
+  return before.device.id !== v.device.id ? { changed: true, prev: before.device } : null;
+}
+function deviceHistory(visits) {
+  const out = /* @__PURE__ */ new Map();
+  for (const v of visits || []) {
+    if (!v || !v.device || !v.device.id) continue;
+    if (!out.has(v.repId)) out.set(v.repId, /* @__PURE__ */ new Map());
+    const m = out.get(v.repId);
+    const t0 = Date.parse(v.deviceTime || "") || 0;
+    const cur2 = m.get(v.device.id) || { id: v.device.id, label: deviceLabel(v.device), first: t0, last: t0, count: 0 };
+    cur2.first = cur2.first ? Math.min(cur2.first, t0) : t0;
+    cur2.last = Math.max(cur2.last, t0);
+    cur2.count += 1;
+    cur2.label = deviceLabel(v.device) || cur2.label;
+    m.set(v.device.id, cur2);
+  }
+  const res = /* @__PURE__ */ new Map();
+  for (const [repId, m] of out) res.set(repId, [...m.values()].sort((a, b) => b.last - a.last));
+  return res;
+}
+function deviceFirstSeen(visits, repId, id) {
+  let first = 0;
+  for (const v of visits || []) {
+    if (!v || !v.device || v.device.id !== id || v.repId !== repId) continue;
+    const t0 = Date.parse(v.deviceTime || "") || 0;
+    if (t0 && (!first || t0 < first)) first = t0;
+  }
+  return first;
+}
+
 // shared-risk.js
 var RISK_CHECK = 30;
 var RISK_SUSPECT = 60;
@@ -5307,6 +5365,8 @@ function visitDetail(v, onDone) {
         ${rvNow ? `<div class="risk-meta">${rvNow}${v.review.at ? `<span>${toDate(v.review.at).toLocaleString(dateLoc())}</span>` : ""}</div>` : ""}
       </div>` : risk.level === "unknown" ? `<div class="risk-banner info"><div class="rb-h"><i class="bi bi-info-circle"></i> No detailed location data for this visit</div><div class="risk-note">This visit predates the location checks. Altitude, speed and GPS fix time are unavailable. The distance from the clinic is shown below.</div></div>` : rvNow ? `<div class="mb-3">${rvNow}</div>` : "";
   const mockFacts = v.geo && v.geo.mock ? v.geo.mock : null;
+  const devChg2 = deviceChangeFor(v, state.visits || []);
+  const devBox = devChg2 ? `<div class="dev-banner"><i class="bi bi-phone-flip"></i> <b>Device changed</b><div>This visit was logged from <span dir="ltr">${esc(deviceLabel(v.device))}</span>, a different phone from the one this rep used before (<span dir="ltr">${esc(deviceLabel(devChg2.prev))}</span>). If someone else is using his account, it shows here.</div></div>` : "";
   const mockDev = mockDeviceOf(v), mockApp = fakeAppOf(v), mockProv = fakeProviderOf(v), mockApps = mockAppsOf(v);
   const mockBox = mockFacts ? `<div class="risk-dev">
       <span><i class="bi bi-shield-exclamation"></i><em>OS mock location flag</em><b>${mockFacts.flag ? "Mocked fix reported" : "No mock flag reported"}</b></span>
@@ -5332,6 +5392,12 @@ function visitDetail(v, onDone) {
     ["Location risk", risk.level === "unknown" ? "No location data" : `${risk.label}${risk.score ? ` \u2014 score ${risk.score} out of 100` : ""}`],
     ["Distance from clinic", `${fmtDist(v.refDistance)} (${limit2})`],
     ["Recorded by", visitSource(v).label + (v.geo && v.geo.mock && v.geo.mock.model ? ` \u2014 ${v.geo.mock.model}` : "")],
+    // v6.50: الجهاز اللي اتسجلت منه الزيارة — للمدير بس
+    ["Device", v.device ? deviceLabel(v.device) : "Not recorded (visit saved before device tracking)"],
+    ...v.device ? [["Device first seen with this rep", (() => {
+      const f4 = deviceFirstSeen(state.visits || [], v.repId, v.device.id);
+      return f4 ? fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" }) : "This visit";
+    })()]] : [],
     ...v.geo?.mock ? [
       ["OS mock location flag", v.geo.mock.flag ? "Mocked fix reported" : "No mock flag reported"],
       ["Selected mock app", fakeAppOf(v) || "Not reported by Android"],
@@ -5347,6 +5413,7 @@ function visitDetail(v, onDone) {
   modal(
     "Visit details",
     `
+    ${devBox}
     ${riskBanner}
     <div class="kd-visit mb-3">
       <div class="kd-visit-line">
@@ -5370,6 +5437,11 @@ function visitDetail(v, onDone) {
       <tr><th>Rep</th><td>${esc(v.repName)}</td></tr><tr><th>Doctor</th><td>${esc(v.doctorName)} ${v.specialty ? "(" + esc(v.specialty) + ")" : ""}</td></tr>
       <tr><th>Area</th><td>${esc(v.area)}</td></tr><tr><th>Visit type</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? v.withManager ? en(" \xB7 With manager: ", " \xB7 with manager: ") + esc(v.withManager) : "" : ""}</td></tr><tr><th>Date & time</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
       <tr><th>Server time</th><td>${v.serverTime ? toDate(v.serverTime).toLocaleString(dateLoc()) : "\u2014"}</td></tr>
+      <tr><th>Device</th><td dir="ltr">${v.device ? esc(deviceLabel(v.device)) : "Not recorded (saved before device tracking)"}</td></tr>
+      ${v.device ? `<tr><th>Device first seen</th><td>${(() => {
+      const f4 = deviceFirstSeen(state.visits || [], v.repId, v.device.id);
+      return f4 ? esc(fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" })) : "This visit";
+    })()}</td></tr>` : ""}
       <tr><th>Distance from clinic</th><td>${fmtDist(v.refDistance)} (${limit2})</td></tr><tr><th>GPS accuracy</th><td>${esc(gpsTxt)}${v.lowAccuracy ? ' <span class="badge-soft b-gold">Low accuracy</span>' : ""}</td></tr>
       <tr><th>Products</th><td>${esc((v.products || []).join(", ") || "\u2014")}</td></tr><tr><th>Samples</th><td>${esc((v.samples || []).join(", ") || "\u2014")}</td></tr>
       <tr><th>Notes</th><td>${esc(v.notes)}</td></tr></tbody></table>
@@ -5683,13 +5755,13 @@ var needDays = () => {
 var dayDiff = (a, b) => Math.round((Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10)) - Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10))) / 864e5);
 var ini4 = (n) => (n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 var dayWord = (n) => isEn() ? n === 1 ? "1 day ago" : `${n} days ago` : n === 1 ? "1 day ago" : n === 2 ? "2 days ago" : n <= 10 ? `${n} days ago` : `${n} days ago`;
-function drawNeed(host, t2, visitsSrc) {
+function drawNeed(host, t3, visitsSrc) {
   const N = needDays(), last2 = /* @__PURE__ */ new Map();
   (visitsSrc || state.visits).forEach((v) => {
     if (v.doctorId && (!last2.has(v.doctorId) || v.dayKey > last2.get(v.doctorId))) last2.set(v.doctorId, v.dayKey);
   });
   const list3 = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).map((d) => {
-    const lv = last2.get(d.id) || "", days = lv ? dayDiff(t2, lv) : null;
+    const lv = last2.get(d.id) || "", days = lv ? dayDiff(t3, lv) : null;
     return { d, lv, days };
   }).filter((x2) => x2.days === null || x2.days > N).sort((a, b) => (b.days === null ? 1e6 : b.days) - (a.days === null ? 1e6 : a.days));
   host.querySelector("#nd-cnt").textContent = list3.length;
@@ -5704,7 +5776,7 @@ function drawNeed(host, t2, visitsSrc) {
       <div class="ow-end"><span class="ow-pill ow-p-${sev}">${x2.days === null ? "Never visited" : dayWord(x2.days)}</span><small>${x2.lv ? esc(fmtShortDate(x2.lv)) : "No visit recorded"}</small></div></div>`;
   }).join("") : `<div class="empty"><i class="bi bi-check2-circle"></i>${isEn() ? `All doctors were visited in the last ${N} days` : `All doctors were visited in the last ${N} days`}</div>`;
 }
-function drawToday(host, t2, visitsSrc) {
+function drawToday(host, t3, visitsSrc) {
   const rows2 = (visitsSrc || state.visits).filter((v) => v.dayKey >= f.from && v.dayKey <= f.to && repOk(f, v) && (!f.area || v.area === f.area)).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
   host.querySelector("#ac-cnt").textContent = rows2.length;
   const box = host.querySelector("#ac-list");
@@ -5753,12 +5825,12 @@ var dash_page_overview_default = {
     }
     const visitsSrc = rangeKey === rk && rangeVisits ? rangeVisits : state.visits;
     const plansSrc = rangeKey === rk && rangePlans ? rangePlans : state.plans;
-    const t2 = today(), single = f.from === f.to;
-    const lbl = single && f.from === t2 ? "Today" : "In period";
-    const ttl = single && f.from === t2 ? "Today" : "Period";
-    const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t2, f);
+    const t3 = today(), single = f.from === f.to;
+    const lbl = single && f.from === t3 ? "Today" : "In period";
+    const ttl = single && f.from === t3 ? "Today" : "Period";
+    const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
-    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t2 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
+    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t3 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
       <div class="row g-3 mb-3">
         ${kpi("bi-people", reps.filter((r) => !f.rep || r.id === f.rep).length, "Total reps", "", "reps")}
         ${kpi("bi-person-check", S7.activeReps, `Active reps \xB7 ${lbl}`, "ok", "activeReps")}
@@ -5780,19 +5852,19 @@ var dash_page_overview_default = {
         <div class="col-lg-6"><div class="card-x ow"><div class="ow-h"><h6>${ttl} visits for reps <span class="badge-soft b-gold" id="ac-cnt">0</span></h6><div class="ow-sum"><span class="ow-sort"><i class="bi bi-sort-down"></i>Newest first</span></div></div>
           <div id="ac-list" class="ow-list"></div></div></div>
       </div>`;
-    bindFilters(host, f, () => this.render(host), t2, weekStartOf);
+    bindFilters(host, f, () => this.render(host), t3, weekStartOf);
     host.querySelectorAll("[data-kpi]").forEach((el) => {
-      el.onclick = () => openKpi(el.dataset.kpi, { S: S7, f, reps, t: t2 });
+      el.onclick = () => openKpi(el.dataset.kpi, { S: S7, f, reps, t: t3 });
       el.onkeydown = (e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          openKpi(el.dataset.kpi, { S: S7, f, reps, t: t2 });
+          openKpi(el.dataset.kpi, { S: S7, f, reps, t: t3 });
         }
       };
     });
     let days = single ? dateRange(addDays(f.to, -13), f.to) : dateRange(f.from, f.to);
     if (days.length > 62) days = days.slice(-62);
-    const ds = dailySeries(plansSrc, visitsSrc, days, t2, f);
+    const ds = dailySeries(plansSrc, visitsSrc, days, t3, f);
     const lab = days.map(fmtShortDate);
     chart("c1", {
       type: "line",
@@ -5803,19 +5875,19 @@ var dash_page_overview_default = {
       ] },
       options: { scales: { y: { min: 0, max: 100, position: "right" }, y1: { position: "left", grid: { display: false }, beginAtZero: true } } }
     });
-    const R = byRep(reps, plansSrc, visitsSrc, f.from, f.to, t2, f);
+    const R = byRep(reps, plansSrc, visitsSrc, f.from, f.to, t3, f);
     const A = byArea(S7.visits);
     chart("c3", { type: "bar", data: { labels: A.map((x2) => x2[0]), datasets: [{ label: "Visits count", data: A.map((x2) => x2[1]), backgroundColor: COLORS.gold }] } });
-    const wk = weekStartOf(t2), mo = t2.slice(0, 8) + "01";
+    const wk = weekStartOf(t3), mo = t3.slice(0, 8) + "01";
     const W = reps.filter((r) => !f.rep || r.id === f.rep).map((r) => ({ n: r.name, w: state.visits.filter((v) => repMatches(r, v) && v.dayKey >= wk).length, m: state.visits.filter((v) => repMatches(r, v) && v.dayKey >= mo).length }));
-    drawNeed(host, t2, visitsSrc);
-    drawToday(host, t2, visitsSrc);
+    drawNeed(host, t3, visitsSrc);
+    drawToday(host, t3, visitsSrc);
     const ndIn = host.querySelector("#nd-n");
     const setN = (n) => {
       n = Math.max(1, Math.min(60, parseInt(n, 10) || 14));
       localStorage.setItem("pt-need-days", String(n));
       ndIn.value = n;
-      drawNeed(host, t2);
+      drawNeed(host, t3);
     };
     ndIn.onchange = () => setN(ndIn.value);
     ndIn.oninput = () => {
@@ -5864,10 +5936,10 @@ var dash_page_reps_default = {
       };
       return;
     }
-    const t2 = today(), mo = t2.slice(0, 8) + "01";
+    const t3 = today(), mo = t3.slice(0, 8) + "01";
     host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="r-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-navy px-3" id="r-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><input id="r-q" class="form-control mb-3" type="search" autocomplete="off" placeholder="\u{1F50D} Search by any part of the name, code or phone" style="max-width:420px"><div id="r-tbl"></div></div>`;
     const rows2 = repsList().map((r) => {
-      const s = summarize(state.plans, state.visits, mo, t2, t2, { rep: r.id });
+      const s = summarize(state.plans, state.visits, mo, t3, t3, { rep: r.id });
       return { r, rate: s.rate, visits: s.visits.length };
     });
     const norm8 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
@@ -5898,8 +5970,8 @@ var dash_page_reps_default = {
       headers: ["Rep", "Code", "Area", "Phone", "Status", "Visits this month", "Completion rate %"],
       rows: rows2.map((x2) => [x2.r.name, x2.r.code, x2.r.area || "", x2.r.phone || "", x2.r.status === "active" ? "Active" : "Suspended", x2.visits, x2.rate])
     });
-    $("#r-print", host).onclick = () => printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t2}`, `Month to ${t2}`)], parts: [rPart()], brand: state.branding });
-    $("#r-xls", host).onclick = () => exportParts({ filename: `${L("Reps", "reps")}-${t2}.xlsx`, parts: [rPart()] });
+    $("#r-print", host).onclick = () => printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t3}`, `Month to ${t3}`)], parts: [rPart()], brand: state.branding });
+    $("#r-xls", host).onclick = () => exportParts({ filename: `${L("Reps", "reps")}-${t3}.xlsx`, parts: [rPart()] });
     if ($("#r-add", host)) $("#r-add", host).onclick = () => {
       location.hash = "#/rep-new";
     };
@@ -5921,10 +5993,23 @@ var dash_page_plans_default = {
       host.innerHTML = skeleton(4);
       return;
     }
-    const t2 = today();
-    if (!ws) ws = weekStartOf(t2);
-    const reps = repsList().filter((r) => r.status === "active");
-    const rows2 = reps.map((r) => ({ r, p: state.plans.get(`${r.id}_${ws}`) || null }));
+    const t3 = today();
+    if (!ws) ws = weekStartOf(t3);
+    const off = (v) => ["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted"].includes(String(v || "").trim().toLowerCase());
+    const weekPlans = [...state.plans.values()].filter((p) => p && p.weekStart === ws);
+    const planRepIds = new Set(weekPlans.map((p) => String(p.repId || "")));
+    const all = repsList();
+    const seen = /* @__PURE__ */ new Set();
+    const rows2 = all.filter((r) => !off(r.status) || planRepIds.has(String(r.id)) || planRepIds.has(String(r.accountId || ""))).map((r) => {
+      seen.add(String(r.id));
+      seen.add(String(r.accountId || ""));
+      return { r, p: state.plans.get(`${r.id}_${ws}`) || weekPlans.find((p) => String(p.repId) === String(r.id)) || null };
+    });
+    for (const p of weekPlans) {
+      const rid = String(p.repId || "");
+      if (!rid || seen.has(rid)) continue;
+      rows2.push({ r: { id: rid, name: p.repName || rid, code: p.repCode || "", status: "" }, p });
+    }
     const appr = rows2.filter((x2) => x2.p?.status === "approved").length;
     const pend = rows2.filter((x2) => x2.p?.status === "submitted").length;
     host.innerHTML = `<div class="card-x"><div class="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -5944,7 +6029,7 @@ var dash_page_plans_default = {
       this.render(host);
     };
     $("#w-now", host).onclick = () => {
-      ws = weekStartOf(t2);
+      ws = weekStartOf(t3);
       this.render(host);
     };
     const wkPart = () => ({
@@ -5979,11 +6064,11 @@ var dash_page_plans_default = {
             const list3 = x2.p?.days?.[d.key] || [];
             if (!x2.p || !list3.length) return '<span class="text-secondary">\u2014</span>';
             const apprDays = new Set(x2.p.approvedDays || []), apprVisits = new Set(x2.p.approvedVisitIds || []);
-            const all = list3.every((v) => apprDays.has(dk) || apprVisits.has(`${dk}|${v.doctorId}`));
+            const all2 = list3.every((v) => apprDays.has(dk) || apprVisits.has(`${dk}|${v.doctorId}`));
             const can3 = x2.p.status === "submitted" || x2.p.status === "approved";
             const back = (x2.p.rejectedDays || []).includes(d.key);
-            const title = `${list3.length} visit${list3.length === 1 ? "" : "s"}${all ? " \xB7 approved" : ""}${back ? " \xB7 returned for editing" : ""}`;
-            return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x2.p.id)}" data-day="${esc(d.key)}" ${all ? "checked" : ""} ${can3 ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${d.name}">`;
+            const title = `${list3.length} visit${list3.length === 1 ? "" : "s"}${all2 ? " \xB7 approved" : ""}${back ? " \xB7 returned for editing" : ""}`;
+            return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x2.p.id)}" data-day="${esc(d.key)}" ${all2 ? "checked" : ""} ${can3 ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${d.name}">`;
           }
         };
       }),
@@ -6074,7 +6159,7 @@ var dash_page_plans_default = {
   }
 };
 function show(p, refresh) {
-  const done = doneKeySet(state.visits), t2 = today();
+  const done = doneKeySet(state.visits), t3 = today();
   const timeOf = (v) => {
     const d = toDate(v);
     return d ? fmtTime(d) : "\u2014";
@@ -6149,7 +6234,7 @@ function show(p, refresh) {
             <div class="flex-grow-1">${n + 1}. ${esc(x2.doctorName)}${x2.area ? ` \xB7 ${esc(x2.area)}` : ""}${x2.shift ? ` \xB7 ${esc(x2.shift)}` : ""}
               ${appr ? '<span class="badge-soft b-success">Approved \u2713</span>' : ""}
               ${rejectedVisits.has(`${d.key}|${x2.doctorId}`) ? '<span class="badge-soft b-danger">Returned</span>' : ""}
-              ${p.status !== "draft" && dk <= t2 ? isDone2 ? '<span class="badge-soft b-success">Done</span>' : dk < t2 ? '<span class="badge-soft b-danger">Late</span>' : "" : ""}
+              ${p.status !== "draft" && dk <= t3 ? isDone2 ? '<span class="badge-soft b-success">Done</span>' : dk < t3 ? '<span class="badge-soft b-danger">Late</span>' : "" : ""}
               ${dist ? `<div class="text-secondary" style="font-size:.72rem">${esc(dist)}</div>` : ""}</div>
             ${canApprove ? `<div class="plan-mini"><button class="btn btn-soft btn-sm" data-vok="${esc(d.key)}|${esc(x2.doctorId)}" title="Approve this visit"><i class="bi bi-check2"></i></button><button class="btn btn-soft btn-sm text-danger" data-vno="${esc(d.key)}|${esc(x2.doctorId)}" title="Return this visit"><i class="bi bi-x"></i></button></div>` : ""}
           </div>`;
@@ -6271,7 +6356,7 @@ var dash_page_visits_default = {
       host.innerHTML = skeleton(4);
       return;
     }
-    const t2 = today();
+    const t3 = today();
     if (!state.managers.some((m) => managerValue(m) === x.manager)) x.manager = "";
     const extra = `<div><label>Location status</label><select id="x-loc" class="form-select"><option value="">All</option>${["matched", "mismatch", "reference"].filter((k) => LOC_STATUS[k].label).map((k) => `<option value="${k}" ${x.loc === k ? "selected" : ""}>${LOC_STATUS[k].label}</option>`).join("")}</select></div>
       <div><label>Location risk</label><select id="x-risk" class="form-select" style="${x.risk ? "border-color:var(--bad);color:var(--bad);font-weight:700" : ""}"><option value="">All</option><option value="flagged" ${x.risk === "flagged" ? "selected" : ""}>Visits with a questioned location</option><option value="suspect" ${x.risk === "suspect" ? "selected" : ""}>Questioned only</option><option value="check" ${x.risk === "check" ? "selected" : ""}>Needs review</option></select></div>
@@ -6281,7 +6366,7 @@ var dash_page_visits_default = {
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
       <div class="d-flex gap-2 no-print">${state.me?.role !== "supervisor" && can2("pages", "map") ? `<a class="btn btn-soft" id="v-map" href="#/map"><i class="bi bi-map ms-1"></i> ${t("Tracking map")}</a>` : ""}<button class="btn btn-soft" id="v-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-soft" id="v-exp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Export Excel</button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
-    bindFilters(host, f2, () => this.render(host), t2, weekStartOf);
+    bindFilters(host, f2, () => this.render(host), t3, weekStartOf);
     $("#x-loc", host).onchange = (e) => {
       x.loc = e.target.value;
       draw3();
@@ -6310,6 +6395,7 @@ var dash_page_visits_default = {
     let rows2 = [];
     const draw3 = () => {
       const q2 = normText(x.text), manager = state.managers.find((m) => managerValue(m) === x.manager);
+      const devChg2 = deviceChanges(state.visits && state.visits.length ? state.visits : base);
       rows2 = visitsIn(base, f2.from, f2.to, f2).map((v) => ({ ...v, _risk: riskForVisit(v, base, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => (!manager || managerOfVisit(manager, v)) && (!x.loc || v.locationStatus === x.loc) && (!x.kind || v.kind === x.kind) && (!x.vt || (v.visitType || "single") === x.vt) && (!x.risk || (x.risk === "flagged" ? v._risk.level === "suspect" || v._risk.level === "check" : v._risk.level === x.risk)) && (!q2 || normText([v.doctorName, v.notes, (v.products || []).join(" "), v.repName].join(" ")).includes(q2)));
       dataTable($("#v-tbl", host), [
         {
@@ -6320,6 +6406,11 @@ var dash_page_visits_default = {
         { t: "Date", render: (v) => esc(fmtShortDate(v.dayKey)), val: (v) => v.dayKey + (v.deviceTime || "") },
         { t: "Time", render: (v) => fmtTime(v.deviceTime), val: (v) => v.deviceTime || "" },
         { t: "Rep", render: (v) => whoRepT(v.repName), val: (v) => v.repName },
+        { t: "Device", render: (v) => {
+          const ch = devChg2.get(v.id);
+          if (!v.device) return `<span style="color:var(--mut)">\u2014</span>`;
+          return `<span class="dev-cell" dir="ltr">${esc(deviceLabel(v.device))}</span>` + (ch ? `<div class="dev-chg" title="${esc("Previous device: " + deviceLabel(ch.prev))}"><i class="bi bi-phone-flip"></i> Device changed</div>` : "");
+        }, val: (v) => v.device ? deviceLabel(v.device) : "" },
         { t: "Doctor", render: (v) => whoDocT(v.doctorName, v.specialty || ""), val: (v) => v.doctorName },
         { t: "Area", render: (v) => esc(v.area), val: (v) => v.area },
         { t: "Status", render: (v) => `<span class="badge-soft b-navy">${VISIT_KIND[v.kind]}</span>`, val: (v) => v.kind },
@@ -6372,14 +6463,14 @@ var dash_page_visits_default = {
     draw3();
     const vPart = () => ({
       name: "Visits",
-      headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
+      headers: ["Date", "Time", "Rep", "Device", "Device changed from", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) : "", devChg.get(v.id) ? deviceLabel(devChg.get(v.id).prev) : "", v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
     });
     $("#v-exp", host).onclick = () => exportParts({ filename: `${L("visits-log", "visits-log")}-${f2.from}-${f2.to}.xlsx`, parts: [vPart()] });
     const vPrintPart = () => ({
       name: "Visits",
-      headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
+      headers: ["Date", "Time", "Rep", "Device", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) + (devChg.get(v.id) ? " (changed)" : "") : "", v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
     });
     $("#v-print", host).onclick = () => printReport({
       title: "Visits log",
@@ -6540,9 +6631,9 @@ var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Trav
 var MAX_REQUEST_FILE = 225 * 1024;
 function leaveTypesOf(branding, role = "") {
   const allowed = LEAVE_TYPE_CHOICES;
-  const all = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes.filter((t2) => t2 && String(t2.name || "").trim()) : [];
-  const list3 = all.filter((t2) => allowed.includes(String(t2.name).trim())).filter((t2) => !role || !t2.who || t2.who === "all" || t2.who === role);
-  return list3.length ? list3.map((t2) => String(t2.name).trim()) : LEAVE_TYPES.slice();
+  const all = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes.filter((t3) => t3 && String(t3.name || "").trim()) : [];
+  const list3 = all.filter((t3) => allowed.includes(String(t3.name).trim())).filter((t3) => !role || !t3.who || t3.who === "all" || t3.who === role);
+  return list3.length ? list3.map((t3) => String(t3.name).trim()) : LEAVE_TYPES.slice();
 }
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 function pointOf(value) {
@@ -6644,7 +6735,7 @@ var dash_page_map_default = {
       host.innerHTML = `<div class="alert alert-danger">Could not load the map library. Check your connection and try again.</div>`;
       return;
     }
-    const t2 = today();
+    const t3 = today();
     const manager = state.managers.find((m) => managerValue(m) === managerFilter);
     if (!manager) managerFilter = "";
     const extra = `<div><label for="m-manager">Accompanying manager</label><select id="m-manager" class="form-select">${managerOptions(state.managers, managerFilter)}</select></div>`;
@@ -6658,7 +6749,7 @@ var dash_page_map_default = {
         <div class="sernova-map-layout"><div class="map-wrap">${mapLegend()}<div id="map"></div><small id="m-map-status" role="status"></small>
 
         </div></div></div>`;
-    bindFilters(host, f3, () => this.render(host), t2, weekStartOf);
+    bindFilters(host, f3, () => this.render(host), t3, weekStartOf);
     $("#m-manager", host).onchange = (e) => {
       managerFilter = e.target.value;
       this.render(host);
@@ -6667,7 +6758,7 @@ var dash_page_map_default = {
     try {
       const repCode = String((state.reps.get(f3.rep) || {}).code || "").toUpperCase();
       const rows2 = await managerRequestRows("carexpense", "settings", { managerId: state.me?.role === "supervisor" ? state.uid : "" });
-      trips = rows2.filter((r) => !f3.rep || r.repId === f3.rep || r.employeeId === f3.rep || repCode && String(r.code || "").toUpperCase() === repCode).filter((r) => !r.date || (!f3.from || r.date >= f3.from) && (!f3.to || r.date <= f3.to)).map((r) => ({ r, ...carPoints(r) })).filter((t3) => t3.from || t3.to);
+      trips = rows2.filter((r) => !f3.rep || r.repId === f3.rep || r.employeeId === f3.rep || repCode && String(r.code || "").toUpperCase() === repCode).filter((r) => !r.date || (!f3.from || r.date >= f3.from) && (!f3.to || r.date <= f3.to)).map((r) => ({ r, ...carPoints(r) })).filter((t4) => t4.from || t4.to);
     } catch (e) {
       trips = [];
     }
@@ -6729,17 +6820,17 @@ var dash_page_map_default = {
       if (!Lf || !map) return;
       const layer = Lf.layerGroup().addTo(map);
       const pin = (label2, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label2}</span>` });
-      for (const t3 of list3) {
-        const r = t3.r;
+      for (const t4 of list3) {
+        const r = t4.r;
         const title = `${r.employeeName || "Rep"} \xB7 ${r.date || ""}${r.km ? ` \xB7 ${r.km} km` : ""}${r.amount ? ` \xB7 ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
-        if (t3.from && t3.to) Lf.polyline([[t3.from.lat, t3.from.lng], [t3.to.lat, t3.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
+        if (t4.from && t4.to) Lf.polyline([[t4.from.lat, t4.from.lng], [t4.to.lat, t4.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
         const add = (pt, label2, color, place) => {
           if (!pt) return;
           const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label2, color), title: `${label2} \xB7 ${title}`, alt: `${label2} ${title}`, riseOnHover: true }).addTo(layer);
           m.bindPopup(`<b>${esc(label2)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
         };
-        add(t3.from, "A", "#7b3fa0", r.from);
-        add(t3.to, "B", "#c62f3e", r.to);
+        add(t4.from, "A", "#7b3fa0", r.from);
+        add(t4.to, "B", "#c62f3e", r.to);
       }
     }
   },
@@ -6889,13 +6980,13 @@ var colName = (i) => {
 };
 var sheetNameSafe = (n, i) => (String(n || `Sheet${i + 1}`).replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim() || `Sheet${i + 1}`).slice(0, 31);
 var CRC = (() => {
-  const t2 = new Uint32Array(256);
+  const t3 = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
-    t2[n] = c >>> 0;
+    t3[n] = c >>> 0;
   }
-  return t2;
+  return t3;
 })();
 var crc32 = (buf) => {
   let c = 4294967295;
@@ -7046,7 +7137,7 @@ function dashboardXml(d) {
   const cols = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
   const merges = ["A1:H2", "A3:H3"];
   const rows2 = [];
-  const cell2 = (ref, style, v, t2) => {
+  const cell2 = (ref, style, v, t3) => {
     if (v === "" || v == null) return `<c r="${ref}" s="${style}"/>`;
     if (typeof v === "number") return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
     return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
@@ -7143,11 +7234,11 @@ var KIND_SHEETS = [
   ["Events", "event", "FFC000"]
 ];
 async function fullSystemWorkbook() {
-  const t2 = today();
+  const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
   const [visits, plans2, ...reqs] = await Promise.all([
-    withTimeout(visitsRange("2000-01-01", t2), 2e4, []),
-    withTimeout(plansRange("2000-01-01", addDays(t2, 400)), 2e4, []),
+    withTimeout(visitsRange("2000-01-01", t3), 2e4, []),
+    withTimeout(plansRange("2000-01-01", addDays(t3, 400)), 2e4, []),
     ...KIND_SHEETS.map(([, kind]) => load2(kind))
   ]);
   const sheets = [
@@ -7203,7 +7294,7 @@ async function fullSystemWorkbook() {
   const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = `SernovaTrack-full-system-${t2}.xlsx`;
+  a.download = `SernovaTrack-full-system-${t3}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -7246,7 +7337,7 @@ function range() {
 var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", LOC_STATUS[v.locationStatus]?.label, fmtDist(v.refDistance), (v.products || []).join(", "), v.notes];
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
 async function build() {
-  const [from, to] = range(), t2 = today(), f4 = { rep: st.rep, area: st.area };
+  const [from, to] = range(), t3 = today(), f4 = { rep: st.rep, area: st.area };
   const mgr = state.managers.find((m) => managerValue(m) === st.manager);
   const base = await visitsRange(from, to);
   const vsAll = base;
@@ -7254,7 +7345,7 @@ async function build() {
   if (mgr) return { from, to, parts: [{ name: "Visits", headers: VH, rows: vs.filter((v) => st.type !== "mismatch" || v.locationStatus === "mismatch").map(vrow) }] };
   const plans2 = await plansRange(from, to);
   const reps = repsList();
-  const repSummary = () => byRep(reps, plans2, vsAll, from, to, t2, f4).map((x2) => [x2.rep.name, x2.planned, x2.executed, x2.rate + "%", x2.visits, x2.overdue, x2.mismatch]);
+  const repSummary = () => byRep(reps, plans2, vsAll, from, to, t3, f4).map((x2) => [x2.rep.name, x2.planned, x2.executed, x2.rate + "%", x2.visits, x2.overdue, x2.mismatch]);
   const RSH = ["Rep", "Planned", "Done", "Completion rate", "Total visits", "Late", "Mismatch"];
   switch (st.type) {
     case "daily":
@@ -7264,7 +7355,7 @@ async function build() {
     case "rep": {
       const days = dateRange(from, to);
       return { from, to, parts: [{ name: "Daily performance", headers: ["Today", "Planned", "Done", "Percent", "Total visits", "Mismatch"], rows: days.map((d) => {
-        const s = summarize(plans2, vsAll, d, d, t2, f4);
+        const s = summarize(plans2, vsAll, d, d, t3, f4);
         return [d, s.planned, s.executed, s.rate + "%", s.visits.length, s.mismatch];
       }) }, { name: "Visits", headers: VH, rows: vs.map(vrow) }] };
     }
@@ -7284,9 +7375,9 @@ async function build() {
     case "mismatch":
       return { from, to, parts: [{ name: "Mismatch", headers: [...VH.slice(0, 9), "Distance from clinic", "GPS accuracy (m)", "Notes"], rows: vs.filter((v) => v.locationStatus === "mismatch").map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", "Mismatch", fmtDist(v.refDistance), v.accuracy, v.notes]) }] };
     case "late": {
-      const done = doneKeySet(vsAll), items = plannedIn(plans2, from, to, f4).filter((i) => i.dayKey < t2 && !isDone(i, done));
+      const done = doneKeySet(vsAll), items = plannedIn(plans2, from, to, f4).filter((i) => i.dayKey < t3 && !isDone(i, done));
       return { from, to, parts: [
-        { name: "Missed visits not done", headers: ["Plan date", "Rep", "Doctor", "Area", "Days late"], rows: items.map((i) => [i.dayKey, i.repName, i.doctorName, i.area, Math.round((new Date(t2) - new Date(i.dayKey)) / 864e5)]) },
+        { name: "Missed visits not done", headers: ["Plan date", "Rep", "Doctor", "Area", "Days late"], rows: items.map((i) => [i.dayKey, i.repName, i.doctorName, i.area, Math.round((new Date(t3) - new Date(i.dayKey)) / 864e5)]) },
         { name: "Visits done late", headers: VH, rows: vs.filter((v) => v.kind === "late").map(vrow) }
       ] };
     }
@@ -7316,7 +7407,7 @@ async function build() {
           headers: ["Plan date", "Rep", "Doctor", "Area", "Status", "Done at", "Location status"],
           rows: items.sort((a, b) => S(a.dayKey).localeCompare(S(b.dayKey))).map((i) => {
             const v = vOf.get(i.repId + "|" + i.dayKey + "|" + i.doctorId);
-            return [i.dayKey, i.repName, i.doctorName, i.area, v ? v.kind === "late" ? "Done late" : "Done" : i.dayKey < t2 ? "Not done (late)" : i.dayKey === t2 ? "Today" : "Upcoming", v ? fmtTime(v.deviceTime) : "\u2014", v ? LOC_STATUS[v.locationStatus]?.label : "\u2014"];
+            return [i.dayKey, i.repName, i.doctorName, i.area, v ? v.kind === "late" ? "Done late" : "Done" : i.dayKey < t3 ? "Not done (late)" : i.dayKey === t3 ? "Today" : "Upcoming", v ? fmtTime(v.deviceTime) : "\u2014", v ? LOC_STATUS[v.locationStatus]?.label : "\u2014"];
           })
         },
         { name: "Reps summary", headers: RSH, rows: repSummary() }
@@ -7470,7 +7561,7 @@ var dash_page_settings_default = {
         <div id="lt-list"></div>
         <div id="lt-sum" class="small mb-2"></div>
         <div class="d-flex gap-2 mt-2">
-          <select class="form-select form-select-sm" id="lt-name">${LEAVE_TYPE_CHOICES.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select>
+          <select class="form-select form-select-sm" id="lt-name">${LEAVE_TYPE_CHOICES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select>
           <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:92px">
           <select class="form-select form-select-sm" id="lt-who" style="max-width:120px"><option value="all">All</option><option value="rep">Reps</option><option value="manager">Managers</option></select>
           <button class="btn btn-soft text-nowrap" id="lt-add"><i class="bi bi-plus-lg ms-1"></i> Add</button>
@@ -7511,9 +7602,9 @@ var dash_page_settings_default = {
       {
         footer: `<button class="btn btn-gold px-4" id="mpw-ok">Save</button>`,
         onMount: (w, api) => {
-          const msg = (t2) => {
+          const msg = (t3) => {
             const m = $("#mpw-msg", w);
-            if (m) m.textContent = t2 || "";
+            if (m) m.textContent = t3 || "";
           };
           $("#mpw-ok", w).onclick = async () => {
             const b = $("#mpw-ok", w);
@@ -7539,9 +7630,9 @@ var dash_page_settings_default = {
     const ltList = $("#lt-list", host);
     const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
     const allowedTypes2 = () => LEAVE_TYPE_CHOICES;
-    let ltRows = (state.branding?.leaveTypes || []).map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who === "rep" || t2.who === "manager" ? t2.who : "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
+    let ltRows = (state.branding?.leaveTypes || []).map((t3) => ({ name: String(t3.name || "").trim(), days: Number(t3.days) || 0, who: t3.who === "rep" || t3.who === "manager" ? t3.who : "all" })).filter((t3) => t3.name && allowedTypes2().includes(t3.name));
     const balanceOf2 = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
-    const typesSum = (role) => ltRows.filter((t2) => !t2.who || t2.who === "all" || t2.who === role).reduce((n, t2) => n + (Number(t2.days) || 0), 0);
+    const typesSum = (role) => ltRows.filter((t3) => !t3.who || t3.who === "all" || t3.who === role).reduce((n, t3) => n + (Number(t3.days) || 0), 0);
     const fmtDays = (n) => (Math.round(Number(n) * 10) / 10).toString();
     const balanceState = () => {
       const out = {};
@@ -7571,9 +7662,9 @@ var dash_page_settings_default = {
         return;
       }
       ltList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr><th>Type</th><th style="width:110px">Days</th><th style="width:120px">Who</th><th style="width:50px"></th></tr></thead><tbody>
-        ${ltRows.map((t2, i) => `<tr><td><select class="form-select form-select-sm" data-lt-name="${i}">${LEAVE_TYPE_CHOICES.map((x2) => `<option${x2 === t2.name ? " selected" : ""}>${esc(x2)}</option>`).join("")}</select></td>
-          <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lt-days="${i}" value="${t2.days ? t2.days : ""}" placeholder="not set"></td>
-          <td><select class="form-select form-select-sm" data-lt-who="${i}"><option value="all"${t2.who === "all" ? " selected" : ""}>All</option><option value="rep"${t2.who === "rep" ? " selected" : ""}>Reps</option><option value="manager"${t2.who === "manager" ? " selected" : ""}>Managers</option></select></td>
+        ${ltRows.map((t3, i) => `<tr><td><select class="form-select form-select-sm" data-lt-name="${i}">${LEAVE_TYPE_CHOICES.map((x2) => `<option${x2 === t3.name ? " selected" : ""}>${esc(x2)}</option>`).join("")}</select></td>
+          <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lt-days="${i}" value="${t3.days ? t3.days : ""}" placeholder="not set"></td>
+          <td><select class="form-select form-select-sm" data-lt-who="${i}"><option value="all"${t3.who === "all" ? " selected" : ""}>All</option><option value="rep"${t3.who === "rep" ? " selected" : ""}>Reps</option><option value="manager"${t3.who === "manager" ? " selected" : ""}>Managers</option></select></td>
           <td class="text-end"><button class="btn btn-soft btn-sm text-danger" data-lt-del="${i}" title="Remove"><i class="bi bi-trash"></i></button></td></tr>`).join("")}
       </tbody></table></div>`;
       $$("[data-lt-del]", ltList).forEach((b) => b.onclick = () => {
@@ -7602,7 +7693,7 @@ var dash_page_settings_default = {
     if (ltAdd) ltAdd.onclick = () => {
       const nm = String($("#lt-name", host).value || "").trim();
       if (!nm) return toast2("Write the type name first", "err");
-      if (ltRows.some((t2) => t2.name.trim().toLowerCase() === nm.toLowerCase())) return toast2("This type already exists", "err");
+      if (ltRows.some((t3) => t3.name.trim().toLowerCase() === nm.toLowerCase())) return toast2("This type already exists", "err");
       ltRows.push({ name: nm, days: Number($("#lt-days", host).value) || 0, who: $("#lt-who", host).value || "all" });
       $("#lt-name", host).value = "";
       $("#lt-days", host).value = "";
@@ -7621,10 +7712,10 @@ var dash_page_settings_default = {
       }
       ltSave.disabled = true;
       try {
-        const list3 = ltRows.map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who || "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
+        const list3 = ltRows.map((t3) => ({ name: String(t3.name || "").trim(), days: Number(t3.days) || 0, who: t3.who || "all" })).filter((t3) => t3.name && allowedTypes2().includes(t3.name));
         await saveOpsSettings({ leaveTypes: list3 });
         state.branding = { ...state.branding, leaveTypes: list3 };
-        ltRows = list3.map((t2) => ({ ...t2 }));
+        ltRows = list3.map((t3) => ({ ...t3 }));
         toast2("Leave types saved", "ok");
         paintLt();
       } catch (err) {
@@ -7763,8 +7854,8 @@ var dash_page_settings_default = {
           btn.disabled = true;
           if (msg) msg.textContent = "Working\u2026";
           try {
-            const out = await dbJunkRun(plan, (n, t2) => {
-              if (msg) msg.textContent = `Working\u2026 ${n}/${t2}`;
+            const out = await dbJunkRun(plan, (n, t3) => {
+              if (msg) msg.textContent = `Working\u2026 ${n}/${t3}`;
             });
             const total = out.devices + out.loginIndex + out.notifs + out.outbox + out.logs;
             toast2(`Cleaned up ${total} record${total === 1 ? "" : "s"}`, "ok", 8e3);
@@ -8642,7 +8733,7 @@ function makePage(kind) {
       </div>
       <div class="form-sec">Request</div>
       <div class="row g-2">
-        <div class="col-12 col-md-6"><label class="form-label small">Type *</label><select class="form-select" id="rq-type">${types.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select></div>
+        <div class="col-12 col-md-6"><label class="form-label small">Type *</label><select class="form-select" id="rq-type">${types.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select></div>
         ${isLeave ? `
           <div class="col-6 col-md-3"><label class="form-label small">Start date *</label><input class="form-control" type="date" id="rq-from"></div>
           <div class="col-6 col-md-3"><label class="form-label small">End date *</label><input class="form-control" type="date" id="rq-to"></div>
@@ -9059,8 +9150,8 @@ var fmtDay2 = (k) => {
   return (/* @__PURE__ */ new Date(k + "T00:00:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 };
 var stamp = (v) => {
-  const t2 = v && v.toDate ? v.toDate() : new Date(v || 0);
-  return t2.getTime() || 0;
+  const t3 = v && v.toDate ? v.toDate() : new Date(v || 0);
+  return t3.getTime() || 0;
 };
 var KIND_EN = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
 async function loadKind(kind) {
@@ -9433,7 +9524,7 @@ var visitsLogPage = (() => {
       return;
     }
     const allowDelete = state.me?.role === "manager";
-    const cols = titles.map((t2, i) => ({ t: t2, render: (v) => {
+    const cols = titles.map((t3, i) => ({ t: t3, render: (v) => {
       const value = visitValues(v)[i];
       if (i === 0 && ["suspect", "check"].includes(v._risk.level)) {
         const app2 = fakeAppOf(v), prov = fakeProviderOf(v), why = riskWhy(v._risk, v);
@@ -10032,7 +10123,7 @@ function requestForm(onDone, row2) {
       <div class="col-12 col-md-6"><label class="form-label small">Customer name *</label><input class="form-control" id="x-cust"></div>
       <div class="col-6 col-md-3"><label class="form-label small">Mobile</label><input class="form-control" id="x-mobile" inputmode="tel"></div>
       <div class="col-6 col-md-3"><label class="form-label small">Date *</label><input class="form-control" type="date" id="x-date" value="${todayKey2()}"></div>
-      <div class="col-6 col-md-4"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${REQ_TYPES.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select></div>
+      <div class="col-6 col-md-4"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${REQ_TYPES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select></div>
       <div class="col-6 col-md-4"><label class="form-label small">Target date</label><input class="form-control" type="date" id="x-target"></div>
       <div class="col-12 col-md-4"><label class="form-label small">Budgetary cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-cost"></div>
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
@@ -10100,7 +10191,7 @@ function eventForm(onDone, row2) {
     <div class="row g-2">
       <div class="col-12 col-md-6"><label class="form-label small">Title *</label><input class="form-control" id="x-title"></div>
       <div class="col-6 col-md-3"><label class="form-label small">Event date *</label><input class="form-control" type="date" id="x-date" value="${todayKey2()}"></div>
-      <div class="col-6 col-md-3"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${EVENT_TYPES.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select></div>
+      <div class="col-6 col-md-3"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${EVENT_TYPES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select></div>
       <div class="col-6 col-md-3"><label class="form-label small">Target date</label><input class="form-control" type="date" id="x-target"></div>
       <div class="col-6 col-md-2"><label class="form-label small">From</label><input class="form-control" type="time" id="x-from"></div>
       <div class="col-6 col-md-2"><label class="form-label small">To</label><input class="form-control" type="time" id="x-to"></div>
@@ -10229,10 +10320,10 @@ var dash_page_rep_default = {
       host.innerHTML = `<a href="#/reps" class="back-link"><i class="bi bi-arrow-right"></i> Reps</a><div class="card-x"><div class="empty"><i class="bi bi-person-x"></i>This rep was not found. They may have been deleted.</div></div>`;
       return;
     }
-    const t2 = today(), cur2 = weekStartOf(t2), nxt = addDays(cur2, 7), mo = t2.slice(0, 8) + "01";
-    const s = summarize(state.plans, state.visits, mo, t2, t2, { rep: id }), sLate = summarize(state.plans, state.visits, addDays(t2, -35), t2, t2, { rep: id });
+    const t3 = today(), cur2 = weekStartOf(t3), nxt = addDays(cur2, 7), mo = t3.slice(0, 8) + "01";
+    const s = summarize(state.plans, state.visits, mo, t3, t3, { rep: id }), sLate = summarize(state.plans, state.visits, addDays(t3, -35), t3, t3, { rep: id });
     const dailyTarget = Number((state.branding?.roleSettings?.rep || {}).visitsTarget || 0);
-    const todayVisits = state.visits.filter((v) => v.repId === id && v.dayKey === t2).length;
+    const todayVisits = state.visits.filter((v) => v.repId === id && v.dayKey === t3).length;
     const rate = dailyTarget > 0 ? Math.min(100, Math.round(todayVisits * 100 / dailyTarget)) : s.rate;
     const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
@@ -10521,11 +10612,11 @@ async function draw2(host, refresh) {
     });
   };
   host.onclick = async (e) => {
-    const t2 = e.target.closest("[data-team],[data-ren],[data-del]");
-    if (!t2) return;
-    const uid = t2.dataset.team || t2.dataset.ren || t2.dataset.del, name = t2.dataset.n || "";
-    if (t2.dataset.team) teamModal(uid, name, refresh);
-    if (t2.dataset.ren) {
+    const t3 = e.target.closest("[data-team],[data-ren],[data-del]");
+    if (!t3) return;
+    const uid = t3.dataset.team || t3.dataset.ren || t3.dataset.del, name = t3.dataset.n || "";
+    if (t3.dataset.team) teamModal(uid, name, refresh);
+    if (t3.dataset.ren) {
       modal("Edit manager name", `<label class="form-label">Name</label><input id="rn-name" class="form-control" value="${esc(name)}">`, {
         footer: `<button class="btn btn-gold px-4" id="rn-ok">Save</button>`,
         onMount: (w, api) => {
@@ -10542,7 +10633,7 @@ async function draw2(host, refresh) {
         }
       });
     }
-    if (t2.dataset.del) {
+    if (t3.dataset.del) {
       if (await confirmBox(`Delete supervisor account ${esc(name)}? They will not be able to sign in to the dashboard any more. (A supervisor who still has reps cannot be deleted)`, "Delete", true)) {
         try {
           const res = await deleteSupervisor(uid);
@@ -10710,7 +10801,7 @@ var dash_page_ffproducts_default = {
           } catch (e) {
             return blockedMsg("Cannot check references", "Could not read the records that use this product, so it was not deleted.");
           }
-          if (refs.teams.length) return blockedMsg("Cannot delete product", `<b>${esc(r.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t2) => esc(t2)).join(", ")}. Remove it from those teams first.`);
+          if (refs.teams.length) return blockedMsg("Cannot delete product", `<b>${esc(r.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t3) => esc(t3)).join(", ")}. Remove it from those teams first.`);
           const hist = refs.visits ? `<br><span class="small">Recorded visits keep the product name as history and are not changed.</span>` : "";
           if (!await confirmBox(`Delete product <b>${esc(r.name)}</b>?<br><span class="small">This removes the record only. Nothing else is changed.</span>${hist}`, "Delete", true)) return;
           const beforeDel = state.products.get(r.id) || null;
@@ -10757,7 +10848,7 @@ function form(refresh, row2) {
             }
             if (refs.teams.length) {
               b.disabled = false;
-              return blockedMsg("Cannot rename product", `<b>${esc(row2.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t2) => esc(t2)).join(", ")}. Remove it from those teams first.`);
+              return blockedMsg("Cannot rename product", `<b>${esc(row2.name)}</b> is used by ${refs.teams.length} team${refs.teams.length === 1 ? "" : "s"}: ${refs.teams.map((t3) => esc(t3)).join(", ")}. Remove it from those teams first.`);
             }
           }
           if (!nm) {
@@ -11278,7 +11369,8 @@ function ffPeoplePage(kind) {
             mgrUid.set(r.id, u);
           }
         }
-        const teams = ff.teams.map((t2) => t2.name).filter(Boolean);
+        const devs = kind === "reps" ? deviceHistory(state.visits || []) : /* @__PURE__ */ new Map();
+        const teams = ff.teams.map((t3) => t3.name).filter(Boolean);
         const mgrs = currentManagerProfiles(ff.managers.map((m) => ({ ...m, uid: m.id, role: "manager" }))).map((m) => m.name);
         const repOf = (r) => {
           const c = normCode(r.code), lc = normCode(r.loginCode || "");
@@ -11297,7 +11389,7 @@ function ffPeoplePage(kind) {
               </div>
               ${bulkBar()}
               <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-                <th class="bulk-td"></th><th>Full name</th><th>Code</th><th>Job title</th><th>Team</th>${isMgr ? "" : "<th>Manager</th>"}<th>Area</th><th>Hiring date</th><th>Leave balance</th><th></th>
+                <th class="bulk-td"></th><th>Full name</th><th>Code</th><th>Job title</th><th>Team</th>${isMgr ? "" : "<th>Manager</th>"}<th>Area</th><th>Last devices</th><th>Hiring date</th><th>Leave balance</th><th></th>
               </tr></thead><tbody>${rows2.length ? rows2.map((r) => {
           const u = isMgr ? null : repOf(r);
           const off2 = !isMgr && isStopped(u);
@@ -11310,6 +11402,13 @@ function ffPeoplePage(kind) {
                 <td>${esc(r.team || "\u2014")}</td>${isMgr ? "" : `
                 <td>${esc(r.manager || "\u2014")}</td>`}
                 <td>${esc(r.area || "\u2014")}</td>
+                <td>${(() => {
+            const dh = devs.get((repOf(r) || {}).id) || devs.get(r.id) || [];
+            if (!dh.length) return '<span class="text-secondary">\u2014</span>';
+            const first = dh.slice(0, 2).map((d) => `<div class="dev-cell" dir="ltr">${esc(d.label)}</div><div class="dev-when">${esc(fmtShortDate(new Date(d.last).toISOString().slice(0, 10)))}${d.count > 1 ? ` \xB7 ${d.count} visits` : ""}</div>`).join("");
+            const more = dh.length > 2 ? `<div class="dev-when">+${dh.length - 2} more device${dh.length - 2 === 1 ? "" : "s"}</div>` : "";
+            return first + more;
+          })()}</td>
                 <td>${esc(r.hiredAt || "\u2014")}</td>
                 <td>${(() => {
             const v = (state.branding?.leaveBalances || {})[r.code];
@@ -11489,7 +11588,7 @@ function ffPeoplePage(kind) {
         const mgrBox = isMgr ? null : combosLive[2];
         const refreshLists = () => {
           if (teamBox && teamBox._ffSetItems) {
-            teamBox._ffSetItems((ff.teams || []).map((t2) => t2.name));
+            teamBox._ffSetItems((ff.teams || []).map((t3) => t3.name));
             teamBox._ffRepaint();
           }
           if (mgrBox && mgrBox._ffSetItems) {
@@ -11581,9 +11680,9 @@ var dash_page_ffpeople_default = ffPeoplePage("employees");
 // dash-page-applog.js
 init_shared_fb();
 var ROLE = { manager: "General manager", supervisor: "Team manager", rep: "Rep" };
-var fmt = (t2) => {
+var fmt = (t3) => {
   try {
-    const d = t2 && typeof t2.toDate === "function" ? t2.toDate() : t2 ? new Date(t2.seconds ? t2.seconds * 1e3 : t2) : null;
+    const d = t3 && typeof t3.toDate === "function" ? t3.toDate() : t3 ? new Date(t3.seconds ? t3.seconds * 1e3 : t3) : null;
     return d && !isNaN(d) ? d.toLocaleString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
   } catch (e) {
     return "";
@@ -11715,7 +11814,7 @@ var dash_page_customers_default = {
       ) + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" id="cu-q" type="search" placeholder="Search name, type, specialty, area, governorate, brick, address" style="max-width:430px" value="${esc(q.text)}">
-              <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t2) => `<option ${q.type === t2 ? "selected" : ""}>${esc(t2)}</option>`).join("")}</select>
+              <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t3) => `<option ${q.type === t3 ? "selected" : ""}>${esc(t3)}</option>`).join("")}</select>
               <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
               ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
               <span class="text-secondary small ms-auto" id="cu-count"></span>
@@ -12047,8 +12146,8 @@ function importModal() {
           try {
             const empId = $("#cu-emp", w).value;
             const emp = empId ? (ff.employees || []).find((x2) => x2.id === empId) : null;
-            const n = await importCustomers(parsed.items, "", (d, t2) => {
-              b.textContent = `Saving ${d}/${t2}`;
+            const n = await importCustomers(parsed.items, "", (d, t3) => {
+              b.textContent = `Saving ${d}/${t3}`;
             }, emp ? { id: emp.id, name: emp.name || "", code: emp.code || "" } : null);
             api.close();
             toast2(`Imported ${n} record${n === 1 ? "" : "s"}`, "ok");
@@ -12064,7 +12163,7 @@ function importModal() {
 
 // dash-page-perms.js
 var st3 = { uid: "", users: [], all: /* @__PURE__ */ new Map(), ready: false, areas: [], q: "" };
-var norm7 = (t2) => String(t2 || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
+var norm7 = (t3) => String(t3 || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
 var matches = (u, q2) => {
   const n = norm7(q2);
   if (!n) return true;
@@ -12415,14 +12514,14 @@ function labelRow(tr, heads, first) {
   });
 }
 function labelTables(root = document) {
-  root.querySelectorAll(CARD_TABLES).forEach((t2) => {
-    if (t2.dataset.mtReady === "v1") return;
-    const heads = [...t2.querySelectorAll("thead th")].map((th) => (th.innerText || "").trim());
+  root.querySelectorAll(CARD_TABLES).forEach((t3) => {
+    if (t3.dataset.mtReady === "v1") return;
+    const heads = [...t3.querySelectorAll("thead th")].map((th) => (th.innerText || "").trim());
     if (!heads.length) return;
-    t2.dataset.mtReady = "v1";
-    t2.classList.add("mt-card");
+    t3.dataset.mtReady = "v1";
+    t3.classList.add("mt-card");
     const first = titleIndex(heads);
-    t2.querySelectorAll("tbody tr").forEach((tr) => labelRow(tr, heads, first));
+    t3.querySelectorAll("tbody tr").forEach((tr) => labelRow(tr, heads, first));
   });
 }
 function labelFilters(root = document) {
@@ -12650,13 +12749,13 @@ function renderShell() {
   $("#out").onclick = logout;
   const thBtn = $("#theme-btn");
   const paintTheme = () => {
-    const t2 = effective(), toDark = t2 !== "dark";
+    const t3 = effective(), toDark = t3 !== "dark";
     const ic = thBtn.querySelector("i");
-    if (ic) ic.className = "bi " + (t2 === "dark" ? "bi-sun" : "bi-moon-stars");
+    if (ic) ic.className = "bi " + (t3 === "dark" ? "bi-sun" : "bi-moon-stars");
     const lbl = toDark ? "Dark mode" : "Light mode";
     thBtn.setAttribute("title", lbl);
     thBtn.setAttribute("aria-label", lbl);
-    thBtn.setAttribute("aria-pressed", String(t2 === "dark"));
+    thBtn.setAttribute("aria-pressed", String(t3 === "dark"));
   };
   const toggleTheme = () => {
     setPref(effective() === "dark" ? "light" : "dark");

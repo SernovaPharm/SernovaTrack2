@@ -1479,3 +1479,11 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
   .btn.is-busy::after{animation:none!important}
   .skel{animation:none!important}
 }
+
+/* v6.50: عمود الجهاز في سجل الزيارات وشاشة الموظفين + بانر تغيّر الجهاز */
+.dev-cell{font-size:.78rem;color:var(--txt);white-space:nowrap}
+.dev-when{font-size:.7rem;color:var(--mut)}
+.dev-chg{margin-top:3px;display:inline-flex;align-items:center;gap:4px;background:#c62828;color:#fff;border-radius:999px;padding:1px 8px;font-size:.68rem;font-weight:800;white-space:nowrap}
+.dev-banner{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(198,40,40,.12);border:1px solid rgba(198,40,40,.45);font-size:.85rem;line-height:1.5}
+.dev-banner i,.dev-banner b{color:#e53935}
+.dev-banner i{margin-inline-end:6px}
