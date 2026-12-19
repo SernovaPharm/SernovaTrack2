@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.22";
+var APP_BUILD = "6.23";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -363,7 +363,20 @@ async function checkNow(force) {
     if (readSS(DONE) === b) writeSS(DONE, "");
     return false;
   }
-  if (triesFor(b) >= MAX_TRY || new URL(location.href).searchParams.get("_v") === b) {
+  if (new URL(location.href).searchParams.get("_v") === b) {
+    if (readSS("pt-rb") === b) {
+      writeSS(GIVEUP, b);
+      return false;
+    }
+    writeSS("pt-rb", b);
+    try {
+      await forceRefresh();
+    } catch (e) {
+      writeSS(GIVEUP, b);
+    }
+    return true;
+  }
+  if (triesFor(b) >= MAX_TRY) {
     writeSS(GIVEUP, b);
     return false;
   }

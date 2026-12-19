@@ -1,5 +1,5 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v6.22";
+const VERSION = "pt-sernova-v6.23";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest", "./manager.webmanifest",
@@ -10,7 +10,9 @@ const SHELL = [
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+  // v6.23: التحميل المسبق بيتخطى كاش المتصفح (cache: "reload")،
+  // وإلا ممكن يخزّن نسخة قديمة من الملفات تحت اسم كاش النسخة الجديدة.
+  e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: "reload" })).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => /^pt-sernova-v/.test(k) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -33,8 +35,17 @@ self.addEventListener("fetch", e => {
       return;
     }
     // الشبكة أولًا بدون كاش المتصفح، ثم الكاش عند انقطاع الإنترنت
-    e.respondWith(fetch(req, { cache: "no-store" }).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })
-      .catch(() => caches.match(req).then(m => m || caches.match("./rep.html") || caches.match("./index.html"))));
+    // v6.23: الشبكة أولًا؛ ولو فشلت بنخدم آخر HTML ناجح بنفسه (مش نسخة قديمة محفوظة من التحميل المسبق)
+    e.respondWith(fetch(req, { cache: "no-store" }).then(r => {
+      const c = r.clone();
+      caches.open(VERSION).then(ch => { ch.put(req, c); if (req.mode === "navigate") ch.put(new Request("./__last_html"), r.clone()); });
+      return r;
+    }).catch(() => {
+      const isDoc = req.mode === "navigate" || (req.headers.get("accept") || "").indexOf("text/html") >= 0;
+      return (isDoc ? caches.match("./__last_html") : Promise.resolve(null))
+        .then(m => m || caches.match(req))
+        .then(m => m || caches.match("./rep.html") || caches.match("./index.html"));
+    }));
   } else {
     e.respondWith(caches.match(req).then(m => m || fetch(req).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })));
   }
