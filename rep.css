@@ -388,3 +388,18 @@ html[data-theme=light] .login .box{background:var(--card);border:1px solid var(-
 html[data-theme=light] .login-theme{background:var(--card)!important;border:1px solid var(--line2);color:var(--blue-strong)!important}
 html[data-theme=light] .sheet .grab{background:var(--line2)}
 }
+
+/* ===== v6.3: History tabs, plan day start, doctor search lists ===== */
+.hist-tabs{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;margin-bottom:6px;scrollbar-width:thin}
+.hist-tabs button{flex:none;border:1px solid var(--line2);background:var(--card);color:var(--mut);border-radius:999px;padding:6px 12px;font-size:.82rem;font-weight:700;white-space:nowrap}
+.hist-tabs button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.hist-tabs button span{opacity:.75;font-weight:600}
+.hist-row{align-items:center;gap:10px;cursor:default}
+.hist-note{display:block;opacity:.8}
+.plan-start{border:1px solid var(--line2)}
+.plan-start-list{max-height:260px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.plan-start-row{width:100%;text-align:start}
+.plan-start-chosen .badge-soft{font-size:.85rem}
+.doc-pick-list{max-height:220px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
+.doc-pick-list .vitem{width:100%;text-align:start}
+.daytab.on-leave{border-color:var(--gold);color:var(--gold-ink)}

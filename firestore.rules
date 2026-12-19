@@ -284,6 +284,8 @@ service cloud.firestore {
     }
 
     match /plans/{id} {
+      // v6.3: المندوب بيسلّم الخطة يوم يوم. اليوم المسلّم/المعتمد بيتقفل، وباقي الأيام بتفضل تتعدل.
+      function dayLocked(ds, k) { return ds.get(k, '') == 'submitted' || ds.get(k, '') == 'approved'; }
       allow read: if isFull() || mine() || (isRep() && (resource == null || resource.data.repId == repId()));
       allow create: if isRep() && request.resource.data.repId == repId()
         && request.resource.data.get('approvedVisits', null) == null
@@ -294,11 +296,28 @@ service cloud.firestore {
       allow update: if isFull() || (
         isSup() && mine() && mineIn()
         && request.resource.data.repId == resource.data.repId) || (
-        isRep() && resource.data.repId == repId() && resource.data.status == 'draft'
+        isRep() && resource.data.repId == repId()
         && request.resource.data.repId == repId()
         && request.resource.data.weekStart == resource.data.weekStart
         && request.resource.data.get('approvedVisits', null) == resource.data.get('approvedVisits', null)
-        && request.resource.data.status in ['draft', 'submitted']);
+        && request.resource.data.get('approvedDays', null) == resource.data.get('approvedDays', null)
+        && request.resource.data.get('approvedVisitIds', null) == resource.data.get('approvedVisitIds', null)
+        && request.resource.data.status in ['draft', 'submitted']
+        && (resource.data.status == 'draft' || (resource.data.status == 'submitted'
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'sat') || request.resource.data.get('days', {}).get('sat', []) == resource.data.get('days', {}).get('sat', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'sun') || request.resource.data.get('days', {}).get('sun', []) == resource.data.get('days', {}).get('sun', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'mon') || request.resource.data.get('days', {}).get('mon', []) == resource.data.get('days', {}).get('mon', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'tue') || request.resource.data.get('days', {}).get('tue', []) == resource.data.get('days', {}).get('tue', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'wed') || request.resource.data.get('days', {}).get('wed', []) == resource.data.get('days', {}).get('wed', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'thu') || request.resource.data.get('days', {}).get('thu', []) == resource.data.get('days', {}).get('thu', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'fri') || request.resource.data.get('days', {}).get('fri', []) == resource.data.get('days', {}).get('fri', []))
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'sat') || request.resource.data.get('dayStatus', {}).get('sat', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'sun') || request.resource.data.get('dayStatus', {}).get('sun', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'mon') || request.resource.data.get('dayStatus', {}).get('mon', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'tue') || request.resource.data.get('dayStatus', {}).get('tue', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'wed') || request.resource.data.get('dayStatus', {}).get('wed', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'thu') || request.resource.data.get('dayStatus', {}).get('thu', '') == 'submitted')
+          && (!dayLocked(resource.data.get('dayStatus', {}), 'fri') || request.resource.data.get('dayStatus', {}).get('fri', '') == 'submitted'))));
       allow delete: if isFull();
     }
 
