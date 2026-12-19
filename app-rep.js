@@ -1002,7 +1002,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.6";
+var APP_BUILD = "6.7";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3046,12 +3046,28 @@ function openWorkRequest(kind, enabled = () => true) {
     if (kind === "crequest") {
       const qEl = $("#wr-cust", form), listEl = $("#wr-cust-list", form), hid = $("#wr-doctor", form);
       const draw = () => {
+        if (!qEl.isConnected) {
+          try {
+            unDraw();
+          } catch (e) {
+          }
+          return;
+        }
+        const all = [...state.doctors.values()];
         const q = normText(qEl.value);
-        const rows = doctors.filter((d) => !q || normText(d.name).includes(q) || normText(d.brick).includes(q) || normText(d.area).includes(q)).slice(0, 30);
-        listEl.innerHTML = rows.length ? rows.map((d) => `<button type="button" class="vitem" data-pick="${esc(d.id)}"><div class="t"><b>${esc(d.name)}</b><small>${esc(d.brick || "")}${d.brick && d.area ? " \xB7 " : ""}${esc(d.area || "")}</small></div></button>`).join("") : `<div class="small text-secondary">No matches</div>`;
+        const rows = all.filter((d) => !q || normText(d.name).includes(q) || normText(d.brick).includes(q) || normText(d.area).includes(q)).slice(0, 60);
+        listEl.innerHTML = !all.length ? `<div class="small text-secondary p-2">No customers are assigned to you yet. Ask the admin to assign doctors to you.</div>` : rows.length ? rows.map((d) => `<button type="button" class="vitem" data-pick="${esc(d.id)}"><div class="t"><b>${esc(d.name)}</b><small>${esc(d.brick || "")}${d.brick && d.area ? " \xB7 " : ""}${esc(d.area || "")}</small></div></button>`).join("") : `<div class="small text-secondary p-2">No customer matches "${esc(qEl.value)}".</div>`;
+      };
+      let unDraw = () => {
       };
       qEl.oninput = draw;
       draw();
+      try {
+        unDraw = subscribe(draw);
+      } catch (e) {
+        unDraw = () => {
+        };
+      }
       listEl.onclick = (e) => {
         const b = e.target.closest("[data-pick]");
         if (!b) return;
@@ -3173,6 +3189,10 @@ async function placeName(lat, lng) {
 }
 function openExpensePoint(title, previous, onPick) {
   openSheet(`<h5 class="mb-2">Choose ${title}</h5>
+    <div class="wp-search">
+      <div class="wp-search-row"><i class="bi bi-search" aria-hidden="true"></i><input id="wp-q" class="form-control" type="search" autocomplete="off" placeholder="Search a place or area (Arabic or English)" aria-label="Search a place"></div>
+      <div id="wp-results" class="wp-results" role="listbox" aria-label="Search results"></div>
+    </div>
     <div class="work-point-map" aria-label="Choose a map location"></div>
     <div class="work-point-meta">
       <div><div class="work-point-label">Point to save</div><output class="work-point-coords" data-point-coords dir="ltr">No point selected</output><p class="small mb-0" data-point-place></p></div>
@@ -3212,6 +3232,76 @@ function openExpensePoint(title, previous, onPick) {
       return L.divIcon({ className: "work-point-marker", iconSize: [34, 36], iconAnchor: [17, 18], html: `<svg viewBox="0 0 34 36" width="34" height="36" aria-hidden="true"><g fill="${color}" stroke="#fff" stroke-width="2">${glyph}</g><circle cx="17" cy="18" r="4" fill="#fff"/></svg>` });
     };
     const latIn = $("#wp-lat", sheet), lngIn = $("#wp-lng", sheet);
+    const qIn = $("#wp-q", sheet), resBox = $("#wp-results", sheet);
+    let searchTimer = null, searchReq = 0, searchCtl = null;
+    const closeResults = () => {
+      if (resBox) {
+        resBox.innerHTML = "";
+        resBox.style.display = "none";
+      }
+    };
+    const runSearch = async (text2) => {
+      const q = String(text2 || "").trim();
+      if (q.length < 3) {
+        closeResults();
+        return;
+      }
+      const id = ++searchReq;
+      try {
+        if (searchCtl) searchCtl.abort();
+      } catch (e) {
+      }
+      searchCtl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      if (resBox) {
+        resBox.style.display = "block";
+        resBox.innerHTML = `<div class="wp-res-item muted">Searching\u2026</div>`;
+      }
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=ar,en&q=${encodeURIComponent(q)}`;
+        const r = await fetch(url, { headers: { Accept: "application/json" }, signal: searchCtl ? searchCtl.signal : void 0 });
+        if (!r.ok) throw new Error("search failed");
+        const list = await r.json();
+        if (id !== searchReq || !resBox || !resBox.isConnected) return;
+        if (!Array.isArray(list) || !list.length) {
+          resBox.innerHTML = `<div class="wp-res-item muted">No place matches "${esc(q)}".</div>`;
+          return;
+        }
+        resBox.innerHTML = list.map((it) => {
+          const a = Number(it.lat), o = Number(it.lon);
+          return `<button type="button" class="wp-res-item" data-lat="${a}" data-lng="${o}" data-name="${esc(String(it.display_name || "").slice(0, 140))}"><i class="bi bi-geo-alt"></i><span>${esc(String(it.display_name || "").slice(0, 90))}</span></button>`;
+        }).join("");
+      } catch (e) {
+        if (id !== searchReq || !resBox || !resBox.isConnected) return;
+        resBox.innerHTML = `<div class="wp-res-item muted">Search did not work. Check the connection, or pick the point on the map.</div>`;
+      }
+    };
+    if (qIn) {
+      qIn.addEventListener("input", () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => runSearch(qIn.value), 450);
+      });
+      qIn.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          clearTimeout(searchTimer);
+          runSearch(qIn.value);
+        }
+      });
+    }
+    if (resBox) resBox.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-lat]");
+      if (!b) return;
+      const a = Number(b.dataset.lat), o = Number(b.dataset.lng);
+      if (!Number.isFinite(a) || !Number.isFinite(o)) return;
+      selected = [a, o];
+      try {
+        if (placeEl) placeEl.textContent = b.dataset.name || "";
+      } catch (x) {
+      }
+      closeResults();
+      onPick(selected.map((n) => n.toFixed(6)).join(", "));
+      close();
+    });
     const renderSelected = () => {
       coords.textContent = selected ? selected.map((n) => n.toFixed(6)).join(", ") : "No point selected";
       use.disabled = !selected;
@@ -3904,6 +3994,34 @@ var DAY_ST = {
   submitted: '<span class="badge-soft b-gold">Waiting for approval</span>',
   approved: '<span class="badge-soft b-success">Approved</span>'
 };
+function pickStartPointSheet(list, currentId, onPick) {
+  const rows = (list || []).map((x) => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "" }));
+  openSheet(`<h5 class="fw-bold mb-2" style="color:var(--title)">Start point</h5>
+    <div class="small text-secondary mb-2">Pick the doctor where the day starts.</div>
+    <input id="sp-q" class="form-control mb-2" type="search" autocomplete="off" placeholder="Search by any part of the name">
+    <div id="sp-list" class="plan-start-list"></div>`, (sh, close) => {
+    const q = $("#sp-q", sh), box = $("#sp-list", sh);
+    const draw = () => {
+      const needle = normText(q.value);
+      const shown = rows.filter((r) => !needle || normText(r.doctorName).includes(needle) || normText(r.area).includes(needle));
+      box.innerHTML = shown.length ? shown.map((r) => `<button type="button" class="vitem plan-start-row ${r.doctorId === currentId ? "done" : ""}" data-start="${esc(r.doctorId)}" data-name="${esc(r.doctorName)}"><div class="av"><i class="bi ${r.doctorId === currentId ? "bi-check2-circle" : "bi-person-badge"}"></i></div><div class="t"><b>${esc(r.doctorName)}</b><small>${esc(r.specialty || "")} ${r.specialty ? "\xB7" : ""} ${esc(r.area)}</small></div></button>`).join("") : `<div class="small text-secondary p-2">No doctor matches "${esc(q.value)}".</div>`;
+    };
+    q.oninput = draw;
+    draw();
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-start]");
+      if (!b) return;
+      close();
+      onPick({ doctorId: b.dataset.start, doctorName: b.dataset.name });
+    });
+    setTimeout(() => {
+      try {
+        q.focus({ preventScroll: true });
+      } catch (e) {
+      }
+    }, 60);
+  });
+}
 function viewPlan(el) {
   if (!state.ready.p || !state.ready.d) {
     el.innerHTML = skeleton(5);
@@ -3984,10 +4102,9 @@ function viewPlan(el) {
       <h6 class="mb-2"><i class="bi bi-geo-alt ms-1"></i> Day start \u2014 ${DAYS[idx].name}</h6>
       <div class="row g-2">
         <div class="col-12 col-sm-5"><label class="form-label small mb-1" for="pl-start-time">Start time *</label><input class="form-control form-control-sm" id="pl-start-time" type="time" value="${esc(startTime)}" ${locked || dayLeave ? "readonly" : ""}></div>
-        <div class="col-12 col-sm-7"><label class="form-label small mb-1" for="pl-start-q">Start point * \u2014 one doctor from this day</label><input class="form-control form-control-sm" id="pl-start-q" type="search" placeholder="Search the day's doctors by name" value="" ${locked || dayLeave ? "readonly" : ""}></div>
+        <div class="col-12 col-sm-7"><label class="form-label small mb-1" for="pl-start-btn">Start point * \u2014 one doctor from this day</label><button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="pl-start-btn" ${locked || dayLeave ? "disabled" : ""}><i class="bi bi-list-ul ms-1"></i> ${startDoctor ? esc(startDoctor.name) : "Choose the start point"}</button></div>
       </div>
-      <div class="plan-start-chosen mt-2">${startDoctor ? `<span class="badge-soft b-navy"><i class="bi bi-pin-map"></i> ${esc(startDoctor.name)}${startDoctor.area ? " \xB7 " + esc(startDoctor.area) : ""}</span>` : `<span class="small text-secondary">No start point chosen yet.</span>`}</div>
-      <div class="plan-start-list mt-2" id="pl-start-list">${list.length ? list.map((x) => `<button type="button" class="vitem plan-start-row ${x.doctorId === startId ? "done" : ""}" data-start="${esc(x.doctorId)}" data-name="${esc(x.doctorName)}" ${locked || dayLeave ? "disabled" : ""}><div class="av"><i class="bi ${x.doctorId === startId ? "bi-check2-circle" : "bi-person-badge"}"></i></div><div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.area || "")}</small></div></button>`).join("") : `<div class="small text-secondary">Add doctors to this day first, then choose where the day starts.</div>`}</div>
+      <div class="small text-secondary mt-2">${startDoctor ? `<i class="bi bi-pin-map"></i> ${esc(startDoctor.name)}${startDoctor.area ? " \xB7 " + esc(startDoctor.area) : ""}` : list.length ? "No start point chosen yet." : "Add doctors to this day first, then choose where the day starts."}</div>
     </div>
     ${locked || dayLeave ? `<div class="alert alert-${dayLeave ? "warning" : "secondary"} py-2 small">${dayLeave ? "This day is on leave. Planning is closed for it." : daySt === "approved" ? "The manager approved this day. Ask them to reopen it if you need changes." : "This day was sent to the manager and is locked until they review it."}</div>` : `<button class="btn btn-gold w-100 py-3" id="pl-submit-day"><i class="bi bi-send ms-1"></i> Submit plan for ${DAYS[idx].name} (${list.length})</button>`}`;
   const redraw = () => viewPlan(el);
@@ -4018,19 +4135,15 @@ function viewPlan(el) {
     pv.shifts[pv.day].AM.startTime = timeInput.value;
     pv.dirty = true;
   };
-  const q = $("#pl-start-q", el);
-  if (q) q.oninput = () => {
-    const needle = normText(q.value);
-    $$("#pl-start-list [data-start]", el).forEach((b) => {
-      b.style.display = !needle || normText(b.dataset.name).includes(needle) ? "" : "none";
+  const startBtn = $("#pl-start-btn", el);
+  if (startBtn) startBtn.onclick = () => {
+    pickStartPointSheet(list, startId, (d) => {
+      pv.startDoc[pv.day] = d.doctorId;
+      pv.shifts[pv.day].AM.startPoint = d.doctorName;
+      pv.dirty = true;
+      redraw();
     });
   };
-  $$("#pl-start-list [data-start]", el).forEach((b) => b.onclick = () => {
-    pv.startDoc[pv.day] = b.dataset.start;
-    pv.shifts[pv.day].AM.startPoint = b.dataset.name;
-    pv.dirty = true;
-    redraw();
-  });
   $$("[data-visit-shift]", el).forEach((input) => input.onchange = () => {
     list[Number(input.dataset.visitShift)].shift = input.value;
     pv.dirty = true;

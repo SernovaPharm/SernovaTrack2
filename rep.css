@@ -403,3 +403,16 @@ html[data-theme=light] .sheet .grab{background:var(--line2)}
 .doc-pick-list{max-height:220px;overflow:auto;margin-top:6px;display:flex;flex-direction:column;gap:4px}
 .doc-pick-list .vitem{width:100%;text-align:start}
 .daytab.on-leave{border-color:var(--gold);color:var(--gold-ink)}
+/* v6.7: Start point picker */
+.plan-pick-btn{display:flex;align-items:center;gap:6px;cursor:pointer;text-align:start}
+.plan-pick-btn:disabled{opacity:.75;cursor:default}
+/* v6.7: map place search (car expense From/To) */
+.wp-search{position:relative;margin-bottom:8px}
+.wp-search-row{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:8px;padding:6px 10px;background:var(--card)}
+.wp-search-row i{color:var(--mut);font-size:.95rem}
+.wp-search-row .form-control{border:0;background:transparent;padding:0;box-shadow:none}
+.wp-results{display:none;max-height:38vh;overflow:auto;margin-top:6px;border:1px solid var(--line2);border-radius:8px;background:var(--card)}
+.wp-res-item{display:flex;align-items:flex-start;gap:8px;width:100%;text-align:start;border:0;background:transparent;padding:10px;font-size:.86rem;color:var(--ink);border-bottom:1px solid var(--line2)}
+.wp-res-item:last-child{border-bottom:0}
+.wp-res-item i{color:var(--blue);margin-top:2px}
+.wp-res-item.muted{color:var(--mut);cursor:default}
