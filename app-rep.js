@@ -121,14 +121,6 @@ var DAYS = [
   { key: "thu", name: "Thursday" },
   { key: "fri", name: "Friday" }
 ];
-var LOC_STATUS = {
-  matched: { label: "", cls: "success" },
-  // بطلب من البشمهندس (10 ديسمبر): الشيب الأخضر «جوّه الحدود» ميتعرضش في الواجهة
-  mismatch: { label: "Outside zone", cls: "danger" },
-  reference: { label: "Reference location", cls: "gold" },
-  pending: { label: "Pending sync", cls: "secondary" },
-  missing: { label: "No location data", cls: "secondary" }
-};
 var VISIT_KIND = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
 var VISIT_TYPE = { single: "Single", double: "Double" };
 
@@ -250,9 +242,6 @@ function toDate(ts) {
   if (ts.toDate) return ts.toDate();
   const d = new Date(ts);
   return isNaN(d) ? null : d;
-}
-function fmtDist(m) {
-  return m == null ? "\u2014" : m >= 1e3 ? (m / 1e3).toFixed(1) + (isEn() ? " km" : " km") : Math.round(m) + (isEn() ? " m" : " m");
 }
 function pct(a, b) {
   return b > 0 ? Math.round(a * 100 / b) : 0;
@@ -1115,7 +1104,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.28";
+var APP_BUILD = "6.30";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2908,10 +2897,6 @@ function skeleton(n = 4) {
 function empty(icon, text2) {
   return `<div class="empty"><i class="bi ${icon}"></i>${text2}</div>`;
 }
-function locBadge(v) {
-  const s = LOC_STATUS[v._pending ? "pending" : v.locationStatus] || LOC_STATUS.matched;
-  return s.label ? `<span class="badge-soft b-${s.cls}">${s.label}</span>` : "";
-}
 function searchList(inp, getItems, onPick, { always = false, max = 60, emptyText = "No results", icon = "bi-person-badge", normalize: normalize2 = normText } = {}) {
   const panel = document.createElement("div");
   panel.className = "pl-box";
@@ -4427,7 +4412,7 @@ function viewToday(el) {
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
     ${unplannedToday.length + lateToday.length ? `<div class="pcard"><h6>Other visits you logged today (${unplannedToday.length + lateToday.length})</h6>
-      ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av"><i class="bi bi-check2-circle"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div>${locBadge(v)}</div>`).join("")}</div>` : ""}`;
+      ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av"><i class="bi bi-check2-circle"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
   const ub = $("#btn-unplanned", el);
   if (ub) ub.onclick = () => pickDoctorSheet((d) => openVisitSheet(d, "unplanned", null));
   const todayParts = () => {
@@ -4435,8 +4420,8 @@ function viewToday(el) {
     return [
       {
         name: "Visits you logged today",
-        headers: ["Time", "Doctor", "Area", "Visit type", "Location status"],
-        rows: rec.map((v) => [fmtTime(v.deviceTime), v.doctorName, v.area || "", VISIT_KIND[v.kind] || "", LOC_STATUS[v.locationStatus]?.label || ""])
+        headers: ["Time", "Doctor", "Area", "Visit type"],
+        rows: rec.map((v) => [fmtTime(v.deviceTime), v.doctorName, v.area || "", VISIT_KIND[v.kind] || ""])
       },
       {
         name: "Today's plan",
@@ -4464,7 +4449,7 @@ function itemRow(it, isDone, late) {
   return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late ? "late" : "planned"}"`}>
     <div class="av"><i class="bi ${isDone ? "bi-check2-circle" : "bi-person-badge"}"></i></div>
     <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
-    ${isDone && v ? locBadge(v) : `<span class="badge-soft ${late ? "b-danger" : "b-secondary"}">${late ? "Overdue" : "Not done"}</span>`}</button>`;
+    ${isDone ? "" : `<span class="badge-soft ${late ? "b-danger" : "b-secondary"}">${late ? "Overdue" : "Not done"}</span>`}</button>`;
 }
 function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = /* @__PURE__ */ new Set(), marks = {}, filters = false } = {}) {
   const docs = [...state.doctors.values()].filter((d) => areaAllowed(S(d.area)));
@@ -4582,8 +4567,8 @@ function openVisitSheet(doctor, kind, planDate) {
           const mockWarn = !!(p.mockWarn || p.nativeFacts?.mock || p.nativeFacts?.selected);
           card.className = mockWarn ? "loc-card warn" : "loc-card ok";
           lh.textContent = mockWarn ? "Location captured (mock location is on)" : "Location captured";
-          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : p.lowAccuracy ? "Location accuracy is weak; the manager will see an alert." : "";
-          ls.style.display = mockWarn || p.lowAccuracy ? "" : "none";
+          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : "";
+          ls.style.display = mockWarn ? "" : "none";
           lgo.innerHTML = '<i class="bi bi-arrow-repeat ms-1"></i> Refresh';
         } catch (e) {
           fix = null;
@@ -4757,7 +4742,7 @@ function viewPlan(el) {
       <div class="d-flex justify-content-between align-items-center mt-3 mb-2"><b style="color:var(--title)">Visits ${DAYS[idx].name} \xB7 ${esc(fmtShortDate(dk))}</b><span class="ms-2">${DAY_ST[daySt]}</span></div>
       <div id="pl-list">${list.length ? list.map((x, i) => `<div class="vitem plan-item"><div class="av">${i + 1}</div>
         <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "\xB7" : ""} ${esc(x.area || "")}</small>${dayDoctorCount[x.doctorId] > 1 ? `<br><span class="warn-dup">repeated this week (${dayDoctorCount[x.doctorId]} times)</span>` : ""}</div>
-        ${locked ? `<span class="small">${esc(x.shift || "\u2014")}${saved && ((saved.approvedDays || []).includes(dk) || (saved.approvedVisitIds || []).includes(dk + "|" + x.doctorId)) ? ' <span class="badge-soft b-success">Approved \u2713</span>' : ""}</span>` : `<div class="plan-ctrls"><select class="form-select form-select-sm plan-shift-sel" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" title="Move up" aria-label="Move up" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
+        ${locked ? `<span class="small">${esc(x.shift || "\u2014")}</span>` : `<div class="plan-ctrls"><select class="form-select form-select-sm plan-shift-sel" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" title="Move up" aria-label="Move up" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
         <button class="btn btn-soft btn-sm" data-dn="${i}" title="Move down" aria-label="Move down" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
         <button class="btn btn-soft btn-sm text-danger" data-rm="${i}" title="Remove" aria-label="Remove"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>
       ${locked ? "" : `<button class="btn btn-soft w-100 mt-2" id="pl-add"><i class="bi bi-plus-lg ms-1"></i> Add a doctor to this day</button>`}
@@ -4768,7 +4753,7 @@ function viewPlan(el) {
       const prev = i > 0 ? logged[i - 1] : null;
       const km = prev && Number.isFinite(v.lat) && Number.isFinite(prev.lat) ? haversine(prev.lat, prev.lng, v.lat, v.lng) : null;
       return `<div class="vitem done"><div class="av"><i class="bi bi-check2"></i></div>
-              <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area || "")} \xB7 ${fmtTime(v.deviceTime)}${v.visitType === "double" ? " \xB7 double" : ""}${km != null && Number.isFinite(km) ? ` \xB7 ${(km / 1e3).toFixed(1)} km from the previous visit` : ""}</small></div></div>`;
+              <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area || "")} \xB7 ${fmtTime(v.deviceTime)}${v.visitType === "double" ? " \xB7 double" : ""}</small></div></div>`;
     }).join("") : `<div class="small text-secondary">No visits logged on this day yet.</div>`}</div>`;
   })()}
     </div>
@@ -4932,8 +4917,7 @@ function viewDoctors(el) {
     const L = allDocs.filter((d) => (!q || normText(d.name).includes(q) || normText(d.area).includes(q)) && (!dv.spec || S(d.specialty) === dv.spec) && (!dv.brick || S(d.brick) === dv.brick)).sort((a, b) => S(a.name).localeCompare(S(b.name), "ar"));
     el._L = L;
     $("#dlist", el).innerHTML = (L.length ? `<div class="small text-secondary mb-2">${L.length} Doctor${L.length === 1 ? "" : "s"}</div>` : "") + (L.length ? L.map((d) => `<button class="vitem" data-id="${esc(d.id)}"><div class="av"><i class="bi bi-person-badge"></i></div>
-      <div class="t"><b>${esc(d.name)}</b><small>${esc(d.specialty || "")} ${d.specialty ? "\xB7" : ""} ${esc(d.area)}</small></div>
-      ${d.refLocation ? '<span class="badge-soft b-gold"><i class="bi bi-pin-map"></i> Reference</span>' : ""}</button>`).join("") : empty("bi-people", dv.spec || dv.brick || dv.q ? "No doctor matches these filters" : "No doctors. Doctors are assigned by the manager."));
+      <div class="t"><b>${esc(d.name)}</b><small>${esc(d.specialty || "")} ${d.specialty ? "\xB7" : ""} ${esc(d.area)}</small></div></button>`).join("") : empty("bi-people", dv.spec || dv.brick || dv.q ? "No doctor matches these filters" : "No doctors. Doctors are assigned by the manager."));
   };
   draw();
   $("#dq", el).oninput = (e) => {
@@ -5112,7 +5096,7 @@ function viewHistory(el) {
         ${planState(p) === "returned" ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Returned for editing${(p.rejectedDays || []).length ? `: ${esc((p.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", "))}` : ""}</small>` : ""}</div>
         ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
-      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div>${locBadge(v)}</button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
+      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
       ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}${r.status === "rejected" && reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Reason: ${esc(reqReason(r))}</small>` : ""}${r.status === "rejected" && !reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Rejected by the manager</small>` : ""}</div>
         ${statusBadge(r.status)}${r.kind === "carexpense" && carRoute(r) ? `<small class="hist-note hist-route hist-route-wide" dir="ltr" title="${esc(carRouteFull(r))}">${carRoute(r)}</small>` : ""}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
@@ -5145,8 +5129,8 @@ function viewHistory(el) {
   });
   const hPart = () => ({
     name: "My visits",
-    headers: ["Date", "Time", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Notes"],
-    rows: L.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.doctorName, v.area || "", VISIT_KIND[v.kind] || "", LOC_STATUS[v.locationStatus]?.label || "", v.accuracy ?? "", v.refDistance != null ? Math.round(v.refDistance) : "", v.notes || ""])
+    headers: ["Date", "Time", "Doctor", "Area", "Visit type", "Notes"],
+    rows: L.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.doctorName, v.area || "", VISIT_KIND[v.kind] || "", v.notes || ""])
   });
   const plansPart = () => ({
     name: "My weekly plans",
@@ -5189,10 +5173,9 @@ function viewHistory(el) {
     if (!v) return;
     openSheet(
       `<h5 class="fw-bold" style="color:var(--title)">${esc(v.doctorName)}</h5>
-      <div class="mb-2">${locBadge(v)} <span class="badge-soft b-navy">${VISIT_KIND[v.kind]}</span> <span class="badge-soft b-gold">${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" && v.withManager ? " with " + esc(v.withManager) : ""}</span></div>
+      <div class="mb-2"><span class="badge-soft b-navy">${VISIT_KIND[v.kind]}</span> <span class="badge-soft b-gold">${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" && v.withManager ? " with " + esc(v.withManager) : ""}</span></div>
       <table class="table table-sm"><tbody>
       <tr><th>Area</th><td>${esc(v.area)}</td></tr><tr><th>Time</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
-      <tr><th>Distance from the clinic</th><td>${fmtDist(v.refDistance)}</td></tr><tr><th>GPS accuracy</th><td>${v.accuracy} m</td></tr>
       <tr><th>Products</th><td>${esc((v.products || []).join(",  ") || "\u2014")}</td></tr><tr><th>Samples</th><td>${esc((v.samples || []).join(",  ") || "\u2014")}</td></tr>
       <tr><th>Notes</th><td>${esc(v.notes)}</td></tr></tbody></table>
       <a class="btn btn-navy w-100" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-geo-alt ms-1"></i> Open the location on the map</a>
@@ -5205,9 +5188,6 @@ function viewHistory(el) {
           ["Date and time", `${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`],
           ["Visit type", VISIT_KIND[v.kind] || ""],
           ["Single/Double", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.withManager ? " with " + v.withManager : "")],
-          ...LOC_STATUS[v.locationStatus]?.label ? [["Location status", LOC_STATUS[v.locationStatus].label]] : [],
-          ["GPS accuracy (m)", v.accuracy ?? ""],
-          ["Distance from clinic (m)", v.refDistance != null ? Math.round(v.refDistance) : ""],
           ["Products", (v.products || []).join(",  ") || "\u2014"],
           ["Samples", (v.samples || []).join(",  ") || "\u2014"],
           ["Notes", v.notes || ""]
