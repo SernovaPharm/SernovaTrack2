@@ -342,37 +342,65 @@ function brandCache(b) {
   } catch (e) {
   }
 }
+function parseBranding(d) {
+  const raw = d && typeof d === "object" ? d : {};
+  const balances = {};
+  if (raw.leaveBalances && typeof raw.leaveBalances === "object") {
+    Object.entries(raw.leaveBalances).forEach(([k, v]) => {
+      const n = Number(v);
+      if (String(k).trim() && Number.isFinite(n) && n >= 0) balances[String(k).trim()] = n;
+    });
+  }
+  const targets = {};
+  if (raw.visitsTargets && typeof raw.visitsTargets === "object") {
+    Object.entries(raw.visitsTargets).forEach(([k, v]) => {
+      const n = Number(v);
+      if (String(k).trim() && Number.isFinite(n) && n > 0) targets[String(k).trim()] = Math.round(n);
+    });
+  }
+  Object.entries(raw).forEach(([k, v]) => {
+    let m = /^leaveBalances\.(.+)$/.exec(k);
+    if (m) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) balances[m[1].trim()] = n;
+      return;
+    }
+    m = /^visitsTargets\.(.+)$/.exec(k);
+    if (m) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) targets[m[1].trim()] = Math.round(n);
+    }
+  });
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
+    logo: typeof raw.logo === "string" && raw.logo.startsWith("data:image/") ? raw.logo : "",
+    kmRate: Number.isFinite(Number(raw.kmRate)) && Number(raw.kmRate) >= 0 ? Number(raw.kmRate) : 0,
+    visitsTargets: targets,
+    leaveBalances: balances
+  };
+}
 async function loadBranding() {
   try {
     const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "settings", "branding"));
-    const d = s.exists() ? s.data() || {} : {};
-    const balances = {};
-    if (d.leaveBalances && typeof d.leaveBalances === "object") {
-      Object.entries(d.leaveBalances).forEach(([k, v]) => {
-        const n = Number(v);
-        if (String(k).trim() && Number.isFinite(n) && n >= 0) balances[String(k).trim()] = n;
-      });
-    }
-    const targets = {};
-    if (d.visitsTargets && typeof d.visitsTargets === "object") {
-      Object.entries(d.visitsTargets).forEach(([k, v]) => {
-        const n = Number(v);
-        if (String(k).trim() && Number.isFinite(n) && n > 0) targets[String(k).trim()] = Math.round(n);
-      });
-    }
-    const out = {
-      name: typeof d.name === "string" && d.name.trim() ? d.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
-      logo: typeof d.logo === "string" && d.logo.startsWith("data:image/") ? d.logo : "",
-      // v6.3: إعدادات التشغيل (سعر الكيلو + هدف الزيارات الشهري لكل مندوب)
-      kmRate: Number.isFinite(Number(d.kmRate)) && Number(d.kmRate) >= 0 ? Number(d.kmRate) : 0,
-      visitsTargets: targets,
-      // v6.3: رصيد الإجازات السنوي لكل شخص (بالكود)
-      leaveBalances: balances
-    };
+    const out = parseBranding(s.exists() ? s.data() || {} : {});
     brandCache(out);
     return out;
   } catch (e) {
-    return { ...DEFAULT_BRAND };
+    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {} };
+  }
+}
+function watchBranding(onData) {
+  try {
+    return (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
+      try {
+        onData(parseBranding(snap.exists() ? snap.data() || {} : {}));
+      } catch (e) {
+      }
+    }, () => {
+    });
+  } catch (e) {
+    return () => {
+    };
   }
 }
 var BRAND_ICON = "./icon-192-v2.png";
@@ -974,7 +1002,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.3";
+var APP_BUILD = "6.6";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1840,6 +1868,10 @@ function startListeners() {
     state.productsReady = false;
     notify();
   }));
+  state.listeners.push(watchBranding((b) => {
+    state.branding = b;
+    notify();
+  }));
   state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("repId", "==", rid)), (s) => {
     state.requests = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
     state.requestsError = null;
@@ -1986,6 +2018,49 @@ function addLog(action, details) {
 async function removeDoctor(id) {
   await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "doctors", id)));
   addLog("delete_doctor", { doctorId: id });
+}
+function codeVariants2() {
+  const out = /* @__PURE__ */ new Set();
+  const add = (v) => {
+    const t2 = String(v == null ? "" : v).trim();
+    if (!t2) return;
+    out.add(t2);
+    out.add(t2.toUpperCase());
+    out.add(t2.toLowerCase());
+    const digits = t2.replace(/[^0-9]/g, "");
+    if (digits) {
+      out.add(digits);
+      out.add("R-" + digits);
+      out.add("M-" + digits);
+      out.add("R" + digits);
+    }
+  };
+  add(state.rep && state.rep.code);
+  add(state.rep && state.rep.rawCode);
+  add(state.rep && state.rep.loginCode);
+  add(state.repId);
+  return out;
+}
+function pickByCode(map) {
+  if (!map || typeof map !== "object") return null;
+  const keys2 = codeVariants2();
+  for (const k of Object.keys(map)) if (keys2.has(String(k).trim())) return map[k];
+  const lower = new Map(Object.entries(map).map(([k, v]) => [String(k).trim().toLowerCase(), v]));
+  for (const k of keys2) {
+    const hit = lower.get(String(k).toLowerCase());
+    if (hit !== void 0) return hit;
+  }
+  return null;
+}
+function leaveBalanceValue() {
+  const v = pickByCode(state.branding && state.branding.leaveBalances);
+  const n = Number(v);
+  return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
+}
+function visitsTargetValue() {
+  const v = pickByCode(state.branding && state.branding.visitsTargets);
+  const n = Number(v);
+  return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
 }
 function planId(weekStart) {
   return `${state.repId}_${weekStart}`;
@@ -2889,9 +2964,7 @@ function openWorkRequest(kind, enabled = () => true) {
   if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {
-    const code = String(state.rep?.code || "");
-    const bal = state.branding && state.branding.leaveBalances ? state.branding.leaveBalances[code] : null;
-    const info = leaveBalanceInfo(bal, state.requests, String(today2).slice(0, 4));
+    const info = leaveBalanceInfo(leaveBalanceValue(), state.requests, String(today2).slice(0, 4));
     balanceCard = `<div class="alert ${info.set ? info.remaining <= 0 ? "alert-danger" : "alert-success" : "alert-secondary"} py-2 small mb-2" id="wr-balance">${info.set ? `Leave balance this year: <b>${info.allowed}</b> days \xB7 used ${info.used} \xB7 remaining <b>${info.remaining}</b>` : "No leave balance is set for you yet. Ask the admin."}</div>`;
   }
   openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
@@ -3542,9 +3615,7 @@ function mountDiag(el) {
   }, 6e3);
 }
 function monthTarget() {
-  const code = String(state.rep?.code || "");
-  const t2 = state.branding && state.branding.visitsTargets ? Number(state.branding.visitsTargets[code]) : 0;
-  return Number.isFinite(t2) && t2 > 0 ? t2 : 0;
+  return visitsTargetValue() || 0;
 }
 function viewToday(el) {
   const today2 = dayKeyOf();
@@ -4075,7 +4146,7 @@ function doctorForm(d) {
     }
   );
 }
-var hv = { range: "week", tab: "visits" };
+var hv = { range: "all", tab: "visits" };
 var REQ_TABS = [["leave", "Leaves"], ["timeoff", "Time off"], ["expense", "Expenses"], ["carexpense", "Car expenses"], ["crequest", "Customer requests"], ["event", "Events"]];
 var statusBadge = (st) => st === "approved" ? '<span class="badge-soft b-success">Approved</span>' : st === "rejected" ? '<span class="badge-soft b-danger">Rejected</span>' : '<span class="badge-soft b-gold">Pending</span>';
 var reqDay = (r) => S(r.date) || S(r.from) || "";
@@ -4114,19 +4185,25 @@ function viewHistory(el) {
     <div class="rep-tools no-print">
       <button class="btn btn-soft btn-sm" id="h-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
       <button class="btn btn-soft btn-sm" id="h-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+      <span class="badge-soft b-success" title="Updates live from the server"><i class="bi bi-broadcast"></i> Live</span>
     </div>
+    ${state.requestsError ? `<div class="alert alert-danger py-2 small mb-2">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). <button class="btn btn-soft btn-sm ms-2" id="h-retry">Try again</button></div>` : ""}
     ${tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
       <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div>${locBadge(v)}</button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? (() => {
-    const code = String(state.rep?.code || "");
-    const bal = state.branding && state.branding.leaveBalances ? state.branding.leaveBalances[code] : null;
-    const info = leaveBalanceInfo(bal, state.requests, String(today2).slice(0, 4));
+    const info = leaveBalanceInfo(leaveBalanceValue(), state.requests, String(today2).slice(0, 4));
     return `<div class="alert ${info.set ? info.remaining <= 0 ? "alert-danger" : "alert-success" : "alert-secondary"} py-2 small mb-2">${info.set ? `Leave balance this year: <b>${info.allowed}</b> days \xB7 used ${info.used} \xB7 remaining <b>${info.remaining}</b>` : "No leave balance is set for you yet. Ask the admin."}</div>`;
   })() : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
       ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}</div>
         ${statusBadge(r.status)}</div>`).join("") : empty("bi-inbox", "Nothing in this period")}`}
   </div>`;
+  const retry = $("#h-retry", el);
+  if (retry) retry.onclick = () => {
+    retry.disabled = true;
+    refreshRepData().catch(() => {
+    }).then(() => viewHistory(el));
+  };
   $$(".seg button", el).forEach((b) => b.onclick = () => {
     hv.range = b.dataset.r;
     viewHistory(el);

@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.3";
+var APP_BUILD = "6.6";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -748,64 +748,109 @@ function brandCache(b) {
   } catch (e) {
   }
 }
+function parseBranding(d) {
+  const raw = d && typeof d === "object" ? d : {};
+  const balances = {};
+  if (raw.leaveBalances && typeof raw.leaveBalances === "object") {
+    Object.entries(raw.leaveBalances).forEach(([k, v]) => {
+      const n = Number(v);
+      if (String(k).trim() && Number.isFinite(n) && n >= 0) balances[String(k).trim()] = n;
+    });
+  }
+  const targets = {};
+  if (raw.visitsTargets && typeof raw.visitsTargets === "object") {
+    Object.entries(raw.visitsTargets).forEach(([k, v]) => {
+      const n = Number(v);
+      if (String(k).trim() && Number.isFinite(n) && n > 0) targets[String(k).trim()] = Math.round(n);
+    });
+  }
+  Object.entries(raw).forEach(([k, v]) => {
+    let m = /^leaveBalances\.(.+)$/.exec(k);
+    if (m) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n >= 0) balances[m[1].trim()] = n;
+      return;
+    }
+    m = /^visitsTargets\.(.+)$/.exec(k);
+    if (m) {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) targets[m[1].trim()] = Math.round(n);
+    }
+  });
+  return {
+    name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
+    logo: typeof raw.logo === "string" && raw.logo.startsWith("data:image/") ? raw.logo : "",
+    kmRate: Number.isFinite(Number(raw.kmRate)) && Number(raw.kmRate) >= 0 ? Number(raw.kmRate) : 0,
+    visitsTargets: targets,
+    leaveBalances: balances
+  };
+}
 async function loadBranding() {
   try {
     const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "settings", "branding"));
-    const d = s.exists() ? s.data() || {} : {};
-    const balances = {};
-    if (d.leaveBalances && typeof d.leaveBalances === "object") {
-      Object.entries(d.leaveBalances).forEach(([k, v]) => {
-        const n = Number(v);
-        if (String(k).trim() && Number.isFinite(n) && n >= 0) balances[String(k).trim()] = n;
-      });
-    }
-    const targets = {};
-    if (d.visitsTargets && typeof d.visitsTargets === "object") {
-      Object.entries(d.visitsTargets).forEach(([k, v]) => {
-        const n = Number(v);
-        if (String(k).trim() && Number.isFinite(n) && n > 0) targets[String(k).trim()] = Math.round(n);
-      });
-    }
-    const out = {
-      name: typeof d.name === "string" && d.name.trim() ? d.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
-      logo: typeof d.logo === "string" && d.logo.startsWith("data:image/") ? d.logo : "",
-      // v6.3: إعدادات التشغيل (سعر الكيلو + هدف الزيارات الشهري لكل مندوب)
-      kmRate: Number.isFinite(Number(d.kmRate)) && Number(d.kmRate) >= 0 ? Number(d.kmRate) : 0,
-      visitsTargets: targets,
-      // v6.3: رصيد الإجازات السنوي لكل شخص (بالكود)
-      leaveBalances: balances
-    };
+    const out = parseBranding(s.exists() ? s.data() || {} : {});
     brandCache(out);
     return out;
   } catch (e) {
-    return { ...DEFAULT_BRAND };
+    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {} };
+  }
+}
+function watchBranding(onData) {
+  try {
+    return (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
+      try {
+        onData(parseBranding(snap.exists() ? snap.data() || {} : {}));
+      } catch (e) {
+      }
+    }, () => {
+    });
+  } catch (e) {
+    return () => {
+    };
   }
 }
 async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances } = {}) {
+  const ref = (0, shared_fb_exports.doc)(db, "settings", "branding");
   const patch = {};
+  const needMap = visitsTargets != null || leaveBalances != null;
+  let current2 = {};
+  if (needMap) {
+    try {
+      const snap = await (0, shared_fb_exports.getDoc)(ref);
+      current2 = snap.exists() ? snap.data() || {} : {};
+    } catch (e) {
+      current2 = {};
+    }
+  }
   if (kmRate != null) {
     const v = Number(kmRate);
     if (!Number.isFinite(v) || v < 0 || v > 1e3) throw new Error("The rate per km must be between 0 and 1000.");
     patch.kmRate = v;
   }
   if (visitsTargets != null) {
+    const map2 = { ...current2.visitsTargets && typeof current2.visitsTargets === "object" ? current2.visitsTargets : {} };
     Object.entries(visitsTargets).forEach(([k, v]) => {
       const code = String(k || "").trim();
       if (!code) return;
       const n = Number(v);
-      patch["visitsTargets." + code] = Number.isFinite(n) && n > 0 ? Math.min(9999, Math.round(n)) : (0, shared_fb_exports.deleteField)();
+      if (Number.isFinite(n) && n > 0) map2[code] = Math.min(9999, Math.round(n));
+      else delete map2[code];
     });
+    patch.visitsTargets = map2;
   }
   if (leaveBalances != null) {
+    const map2 = { ...current2.leaveBalances && typeof current2.leaveBalances === "object" ? current2.leaveBalances : {} };
     Object.entries(leaveBalances).forEach(([k, v]) => {
       const code = String(k || "").trim();
       if (!code) return;
       const n = Number(v);
-      patch["leaveBalances." + code] = Number.isFinite(n) && n >= 0 && String(v) !== "" ? Math.min(365, Math.round(n * 10) / 10) : (0, shared_fb_exports.deleteField)();
+      if (String(v) !== "" && Number.isFinite(n) && n >= 0) map2[code] = Math.min(365, Math.round(n * 10) / 10);
+      else delete map2[code];
     });
+    patch.leaveBalances = map2;
   }
   if (!Object.keys(patch).length) return patch;
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "branding"), patch, { merge: true });
+  await (0, shared_fb_exports.setDoc)(ref, patch, { merge: true });
   return patch;
 }
 async function writeBranding(data) {
@@ -3226,11 +3271,19 @@ async function removeManagerAccount(profile) {
   log("remove_orphan_manager", { uid, auth: auth2 });
   return { auth: auth2 };
 }
+var brandWatcher = null;
 async function initBranding() {
   try {
     state.branding = await loadBranding();
   } catch (e) {
   }
+  if (!brandWatcher) brandWatcher = watchBranding((b) => {
+    state.branding = { ...state.branding, ...b };
+    try {
+      notify2();
+    } catch (e) {
+    }
+  });
 }
 async function updateBranding(data) {
   state.branding = { ...state.branding, ...await writeBranding(data) };
@@ -9776,7 +9829,9 @@ function ffPeoplePage(kind) {
               if (lbRaw === "" || !(Number(lbRaw) >= 0)) delete list3[f4.code];
               else list3[f4.code] = Number(lbRaw);
               state.branding = { ...state.branding, leaveBalances: list3 };
-            }).catch(() => {
+              if (lbRaw !== "") toast2(`Leave balance saved: ${lbRaw} days for ${f4.code}`, "ok");
+            }).catch((err) => {
+              toast2(`The leave balance was NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
             });
           }
           if (!isMgr) {
