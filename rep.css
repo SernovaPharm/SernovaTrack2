@@ -29,11 +29,15 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .progress{height:8px;border-radius:8px;background:var(--soft);overflow:hidden}
 .progress-bar{background:var(--ok);transition:width .5s ease;border-radius:8px}
 .btn-gold{background:var(--gold);color:#0F2440;font-weight:800;border:0;border-radius:12px;padding:12px 18px}
-.btn-gold:active{background:#b98f35}
 .btn-navy{background:var(--navy);color:#fff;font-weight:700;border:0;border-radius:12px;padding:12px 18px}
-.btn-navy:active{background:var(--navy2)}
 .btn-soft{background:var(--soft);color:var(--title);font-weight:700;border:0;border-radius:11px}
 .btn-soft:active{background:var(--soft)}
+/* v6.31: الأزرار الأساسية والثانوية مابتتغيرش لونها خالص عند الهوفر أو الضغط — الحركة بس في الوميض */
+.btn.btn-gold:hover,.btn.btn-gold:focus,.btn.btn-gold:active,.btn.btn-gold.active{background:var(--gold);color:#0F2440;border-color:transparent;box-shadow:0 10px 24px rgba(201,150,43,.32)}
+.btn.btn-gold:focus-visible{outline:2px solid #f0ce82;outline-offset:2px}
+.btn.btn-navy:hover,.btn.btn-navy:focus,.btn.btn-navy:active{background:var(--navy);color:#fff;border-color:transparent}
+.btn.btn-soft:hover,.btn.btn-soft:focus,.btn.btn-soft:active{background:var(--soft);color:var(--title);border-color:transparent}
+.btn.btn-soft:focus-visible,.btn.btn-navy:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
 .vitem{display:flex;align-items:center;gap:12px;padding:13px;border-radius:12px;border:1px solid var(--line);margin-bottom:8px;background:var(--card);width:100%;text-align:start}
 .vitem:active{background:var(--soft)}
 .vitem .av{width:40px;height:40px;border-radius:11px;background:var(--soft);color:var(--title);display:flex;align-items:center;justify-content:center;font-size:1.1rem;flex:none}
@@ -317,37 +321,44 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .work-mine-row small{display:block;font-size:.72rem;color:var(--mut)}
 
 /* ===================== v3.0: شريط علوي في سطر واحد + تنقل سفلي بحركة ===================== */
-.topbar{padding:calc(9px + env(safe-area-inset-top)) 14px 34px;
+.topbar{padding:calc(12px + env(safe-area-inset-top)) 14px 30px;
   background:linear-gradient(168deg,var(--navy) 0%,var(--navy2) 100%);border-radius:0 0 20px 20px}
-.tb-row{display:flex;align-items:center;gap:9px}
-.tb-row .tb-logo{width:24px;height:24px;flex:none;border-radius:7px;display:none}
+.tb-row{display:flex;align-items:center;gap:11px}
+.tb-row .tb-logo{width:36px;height:36px;flex:none;border-radius:10px;padding:3px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .me-photo{position:relative;border:0;background:transparent;padding:0;line-height:0;flex:none;border-radius:50%}
 .me-photo>img,.me-photo>.avatar-fb{border:2px solid rgba(255,255,255,.45)}
 .me-photo .me-cam{position:absolute;inset-inline-end:-2px;bottom:-2px;width:15px;height:15px;border-radius:50%;
   background:var(--gold);color:#0F2440;display:flex;align-items:center;justify-content:center;font-size:.5rem;
   border:2px solid var(--navy);box-sizing:content-box}
-.tb-name{min-width:0;flex:1;line-height:1.15}
-.me-name{font-weight:800;font-size:.92rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.me-sub{display:flex;align-items:center;gap:5px;font-size:.68rem;color:#B9C4D4;white-space:nowrap;overflow:hidden}
+.tb-name{min-width:0;flex:1;line-height:1.2;display:flex;flex-direction:column;gap:5px}
+.me-name{font-weight:800;font-size:1.06rem;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.me-sub{display:flex;align-items:center;flex-wrap:wrap;column-gap:7px;row-gap:3px;font-size:.78rem;color:#C6D0DE;overflow:hidden;font-weight:600}
 .me-sub .mc{overflow:hidden;text-overflow:ellipsis}
 .me-sub .dot{opacity:.6}
+/* v6.31: هوية المندوب في الهيدر — كود ومنطقة واضحين */
+.me-code{font-variant-numeric:tabular-nums;letter-spacing:.4px;color:#EAF0F8;background:rgba(255,255,255,.10);
+  border:1px solid rgba(255,255,255,.14);border-radius:7px;padding:2px 7px;font-size:.74rem;font-weight:800;flex:none}
+.me-area{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#D8E1EC}
+.me-area i{font-size:.72rem;color:#C9A24B;flex:none}
+.me-role{color:#C9A24B;font-weight:800;font-size:.74rem;flex:none}
 .netdot{display:inline-flex;align-items:center;gap:5px;color:#9be3bf;flex:none}
 .netdot::before{content:"";width:6px;height:6px;border-radius:50%;background:#37c98a;box-shadow:0 0 0 3px rgba(55,201,138,.16)}
 .netdot.off{color:#ffc2c8}
 .netdot.off::before{background:#e2556b;box-shadow:0 0 0 3px rgba(226,85,107,.16)}
 @media(min-width:430px){.netdot::after{content:"Online";font-size:.66rem}.netdot.off::after{content:"Offline"}}
-.tb-acts{display:flex;align-items:center;gap:6px;flex:none}
-.tb-acts .iconbtn{width:33px;height:33px;border-radius:10px;font-size:.96rem;display:inline-flex;align-items:center;justify-content:center;
+.tb-acts{display:flex;align-items:center;gap:5px;flex:none}
+.tb-acts .iconbtn{width:31px;height:31px;border-radius:10px;font-size:.96rem;display:inline-flex;align-items:center;justify-content:center;
   background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.10)}
 .tb-acts .iconbtn:active{background:rgba(255,255,255,.22)}
-@media(min-width:430px){.tb-row .tb-logo{display:block}.me-name{font-size:1rem}}
+@media(min-width:430px){.me-name{font-size:1.16rem}.me-sub{font-size:.82rem}.tb-row .tb-logo{width:42px;height:42px}}
 @media(max-width:360px){
   .topbar{padding-inline:10px}
   .tb-row{gap:6px}
   .tb-acts{gap:4px}
   .tb-acts .iconbtn{width:31px;height:31px;font-size:.92rem}
-  .me-name{font-size:.88rem}
-  .me-sub{font-size:.63rem}
+  .me-name{font-size:1rem}
+  .me-sub{font-size:.74rem;gap:5px}
+  .me-code{font-size:.7rem;padding:1px 6px}
   .me-photo .me-cam{width:13px;height:13px;font-size:.45rem}
 }
 
@@ -500,3 +511,11 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .btn-gold:disabled::after{display:none}
 @keyframes visitShimmer{0%,60%{left:-70%}100%{left:135%}}
 @media (prefers-reduced-motion: reduce){.btn-shimmer::after,.btn-gold::after{animation:none;display:none}}
+/* v6.31: علامة "الزيارة تمت" — مربع دائري أخضر بلمعة هادية */
+.vitem .av.done-mark{background:linear-gradient(150deg,#34c67a 0%,#1d9c58 62%,#178a4d 100%);color:#fff;box-shadow:0 4px 12px rgba(29,156,88,.26),inset 0 0 0 1px rgba(255,255,255,.28);position:relative;overflow:hidden;isolation:isolate}
+.vitem .av.done-mark i{font-size:1.02rem;font-weight:900;line-height:1;display:block}
+.vitem .av.done-mark::after{content:"";position:absolute;top:-60%;bottom:-60%;left:-85%;width:62%;
+  background:linear-gradient(105deg,transparent 0%,rgba(255,255,255,.20) 34%,rgba(255,255,255,.60) 50%,rgba(255,255,255,.20) 66%,transparent 100%);
+  transform:skewX(-16deg);animation:doneShimmer 6.5s cubic-bezier(.45,0,.55,1) infinite;pointer-events:none}
+@keyframes doneShimmer{0%,62%{left:-85%}100%{left:145%}}
+@media (prefers-reduced-motion: reduce){.vitem .av.done-mark::after{animation:none;display:none}}

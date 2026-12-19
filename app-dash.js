@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.30";
+var APP_BUILD = "6.31";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3547,6 +3547,495 @@ function toast(msg, type = "inf", ms2) {
   }
 }
 
+// shared-native.js
+var tp = () => {
+  try {
+    return window.SernovaTransport || null;
+  } catch (e) {
+    return null;
+  }
+};
+var nativeReady = () => {
+  const t2 = tp();
+  return !!(t2 && typeof t2.postMessage === "function");
+};
+var handlers = /* @__PURE__ */ new Set();
+var inflight = /* @__PURE__ */ new Map();
+var sequence = 0;
+var device = null;
+var notifications = false;
+var hybridNative = nativeReady();
+var post = (obj) => tp().postMessage(JSON.stringify(obj));
+var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
+var MSG = {
+  locate: "The phone did not return a location. Try again.",
+  saveFile: "This app version cannot save the file on the phone.",
+  print: "This app version cannot print.",
+  share: "This app version cannot share the file."
+};
+function onMessage(ev) {
+  let m;
+  try {
+    m = JSON.parse(ev.data);
+  } catch (e) {
+    return;
+  }
+  if (m.type === "state") {
+    device = m.device || null;
+    notifications = m.notificationsAllowed === true;
+    for (const fn of handlers) {
+      try {
+        fn(device ? { ...device } : null);
+      } catch (e) {
+      }
+    }
+    return;
+  }
+  if (m.type !== "reply" || !inflight.has(m.id)) return;
+  const pending2 = inflight.get(m.id);
+  inflight.delete(m.id);
+  clearTimeout(pending2.timer);
+  if (m.error) pending2.reject(new Error(String(m.error)));
+  else pending2.resolve(m.data);
+}
+function bind() {
+  const t2 = tp();
+  if (!t2) return false;
+  if (!t2.__ptBound) {
+    try {
+      t2.__ptBound = true;
+      t2.onmessage = onMessage;
+    } catch (e) {
+    }
+  }
+  return true;
+}
+function call(type, extra = {}) {
+  bind();
+  return new Promise((resolve, reject) => {
+    const id = "n" + ++sequence;
+    const timer2 = setTimeout(() => {
+      inflight.delete(id);
+      const err = new Error(MSG[type] || "The phone did not finish notification setup.");
+      err.unsupported = type === "saveFile" || type === "print" || type === "share";
+      reject(err);
+    }, TIMEOUTS[type] || 18e3);
+    inflight.set(id, { resolve, reject, timer: timer2 });
+    try {
+      post({ type, id, ...extra });
+    } catch (e) {
+      clearTimeout(timer2);
+      inflight.delete(id);
+      reject(e);
+    }
+  });
+}
+var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
+var nativePrintHtml = (html) => call("print", { html });
+var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
+var nativePushPermission = () => notifications ? "granted" : "default";
+var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
+
+// shared-reportkit.js
+var CSS = `
+#print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box;direction:ltr}
+#print-root *{box-sizing:border-box}
+#print-root *{line-height:1.45}
+@media print{
+  #pr-kit-note{display:none!important}
+  body.printing #app,body.printing #toasts,body.printing #sheet-root,body.printing #modal-root,body.printing .modal,body.printing .modal-backdrop{display:none!important}
+  body.printing #print-root{display:block!important}
+  body.printing{background:#fff!important}
+  body.printing .demo-pill,body.printing #inst-bar,body.printing .no-print{display:none!important}
+
+}
+#print-root .pr-head{display:flex;align-items:flex-start;gap:14px;border-bottom:2px solid #000;padding:0 3px 8px;margin-bottom:6px;overflow:hidden}
+#print-root .pr-head img{filter:grayscale(1)}
+#print-root .pr-filter{font-size:9pt;color:#111;border-bottom:1px solid #000;padding:0 3px 7px;margin-bottom:10px}
+#print-root .pr-head img{flex:0 0 auto;max-height:60px;max-width:130px;object-fit:contain}
+#print-root .pr-head .pr-id{flex:1 1 auto;min-width:0}
+#print-root .pr-head .pr-meta{flex:0 1 auto;min-width:0;max-width:42%;text-align:end;padding-top:3px;overflow-wrap:anywhere}
+#print-root .pr-head h2,#print-root .pr-head h4,#print-root .pr-head .pr-sub{display:block;clear:none}
+#print-root .pr-head h2{margin:0;color:#000;font-size:16pt;font-weight:800;padding-inline-end:2px}
+#print-root .pr-head h4{margin:2px 0;color:#000;font-size:12pt;font-weight:700}
+#print-root .pr-sub{color:#444;font-size:9.5pt;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#print-root h3{font-size:11pt;font-weight:800;color:#000;border:0;border-left:3px solid #000!important;border-inline-start:0!important;border-right:0!important;padding-left:8px;padding-right:0;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
+#print-root .pr-tbl{width:100%;max-width:100%;border-collapse:collapse;font-size:9.5pt;border:1px solid #000;table-layout:auto}
+#print-root .pr-tbl thead{display:table-header-group}
+#print-root .pr-tbl th{background:#e6e6e6;color:#000;font-weight:800;border:1px solid #000;border-bottom:2px solid #000;padding:6px 8px;text-align:left;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+#print-root .pr-tbl td{border:1px solid #000;padding:5px 8px;text-align:left;vertical-align:middle;overflow-wrap:break-word}
+#print-root .pr-tbl td.nw{white-space:nowrap}
+#print-root .pr-tbl td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+#print-root .pr-tbl th.n{text-align:right}
+#print-root .pr-tbl td.w{min-width:34mm}
+#print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}
+#print-root .pr-tbl tbody tr:nth-child(even) td{background:#f2f2f2}
+#print-root .pr-badge{font-weight:700}
+#print-root .pr-badge.ok::before{content:"\u2713 "}
+#print-root .pr-badge.no::before{content:"\u2715 "}
+#print-root .pr-tbl.pr-wide{font-size:8.3pt}
+#print-root .pr-tbl.pr-wide th,#print-root .pr-tbl.pr-wide td{padding:4px 6px}
+#print-root bdi{unicode-bidi:isolate}
+#print-root .pr-foot{border-top:1px solid #333;color:#333;font-size:8.5pt;margin-top:14px;padding-top:5px;text-align:center}
+#print-root .pr-kv td:first-child{width:34%;font-weight:700;background:#f4f4f4}
+#print-root .pr-note{font-size:9pt;color:#333;margin:6px 0 0}
+`;
+var safety = null;
+function endPrint() {
+  document.body.classList.remove("printing");
+  clearTimeout(safety);
+}
+function ensureRoot() {
+  let root = document.getElementById("print-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "print-root";
+    document.body.appendChild(root);
+  }
+  root.setAttribute("dir", "ltr");
+  if (!document.getElementById("pr-kit-css")) {
+    const s = document.createElement("style");
+    s.id = "pr-kit-css";
+    s.textContent = CSS;
+    document.head.appendChild(s);
+  }
+  return root;
+}
+var cell = (c) => esc(String(tExact(c == null ? "" : c)));
+var bidi = (s2) => String(s2).replace(/\d{4}-\d{2}-\d{2}/g, (m) => "\u2066" + m + "\u2069");
+var NUM = /^[+-]?[\d\u0660-\u0669.,]+\s?%?$/;
+function periodLine(from, to) {
+  return from === to || !to ? `Period: ${from}` : `Period: from ${from} to ${to}`;
+}
+function tableHtml(part, widths) {
+  const nc4 = part.headers.length;
+  const colgroup = widths && widths.length === nc4 ? `<colgroup>${widths.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>` : "";
+  const kind = part.headers.map((h, i) => {
+    const vals = part.rows.map((r) => String(r[i] == null ? "" : r[i]));
+    if (vals.length && vals.every((v) => v === "" || v === "\u2014" || NUM.test(v.trim()))) return "n";
+    const mx = Math.max(0, ...vals.map((v) => v.length));
+    return mx <= 24 ? "nw" : "w";
+  });
+  const fmt2 = (c, k) => {
+    const v = cell(c);
+    return /\d/.test(v) && k !== "w" ? `<bdi>${v}</bdi>` : v;
+  };
+  const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
+  const body = part.rows.length ? part.rows.map((rw) => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt2(c, kind[i])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${nc4}" style="text-align:center;color:#777">No data</td></tr>`;
+  const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
+  return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
+}
+function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
+  const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
+  const root = ensureRoot();
+  const wide = page ? page === "landscape" : landscape || parts.some((p) => p.headers && p.headers.length >= 9);
+  let pageCss = document.getElementById("pr-page");
+  if (!pageCss) {
+    pageCss = document.createElement("style");
+    pageCss.id = "pr-page";
+    document.head.appendChild(pageCss);
+  }
+  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:274mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:10mm}#print-root{width:187mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
+  const scoped = !!(page || dir || widths);
+  if (scoped) css3 += "@media print{#print-root.pr-doc{width:" + (wide ? "272mm" : "185mm") + "!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
+  if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
+  if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
+  pageCss.textContent = css3;
+  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  root.classList.toggle("pr-ltr", dir === "ltr");
+  root.classList.toggle("pr-doc", !!(page || dir || widths));
+  root.innerHTML = `
+    <div class="pr-head">${br.logo ? `<img src="${esc(br.logo)}" alt="">` : ""}
+      <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
+      ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
+    </div>
+    ${filter ? `<div class="pr-filter">${esc(t("Filter"))}: ${esc(bidi(filter))}</div>` : ""}
+    ${parts.map((p) => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
+    ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
+    <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} \xB7 ${esc(issued)}</div>`;
+  root.classList.remove("pr-fit");
+  root.style.width = page || dir || widths ? wide ? "272mm" : "185mm" : wide ? "274mm" : "187mm";
+  if (root.scrollHeight <= (wide ? 700 : 1e3)) root.classList.add("pr-fit");
+  document.body.classList.add("printing");
+  window.onafterprint = endPrint;
+  clearTimeout(safety);
+  safety = setTimeout(endPrint, 4e3);
+  let printStarted = false;
+  const markPrint = () => {
+    printStarted = true;
+  };
+  try {
+    window.addEventListener("beforeprint", markPrint, { once: true });
+  } catch (e) {
+  }
+  const fallbackPrint = () => {
+    const b = bridge();
+    if (b) {
+      for (const m of ["printPage", "print", "printHtml"]) {
+        if (typeof b[m] !== "function") continue;
+        try {
+          b[m](root.outerHTML);
+          return;
+        } catch (e) {
+        }
+      }
+    }
+    try {
+      window.print();
+    } catch (e) {
+    }
+    setTimeout(() => {
+      try {
+        window.removeEventListener("beforeprint", markPrint);
+      } catch (e) {
+      }
+      if (!printStarted) exportHelp("print");
+    }, 1600);
+  };
+  setTimeout(() => {
+    if (nativeReady() && !nativePrintOff) {
+      nativePrintHtml(root.outerHTML).then(() => {
+        printStarted = true;
+      }).catch((e) => {
+        if (e && e.unsupported) nativePrintOff = true;
+        fallbackPrint();
+      });
+      return;
+    }
+    fallbackPrint();
+  }, 80);
+}
+function kvPart(name, pairs) {
+  return { name, headers: ["Item", "Value"], rows: pairs.filter((p) => p && p[1] !== void 0) };
+}
+function csvDownload(filename, headers, rows2) {
+  const q2 = (v) => {
+    const s = String(v == null ? "" : v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = "\uFEFF" + [headers, ...rows2].map((r) => r.map(q2).join(",")).join("\r\n");
+  return saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), filename.replace(/\.xlsx$/i, "") + ".csv");
+}
+var bridge = () => {
+  try {
+    return window.AndroidNative || window.SernovaTransport || null;
+  } catch (e) {
+    return null;
+  }
+};
+var isWebView = () => {
+  try {
+    if (bridge()) return true;
+    const ua = String(navigator.userAgent || "");
+    return /;\s*wv\)/i.test(ua) || /Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua);
+  } catch (e) {
+    return false;
+  }
+};
+var toB64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => {
+    const s = String(r.result || "");
+    res(s.slice(s.indexOf(",") + 1));
+  };
+  r.onerror = () => rej(r.error || new Error("read failed"));
+  r.readAsDataURL(blob);
+});
+var kitToastTimer = null;
+function kitNote(text, ms2 = 5200) {
+  let box = document.getElementById("pr-kit-note");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "pr-kit-note";
+    box.setAttribute("dir", "auto");
+    box.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:2147483000;background:#0F1B33;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.28);text-align:center";
+    document.body.appendChild(box);
+  }
+  box.textContent = text;
+  box.style.display = "block";
+  clearTimeout(kitToastTimer);
+  kitToastTimer = setTimeout(() => {
+    box.style.display = "none";
+  }, ms2);
+}
+var APP_URL = () => {
+  try {
+    return String(location.href).split("#")[0];
+  } catch (e) {
+    return "";
+  }
+};
+function chromeIntent(url) {
+  const u = String(url || APP_URL());
+  const clean3 = u.replace(/^https?:\/\//, "");
+  return `intent://${clean3}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+function exportHelp(kind = "print") {
+  const isPrint = kind === "print";
+  let box = document.getElementById("pr-help");
+  if (box) box.remove();
+  box = document.createElement("div");
+  box.id = "pr-help";
+  box.setAttribute("dir", "auto");
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483001;background:rgba(8,14,26,.72);display:flex;align-items:flex-end;justify-content:center;padding:14px";
+  const url = APP_URL();
+  box.innerHTML = `<div style="background:#fff;color:#0F1B33;border-radius:16px;padding:16px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px/1.6 system-ui,'Cairo',sans-serif">
+    <h3 style="margin:0 0 6px;font-size:16px">${isPrint ? "Print / Save as PDF" : "Save the Excel file"}</h3>
+    <p style="margin:0 0 10px;color:#41506b">${isPrint ? "This app window cannot open the phone's print dialog. Open the same page in Chrome and the Print button gives you Print or Save as PDF." : "This app window cannot save files. Open the same page in Chrome and the Excel button downloads the file."}</p>
+    <p style="margin:0 0 12px;color:#41506b;font-size:12px;word-break:break-all">${url}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="prh-open" style="flex:1 1 140px;padding:11px 14px;border:0;border-radius:10px;background:#0F1B33;color:#fff;font-weight:700">Open in Chrome</button>
+      <button id="prh-copy" style="flex:1 1 120px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Copy the link</button>
+      <button id="prh-x" style="flex:1 1 90px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Close</button>
+    </div></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.querySelector("#prh-x").onclick = close;
+  box.onclick = (e) => {
+    if (e.target === box) close();
+  };
+  box.querySelector("#prh-open").onclick = () => {
+    try {
+      window.open(url, "_blank");
+    } catch (e) {
+    }
+    if (!nativeReady()) {
+      try {
+        location.href = chromeIntent(url);
+      } catch (e) {
+      }
+    }
+    close();
+  };
+  box.querySelector("#prh-copy").onclick = async () => {
+    const b = box.querySelector("#prh-copy");
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = "Copied";
+    } catch (e) {
+      b.textContent = url.slice(0, 40) + "\u2026";
+    }
+  };
+}
+var nativeFileOff = false;
+var nativePrintOff = false;
+async function saveBlob(blob, filename) {
+  if (nativeReady() && !nativeFileOff) {
+    const type = blob.type || "application/octet-stream";
+    const b64 = await toB64(blob).catch(() => "");
+    if (b64) {
+      try {
+        await nativeSaveFile(filename, type, b64);
+        kitNote(`Saved: ${filename}`);
+        return "native";
+      } catch (e) {
+        if (e && e.unsupported) {
+          nativeFileOff = true;
+        }
+      }
+      if (!nativeFileOff) {
+        try {
+          await nativeShareFile(filename, type, b64);
+          return "native-share";
+        } catch (e) {
+        }
+      }
+    }
+  }
+  const b = bridge();
+  if (b) {
+    for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        kitNote(`Saved: ${filename}`);
+        return "bridge";
+      } catch (e) {
+      }
+    }
+    for (const m of ["shareFile", "shareBase64", "openFile"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        return "bridge-share";
+      } catch (e) {
+      }
+    }
+  }
+  if (isWebView() && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return "share";
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancel";
+    }
+  }
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 4e3);
+    kitNote(isWebView() ? `File ready: ${filename} \u2014 if it does not appear, open the app in Chrome.` : `Downloaded: ${filename}`);
+    return "download";
+  } catch (e) {
+    exportHelp("excel");
+    return "fail";
+  }
+}
+var loadXlsx = () => ensureXlsx();
+var numish = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : "";
+  const s = String(v == null ? "" : v).trim();
+  if (s === "" || s === "\u2014") return "";
+  return /^-?\d{1,12}(\.\d{1,6})?$/.test(s) ? Number(s) : v;
+};
+var sheetName = (name, i) => {
+  const s = String(tExact(name) || `Sheet${i + 1}`).replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim();
+  return (s || `Sheet${i + 1}`).slice(0, 31);
+};
+var safeFile = (name) => String(name || "report.xlsx").replace(/[\\/:*?"<>|]+/g, "-").replace(/\.xlsx$/i, "") + ".xlsx";
+async function exportParts({ filename, parts, dir = "", sheet = "" }) {
+  const name = safeFile(filename);
+  const clean3 = (parts || []).filter(Boolean);
+  if (!clean3.length) return "empty";
+  const ok = await loadXlsx();
+  if (!ok) {
+    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
+    return "csv";
+  }
+  try {
+    const wb = XLSX.utils.book_new();
+    clean3.forEach((p, i) => {
+      const aoa = [p.headers.map((h) => tExact(h)), ...p.rows.map((r) => r.map((c) => numish(tExact(c))))];
+      const ws3 = XLSX.utils.aoa_to_sheet(aoa);
+      ws3["!cols"] = p.headers.map((h, j) => ({
+        wch: Math.min(42, Math.max(10, String(h).length + 4, ...p.rows.slice(0, 100).map((r) => String(r[j] == null ? "" : r[j]).length + 2)))
+      }));
+      ws3["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: Math.max(0, p.headers.length - 1), r: Math.max(0, p.rows.length) } }) };
+      XLSX.utils.book_append_sheet(wb, ws3, sheet && i === 0 ? sheetName(sheet, i) : sheetName(p.name, i));
+    });
+    const hasArabic = clean3.some((p) => p.rows.some((r) => r.some((c) => /[\u0600-\u06FF]/.test(String(c == null ? "" : c)))));
+    wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : dir === "rtl" ? true : hasArabic || !isEn() }] };
+    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
+    await saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+    return "xlsx";
+  } catch (e) {
+    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
+    return "csv";
+  }
+}
+
 // dash-ui.js
 var $ = (s, r = document) => r.querySelector(s);
 var $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -3656,6 +4145,78 @@ function confirmBox(msg, okText = "Confirm", danger = false) {
 }
 var skeleton = (n = 4) => `<div class="row g-3">${Array.from({ length: n }, () => '<div class="col-6 col-lg-3"><div class="skel"></div></div>').join("")}</div>`;
 var empty = (icon, t2) => `<div class="empty"><i class="bi ${icon}"></i>${t2}</div>`;
+function partFromTable(host, name = "Report") {
+  const tbl = host.querySelector("table");
+  if (!tbl) return null;
+  const heads = [...tbl.querySelectorAll("thead tr:last-child th, thead tr:last-child td")];
+  const trs = [...tbl.querySelectorAll("tbody tr")].filter((tr) => tr.style.display !== "none" && !tr.querySelector(".empty"));
+  if (!heads.length || !trs.length) return null;
+  const grid = trs.map((tr) => heads.map((_, i) => {
+    const cell2 = tr.children[i];
+    if (!cell2) return "";
+    const clone = cell2.cloneNode(true);
+    clone.querySelectorAll("button,input,select,textarea,.bulk-td,.no-print,i.bi,svg").forEach((n) => n.remove());
+    return (clone.textContent || "").replace(/\s+/g, " ").trim();
+  }));
+  const keep = heads.map((th, i) => {
+    const h = (th.textContent || "").replace(/\s+/g, " ").trim();
+    return h ? true : grid.some((r) => r[i]);
+  });
+  const headers = heads.map((th, i) => keep[i] ? (th.textContent || "").replace(/\s+/g, " ").trim() : "").filter((_, i) => keep[i]);
+  const rows2 = grid.map((r) => r.filter((_, i) => keep[i]));
+  return headers.length ? { name, headers, rows: rows2 } : null;
+}
+function partFromCols(cols, rows2, name = "Report") {
+  const keep = (cols || []).filter((c) => c && String(c.t == null ? "" : c.t).trim());
+  if (!keep.length || !rows2 || !rows2.length) return null;
+  const headers = keep.map((c) => String(c.t).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim());
+  const body = rows2.map((r) => keep.map((c) => {
+    try {
+      if (typeof c.val === "function") {
+        const v = c.val(r);
+        return v == null ? "" : String(v);
+      }
+      if (typeof c.render === "function") {
+        const d = document.createElement("div");
+        d.innerHTML = String(c.render(r) == null ? "" : c.render(r));
+        return (d.textContent || "").replace(/\s+/g, " ").trim();
+      }
+    } catch (e) {
+      return "";
+    }
+    return "";
+  }));
+  return { name, headers, rows: body };
+}
+function reportButtons(id) {
+  return `<button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+    <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`;
+}
+function wireReport(host, id, { title, sub = "", meta = [], name = "Report", filename = "", dir = "rtl", landscape = false, getPart = null } = {}) {
+  const build2 = () => {
+    if (getPart) {
+      const p3 = getPart();
+      return (Array.isArray(p3) ? p3 : [p3]).filter(Boolean);
+    }
+    const p = partFromTable(host, name);
+    return p ? [p] : [];
+  };
+  const x2 = $("#" + id + "-xls", host), pr = $("#" + id + "-print", host);
+  if (x2) x2.onclick = async () => {
+    const parts = build2();
+    if (!parts.length) return toast2("Nothing to export on this screen yet.", "inf");
+    try {
+      await exportParts({ filename: filename || `${id}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, parts, dir });
+    } catch (e) {
+      toast2("Could not export. Try again.", "err");
+    }
+  };
+  if (pr) pr.onclick = () => {
+    const parts = build2();
+    if (!parts.length) return toast2("Nothing to print on this screen yet.", "inf");
+    printReport({ title, sub: typeof sub === "function" ? sub() : sub, meta: typeof meta === "function" ? meta() : meta, parts, brand: state.branding, landscape });
+  };
+}
 function locBadge(v) {
   const s = LOC_STATUS[v.locationStatus] || LOC_STATUS.matched;
   const chip3 = s.label ? `<span class="badge-soft b-${s.cls}">${s.label}</span>` : "";
@@ -4485,495 +5046,6 @@ function riskWhy(risk, v) {
 function riskShort(risk) {
   if (!risk || !risk.flags || !risk.flags.length) return risk && risk.level === "unknown" ? "No location data" : "";
   return risk.flags.slice().sort((a, b) => b.weight - a.weight)[0].label;
-}
-
-// shared-native.js
-var tp = () => {
-  try {
-    return window.SernovaTransport || null;
-  } catch (e) {
-    return null;
-  }
-};
-var nativeReady = () => {
-  const t2 = tp();
-  return !!(t2 && typeof t2.postMessage === "function");
-};
-var handlers = /* @__PURE__ */ new Set();
-var inflight = /* @__PURE__ */ new Map();
-var sequence = 0;
-var device = null;
-var notifications = false;
-var hybridNative = nativeReady();
-var post = (obj) => tp().postMessage(JSON.stringify(obj));
-var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
-var MSG = {
-  locate: "The phone did not return a location. Try again.",
-  saveFile: "This app version cannot save the file on the phone.",
-  print: "This app version cannot print.",
-  share: "This app version cannot share the file."
-};
-function onMessage(ev) {
-  let m;
-  try {
-    m = JSON.parse(ev.data);
-  } catch (e) {
-    return;
-  }
-  if (m.type === "state") {
-    device = m.device || null;
-    notifications = m.notificationsAllowed === true;
-    for (const fn of handlers) {
-      try {
-        fn(device ? { ...device } : null);
-      } catch (e) {
-      }
-    }
-    return;
-  }
-  if (m.type !== "reply" || !inflight.has(m.id)) return;
-  const pending2 = inflight.get(m.id);
-  inflight.delete(m.id);
-  clearTimeout(pending2.timer);
-  if (m.error) pending2.reject(new Error(String(m.error)));
-  else pending2.resolve(m.data);
-}
-function bind() {
-  const t2 = tp();
-  if (!t2) return false;
-  if (!t2.__ptBound) {
-    try {
-      t2.__ptBound = true;
-      t2.onmessage = onMessage;
-    } catch (e) {
-    }
-  }
-  return true;
-}
-function call(type, extra = {}) {
-  bind();
-  return new Promise((resolve, reject) => {
-    const id = "n" + ++sequence;
-    const timer2 = setTimeout(() => {
-      inflight.delete(id);
-      const err = new Error(MSG[type] || "The phone did not finish notification setup.");
-      err.unsupported = type === "saveFile" || type === "print" || type === "share";
-      reject(err);
-    }, TIMEOUTS[type] || 18e3);
-    inflight.set(id, { resolve, reject, timer: timer2 });
-    try {
-      post({ type, id, ...extra });
-    } catch (e) {
-      clearTimeout(timer2);
-      inflight.delete(id);
-      reject(e);
-    }
-  });
-}
-var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
-var nativePrintHtml = (html) => call("print", { html });
-var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
-var nativePushPermission = () => notifications ? "granted" : "default";
-var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
-
-// shared-reportkit.js
-var CSS = `
-#print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box;direction:ltr}
-#print-root *{box-sizing:border-box}
-#print-root *{line-height:1.45}
-@media print{
-  #pr-kit-note{display:none!important}
-  body.printing #app,body.printing #toasts,body.printing #sheet-root,body.printing #modal-root,body.printing .modal,body.printing .modal-backdrop{display:none!important}
-  body.printing #print-root{display:block!important}
-  body.printing{background:#fff!important}
-  body.printing .demo-pill,body.printing #inst-bar,body.printing .no-print{display:none!important}
-
-}
-#print-root .pr-head{display:flex;align-items:flex-start;gap:14px;border-bottom:2px solid #000;padding:0 3px 8px;margin-bottom:6px;overflow:hidden}
-#print-root .pr-head img{filter:grayscale(1)}
-#print-root .pr-filter{font-size:9pt;color:#111;border-bottom:1px solid #000;padding:0 3px 7px;margin-bottom:10px}
-#print-root .pr-head img{flex:0 0 auto;max-height:60px;max-width:130px;object-fit:contain}
-#print-root .pr-head .pr-id{flex:1 1 auto;min-width:0}
-#print-root .pr-head .pr-meta{flex:0 1 auto;min-width:0;max-width:42%;text-align:end;padding-top:3px;overflow-wrap:anywhere}
-#print-root .pr-head h2,#print-root .pr-head h4,#print-root .pr-head .pr-sub{display:block;clear:none}
-#print-root .pr-head h2{margin:0;color:#000;font-size:16pt;font-weight:800;padding-inline-end:2px}
-#print-root .pr-head h4{margin:2px 0;color:#000;font-size:12pt;font-weight:700}
-#print-root .pr-sub{color:#444;font-size:9.5pt;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
-#print-root h3{font-size:11pt;font-weight:800;color:#000;border:0;border-left:3px solid #000!important;border-inline-start:0!important;border-right:0!important;padding-left:8px;padding-right:0;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
-#print-root .pr-tbl{width:100%;max-width:100%;border-collapse:collapse;font-size:9.5pt;border:1px solid #000;table-layout:auto}
-#print-root .pr-tbl thead{display:table-header-group}
-#print-root .pr-tbl th{background:#e6e6e6;color:#000;font-weight:800;border:1px solid #000;border-bottom:2px solid #000;padding:6px 8px;text-align:left;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
-#print-root .pr-tbl td{border:1px solid #000;padding:5px 8px;text-align:left;vertical-align:middle;overflow-wrap:break-word}
-#print-root .pr-tbl td.nw{white-space:nowrap}
-#print-root .pr-tbl td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-#print-root .pr-tbl th.n{text-align:right}
-#print-root .pr-tbl td.w{min-width:34mm}
-#print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}
-#print-root .pr-tbl tbody tr:nth-child(even) td{background:#f2f2f2}
-#print-root .pr-badge{font-weight:700}
-#print-root .pr-badge.ok::before{content:"\u2713 "}
-#print-root .pr-badge.no::before{content:"\u2715 "}
-#print-root .pr-tbl.pr-wide{font-size:8.3pt}
-#print-root .pr-tbl.pr-wide th,#print-root .pr-tbl.pr-wide td{padding:4px 6px}
-#print-root bdi{unicode-bidi:isolate}
-#print-root .pr-foot{border-top:1px solid #333;color:#333;font-size:8.5pt;margin-top:14px;padding-top:5px;text-align:center}
-#print-root .pr-kv td:first-child{width:34%;font-weight:700;background:#f4f4f4}
-#print-root .pr-note{font-size:9pt;color:#333;margin:6px 0 0}
-`;
-var safety = null;
-function endPrint() {
-  document.body.classList.remove("printing");
-  clearTimeout(safety);
-}
-function ensureRoot() {
-  let root = document.getElementById("print-root");
-  if (!root) {
-    root = document.createElement("div");
-    root.id = "print-root";
-    document.body.appendChild(root);
-  }
-  root.setAttribute("dir", "ltr");
-  if (!document.getElementById("pr-kit-css")) {
-    const s = document.createElement("style");
-    s.id = "pr-kit-css";
-    s.textContent = CSS;
-    document.head.appendChild(s);
-  }
-  return root;
-}
-var cell = (c) => esc(String(tExact(c == null ? "" : c)));
-var bidi = (s2) => String(s2).replace(/\d{4}-\d{2}-\d{2}/g, (m) => "\u2066" + m + "\u2069");
-var NUM = /^[+-]?[\d\u0660-\u0669.,]+\s?%?$/;
-function periodLine(from, to) {
-  return from === to || !to ? `Period: ${from}` : `Period: from ${from} to ${to}`;
-}
-function tableHtml(part, widths) {
-  const nc4 = part.headers.length;
-  const colgroup = widths && widths.length === nc4 ? `<colgroup>${widths.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>` : "";
-  const kind = part.headers.map((h, i) => {
-    const vals = part.rows.map((r) => String(r[i] == null ? "" : r[i]));
-    if (vals.length && vals.every((v) => v === "" || v === "\u2014" || NUM.test(v.trim()))) return "n";
-    const mx = Math.max(0, ...vals.map((v) => v.length));
-    return mx <= 24 ? "nw" : "w";
-  });
-  const fmt2 = (c, k) => {
-    const v = cell(c);
-    return /\d/.test(v) && k !== "w" ? `<bdi>${v}</bdi>` : v;
-  };
-  const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
-  const body = part.rows.length ? part.rows.map((rw) => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt2(c, kind[i])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${nc4}" style="text-align:center;color:#777">No data</td></tr>`;
-  const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
-  return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
-}
-function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
-  const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
-  const root = ensureRoot();
-  const wide = page ? page === "landscape" : landscape || parts.some((p) => p.headers && p.headers.length >= 9);
-  let pageCss = document.getElementById("pr-page");
-  if (!pageCss) {
-    pageCss = document.createElement("style");
-    pageCss.id = "pr-page";
-    document.head.appendChild(pageCss);
-  }
-  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:274mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:10mm}#print-root{width:187mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
-  const scoped = !!(page || dir || widths);
-  if (scoped) css3 += "@media print{#print-root.pr-doc{width:" + (wide ? "272mm" : "185mm") + "!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
-  if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
-  if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
-  pageCss.textContent = css3;
-  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
-  root.classList.toggle("pr-ltr", dir === "ltr");
-  root.classList.toggle("pr-doc", !!(page || dir || widths));
-  root.innerHTML = `
-    <div class="pr-head">${br.logo ? `<img src="${esc(br.logo)}" alt="">` : ""}
-      <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
-      ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
-    </div>
-    ${filter ? `<div class="pr-filter">${esc(t("Filter"))}: ${esc(bidi(filter))}</div>` : ""}
-    ${parts.map((p) => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
-    ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
-    <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} \xB7 ${esc(issued)}</div>`;
-  root.classList.remove("pr-fit");
-  root.style.width = page || dir || widths ? wide ? "272mm" : "185mm" : wide ? "274mm" : "187mm";
-  if (root.scrollHeight <= (wide ? 700 : 1e3)) root.classList.add("pr-fit");
-  document.body.classList.add("printing");
-  window.onafterprint = endPrint;
-  clearTimeout(safety);
-  safety = setTimeout(endPrint, 4e3);
-  let printStarted = false;
-  const markPrint = () => {
-    printStarted = true;
-  };
-  try {
-    window.addEventListener("beforeprint", markPrint, { once: true });
-  } catch (e) {
-  }
-  const fallbackPrint = () => {
-    const b = bridge();
-    if (b) {
-      for (const m of ["printPage", "print", "printHtml"]) {
-        if (typeof b[m] !== "function") continue;
-        try {
-          b[m](root.outerHTML);
-          return;
-        } catch (e) {
-        }
-      }
-    }
-    try {
-      window.print();
-    } catch (e) {
-    }
-    setTimeout(() => {
-      try {
-        window.removeEventListener("beforeprint", markPrint);
-      } catch (e) {
-      }
-      if (!printStarted) exportHelp("print");
-    }, 1600);
-  };
-  setTimeout(() => {
-    if (nativeReady() && !nativePrintOff) {
-      nativePrintHtml(root.outerHTML).then(() => {
-        printStarted = true;
-      }).catch((e) => {
-        if (e && e.unsupported) nativePrintOff = true;
-        fallbackPrint();
-      });
-      return;
-    }
-    fallbackPrint();
-  }, 80);
-}
-function kvPart(name, pairs) {
-  return { name, headers: ["Item", "Value"], rows: pairs.filter((p) => p && p[1] !== void 0) };
-}
-function csvDownload(filename, headers, rows2) {
-  const q2 = (v) => {
-    const s = String(v == null ? "" : v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const csv = "\uFEFF" + [headers, ...rows2].map((r) => r.map(q2).join(",")).join("\r\n");
-  return saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), filename.replace(/\.xlsx$/i, "") + ".csv");
-}
-var bridge = () => {
-  try {
-    return window.AndroidNative || window.SernovaTransport || null;
-  } catch (e) {
-    return null;
-  }
-};
-var isWebView = () => {
-  try {
-    if (bridge()) return true;
-    const ua = String(navigator.userAgent || "");
-    return /;\s*wv\)/i.test(ua) || /Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua);
-  } catch (e) {
-    return false;
-  }
-};
-var toB64 = (blob) => new Promise((res, rej) => {
-  const r = new FileReader();
-  r.onload = () => {
-    const s = String(r.result || "");
-    res(s.slice(s.indexOf(",") + 1));
-  };
-  r.onerror = () => rej(r.error || new Error("read failed"));
-  r.readAsDataURL(blob);
-});
-var kitToastTimer = null;
-function kitNote(text, ms2 = 5200) {
-  let box = document.getElementById("pr-kit-note");
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "pr-kit-note";
-    box.setAttribute("dir", "auto");
-    box.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:2147483000;background:#0F1B33;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.28);text-align:center";
-    document.body.appendChild(box);
-  }
-  box.textContent = text;
-  box.style.display = "block";
-  clearTimeout(kitToastTimer);
-  kitToastTimer = setTimeout(() => {
-    box.style.display = "none";
-  }, ms2);
-}
-var APP_URL = () => {
-  try {
-    return String(location.href).split("#")[0];
-  } catch (e) {
-    return "";
-  }
-};
-function chromeIntent(url) {
-  const u = String(url || APP_URL());
-  const clean3 = u.replace(/^https?:\/\//, "");
-  return `intent://${clean3}#Intent;scheme=https;package=com.android.chrome;end`;
-}
-function exportHelp(kind = "print") {
-  const isPrint = kind === "print";
-  let box = document.getElementById("pr-help");
-  if (box) box.remove();
-  box = document.createElement("div");
-  box.id = "pr-help";
-  box.setAttribute("dir", "auto");
-  box.style.cssText = "position:fixed;inset:0;z-index:2147483001;background:rgba(8,14,26,.72);display:flex;align-items:flex-end;justify-content:center;padding:14px";
-  const url = APP_URL();
-  box.innerHTML = `<div style="background:#fff;color:#0F1B33;border-radius:16px;padding:16px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px/1.6 system-ui,'Cairo',sans-serif">
-    <h3 style="margin:0 0 6px;font-size:16px">${isPrint ? "Print / Save as PDF" : "Save the Excel file"}</h3>
-    <p style="margin:0 0 10px;color:#41506b">${isPrint ? "This app window cannot open the phone's print dialog. Open the same page in Chrome and the Print button gives you Print or Save as PDF." : "This app window cannot save files. Open the same page in Chrome and the Excel button downloads the file."}</p>
-    <p style="margin:0 0 12px;color:#41506b;font-size:12px;word-break:break-all">${url}</p>
-    <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button id="prh-open" style="flex:1 1 140px;padding:11px 14px;border:0;border-radius:10px;background:#0F1B33;color:#fff;font-weight:700">Open in Chrome</button>
-      <button id="prh-copy" style="flex:1 1 120px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Copy the link</button>
-      <button id="prh-x" style="flex:1 1 90px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Close</button>
-    </div></div>`;
-  document.body.appendChild(box);
-  const close = () => box.remove();
-  box.querySelector("#prh-x").onclick = close;
-  box.onclick = (e) => {
-    if (e.target === box) close();
-  };
-  box.querySelector("#prh-open").onclick = () => {
-    try {
-      window.open(url, "_blank");
-    } catch (e) {
-    }
-    if (!nativeReady()) {
-      try {
-        location.href = chromeIntent(url);
-      } catch (e) {
-      }
-    }
-    close();
-  };
-  box.querySelector("#prh-copy").onclick = async () => {
-    const b = box.querySelector("#prh-copy");
-    try {
-      await navigator.clipboard.writeText(url);
-      b.textContent = "Copied";
-    } catch (e) {
-      b.textContent = url.slice(0, 40) + "\u2026";
-    }
-  };
-}
-var nativeFileOff = false;
-var nativePrintOff = false;
-async function saveBlob(blob, filename) {
-  if (nativeReady() && !nativeFileOff) {
-    const type = blob.type || "application/octet-stream";
-    const b64 = await toB64(blob).catch(() => "");
-    if (b64) {
-      try {
-        await nativeSaveFile(filename, type, b64);
-        kitNote(`Saved: ${filename}`);
-        return "native";
-      } catch (e) {
-        if (e && e.unsupported) {
-          nativeFileOff = true;
-        }
-      }
-      if (!nativeFileOff) {
-        try {
-          await nativeShareFile(filename, type, b64);
-          return "native-share";
-        } catch (e) {
-        }
-      }
-    }
-  }
-  const b = bridge();
-  if (b) {
-    for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
-      if (typeof b[m] !== "function") continue;
-      try {
-        b[m](filename, await toB64(blob));
-        kitNote(`Saved: ${filename}`);
-        return "bridge";
-      } catch (e) {
-      }
-    }
-    for (const m of ["shareFile", "shareBase64", "openFile"]) {
-      if (typeof b[m] !== "function") continue;
-      try {
-        b[m](filename, await toB64(blob));
-        return "bridge-share";
-      } catch (e) {
-      }
-    }
-  }
-  if (isWebView() && navigator.canShare) {
-    try {
-      const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: filename });
-        return "share";
-      }
-    } catch (e) {
-      if (e && e.name === "AbortError") return "cancel";
-    }
-  }
-  try {
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.rel = "noopener";
-    a.style.display = "none";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => {
-      URL.revokeObjectURL(url);
-      a.remove();
-    }, 4e3);
-    kitNote(isWebView() ? `File ready: ${filename} \u2014 if it does not appear, open the app in Chrome.` : `Downloaded: ${filename}`);
-    return "download";
-  } catch (e) {
-    exportHelp("excel");
-    return "fail";
-  }
-}
-var loadXlsx = () => ensureXlsx();
-var numish = (v) => {
-  if (typeof v === "number") return Number.isFinite(v) ? v : "";
-  const s = String(v == null ? "" : v).trim();
-  if (s === "" || s === "\u2014") return "";
-  return /^-?\d{1,12}(\.\d{1,6})?$/.test(s) ? Number(s) : v;
-};
-var sheetName = (name, i) => {
-  const s = String(tExact(name) || `Sheet${i + 1}`).replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim();
-  return (s || `Sheet${i + 1}`).slice(0, 31);
-};
-var safeFile = (name) => String(name || "report.xlsx").replace(/[\\/:*?"<>|]+/g, "-").replace(/\.xlsx$/i, "") + ".xlsx";
-async function exportParts({ filename, parts, dir = "", sheet = "" }) {
-  const name = safeFile(filename);
-  const clean3 = (parts || []).filter(Boolean);
-  if (!clean3.length) return "empty";
-  const ok = await loadXlsx();
-  if (!ok) {
-    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
-    return "csv";
-  }
-  try {
-    const wb = XLSX.utils.book_new();
-    clean3.forEach((p, i) => {
-      const aoa = [p.headers.map((h) => tExact(h)), ...p.rows.map((r) => r.map((c) => numish(tExact(c))))];
-      const ws3 = XLSX.utils.aoa_to_sheet(aoa);
-      ws3["!cols"] = p.headers.map((h, j) => ({
-        wch: Math.min(42, Math.max(10, String(h).length + 4, ...p.rows.slice(0, 100).map((r) => String(r[j] == null ? "" : r[j]).length + 2)))
-      }));
-      ws3["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: Math.max(0, p.headers.length - 1), r: Math.max(0, p.rows.length) } }) };
-      XLSX.utils.book_append_sheet(wb, ws3, sheet && i === 0 ? sheetName(sheet, i) : sheetName(p.name, i));
-    });
-    const hasArabic = clean3.some((p) => p.rows.some((r) => r.some((c) => /[\u0600-\u06FF]/.test(String(c == null ? "" : c)))));
-    wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : dir === "rtl" ? true : hasArabic || !isEn() }] };
-    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
-    await saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
-    return "xlsx";
-  } catch (e) {
-    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
-    return "csv";
-  }
 }
 
 // dash-visitdetail.js
@@ -7183,6 +7255,7 @@ function drawList(host, arg) {
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
       ${shellButtons()}
       <button class="btn btn-soft btn-sm" id="bp-approve-days" disabled title="Tick the days you approve, then press here"><i class="bi bi-check2-square ms-1"></i> Approve selected days</button>
+      ${reportButtons("bp")}
       <span class="small text-secondary">${approved} of ${list3.length} plans approved</span>
     </div>
     <div id="bp-tbl"></div>
@@ -7201,7 +7274,7 @@ function drawList(host, arg) {
     $("#bp-tbl", host).innerHTML = skeleton(2);
     return;
   }
-  dataTable($("#bp-tbl", host), [
+  const BP_COLS = [
     { t: "Employee", render: (x2) => `<b>${esc(x2.e.name || "\u2014")}</b><div class="hint">${esc(x2.e.code || "")}</div>`, val: (x2) => S4(x2.e.name) },
     { t: "Job title", render: (x2) => esc(x2.e.title || "\u2014"), val: (x2) => S4(x2.e.title) },
     { t: "Manager", render: (x2) => esc(x2.e.manager || "\u2014"), val: (x2) => S4(x2.e.manager) },
@@ -7228,7 +7301,9 @@ function drawList(host, arg) {
     { t: "Visits count", render: (x2) => hasPlan(x2.plan) ? `<b>${visitsOf(x2.plan)}</b>` : "\u2014", val: (x2) => visitsOf(x2.plan) },
     { t: "Submitted at", render: (x2) => esc(fmtDT(x2.plan?.submittedAt)), val: (x2) => toDate(x2.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x2) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x2.e.id)}"><i class="bi bi-eye"></i> View</button>${x2.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x2.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
-  ], list3, { pageSize: 50 });
+  ];
+  dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50 });
+  wireReport(host, "bp", { title: "Visits Plans", name: "Visits Plans", filename: `visits-plans-${ws2}.xlsx`, getPart: () => partFromCols(BP_COLS, list3, "Visits Plans"), meta: () => [`Week ${ws2}`, `${list3.length} employees`] });
   const dayCks = () => $$(".plan-day-ck", host);
   const bulk = $("#bp-approve-days", host);
   const syncBulk = () => {
@@ -7864,6 +7939,7 @@ function makePage(kind) {
               <option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
             </select>
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
+            ${reportButtons("rq")}
             <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
         </div>
@@ -7885,7 +7961,7 @@ function makePage(kind) {
         $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet.");
         return;
       }
-      dataTable($("#rq-tbl", host), [
+      const RQ_COLS = [
         { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "\u2014")}</b>`, val: (r) => S5(r.employeeName) },
         { t: "Code", render: (r) => esc(r.code || "\u2014"), val: (r) => S5(r.code) },
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
@@ -7909,7 +7985,9 @@ function makePage(kind) {
           const tools = `${admin && r.source === COL2 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${admin ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}`;
           return `<div class="rq-act">${atts}${act}${tools}</div>`;
         } }
-      ], list3, { pageSize: 50, onRow: requestDetails });
+      ];
+      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails });
+      wireReport(host, "rq", { title: isLeave ? "Leave requests" : "Time off territory requests", name: isLeave ? "Leaves" : "Time off", filename: `${isLeave ? "leaves" : "timeoff"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, getPart: () => partFromCols(RQ_COLS, list3, isLeave ? "Leaves" : "Time off"), meta: () => [`${list3.length} requests`] });
       $("#rq-tbl", host).onclick = async (event) => {
         const b = event.target.closest("[data-ok],[data-no],[data-att]");
         if (!b || b.disabled) return;
@@ -8617,7 +8695,10 @@ var movementPage = (() => {
             <div><label class="hint d-block">Date</label><input class="form-control form-control-sm" type="date" id="m-day" value="${esc(day)}"></div>
             <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="m-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows2).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
           </div>
-          <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "\u2014"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "\u2014"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "\u2014"}</b></span></div>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "\u2014"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "\u2014"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "\u2014"}</b></span></div>
+            ${reportButtons("mv")}
+          </div>
         </div>
         <div class="row g-3">
           <div class="col-12 col-lg-8"><div class="sernova-map-layout"><div>${mapLegend()}<div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div></div></div></div>
@@ -8631,6 +8712,21 @@ var movementPage = (() => {
     }).join("")}`).join("")}</div></div>
         </div>
       </div>`;
+    wireReport(host, "mv", {
+      title: "Movement Log",
+      name: "Movement Log",
+      filename: `movement-${day}.xlsx`,
+      meta: () => [day, rep ? trackingPeople(rows2).find((e) => e.id === rep)?.name || "" : "All employees"],
+      getPart: () => ({
+        name: "Movement Log",
+        headers: ["Employee", "#", "Time", "Doctor", "Area", "Minutes from previous"],
+        rows: gs.flatMap((g) => g.pts.map((v, i) => {
+          const prev = i ? g.pts[i - 1] : null;
+          const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 6e4) : "";
+          return [g.name, i + 1, fmtTime(visitTime(v)), stripDr(v.doctorName) || "", v.area || "", leg];
+        }))
+      })
+    });
     $("#m-day", host).onchange = (e) => {
       day = e.target.value;
       load2();
@@ -8727,6 +8823,7 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
           <div class="d-flex gap-2 align-items-center">
             ${stSelect("e-st")}
             <input class="form-control form-control-sm" id="e-q" value="${esc(q2)}" placeholder="Search employee or type" style="max-width:220px">
+            ${reportButtons("e")}
             <button class="btn btn-soft btn-sm text-nowrap" id="e-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
             <button class="btn btn-gold btn-sm text-nowrap" id="e-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>
           </div>
@@ -8783,6 +8880,7 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
         return;
       }
       dataTable($("#e-tbl", host), cols(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
+      wireReport(host, "e", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), list3, title), meta: () => [`${list3.length} records`] });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -8993,6 +9091,7 @@ function marketingPage(kind, title, addLabel, cols, form4) {
           <div class="d-flex gap-2 align-items-center">
             ${stSelect("k-st")}
             <input class="form-control form-control-sm" id="k-q" value="${esc(q2)}" placeholder="Search" style="max-width:220px">
+            ${reportButtons("k")}
             <button class="btn btn-soft btn-sm text-nowrap" id="k-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
         </div>
@@ -9045,6 +9144,7 @@ function marketingPage(kind, title, addLabel, cols, form4) {
         return;
       }
       dataTable($("#k-tbl", host), cols(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
+      wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols(rows2), list3, title), meta: () => [`${list3.length} records`] });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -9518,7 +9618,7 @@ async function draw2(host, refresh) {
     return;
   }
   const teamOf2 = (uid) => [...state.reps.values()].filter((r) => r.managerId === uid && (!ffReady("employees") || employeeFor(ff.employees || [], r)));
-  host.innerHTML = `<div class="mb-3">${SEARCH}</div><div class="row g-3" id="m-cards">${sups.map((s) => {
+  host.innerHTML = `<div class="mb-3 d-flex flex-wrap gap-2 align-items-center">${SEARCH}${reportButtons("mgr")}</div><div class="row g-3" id="m-cards">${sups.map((s) => {
     const team = teamOf2(s.uid);
     return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.code, ...team.map((r) => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
       <div class="d-flex align-items-center gap-2 mb-2"><span class="avatar-fb" style="width:44px;height:44px"><i class="bi bi-person-badge"></i></span>
@@ -9530,6 +9630,20 @@ async function draw2(host, refresh) {
         <button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>
       </div></div></div>`;
   }).join("")}</div>`;
+  wireReport(host, "mgr", {
+    title: "Managers",
+    name: "Managers",
+    filename: `managers-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
+    meta: () => [`${sups.length} managers`],
+    getPart: () => ({
+      name: "Managers",
+      headers: ["Manager", "Code", "Team size", "Team"],
+      rows: sups.map((s) => {
+        const team = teamOf2(s.uid);
+        return [s.name || "", displayCode(s.code) || "", team.length, team.map((r) => r.name).join(", ")];
+      })
+    })
+  });
   host.querySelector(".tm-q").oninput = (e) => {
     const q2 = e.target.value;
     host.querySelectorAll(".m-card").forEach((c) => {
@@ -9674,7 +9788,7 @@ var dash_page_ffproducts_default = {
       host.innerHTML = pageHead(
         "Products",
         "",
-        `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>`
+        `${reportButtons("ffp")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>`
       ) + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" type="search" placeholder="Search any part of a product name" style="max-width:420px">
@@ -9684,6 +9798,7 @@ var dash_page_ffproducts_default = {
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr><th class="bulk-td"></th><th>Name</th><th></th></tr></thead>
               <tbody>${rows2.length ? rows2.map((r) => `<tr data-q="${esc(r.name)}">${bulkCell(esc(r.id))}<td><b>${esc(r.name)}</b></td><td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td></tr>`).join("") : `<tr><td colspan="3"><div class="empty"><i class="bi bi-box-seam"></i>No products yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
+      wireReport(host, "ffp", { title: "Products", name: "Products", filename: `products-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} products`] });
       const q2 = host.querySelector(".ff-q");
       if (q2) q2.oninput = () => {
         const v = norm3(q2.value);
@@ -9816,7 +9931,7 @@ var dash_page_ffteams_default = {
       host.innerHTML = pageHead(
         "Team",
         "",
-        `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`
+        `${reportButtons("fft")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`
       ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" type="search" placeholder="Search any part of a team name, product or specialty" style="max-width:420px">
@@ -9835,6 +9950,7 @@ var dash_page_ffteams_default = {
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="6"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
+      wireReport(host, "fft", { title: "Team", name: "Teams", filename: `teams-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} teams`] });
       const q2 = host.querySelector(".ff-q");
       if (q2) q2.oninput = () => {
         const v = norm4(q2.value);
@@ -10303,7 +10419,7 @@ function ffPeoplePage(kind) {
         host.innerHTML = pageHead(
           label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
-          `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
+          `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
                 <input class="form-control ff-q" type="search" placeholder="Search any part of a name, code, team or area" style="max-width:420px">
@@ -10334,6 +10450,7 @@ function ffPeoplePage(kind) {
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
+        wireReport(host, "ffl", { title: label, name: label, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
         const q2 = host.querySelector(".ff-q");
         if (q2) q2.oninput = () => {
           const v = norm5(q2.value);
@@ -10623,7 +10740,7 @@ var dash_page_applog_default = {
     const managers = rows2.filter((r) => String(r.role || "") !== "rep").length;
     host.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div><h6 class="mb-1">App sign-ins</h6><p class="small text-secondary mb-0">Every time someone signs in to the mobile app it is recorded here: who, which role, when and from what device. Last 300 sign-ins.</p></div>
-        <span class="badge-soft b-gold">${rows2.length} total \xB7 ${managers} by managers</span></div></div>
+        <div class="d-flex align-items-center gap-2"><span class="badge-soft b-gold">${rows2.length} total \xB7 ${managers} by managers</span>${reportButtons("apl")}</div></div></div>
       <div class="card-x mt-3">${rows2.length ? `<div class="table-responsive"><table class="table table-sm align-middle mb-0">
         <thead><tr><th>Name</th><th>Role</th><th>Code</th><th>When</th><th>Device</th></tr></thead>
         <tbody>${rows2.map((r) => `<tr>
@@ -10633,6 +10750,7 @@ var dash_page_applog_default = {
           <td>${esc(fmt(r.at))}</td>
           <td class="text-secondary small">${esc(r.platform || "")}${r.appVer ? " \xB7 " + esc(r.appVer) : ""}</td></tr>`).join("")}</tbody>
       </table></div>` : `<div class="text-secondary small">No sign-ins recorded yet. The record starts from the next sign-in after this build is uploaded.</div>`}</div>`;
+    wireReport(host, "apl", { title: "App sign-ins", name: "App sign-ins", filename: `app-signins-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} sign-ins`] });
   }
 };
 

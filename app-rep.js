@@ -1104,7 +1104,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.30";
+var APP_BUILD = "6.31";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4412,7 +4412,7 @@ function viewToday(el) {
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
     ${unplannedToday.length + lateToday.length ? `<div class="pcard"><h6>Other visits you logged today (${unplannedToday.length + lateToday.length})</h6>
-      ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av"><i class="bi bi-check2-circle"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
+      ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av done-mark"><i class="bi bi-check-lg"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
   const ub = $("#btn-unplanned", el);
   if (ub) ub.onclick = () => pickDoctorSheet((d) => openVisitSheet(d, "unplanned", null));
   const todayParts = () => {
@@ -4447,9 +4447,9 @@ function viewToday(el) {
 function itemRow(it, isDone, late) {
   const v = state.visits.find((x) => x.planDate === it.dayKey && x.doctorId === it.doctorId);
   return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late ? "late" : "planned"}"`}>
-    <div class="av"><i class="bi ${isDone ? "bi-check2-circle" : "bi-person-badge"}"></i></div>
+    <div class="av ${isDone ? "done-mark" : ""}"><i class="bi ${isDone ? "bi-check-lg" : "bi-person-badge"}"></i></div>
     <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
-    ${isDone ? "" : `<span class="badge-soft ${late ? "b-danger" : "b-secondary"}">${late ? "Overdue" : "Not done"}</span>`}</button>`;
+    ${late ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
 }
 function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = /* @__PURE__ */ new Set(), marks = {}, filters = false } = {}) {
   const docs = [...state.doctors.values()].filter((d) => areaAllowed(S(d.area)));
@@ -4752,7 +4752,7 @@ function viewPlan(el) {
           ${logged.length ? logged.map((v, i) => {
       const prev = i > 0 ? logged[i - 1] : null;
       const km = prev && Number.isFinite(v.lat) && Number.isFinite(prev.lat) ? haversine(prev.lat, prev.lng, v.lat, v.lng) : null;
-      return `<div class="vitem done"><div class="av"><i class="bi bi-check2"></i></div>
+      return `<div class="vitem done"><div class="av done-mark"><i class="bi bi-check-lg"></i></div>
               <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area || "")} \xB7 ${fmtTime(v.deviceTime)}${v.visitType === "double" ? " \xB7 double" : ""}</small></div></div>`;
     }).join("") : `<div class="small text-secondary">No visits logged on this day yet.</div>`}</div>`;
   })()}
@@ -5609,8 +5609,16 @@ function renderShell() {
   $("#app").innerHTML = `<div class="topbar">
     <div class="tb-row">
       ${brandMark(state.branding, "brand-logo-tb tb-logo") || ""}
-      <button class="me-photo" id="tb-photo" type="button" title="${me.photo ? "Change profile photo" : "Add a profile photo"}" aria-label="Profile photo">${avatarHtml(me, 36)}<span class="me-cam" aria-hidden="true"><i class="bi bi-camera"></i></span></button>
-      <div class="tb-name"><div class="me-name">${esc(me.name || "")}</div><div class="me-sub"><span id="net" class="netdot" title="Online" aria-label="Online"></span>${codeLine ? `<span class="mc">${codeLine}</span>` : ""}${isMgr ? `<span class="mc">${state.me?.role === "manager" ? "General manager" : "Team manager"}</span>` : ""}</div></div>
+      <button class="me-photo" id="tb-photo" type="button" title="${me.photo ? "Change profile photo" : "Add a profile photo"}" aria-label="Profile photo">${avatarHtml(me, 46)}<span class="me-cam" aria-hidden="true"><i class="bi bi-camera"></i></span></button>
+      <div class="tb-name">
+        <div class="me-name">${esc(me.name || "")}</div>
+        <div class="me-sub">
+          <span id="net" class="netdot" title="Online" aria-label="Online"></span>
+          ${me.code ? `<span class="me-code">${esc(me.code)}</span>` : ""}
+          ${me.area ? `<span class="me-area"><i class="bi bi-geo-alt" aria-hidden="true"></i>${esc(me.area)}</span>` : ""}
+          ${isMgr ? `<span class="me-role">${state.me?.role === "manager" ? "General manager" : "Team manager"}</span>` : ""}
+        </div>
+      </div>
       <div class="tb-acts">
         <button class="iconbtn themebtn" type="button" data-themebtn title="Theme" aria-label="Theme"><i class="bi bi-circle-half" aria-hidden="true"></i></button>
         <button class="iconbtn bell" id="bell" type="button" title="Notifications" aria-label="Notifications"><i class="bi bi-bell" aria-hidden="true"></i><span class="nbadge" id="nbadge" hidden>0</span></button>
@@ -5619,7 +5627,7 @@ function renderShell() {
       </div>
     </div>
   </div>
-  <div class="content"><div class="rep-sync no-print"><button type="button" class="btn btn-soft btn-sm" id="rep-refresh"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Refresh</button></div><div id="view"></div></div>
+  <div class="content"><div id="view"></div></div>
     ${tabs.length ? `<nav class="bnav" aria-label="Rep navigation"><div class="bnav-track" style="--tab-count:${tabs.length}"><span class="bnav-indicator" aria-hidden="true"></span>${tabs.map((t2) => `<button type="button" data-t="${t2[0]}" aria-controls="view"><i aria-hidden="true" class="bi ${t2[2]}"></i><span>${t2[1]}</span></button>`).join("")}</div></nav>` : ""}`;
   $("#tb-pw").onclick = () => openPasswordSheet();
   $("#tb-out").onclick = () => {
@@ -5628,7 +5636,8 @@ function renderShell() {
   $("#tb-photo").onclick = () => openPhotoPicker(() => {
     if (signedIn) renderShell();
   });
-  $("#rep-refresh").onclick = async () => {
+  const refreshBtn = $("#rep-refresh");
+  if (refreshBtn) refreshBtn.onclick = async () => {
     if (!navigator.onLine) return toast2("Offline. Connect to the internet to refresh.", "err");
     try {
       if (state.mode === "manager") {
