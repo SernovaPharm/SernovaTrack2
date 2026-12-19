@@ -1115,7 +1115,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.19";
+var APP_BUILD = "6.20";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1241,6 +1241,41 @@ async function silentUpdate(build) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+var APK_TRY = "pt-apk-upd";
+async function apkCheck() {
+  if (busy) return false;
+  let b = "";
+  try {
+    const ac = new AbortController();
+    const to = setTimeout(() => {
+      try {
+        ac.abort();
+      } catch (e) {
+      }
+    }, 4e3);
+    let r;
+    try {
+      r = await fetch(VURL + "?t=" + Date.now(), { cache: "no-store", signal: ac.signal });
+    } finally {
+      clearTimeout(to);
+    }
+    if (!r.ok) return false;
+    const j = await r.json();
+    b = String(j && (j.build || j.v) || "");
+  } catch (e) {
+    return false;
+  }
+  if (!b || !isNewer(b, APP_BUILD)) return false;
+  if (readSS(APK_TRY) === b) return false;
+  writeSS(APK_TRY, b);
+  busy = true;
+  try {
+    await silentUpdate(b);
+  } catch (e) {
+    busy = false;
+  }
+  return true;
+}
 async function checkNow(force) {
   if (inApk()) return false;
   if (busy) return true;
@@ -1302,6 +1337,23 @@ function initUpdate() {
   if (started2) return;
   if (inApk()) {
     started2 = true;
+    setTimeout(() => {
+      apkCheck().catch(() => {
+      });
+    }, 1200);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) setTimeout(() => {
+        apkCheck().catch(() => {
+        });
+      }, 800);
+    });
+    window.addEventListener("online", () => {
+      setTimeout(() => {
+        apkCheck().catch(() => {
+        });
+      }, 800);
+    });
+    window.__ptApkCheck = apkCheck;
     return;
   }
   started2 = true;
