@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.41";
+var APP_BUILD = "6.42";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4464,8 +4464,8 @@ function locBadge(v) {
   const chip3 = s.label ? `<span class="badge-soft b-${s.cls}">${s.label}</span>` : "";
   return chip3 + (v.lowAccuracy ? ` <span class="badge-soft b-gold" title="Weak GPS accuracy">${t("Low accuracy")}</span>` : "");
 }
-function kpi(icon, val3, label, cls = "", kind = "") {
-  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label}</span></div></div></div>`;
+function kpi(icon, val3, label2, cls = "", kind = "") {
+  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label2}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label2}</span></div></div></div>`;
 }
 function dataTable(host, cols, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null } = {}) {
   let sIdx = sortIdx, dir = sortDir, page = 0, mode = false;
@@ -4678,10 +4678,10 @@ function picker({ id, items, value = "", placeholder = "Type to search", allLabe
   placeholder = t(placeholder);
   allLabel = allLabel ? t(allLabel) : "";
   const cur2 = items.find((x2) => x2.v === value);
-  const label = cur2 ? cur2.label : !value ? allLabel : "";
+  const label2 = cur2 ? cur2.label : !value ? allLabel : "";
   return `<div class="pk ${cls}" data-pk="${id}">
     <input type="hidden" id="${id}" value="${esc(value)}">
-    <input type="text" class="form-control pk-in" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(label)}" aria-label="${esc(placeholder)}">
+    <input type="text" class="form-control pk-in" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(label2)}" aria-label="${esc(placeholder)}">
     <i class="bi bi-search pk-ic"></i>
     <div class="pk-list" hidden>
       ${allLabel ? `<button type="button" class="pk-i" data-v=""><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` : ""}
@@ -5182,7 +5182,7 @@ function computeRisk(geo, ctx = {}) {
     return { score: 0, level: "unknown", flags: [], label: RISK_LABEL.unknown, v: 1 };
   }
   const flags2 = fromApp.slice();
-  const add = (code, label, weight) => flags2.push({ code, label, weight });
+  const add = (code, label2, weight) => flags2.push({ code, label: label2, weight });
   const acc = geo.accuracy;
   const hist = (ctx.history || []).filter((h) => h && h.geo && num(h.geo.accuracy) != null);
   if (num(acc) != null && acc <= 0) add("zero_accuracy", t("Impossible accuracy: 0 m"), 40);
@@ -6019,8 +6019,8 @@ var dash_page_plans_default = {
         if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, /* @__PURE__ */ new Set());
         byPlan.get(c.dataset.plan).add(c.dataset.day);
       });
-      const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-      if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+      const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+      if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
       let done = 0;
       for (const [pid, set] of byPlan) {
         try {
@@ -6192,9 +6192,9 @@ function show(p, refresh) {
         update();
       });
       update();
-      const act = async (days, visits, label) => {
+      const act = async (days, visits, label2) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
+        if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
         try {
           const res = await approvePlanSelection(p.id, { days, visits });
           api.close();
@@ -6222,9 +6222,9 @@ function show(p, refresh) {
           toast2(e.message || errText(e), "err");
         }
       };
-      const rej = async (days, visits, label) => {
+      const rej = async (days, visits, label2) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
+        if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
         try {
           await rejectPlanSelection(p.id, { days, visits });
           api.close();
@@ -6396,8 +6396,8 @@ var locations = { matched: "Matches reference", mismatch: "Outside reference are
 var val2 = (v) => v || "\u2014";
 var timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 var dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
-var chip2 = (cls, icon, label) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label)}</span>`;
-var item = ([label, value]) => `<div><dt>${esc(label)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
+var chip2 = (cls, icon, label2) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label2)}</span>`;
+var item = ([label2, value]) => `<div><dt>${esc(label2)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
 function openMapVisitDetails(visit, number, origin) {
   if (!visit || document.querySelector(".track-visit-detail-modal.show")) return;
   const doctor = state.doctors.get(visit.doctorId);
@@ -6419,7 +6419,7 @@ function openMapVisitDetails(visit, number, origin) {
   const detailType = double ? `Double \xB7 With manager: ${val2(companion)}` : "Single";
   const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} \xB7 ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
   const pairs = [["Visit number", Number.isFinite(number) ? String(number) : "\u2014"], ["Rep", repName], ["Doctor", doctorName], ["Area / street", val2(address)], ...summary, ...fields.map(([k, v]) => [k === "Visit type" ? "Single / double" : k, v])];
-  const book = { name: "Visit details", headers: pairs.map(([label]) => label), rows: [pairs.map(([, value]) => value)] };
+  const book = { name: "Visit details", headers: pairs.map(([label2]) => label2), rows: [pairs.map(([, value]) => value)] };
   const googleLink = mapsLink(visit.lat, visit.lng);
   const allowed = { print: can2("actions", "print"), export: can2("actions", "export") };
   const api = modal("Location details", `<article class="track-details" lang="en" dir="ltr">
@@ -6463,9 +6463,9 @@ function openMapVisitDetails(visit, number, origin) {
       w.classList.add("track-visit-detail-modal");
       w.dir = "ltr";
       w.lang = "en";
-      const label = `track-visit-title-${Math.random().toString(36).slice(2)}`;
-      w.querySelector(".modal-title").id = label;
-      w.setAttribute("aria-labelledby", label);
+      const label2 = `track-visit-title-${Math.random().toString(36).slice(2)}`;
+      w.querySelector(".modal-title").id = label2;
+      w.setAttribute("aria-labelledby", label2);
       const close = w.querySelector(".m-x");
       close.setAttribute("aria-label", "Close location details");
       close.title = "Close";
@@ -6728,15 +6728,15 @@ var dash_page_map_default = {
       const Lf = Leaflet();
       if (!Lf || !map) return;
       const layer = Lf.layerGroup().addTo(map);
-      const pin = (label, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label}</span>` });
+      const pin = (label2, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label2}</span>` });
       for (const t3 of list3) {
         const r = t3.r;
         const title = `${r.employeeName || "Rep"} \xB7 ${r.date || ""}${r.km ? ` \xB7 ${r.km} km` : ""}${r.amount ? ` \xB7 ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
         if (t3.from && t3.to) Lf.polyline([[t3.from.lat, t3.from.lng], [t3.to.lat, t3.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
-        const add = (pt, label, color, place) => {
+        const add = (pt, label2, color, place) => {
           if (!pt) return;
-          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} \xB7 ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
-          m.bindPopup(`<b>${esc(label)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
+          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label2, color), title: `${label2} \xB7 ${title}`, alt: `${label2} ${title}`, riseOnHover: true }).addTo(layer);
+          m.bindPopup(`<b>${esc(label2)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
         };
         add(t3.from, "A", "#7b3fa0", r.from);
         add(t3.to, "B", "#c62f3e", r.to);
@@ -6750,6 +6750,422 @@ var dash_page_map_default = {
     }
   }
 };
+
+// dash-full-export.js
+var COL = "settings";
+var isTs = (v) => v && typeof v === "object" && (typeof v.seconds === "number" || typeof v.toDate === "function");
+var tsText = (v) => {
+  const d = typeof v.toDate === "function" ? v.toDate() : new Date((v.seconds || 0) * 1e3);
+  if (!d || isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+};
+var cellOf = (v) => {
+  if (v == null) return "";
+  if (typeof v === "number") return Number.isFinite(v) ? v : "";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (isTs(v)) return tsText(v);
+  if (Array.isArray(v)) return v.map((x2) => x2 && typeof x2 === "object" ? JSON.stringify(x2) : String(x2)).join(", ");
+  if (typeof v === "object") return JSON.stringify(v);
+  return String(v);
+};
+var label = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+var PREFERRED = [
+  "name",
+  "code",
+  "title",
+  "role",
+  "status",
+  "email",
+  "phone",
+  "area",
+  "governorate",
+  "brick",
+  "specialty",
+  "address",
+  "frequency",
+  "repName",
+  "managerName",
+  "teamName",
+  "productName",
+  "dayKey",
+  "planDate",
+  "deviceTime",
+  "doctorName",
+  "kind",
+  "visitType",
+  "withManager",
+  "locationStatus",
+  "refDistance",
+  "accuracy",
+  "products",
+  "samples",
+  "notes",
+  "weekStart",
+  "type",
+  "from",
+  "to",
+  "startShift",
+  "endShift",
+  "days",
+  "amount",
+  "description",
+  "customerName",
+  "eventDate",
+  "venue",
+  "inviteeCount",
+  "createdAt",
+  "updatedAt",
+  "id"
+];
+function sheetOf(name, records, color, defaults2 = []) {
+  const recs = (records || []).filter((r) => r && typeof r === "object");
+  if (!recs.length) return { name, headers: defaults2.map(label), rows: [], color };
+  const keys2 = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const k of PREFERRED) if (recs.some((r) => r[k] !== void 0)) {
+    keys2.push(k);
+    seen.add(k);
+  }
+  const extra = /* @__PURE__ */ new Set();
+  recs.forEach((r) => Object.keys(r).forEach((k) => {
+    if (!seen.has(k)) extra.add(k);
+  }));
+  [...extra].sort().forEach((k) => keys2.push(k));
+  const headers = keys2.map(label);
+  const rows2 = recs.map((r) => keys2.map((k) => cellOf(r[k])));
+  return { name, headers, rows: rows2, color };
+}
+var enc = new TextEncoder();
+var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+var colName = (i) => {
+  let s = "", n = i + 1;
+  while (n > 0) {
+    const m = (n - 1) % 26;
+    s = String.fromCharCode(65 + m) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+};
+var sheetNameSafe = (n, i) => (String(n || `Sheet${i + 1}`).replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim() || `Sheet${i + 1}`).slice(0, 31);
+var CRC = (() => {
+  const t2 = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 3988292384 ^ c >>> 1 : c >>> 1;
+    t2[n] = c >>> 0;
+  }
+  return t2;
+})();
+var crc32 = (buf) => {
+  let c = 4294967295;
+  for (let i = 0; i < buf.length; i++) c = CRC[(c ^ buf[i]) & 255] ^ c >>> 8;
+  return (c ^ 4294967295) >>> 0;
+};
+function zipStore(files) {
+  const chunks = [], central = [];
+  let offset = 0;
+  const now = /* @__PURE__ */ new Date();
+  const dosTime = (now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1) & 65535;
+  const dosDate = (now.getFullYear() - 1980 << 9 | now.getMonth() + 1 << 5 | now.getDate()) & 65535;
+  for (const f4 of files) {
+    const nameBuf = enc.encode(f4.name), data = f4.data, crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 67324752, true);
+    lh.setUint16(4, 20, true);
+    lh.setUint16(6, 0, true);
+    lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true);
+    lh.setUint16(12, dosDate, true);
+    lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true);
+    lh.setUint32(22, data.length, true);
+    lh.setUint16(26, nameBuf.length, true);
+    lh.setUint16(28, 0, true);
+    chunks.push(new Uint8Array(lh.buffer), nameBuf, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 33639248, true);
+    ch.setUint16(4, 20, true);
+    ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0, true);
+    ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true);
+    ch.setUint16(14, dosDate, true);
+    ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true);
+    ch.setUint32(24, data.length, true);
+    ch.setUint16(28, nameBuf.length, true);
+    ch.setUint16(30, 0, true);
+    ch.setUint16(32, 0, true);
+    ch.setUint16(34, 0, true);
+    ch.setUint16(36, 0, true);
+    ch.setUint32(38, 0, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const centralSize = central.reduce((s, b) => s + b.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 101010256, true);
+  end.setUint16(4, 0, true);
+  end.setUint16(6, 0, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+  end.setUint16(20, 0, true);
+  const all = [...chunks, ...central, new Uint8Array(end.buffer)];
+  const total = all.reduce((s, b) => s + b.length, 0);
+  const out = new Uint8Array(total);
+  let p = 0;
+  for (const b of all) {
+    out.set(b, p);
+    p += b.length;
+  }
+  return out;
+}
+var STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="9">
+<font><sz val="10"/><name val="Calibri"/></font>
+<font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+<font><b/><sz val="10"/><name val="Calibri"/></font>
+<font><b/><sz val="18"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+<font><b/><sz val="22"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+<font><sz val="9"/><color rgb="FF555555"/><name val="Calibri"/></font>
+<font><b/><sz val="12"/><color rgb="FF0F2440"/><name val="Calibri"/></font>
+<font><u/><sz val="10"/><color rgb="FF1F4E79"/><name val="Calibri"/></font>
+<font><sz val="9"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+</fonts>
+<fills count="8">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF0F2440"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF2F5F9"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFBF8F00"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF548235"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF2E75B6"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>
+<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="14">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="3" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="8" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="5" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="6" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="7" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="5" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="6" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="7" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="1" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+function sheetXml(sheet) {
+  const nc4 = Math.max(1, sheet.headers.length);
+  const widths = sheet.headers.map((h, j) => {
+    const lens = sheet.rows.slice(0, 200).map((r) => String(r[j] == null ? "" : r[j]).length);
+    return Math.min(48, Math.max(10, String(h).length + 3, ...lens.map((l) => Math.min(l + 2, 48))));
+  });
+  const cols = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
+  const head = sheet.headers.map((h, j) => `<c r="${colName(j)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xesc(h)}</t></is></c>`).join("");
+  const body = sheet.rows.map((r, i) => {
+    const rn = i + 2, style = i % 2 ? 3 : 2;
+    const cells = r.map((v, j) => {
+      const ref = `${colName(j)}${rn}`;
+      if (v === "" || v == null) return `<c r="${ref}" s="${style}"/>`;
+      if (typeof v === "number") return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
+      return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join("");
+    return `<row r="${rn}">${cells}</row>`;
+  }).join("");
+  const last2 = `${colName(nc4 - 1)}${sheet.rows.length + 1}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><tabColor rgb="FF${sheet.color}"/><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:${last2}"/>
+<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols>${cols}</cols>
+<sheetData><row r="1" ht="24" customHeight="1">${head}</row>${body}</sheetData>
+<autoFilter ref="A1:${last2}"/>
+<pageMargins left="0.3" right="0.3" top="0.45" bottom="0.45" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+}
+function dashboardXml(d) {
+  const W = 8;
+  const widths = [17, 17, 17, 17, 17, 17, 17, 17];
+  const cols = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
+  const merges = ["A1:H2", "A3:H3"];
+  const rows2 = [];
+  const cell2 = (ref, style, v, t2) => {
+    if (v === "" || v == null) return `<c r="${ref}" s="${style}"/>`;
+    if (typeof v === "number") return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
+    return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+  };
+  rows2.push(`<row r="1" ht="34" customHeight="1">${cell2("A1", 4, d.title)}</row>`);
+  rows2.push(`<row r="2" ht="18" customHeight="1">${cell2("A2", 4, "")}</row>`);
+  rows2.push(`<row r="3" ht="20" customHeight="1">${cell2("A3", 5, d.subtitle)}</row>`);
+  rows2.push(`<row r="5" ht="22" customHeight="1">${cell2("A5", 11, "Totals by section")}</row>`);
+  const kpiStyles = [6, 7, 8, 9];
+  d.kpis.forEach((k, i) => {
+    const r = 6 + Math.floor(i / 4) * 2, c = 1 + i % 4 * 2;
+    const a = colName(c - 1), b = colName(c);
+    merges.push(`${a}${r}:${b}${r}`, `${a}${r + 1}:${b}${r + 1}`);
+    if (!rows2.find((x2) => x2.startsWith(`<row r="${r}"`))) rows2.push(`<row r="${r}" ht="34" customHeight="1"></row>`);
+    rows2.push(`<row r="${r + 1}" ht="20" customHeight="1">${cell2(`${a}${r + 1}`, 10, k.label)}</row>`);
+    const idx = rows2.findIndex((x2) => x2.startsWith(`<row r="${r}"`));
+    rows2[idx] = rows2[idx].replace("</row>", `${cell2(`${a}${r}`, kpiStyles[i % 4], k.value)}</row>`);
+  });
+  const linkRow0 = 6 + Math.ceil(d.kpis.length / 4) * 2 + 1;
+  rows2.push(`<row r="${linkRow0}" ht="22" customHeight="1">${cell2(`A${linkRow0}`, 11, "Sheets in this file (click a name to open it)")}</row>`);
+  const links = [];
+  d.sheets.forEach((sh, i) => {
+    const r = linkRow0 + 1 + i;
+    merges.push(`A${r}:C${r}`, `D${r}:H${r}`);
+    links.push({ ref: `A${r}`, location: `'${sh.name.replace(/'/g, "''")}'!A1` });
+    rows2.push(`<row r="${r}" ht="19" customHeight="1">${cell2(`A${r}`, 12, sh.name)}${cell2(`D${r}`, 13, sh.desc)}</row>`);
+  });
+  const sorted = [...rows2].sort((a, b) => Number(a.match(/r="(\d+)"/)[1]) - Number(b.match(/r="(\d+)"/)[1])).join("");
+  const hyper = links.length ? `<hyperlinks>${links.map((l) => `<hyperlink ref="${l.ref}" location="${xesc(l.location)}" display="${xesc(l.location.split("!")[0].replace(/'/g, ""))}"/>`).join("")}</hyperlinks>` : "";
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><tabColor rgb="FF0F2440"/><pageSetUpPr fitToPage="1"/></sheetPr>
+<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols>${cols}</cols>
+<sheetData>${sorted}</sheetData>
+<mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>
+${hyper}
+<pageMargins left="0.3" right="0.3" top="0.45" bottom="0.45" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+}
+function buildWorkbook(sheets, dash = null) {
+  const files = [];
+  const dashSheet = dash ? { name: "Dashboard", color: "0F2440", dash } : null;
+  const all = dashSheet ? [dashSheet, ...sheets] : sheets;
+  const names = all.map((s, i) => sheetNameSafe(s.name, i));
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+${all.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n")}
+</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${all.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n")}
+<Relationship Id="rId${all.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<workbookPr/>
+<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>
+<sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
+</workbook>`;
+  files.push({ name: "[Content_Types].xml", data: enc.encode(ct) });
+  files.push({ name: "_rels/.rels", data: enc.encode(rels) });
+  files.push({ name: "xl/workbook.xml", data: enc.encode(wb) });
+  files.push({ name: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRels) });
+  files.push({ name: "xl/styles.xml", data: enc.encode(STYLES) });
+  all.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(s.dash ? dashboardXml(s.dash) : sheetXml(s)) }));
+  return zipStore(files);
+}
+var KIND_SHEETS = [
+  ["Leaves", "leave", "7030A0"],
+  ["Time off territory", "timeoff", "9E480E"],
+  ["Expenses", "expense", "C00000"],
+  ["Car expenses", "carexpense", "A61C00"],
+  ["Customer requests", "crequest", "00B0F0"],
+  ["Events", "event", "FFC000"]
+];
+async function fullSystemWorkbook() {
+  const t2 = today();
+  const load2 = async (kind) => {
+    try {
+      return await managerRequestRows(kind, COL, {});
+    } catch (e) {
+      return [];
+    }
+  };
+  const [visits, plans2, ...reqs] = await Promise.all([
+    visitsRange("2000-01-01", t2).catch(() => []),
+    plansRange("2000-01-01", addDays(t2, 400)).catch(() => []),
+    ...KIND_SHEETS.map(([, kind]) => load2(kind))
+  ]);
+  const sheets = [
+    sheetOf("Doctors", [...state.doctors.values()], "1F4E79", ["name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
+    sheetOf("Reps", [...state.reps.values()], "2E75B6", ["name", "code", "area", "phone", "email", "status", "managerName"]),
+    sheetOf("Employees", ff.employees || [], "548235", ["name", "code", "title", "manager", "area", "phone"]),
+    sheetOf("Managers", ff.managers || [], "375623", ["name", "code", "area", "phone"]),
+    sheetOf("Teams", ff.teams || [], "7F6000", ["name", "code", "products", "specialties"]),
+    sheetOf("Products", [...state.products.values()], "BF8F00", ["name", "code", "notes"]),
+    sheetOf("Visits", visits, "C55A11", ["dayKey", "deviceTime", "repName", "doctorName", "area", "kind", "visitType", "withManager", "locationStatus", "refDistance", "products", "notes"]),
+    sheetOf("Plans", plans2, "843C0C", ["weekStart", "repName", "status", "days", "approvedCount"]),
+    ...KIND_SHEETS.map(([name, , color], i) => sheetOf(name, reqs[i] || [], color, ["code", "employeeName", "type", "from", "to", "status", "amount", "description"]))
+  ].filter((s) => s.headers.length);
+  if (!sheets.length) return "empty";
+  const n = (x2) => Array.isArray(x2) ? x2.length : x2 && x2.size || 0;
+  const kpis = [
+    { label: "Doctors", value: n(state.doctors) },
+    { label: "Employees", value: n(ff.employees) },
+    { label: "Managers", value: n(ff.managers) },
+    { label: "Teams", value: n(ff.teams) },
+    { label: "Products", value: n(state.products) },
+    { label: "Visits", value: n(visits) },
+    { label: "Plans", value: n(plans2) },
+    { label: "Leaves", value: n(reqs[0]) },
+    { label: "Expenses", value: n(reqs[2]) },
+    { label: "Car expenses", value: n(reqs[3]) },
+    { label: "Customer requests", value: n(reqs[4]) },
+    { label: "Events", value: n(reqs[5]) }
+  ];
+  const DESC = {
+    Doctors: "Every doctor: specialty, area, brick, address and the rep who covers him",
+    Reps: "Rep accounts: code, area, contact, status and manager",
+    Employees: "Employee list used for teams and assignments",
+    Managers: "Managers and their codes",
+    Teams: "Teams with their products and specialties",
+    Products: "Products the reps present",
+    Visits: "Every logged visit with time, location status and notes",
+    Plans: "Weekly plans with their status",
+    Leaves: "Leave requests with type, dates and approval",
+    "Time off territory": "Time off territory requests",
+    Expenses: "Expense requests with amounts and approval",
+    "Car expenses": "Car expense requests with distance and amount",
+    "Customer requests": "Customer requests (AV actions and others)",
+    Events: "Events with venue, invitees and amount"
+  };
+  const dash = {
+    title: `${state.branding?.name || "Sernova Track"} \u2014 Sernova Track system dashboard`,
+    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${(/* @__PURE__ */ new Date()).toLocaleString("en-GB")}`,
+    kpis,
+    sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
+  };
+  const bytes = buildWorkbook(sheets, dash);
+  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `SernovaTrack-full-system-${t2}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+  return "xlsx";
+}
 
 // dash-page-reports.js
 var TYPES = {
@@ -6925,7 +7341,7 @@ var dash_page_reports_default = {
       try {
         const rep = await build();
         out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
-          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
+          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x" title="One Excel file with every part of the system, a sheet for each"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel \u2014 whole system</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
         rep.parts.forEach((p, i) => dataTable($("#rp-p" + i, out), p.headers.map((h, c) => ({ t: h, render: (r) => {
@@ -6937,7 +7353,20 @@ var dash_page_reports_default = {
         const ib = $("#rp-img", out);
         if (ib) ib.onclick = () => openReportImage({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding, filename: `${TYPES[st.type]}-${rep.from}.png` });
         const xb = $("#rp-x", out);
-        if (xb) xb.onclick = () => exportXlsx(`${TYPES[st.type]}-${rep.from}.xlsx`, rep.parts);
+        if (xb) xb.onclick = async () => {
+          const old = xb.innerHTML;
+          xb.disabled = true;
+          xb.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+          try {
+            const r = await fullSystemWorkbook();
+            toast2(r === "empty" ? "No data to export yet." : "Excel exported \u2014 every part of the system in one file.", r === "empty" ? "inf" : "ok");
+          } catch (e) {
+            toast2("Could not build the Excel file. Try again.", "err");
+          } finally {
+            xb.disabled = false;
+            xb.innerHTML = old;
+          }
+        };
         const pb = $("#rp-print", out);
         if (pb) pb.onclick = () => printReport({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding });
       } catch (e) {
@@ -6974,7 +7403,7 @@ var dash_page_settings_default = {
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Enabled sections</h6>
         <p class="small text-secondary mb-2">Applies to the dashboard and the matching sections in the rep app. Turning one off does not delete records.</p>
-        <div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div>
+        <div class="row g-2">${SECTION_FLAGS.map(([key, label2]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label2}</span></label></div>`).join("")}</div>
         <button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button>
       </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -7075,12 +7504,12 @@ var dash_page_settings_default = {
       const box = $("#lt-sum", host);
       if (!box || !box.isConnected) return;
       const st4 = balanceState();
-      const line = (label, role) => {
+      const line = (label2, role) => {
         const x2 = st4[role];
-        if (x2.bal <= 0 && x2.sum <= 0) return `<div class="text-secondary">${label}: no balance set yet.</div>`;
-        if (x2.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label}: ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} days \u2014 the distribution matches the balance.</div>`;
-        if (x2.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} \u2014 ${fmtDays(x2.diff)} day(s) still not distributed.</div>`;
-        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x2.sum)} but the balance is ${fmtDays(x2.bal)} \u2014 ${fmtDays(-x2.diff)} day(s) over.</div>`;
+        if (x2.bal <= 0 && x2.sum <= 0) return `<div class="text-secondary">${label2}: no balance set yet.</div>`;
+        if (x2.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label2}: ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} days \u2014 the distribution matches the balance.</div>`;
+        if (x2.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} \u2014 ${fmtDays(x2.diff)} day(s) still not distributed.</div>`;
+        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x2.sum)} but the balance is ${fmtDays(x2.bal)} \u2014 ${fmtDays(-x2.diff)} day(s) over.</div>`;
       };
       box.innerHTML = `<div class="mb-1"><b>Days per role</b></div>${line("Reps", "rep")}${line("Managers", "manager")}`;
     };
@@ -7318,7 +7747,7 @@ var S4 = (v) => v == null ? "" : String(v);
 var isAdmin = () => state.me?.role !== "supervisor";
 var nc = (v) => S4(v).trim().toUpperCase();
 var DAY_EN = { sat: "Saturday", sun: "Sunday", mon: "Monday", tue: "Tuesday", wed: "Wednesday", thu: "Thursday" };
-var COL = "plans";
+var COL2 = "plans";
 var STATUS2 = {
   approved: { t: "Approved", c: "b-success" },
   submitted: { t: "Awaiting approval", c: "b-gold" },
@@ -7467,7 +7896,7 @@ var loaded = false;
 var loadErr = null;
 var busy2 = false;
 async function loadWeek(week) {
-  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, COL), (0, shared_fb_exports.where)("weekStart", "==", week)));
+  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, COL2), (0, shared_fb_exports.where)("weekStart", "==", week)));
   const m = /* @__PURE__ */ new Map();
   s.docs.forEach((d) => {
     const v = { id: d.id, ...d.data() };
@@ -7615,15 +8044,15 @@ function drawList(host, arg) {
       if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
       byPlan.get(c.dataset.plan).days.add(c.dataset.day);
     });
-    const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-    if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+    const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+    if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
     let done = 0;
     for (const [pid, info] of byPlan) {
       const row2 = list3.find((x2) => S4(x2.plan?.id) === S4(pid));
       if (!row2) continue;
       const res = approvePatch(row2.plan, { days: [...info.days] });
       try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, pid), res.patch);
+        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
         if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
         if (info.rep) {
           const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
@@ -7650,7 +8079,7 @@ function drawList(host, arg) {
     b.onclick = async () => {
       if (!await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true)) return;
       try {
-        await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL, b.dataset.delplan));
+        await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL2, b.dataset.delplan));
         await dropNotifsFor({ planId: b.dataset.delplan });
         toast2("Plan deleted", "ok");
         await reload(host);
@@ -7676,19 +8105,19 @@ var dayCell = (d, shifts, dayKey) => {
     return `<div class="wslot empty"><div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan for this day</div></div>`;
   }
   const unassigned = visits.filter((x2) => x2.shift !== "AM" && x2.shift !== "PM");
-  return ["AM", "PM"].map((label) => {
-    const prefix = label.toLowerCase();
+  return ["AM", "PM"].map((label2) => {
+    const prefix = label2.toLowerCase();
     const legacy = Array.isArray(d) ? {} : { startTime: d?.[prefix + "Start"], startPoint: d?.[prefix + "StartPoint"] };
-    const fields = shifts?.[label] || legacy;
-    const list3 = visits.filter((x2) => x2.shift === label);
-    return slotHtml(label, fields, list3, num2(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]), dayKey);
+    const fields = shifts?.[label2] || legacy;
+    const list3 = visits.filter((x2) => x2.shift === label2);
+    return slotHtml(label2, fields, list3, num2(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]), dayKey);
   }).join("") + (unassigned.length ? arrSlotHtml(unassigned, dayKey) : "");
 };
-function slotHtml(label, fields, visits, legacyCount, dayKey) {
+function slotHtml(label2, fields, visits, legacyCount, dayKey) {
   const n = visits.length || legacyCount;
   const planned = n || Object.values(fields).some(Boolean);
   return `<div class="wslot${planned ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">${label}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
+    <div class="ws-top"><span class="ws-p">${label2}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
     <div class="ws-se" style="flex-direction:column;align-items:flex-start;gap:.28rem">
       ${[["Start time", "startTime"], ["Start point", "startPoint"]].map(([name, key]) => `<span>${name}: <b>${esc(fields[key] || "\u2014")}</b></span>`).join("")}
       ${visits.map((x2) => `<span class="plan-doc"><span>${esc(x2.doctorName || x2.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x2.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}
@@ -7794,14 +8223,14 @@ async function drawPlan(host, empId) {
       all.indeterminate = !all.checked && parts.some((x2) => x2.checked);
     });
   });
-  const doApprove = async (days = [], visits = [], label = "Approve") => {
+  const doApprove = async (days = [], visits = [], label2 = "Approve") => {
     if (!plan) return toast2("No plan to approve yet", "err");
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
+    if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
     const res = approvePatch(plan, { days, visits });
     busy2 = true;
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), res.patch);
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), res.patch);
       plans.set(S4(rep?.id || plan.repId), { ...plan, ...res.patch, approvedAt: plan.approvedAt });
       draw();
       if (rep) await notifyRep(S4(rep.id), res.all ? `The manager approved your whole plan for week ${ws2}.` : `The manager approved ${res.approved} of ${res.total} visits in your plan for week ${ws2}.`, "plan").catch(() => {
@@ -7813,14 +8242,14 @@ async function drawPlan(host, empId) {
     busy2 = false;
     await reload(host);
   };
-  const doReject = async (days = [], visits = [], label = "Reject") => {
+  const doReject = async (days = [], visits = [], label2 = "Reject") => {
     if (!plan) return;
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
+    if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
     busy2 = true;
     try {
       const rp = rejectPatch(plan, { days, visits });
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), rp);
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), rp);
       plans.set(S4(rep?.id || plan.repId), { ...plan, ...rp, reopenedAt: plan.reopenedAt });
       const what = days.length ? days.map((k) => DAY_EN[k] || k).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
       if (rep) await notifyRep(S4(rep.id), `The manager returned ${what} in your plan for week ${ws2} for editing. Fix it and resend.`, "plan").catch(() => {
@@ -7867,7 +8296,7 @@ async function drawPlan(host, empId) {
       const list3 = (dayOf(plan, dk) || []).filter((x2) => S4(x2.doctorId) !== docId);
       if (!await confirmBox("Remove this doctor from the plan for that day?", "Remove", true)) return;
       try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), { days: { ...plan.days || {}, [dk]: list3 }, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { days: { ...plan.days || {}, [dk]: list3 }, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
         toast2("Removed from the plan", "ok");
         await reload(host);
       } catch (x2) {
@@ -7894,7 +8323,7 @@ async function drawPlan(host, empId) {
             const btn = $("#sh-save", w);
             btn.disabled = true;
             try {
-              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), { shifts, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { shifts, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
               api.close();
               toast2("Start time saved", "ok");
               await reload(host);
@@ -7921,7 +8350,7 @@ async function drawPlan(host, empId) {
       busy2 = true;
       try {
         const up = unlockPatch(plan, dk);
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), up);
+        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), up);
         plans.set(S4(rep?.id || plan.repId), { ...plan, ...up, approvedAt: plan.approvedAt });
         if (rep) await notifyRep(S4(rep.id), `The manager unlocked ${dayName} in your plan for week ${ws2}. You can edit that day and send it again for approval.`, "plan").catch(() => {
         });
@@ -7939,7 +8368,7 @@ async function drawPlan(host, empId) {
   $("[data-delplan2]", host)?.addEventListener("click", async () => {
     if (!await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true)) return;
     try {
-      await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL, plan.id));
+      await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id));
       await dropNotifsFor({ planId: plan.id });
       toast2("Plan deleted", "ok");
       location.hash = "#/b-plans";
@@ -7953,7 +8382,7 @@ async function drawPlan(host, empId) {
     if (!await confirmBox(`${action} ${esc(e.name)}'s plan for editing? It goes back to the rep.`, action)) return;
     busy2 = true;
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL, plan.id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid || "" });
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid || "" });
       plans.set(S4(rep.id), { ...plan, status: "draft", approvedVisits: null });
       toast2(action === "Return" ? "Plan returned for editing" : "Plan reopened", "ok");
     } catch (x2) {
@@ -8013,7 +8442,7 @@ var dash_page_bplans_default = {
 
 // dash-page-requests.js
 init_shared_fb();
-var COL2 = "settings";
+var COL3 = "settings";
 var ALLOWANCE = 21;
 var roleAllowance = () => {
   const n = Number(state.branding?.roleSettings?.rep?.leaveBalance);
@@ -8039,7 +8468,7 @@ var daysBetween = (a, b) => {
 var yearOf = (k) => Number(S5(k).slice(0, 4)) || (/* @__PURE__ */ new Date()).getFullYear();
 var reqScope = () => state.me?.role === "supervisor" ? state.uid : "";
 async function loadAll(kind) {
-  return (await managerRequestRows(kind, COL2, { managerId: reqScope() })).sort((a, b) => {
+  return (await managerRequestRows(kind, COL3, { managerId: reqScope() })).sort((a, b) => {
     const ta = a.createdAt?.toDate ? a.createdAt.toDate().getTime() : new Date(a.createdAt || 0).getTime();
     const tb = b.createdAt?.toDate ? b.createdAt.toDate().getTime() : new Date(b.createdAt || 0).getTime();
     return tb - ta;
@@ -8092,7 +8521,7 @@ async function decide(rows2, row2, status) {
     reason = await askReason(`Reject ${row2.employeeName}'s ${row2.type} request`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL2, row2.id), {
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), {
     status,
     rejectReason: status === "rejected" ? reason : "",
     decidedAt: (0, shared_fb_exports.serverTimestamp)(),
@@ -8255,9 +8684,9 @@ function makePage(kind) {
             };
             if (row2) {
               const { status, createdAt, createdBy, ...rest } = rec;
-              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL2, row2.id), { ...rest, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid || "" });
+              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...rest, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid || "" });
             } else {
-              await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL2)), rec);
+              await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL3)), rec);
             }
             api.close();
             toast2(bad.length ? `Request saved. ${bad.length} file(s) were too big and were skipped.` : row2 ? "Request updated" : "Request submitted", "ok");
@@ -8328,7 +8757,7 @@ function makePage(kind) {
           const atts = Array.isArray(r.attachments) && r.attachments.length ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${r.attachments.length}</button>` : "";
           const act = r.status === "pending" || !r.status ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.rowKey || r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.rowKey || r.id)}"><i class="bi bi-x"></i> Reject</button>` : `<span class="hint">Decided</span>`;
           const admin = state.me?.role !== "supervisor";
-          const tools = `${admin && r.source === COL2 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${admin ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}`;
+          const tools = `${admin && r.source === COL3 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${admin ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}`;
           return `<div class="rq-act">${atts}${act}${tools}</div>`;
         } }
       ];
@@ -8361,7 +8790,7 @@ function makePage(kind) {
           const r = rows2.find((x2) => (x2.rowKey || x2.id) === b.dataset.del);
           if (!await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true)) return;
           try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL2, r.id));
+            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
             toast2("Deleted", "ok");
             reload2();
           } catch (e) {
@@ -8412,8 +8841,8 @@ var timeOffPage = makePage("timeoff");
 init_shared_fb();
 
 // shared-doctor-picker.js
-var doctorPickerHtml = (key, label = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
-  <legend>${label}</legend>
+var doctorPickerHtml = (key, label2 = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
+  <legend>${label2}</legend>
   <label class="visually-hidden" for="${key}-search">Search doctors, pharmacies or areas</label>
   <input class="form-control" id="${key}-search" type="search" autocomplete="off" placeholder="Search name, pharmacy or area\u2026" data-doc-search>
   <div class="doctor-picker-results" data-doc-results></div>
@@ -8560,7 +8989,7 @@ function openPointPicker(title, current2, onPick) {
 }
 
 // dash-page-ops.js
-var COL3 = "settings";
+var COL4 = "settings";
 var S6 = (v) => v == null ? "" : String(v);
 var nc3 = (v) => S6(v).trim().toUpperCase();
 var num4 = (v) => {
@@ -8584,9 +9013,9 @@ var stamp = (v) => {
 };
 var KIND_EN = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
 async function loadKind(kind) {
-  return (await managerRequestRows(kind, COL3, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
-var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL3)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
+var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
 async function decide2(row2, status) {
   let reason = "";
   if (status === "approved") {
@@ -8596,7 +9025,7 @@ async function decide2(row2, status) {
     reason = await askReason(`Reject this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${row2.employeeName}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
   if (row2.repId) {
     const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : row2.kind === "crequest" ? "customer request" : row2.kind === "event" ? "event request" : "request";
     await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.${reason ? ` Reason: ${reason}` : ""}`, "note", { requestId: row2.id }).catch(() => {
@@ -8612,7 +9041,7 @@ var statusBadge = (r) => {
 };
 var stMatch = (r, f4) => !f4 || (f4 === "pending" ? !r.status || r.status === "pending" : r.status === f4);
 var stSelect = (id) => `<select class="form-select form-select-sm" id="${id}" style="max-width:150px" title="Filter by status"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>`;
-var filesHtml2 = (label = "Attachments") => `<label class="form-label small">${label}</label>
+var filesHtml2 = (label2 = "Attachments") => `<label class="form-label small">${label2}</label>
   <input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
   <div class="ff-hint">Up to ${MAX_FILES2} files, ${Math.round(MAX_FILE2 / 1024)} KB each.</div>`;
 function readFiles2(input) {
@@ -9209,7 +9638,7 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
           const r = rows2.find((x2) => (x2.rowKey || x2.id) === b.dataset.del);
           if (!await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true)) return;
           try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
+            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
             toast2("Deleted", "ok");
             reload2();
           } catch (e) {
@@ -9303,7 +9732,7 @@ var decisionCol = {
 var toolsCol = {
   t: "",
   cls: "text-end",
-  render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL3 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`
+  render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`
 };
 function expenseForm(kind, onDone, row2) {
   const isCar = kind === "carexpense";
@@ -9406,7 +9835,7 @@ function expenseForm(kind, onDone, row2) {
             toLng: isCar && toPt ? toPt.lng : null,
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -9482,7 +9911,7 @@ function marketingPage(kind, title, addLabel, cols, form4) {
           const r = rows2.find((x2) => (x2.rowKey || x2.id) === b.dataset.del);
           if (!await confirmBox("Delete this record? This cannot be undone.", "Delete", true)) return;
           try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
+            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
             toast2("Deleted", "ok");
             reload2();
           } catch (e) {
@@ -9600,7 +10029,7 @@ function requestForm(onDone, row2) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -9693,7 +10122,7 @@ function eventForm(onDone, row2) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -9712,7 +10141,7 @@ var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add reques
   { t: "Date", render: (r) => esc(fmtDay2(r.date)), val: (r) => S6(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay2(r.targetDate)), val: (r) => S6(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL3 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => requestForm(onDone, row2));
 var teamOf = (r) => r.team || ff.employees.find((e) => nc3(e.code) === nc3(r.code))?.team || "";
 var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
@@ -9724,7 +10153,7 @@ var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num4(r.inviteeCount)}</b>`, val: (r) => num4(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num4(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL3 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => eventForm(onDone, row2));
 onFF(() => {
 });
@@ -9757,11 +10186,11 @@ var dash_page_rep_default = {
     const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
     const myDocs = [...state.doctors.values()].filter((d) => d.repId === id);
-    const planHtml = (ws3, label) => {
+    const planHtml = (ws3, label2) => {
       const p = state.plans.get(`${id}_${ws3}`);
       const st4 = !p ? "" : p.status === "approved" ? '<span class="badge-soft b-success">Approved</span>' : p.status === "submitted" ? '<span class="badge-soft b-gold">Pending approval</span>' : '<span class="badge-soft b-secondary">Draft</span>';
       const days = p ? DAYS.map((d) => (p.days?.[d.key] || []).length ? `<div class="plan-day"><b>${d.name}</b><span>${p.days[d.key].map((x2) => esc(x2.doctorName)).join(", ")}</span></div>` : "").join("") : "";
-      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
+      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label2}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
     };
     host.innerHTML = `<a href="#/reps" class="back-link"><i class="bi bi-arrow-right"></i> All reps</a>
       <div class="rep-hero"><div class="rh-av">${repAvatar(r, 84)}</div>
@@ -10770,16 +11199,16 @@ async function uidOf(code) {
 }
 function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
-  const label = isMgr ? "Managers" : "Employees";
+  const label2 = isMgr ? "Managers" : "Employees";
   const one = isMgr ? "manager" : "employee";
   const titles = TITLES[kind];
   return {
-    title: label,
+    title: label2,
     render(host) {
       startFF();
       const draw3 = async () => {
         if (!ffReady(kind)) {
-          host.innerHTML = pageHead(label, "") + skeleton(3);
+          host.innerHTML = pageHead(label2, "") + skeleton(3);
           return;
         }
         const err = ffError(kind);
@@ -10807,7 +11236,7 @@ function ffPeoplePage(kind) {
         };
         const isAdmin3 = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
-          label,
+          label2,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
           `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
@@ -10840,7 +11269,7 @@ function ffPeoplePage(kind) {
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
-        wireReport(host, "ffl", { title: label, name: label, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
+        wireReport(host, "ffl", { title: label2, name: label2, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
         const q2 = host.querySelector(".ff-q");
         if (q2) q2.oninput = () => {
           const v = norm5(q2.value);
@@ -11918,8 +12347,8 @@ var titleIndex = (heads) => {
 };
 function labelRow(tr, heads, first) {
   [...tr.children].forEach((td, i) => {
-    const label = heads[i] || "";
-    if (label) td.setAttribute("data-l", label);
+    const label2 = heads[i] || "";
+    if (label2) td.setAttribute("data-l", label2);
     const isBulk = td.classList.contains("dt-ck") || td.classList.contains("bulk-td");
     const field = td.querySelector("button, a.btn, input, select");
     const text = (td.textContent || "").replace(/\s+/g, " ").trim();
