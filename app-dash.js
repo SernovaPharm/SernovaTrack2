@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.37";
+var APP_BUILD = "6.38";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4035,6 +4035,210 @@ async function exportParts({ filename, parts, dir = "", sheet = "" }) {
     return "csv";
   }
 }
+var IMG_DPR = 2;
+function imgCtx() {
+  return document.createElement("canvas").getContext("2d");
+}
+function imgWrap(meas, text, font, maxW) {
+  meas.font = font;
+  const words = String(text == null ? "" : text).replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!words.length) return [""];
+  const lines = [];
+  let cur2 = "";
+  for (const w of words) {
+    const next = cur2 ? cur2 + " " + w : w;
+    if (!cur2 || meas.measureText(next).width <= maxW) cur2 = next;
+    else {
+      lines.push(cur2);
+      cur2 = w;
+    }
+  }
+  if (cur2) lines.push(cur2);
+  return lines;
+}
+function reportImageData({ title = "Report", sub = "", filter = "", meta = [], parts = [], brand = {}, lang = "" }) {
+  const F = { brand: "800 16px Cairo, sans-serif", title: "800 19px Cairo, sans-serif", sub: "400 12px Cairo, sans-serif", sec: "800 13px Cairo, sans-serif", th: "700 11.5px Cairo, sans-serif", td: "400 11.5px Cairo, sans-serif", foot: "400 10.5px Cairo, sans-serif" };
+  const meas = imgCtx();
+  const tables0 = parts.filter((p) => p && p.headers);
+  const maxCols = tables0.reduce((n, p) => Math.max(n, p.headers.length), 0);
+  const W = maxCols >= 8 ? 980 : maxCols >= 6 ? 860 : maxCols >= 5 ? 760 : 640;
+  const PAD = 30;
+  const AVAIL = W - PAD * 2;
+  const LH = 16, PX = 11, PY = 8;
+  const blocks = [];
+  const br = brand && brand.name ? brand.name : "PharmaTrack";
+  const push = (lines, font, color, gapTop = 0, gapAfter = 0) => blocks.push({ lines, font, color, gapTop, gapAfter, h: lines.length * LH + gapTop + gapAfter });
+  push(imgWrap(meas, br, F.brand, AVAIL), F.brand, "#0F2440");
+  push(imgWrap(meas, title, F.title, AVAIL), F.title, "#0F2440", 6, 2);
+  if (sub) push(imgWrap(meas, sub, F.sub, AVAIL), F.sub, "#5A6678", 2);
+  if (filter) push(imgWrap(meas, filter, F.sub, AVAIL), F.sub, "#5A6678", 1);
+  const metaLine = (meta || []).filter(Boolean).join("  \xB7  ");
+  if (metaLine) push(imgWrap(meas, metaLine, F.sub, AVAIL), F.sub, "#5A6678", 1);
+  blocks.push({ rule: true, h: 16, gapTop: 8 });
+  const tables = [];
+  for (const part of tables0) {
+    const headers = part.headers.map((h) => String(h == null ? "" : h));
+    const rows2 = (part.rows || []).map((r) => r.map((c) => String(c == null ? "" : c)));
+    const nc4 = headers.length;
+    meas.font = F.td;
+    const natural = headers.map((h, i) => {
+      let w = meas.measureText(h).width;
+      for (const r of rows2) w = Math.max(w, meas.measureText(String(r[i] == null ? "" : r[i])).width);
+      return Math.max(w + PX * 2, 62);
+    });
+    const sum = natural.reduce((a, b) => a + b, 0);
+    const cols = sum > AVAIL ? natural.map((w) => w * AVAIL / sum) : natural;
+    const scale = AVAIL / cols.reduce((a, b) => a + b, 0);
+    const widths = cols.map((w) => w * scale);
+    const laid = rows2.map((r) => {
+      const cells = widths.map((w, i) => imgWrap(meas, r[i], F.td, w - PX * 2));
+      return { cells, h: Math.max(...cells.map((c) => c.length)) * LH + PY * 2 };
+    });
+    const headCells = headers.map((h, i) => imgWrap(meas, h, F.th, widths[i] - PX * 2));
+    const headH = Math.max(...headCells.map((c) => c.length)) * LH + PY * 2;
+    tables.push({ name: part.name || "", headCells, widths, headH, laid });
+  }
+  let y = PAD;
+  for (const b of blocks) y += b.h;
+  for (const t2 of tables) y += 22 + t2.headH + t2.laid.reduce((a, r) => a + r.h, 0) + 14;
+  const H = Math.max(260, y + 44);
+  const cv = document.createElement("canvas");
+  cv.width = W * IMG_DPR;
+  cv.height = Math.ceil(H) * IMG_DPR;
+  const ctx = cv.getContext("2d");
+  ctx.scale(IMG_DPR, IMG_DPR);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "#0F2440";
+  ctx.fillRect(0, 0, W, 6);
+  let cy = PAD;
+  const drawLines = (lines, font, color, x2, yTop) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    lines.forEach((l, i) => ctx.fillText(l, x2, yTop + i * LH + 12));
+  };
+  for (const b of blocks) {
+    if (b.rule) {
+      cy += b.h;
+      ctx.fillStyle = "#C9A24B";
+      ctx.fillRect(PAD, cy - 8, AVAIL, 2);
+      continue;
+    }
+    cy += b.gapTop;
+    drawLines(b.lines, b.font, b.color, PAD, cy);
+    cy += b.lines.length * LH + b.gapAfter;
+  }
+  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  for (const t2 of tables) {
+    cy += 22;
+    ctx.font = F.sec;
+    ctx.fillStyle = "#0F2440";
+    ctx.fillText(t2.name, PAD, cy + 12);
+    ctx.fillStyle = "#C9A24B";
+    ctx.fillRect(PAD, cy + 17, 34, 2);
+    cy += 26;
+    ctx.fillStyle = "#0F2440";
+    ctx.fillRect(PAD, cy, AVAIL, t2.headH);
+    let x2 = PAD;
+    t2.headCells.forEach((cellLines, i) => {
+      drawLines(cellLines, F.th, "#FFFFFF", x2 + PX, cy + PY);
+      x2 += t2.widths[i];
+      if (i < t2.widths.length - 1) {
+        ctx.fillStyle = "rgba(255,255,255,.22)";
+        ctx.fillRect(x2, cy + 5, 1, t2.headH - 10);
+      }
+    });
+    cy += t2.headH;
+    t2.laid.forEach((row2, ri) => {
+      if (ri % 2 === 1) {
+        ctx.fillStyle = "#F4F6FA";
+        ctx.fillRect(PAD, cy, AVAIL, row2.h);
+      }
+      x2 = PAD;
+      row2.cells.forEach((cellLines, i) => {
+        drawLines(cellLines, F.td, "#1C2433", x2 + PX, cy + PY);
+        x2 += t2.widths[i];
+        if (i < t2.widths.length - 1) {
+          ctx.fillStyle = "#E1E6EF";
+          ctx.fillRect(x2, cy + 4, 1, row2.h - 8);
+        }
+      });
+      ctx.strokeStyle = "#E3E8F0";
+      ctx.beginPath();
+      ctx.moveTo(PAD, cy + row2.h);
+      ctx.lineTo(PAD + AVAIL, cy + row2.h);
+      ctx.stroke();
+      cy += row2.h;
+    });
+    cy += 14;
+  }
+  cy += 16;
+  ctx.strokeStyle = "#C9A24B";
+  ctx.beginPath();
+  ctx.moveTo(PAD, cy);
+  ctx.lineTo(PAD + AVAIL, cy);
+  ctx.stroke();
+  ctx.font = F.foot;
+  ctx.fillStyle = "#6B7686";
+  ctx.fillText(`${br} \xB7 ${issued}`, PAD, cy + 16);
+  return cv.toDataURL("image/png");
+}
+function showReportImage(url, filename = "report.png") {
+  let ov = document.getElementById("img-modal");
+  if (ov) ov.remove();
+  ov = document.createElement("div");
+  ov.id = "img-modal";
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(8,16,28,.975);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:10px;padding:16px;overflow:auto";
+  const btn = "border:0;border-radius:11px;padding:11px 18px;font-weight:800;font-size:.9rem;font-family:inherit";
+  ov.innerHTML = `<div style="width:100%;max-width:640px;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45)"><img id="img-out" src="${url}" alt="Report image" style="display:block;width:100%;height:auto"></div>
+    <p style="color:#fff;font-size:.85rem;margin:2px 0 0;text-align:center">Press and hold the image to save it</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><a id="img-dl" download="${esc(filename)}" href="${url}" style="${btn};background:#C9A24B;color:#0F2440;text-decoration:none">Download</a><button type="button" id="img-x" style="${btn};background:rgba(255,255,255,.14);color:#fff">Close</button></div>
+    <span id="img-status" style="color:#fff;font-size:.8rem;opacity:.85;min-height:1.1em;text-align:center"></span>`;
+  document.body.appendChild(ov);
+  const close = () => {
+    try {
+      ov.remove();
+    } catch (e) {
+    }
+  };
+  ov.querySelector("#img-x").onclick = close;
+  const dl = ov.querySelector("#img-dl"), st4 = ov.querySelector("#img-status");
+  if (dl) dl.addEventListener("click", async (ev) => {
+    if (!nativeReady()) return;
+    ev.preventDefault();
+    const b64 = String(url).indexOf("data:") === 0 ? String(url).split(",")[1] || "" : "";
+    if (!b64) {
+      if (st4) st4.textContent = "Nothing to save.";
+      return;
+    }
+    if (st4) st4.textContent = "Saving\u2026";
+    try {
+      await nativeSaveFile(filename, "image/png", b64);
+      if (st4) st4.textContent = "Saved to Downloads: " + filename;
+    } catch (e) {
+      if (st4) st4.textContent = "Could not save from here \u2014 press and hold the image and choose Save image.";
+    }
+  });
+  ov.addEventListener("click", (e) => {
+    if (e.target === ov) close();
+  });
+  return ov;
+}
+function openReportImage(opts = {}) {
+  try {
+    const url = reportImageData(opts);
+    showReportImage(url, String(opts.filename || "report.png"));
+    return url;
+  } catch (e) {
+    try {
+      alert("The image could not be made: " + (e && e.message ? e.message : e));
+    } catch (e2) {
+    }
+    return "";
+  }
+}
 
 // dash-ui.js
 var $ = (s, r = document) => r.querySelector(s);
@@ -4189,7 +4393,8 @@ function partFromCols(cols, rows2, name = "Report") {
   return { name, headers, rows: body };
 }
 function reportButtons(id) {
-  return `<button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+  return `<button class="btn btn-soft no-print" id="${id}-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>
+    <button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
     <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`;
 }
 function wireReport(host, id, { title, sub = "", meta = [], name = "Report", filename = "", dir = "rtl", landscape = false, getPart = null } = {}) {
@@ -4201,7 +4406,19 @@ function wireReport(host, id, { title, sub = "", meta = [], name = "Report", fil
     const p = partFromTable(host, name);
     return p ? [p] : [];
   };
-  const x2 = $("#" + id + "-xls", host), pr = $("#" + id + "-print", host);
+  const x2 = $("#" + id + "-xls", host), pr = $("#" + id + "-print", host), im = $("#" + id + "-img", host);
+  if (im) im.onclick = () => {
+    const parts = build2();
+    if (!parts.length) return toast2("Nothing to export on this screen yet.", "inf");
+    openReportImage({
+      title,
+      sub: typeof sub === "function" ? sub() : sub,
+      meta: typeof meta === "function" ? meta() : meta,
+      parts,
+      brand: state.branding,
+      filename: (filename || `${id}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`).replace(/\.xlsx$/i, ".png")
+    });
+  };
   if (x2) x2.onclick = async () => {
     const parts = build2();
     if (!parts.length) return toast2("Nothing to export on this screen yet.", "inf");
@@ -5516,7 +5733,7 @@ var dash_page_overview_default = {
     const ttl = single && f.from === t2 ? "Today" : "Period";
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t2, f);
     const reps = repsList();
-    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t2 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
+    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t2 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
       <div class="row g-3 mb-3">
         ${kpi("bi-people", reps.filter((r) => !f.rep || r.id === f.rep).length, "Total reps", "", "reps")}
         ${kpi("bi-person-check", S7.activeReps, `Active reps \xB7 ${lbl}`, "ok", "activeReps")}
@@ -5599,6 +5816,7 @@ var dash_page_overview_default = {
       { name: "Visits by area", headers: ["Area", "Visits count"], rows: A.map((a) => [a[0], a[1]]) }
     ];
     const meta = [periodLine(f.from, f.to), f.rep ? state.reps.get(f.rep)?.name || f.rep : "", f.area || ""].filter(Boolean);
+    host.querySelector("#ov-img").onclick = () => openReportImage({ title: "Performance summary", sub: "Overview of reps and visits", meta, parts: parts(), brand: state.branding, filename: `performance-summary-${f.from}.png` });
     host.querySelector("#ov-print").onclick = () => printReport({ title: "Performance summary", sub: L("Overview of reps and visits", "Overview of reps and visits"), meta, parts: parts(), brand: state.branding });
     host.querySelector("#ov-xls").onclick = () => exportParts({ filename: `${L("performance-summary", "performance-summary")}-${f.from}.xlsx`, parts: parts() });
   },
@@ -6682,7 +6900,7 @@ var dash_page_reports_default = {
       try {
         const rep = await build();
         out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
-          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>` : ""}</div></div>
+          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
         rep.parts.forEach((p, i) => dataTable($("#rp-p" + i, out), p.headers.map((h, c) => ({ t: h, render: (r) => {
@@ -6691,6 +6909,8 @@ var dash_page_reports_default = {
           if (k === "doc" && v) return whoDocT(v);
           return esc(v);
         }, val: (r) => r[c] })), p.rows, { pageSize: 30 }));
+        const ib = $("#rp-img", out);
+        if (ib) ib.onclick = () => openReportImage({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding, filename: `${TYPES[st.type]}-${rep.from}.png` });
         const xb = $("#rp-x", out);
         if (xb) xb.onclick = () => exportXlsx(`${TYPES[st.type]}-${rep.from}.xlsx`, rep.parts);
         const pb = $("#rp-print", out);
@@ -8547,7 +8767,8 @@ var visitsLogPage = (() => {
         <label class="hint d-block" for="v-q">Search (doctor / notes / product)</label><input class="form-control form-control-sm mb-3" id="v-q" value="${esc(q2)}">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h6 id="v-title" class="mb-0">Visits Log</h6><div class="d-flex gap-2">
           ${can2("actions", "print") ? '<button class="btn btn-soft btn-sm" id="v-print"><i class="bi bi-printer"></i> Print / PDF</button>' : ""}
-          ${can2("actions", "export") ? '<button class="btn btn-navy btn-sm" id="v-export"><i class="bi bi-file-earmark-spreadsheet"></i> Export Excel</button>' : ""}</div></div>
+          ${can2("actions", "export") ? '<button class="btn btn-navy btn-sm" id="v-export"><i class="bi bi-file-earmark-spreadsheet"></i> Export Excel</button>' : ""}
+          <button class="btn btn-soft btn-sm" id="v-img" title="Report image" aria-label="Report image"><i class="bi bi-image"></i></button></div></div>
         <div id="v-tbl"></div>
       </div>
       <section class="card-x v-tracking mt-3" id="v-tracking" aria-labelledby="v-track-title">
@@ -8604,6 +8825,8 @@ var visitsLogPage = (() => {
       q2 = e.target.value;
       drawTable();
     };
+    const imgBtn = $("#v-img", host);
+    if (imgBtn) imgBtn.onclick = () => openReportImage({ title: "Visits Log", meta: [`${visibleRows.length} visits`], parts: [visitExport(visibleRows)], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5, 6, 4, 7, 8, 6, 6, 7, 10, 5, 5, 5, 7, 5, 14], filename: `visits-${to || todayKey2()}.png` });
     const print = $("#v-print", host), excel = $("#v-export", host);
     if (print) print.onclick = () => {
       const part = visitExport(visibleRows);
