@@ -15,16 +15,19 @@
   <link href="./dash.css" rel="stylesheet">
 </head>
 <body>
-  <div id="app"><div class="boot"><img class="boot-logo" src="./icon-192-v2.png" alt=""><div class="spinner-border text-warning mt-3"></div>
-      <div id="boot-bar-w" style="margin-top:14px;width:180px;height:6px;border-radius:6px;background:rgba(255,255,255,.16);overflow:hidden"><div id="boot-bar" style="height:100%;width:2%;background:#C9A24B;border-radius:6px;transition:width .3s ease"></div></div>
-      <div id="boot-txt" style="margin-top:8px;font-size:.8rem;color:rgba(255,255,255,.7)">Loading app… 0%</div>
+  <div id="app"><div class="boot" id="boot-open"><img class="boot-logo" src="./icon-192-v2.png" alt="">
+      <div class="boot-name">Sernova Track</div>
+      <div class="boot-sub">Admin dashboard</div>
+      <div class="boot-line"><i></i></div>
+      <div id="boot-bar-w" hidden style="margin-top:14px;width:180px;height:6px;border-radius:6px;background:rgba(255,255,255,.16);overflow:hidden"><div id="boot-bar" style="height:100%;width:2%;background:#C9A24B;border-radius:6px;transition:width .3s ease"></div></div>
+      <div id="boot-txt" hidden style="margin-top:8px;font-size:.8rem;color:rgba(255,255,255,.7)">Loading app… 0%</div>
     </div></div>
   <div id="toasts" class="toast-stack"></div>
   <div id="modal-root"></div>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <link rel="modulepreload" href="./dash-analytics.js">
-  <link rel="modulepreload" href="./app-dash.js?v=6.38">
+  <link rel="modulepreload" href="./app-dash.js?v=6.39">
   <link rel="modulepreload" href="./dash-common.js">
   <link rel="modulepreload" href="./dash-data.js">
   <link rel="modulepreload" href="./dash-kpidetail.js">
@@ -85,7 +88,7 @@
     setTimeout(paint, 4000);   /* لو حاجة علّقت، المؤشر يفضل صادق ومش بيوهم إنه خلص */
   })();
   </script>
-  <script type="module" src="./app-dash.js?v=6.38"></script>
+  <script type="module" src="./app-dash.js?v=6.39"></script>
 <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية

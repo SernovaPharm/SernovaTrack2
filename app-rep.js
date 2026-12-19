@@ -990,8 +990,13 @@ function leaveDays(rec) {
   if (rec.endShift === "AM") days -= 0.5;
   return Math.max(0, days);
 }
+function isSubstituteLeave(rec) {
+  const t2 = String(rec && rec.type || "").trim().toLowerCase();
+  if (rec && (rec.substitute === true || rec.isSubstitute === true)) return true;
+  return t2.indexOf("instead of") === 0 || t2.indexOf("\u0628\u062F\u0644") === 0;
+}
 function leaveUsed(requests, year) {
-  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year)).reduce((s, r) => s + leaveDays(r), 0);
+  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
 }
 function leaveBalanceInfo(balance, requests, year) {
   const allowed = Number(balance) > 0 ? Number(balance) : 0;
@@ -1104,7 +1109,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.38";
+var APP_BUILD = "6.39";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5574,6 +5579,16 @@ window.addEventListener("pt-perms", () => {
 watchSections(() => {
   if (signedIn) renderShell();
 });
+function saveShell() {
+  try {
+    const top = $(".topbar"), nav = $(".bnav");
+    if (!top) return;
+    const h = top.outerHTML + (nav ? nav.outerHTML : "");
+    if (!h || h.length > 18e4) return;
+    localStorage.setItem("st-shell-v1", JSON.stringify({ k: "app", h, t: Date.now() }));
+  } catch (e) {
+  }
+}
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
@@ -5664,6 +5679,7 @@ function renderShell() {
     }
   };
   paintSyncStatus();
+  saveShell();
   $("#bell").onclick = openNotifs;
   updateBell();
   $$(".bnav button").forEach((b) => b.onclick = () => {

@@ -1,6 +1,14 @@
 :root{--navy:#0F2440;--navy2:#1B3A61;--gold:#C9A24B;--gold2:#E8D5A3;--bg:#F7F8FA;--line:#E9EDF3;--ink:#1C2433;--mut:#6B7686;--ok:#1E8E5A;--bad:#C62F3E;--bs-font-sans-serif:'Cairo',system-ui,sans-serif;--side:236px}
 html,body{background:var(--bg);font-family:'Cairo',system-ui,sans-serif;color:var(--ink)}
-.boot{height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:var(--navy)}
+/* v6.39: فتحة البراند — مفيش سبينر */
+.boot{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(165deg,#0F2440,#0A1729 55%,#0F2440);color:#fff}
+.boot-name{margin-top:16px;font-weight:800;font-size:1.14rem;color:#fff;animation:bootUp .4s .06s ease both}
+.boot-sub{margin-top:2px;font-size:.8rem;color:#A9B6C9;animation:bootUp .4s .12s ease both}
+.boot-line{margin-top:16px;width:96px;height:3px;border-radius:3px;background:rgba(255,255,255,.14);overflow:hidden;animation:bootUp .4s .18s ease both}
+.boot-line i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,var(--gold),var(--gold2));animation:bootSweep .85s .2s cubic-bezier(.4,0,.2,1) forwards}
+@keyframes bootUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@keyframes bootSweep{from{width:0}to{width:100%}}
+@media(prefers-reduced-motion:reduce){.boot *{animation:none!important}.boot-line i{width:100%}}
 .boot-logo,.login-logo{width:72px;height:72px;border-radius:20px;background:linear-gradient(135deg,var(--gold),var(--gold2));color:#0F2440;font-weight:800;font-size:28px;display:flex;align-items:center;justify-content:center}
 .login-wrap{min-height:100vh;background:var(--navy);display:flex;align-items:center;justify-content:center;padding:20px}
 .login-card{background:var(--card);border-radius:18px;padding:32px;width:100%;max-width:400px;box-shadow:0 24px 64px rgba(0,0,0,.35);animation:rise .4s ease}
@@ -1193,8 +1201,19 @@ html[data-theme=light] .side-x{border-color:rgba(15,27,51,.14);background:rgba(1
   .chartbox canvas{max-width:100%!important}
 
   /* ==== الجداول: كروت ==== */
-  .tbl-wrap{overflow:visible;max-height:none}
-  .table-responsive{overflow:visible}
+  .tbl-wrap{overflow-x:auto;overflow-y:visible;max-height:none;-webkit-overflow-scrolling:touch}
+  .table-responsive{overflow-x:auto;overflow-y:visible}
+  /* v6.39: الصفحة ما تتوسعش عن شاشة الموبايل — أزرار الرأس كانت بتخرج بره الشاشة */
+  html,body{overflow-x:hidden;max-width:100%}
+  .main,.page,#app{max-width:100%;min-width:0}
+  .page{overflow-x:clip}
+  table:not(.mt-card){max-width:100%}
+  .ph{position:relative;z-index:3}
+  .ph-act{width:100%;justify-content:flex-start;flex-wrap:wrap;gap:6px}
+  .ph-act .btn{flex:0 0 auto;max-width:100%}
+  /* أزرار التقرير على الموبايل: أيقونات بس — التلاتة بيفضلوا ظاهرين ووسطور */
+  .ph-act .rr-lbl{display:none}
+  .ph-act .btn[id$="-img"],.ph-act .btn[id$="-xls"],.ph-act .btn[id$="-print"]{padding-inline:12px;min-width:42px}
   table.mt-card{display:block;width:100%;border-collapse:separate;border-spacing:0;background:transparent}
   table.mt-card>thead{display:none}
   table.mt-card>tbody{display:block}

@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.38";
+var APP_BUILD = "6.39";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4393,9 +4393,14 @@ function partFromCols(cols, rows2, name = "Report") {
   return { name, headers, rows: body };
 }
 function reportButtons(id) {
-  return `<button class="btn btn-soft no-print" id="${id}-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>
-    <button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
-    <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`;
+  const I = {
+    img: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.6 13.4l2.4 2.9 3.4-4.4L19 18H5l3.6-4.6z"/></svg>',
+    xls: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM9 12.4h1.7l1 1.9 1-1.9H14l-1.8 2.9 1.9 3h-1.8l-1.1-2-1.1 2H8.4l1.9-3-1.3-2.9z"/></svg>',
+    print: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M19 8H5a3 3 0 0 0-3 3v5h4v4h12v-4h4v-5a3 3 0 0 0-3-3zm-3 10H8v-4h8v4zm3-6a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM17 3H7v4h10V3z"/></svg>'
+  };
+  return `<button class="btn btn-soft no-print" id="${id}-img" title="Report image" aria-label="Report image" style="padding-inline:10px">${I.img}</button>
+    <button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel" aria-label="Export to Excel">${I.xls}<span class="rr-lbl"> Excel</span></button>
+    <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF" aria-label="Print / PDF">${I.print}<span class="rr-lbl"> Print / PDF</span></button>`;
 }
 function wireReport(host, id, { title, sub = "", meta = [], name = "Report", filename = "", dir = "rtl", landscape = false, getPart = null } = {}) {
   const build2 = () => {
