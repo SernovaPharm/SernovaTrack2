@@ -1137,7 +1137,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.58";
+var APP_BUILD = "6.60";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4798,15 +4798,15 @@ function viewToday(el) {
       </div>
       <div class="progress mb-2"><div class="progress-bar" style="width:${p}%"></div></div>
       <div class="small text-secondary mb-2">${esc(achNote)}</div>
-      <div class="stat stat-2">
+      <div class="stat stat-2 stat-3">
         <div><b>${plannedCard}</b><span>Planned</span></div>
         <div><b>${unplannedCard}</b><span>Unplanned</span></div>
+        <div><b>${late.length}</b><span>Missed</span></div>
       </div>
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${late.length ? `<div class="pcard late-box"><h6><i class="bi bi-exclamation-octagon text-danger me-1"></i>Missed visits (${late.length})</h6>
-      ${late.map((it) => itemRow(it, false, true)).join("")}</div>` : ""}
+    ${late.length ? `<a class="pcard late-note" href="#history"><i class="bi bi-exclamation-octagon text-danger me-1"></i>${late.length} missed visit${late.length === 1 ? "" : "s"} from earlier days \u2014 open History</a>` : ""}
     <div class="pcard"><h6>Today's visits</h6>
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
@@ -5085,6 +5085,11 @@ function viewPlan(el) {
     return;
   }
   const today2 = dayKeyOf(), cur = weekStartOf(today2), ws = pv.week === "cur" ? cur : addDays(cur, 7);
+  if (pv.today !== today2) {
+    pv.today = today2;
+    const ti = DAYS.findIndex((d, n) => planDayKey(weekStartOf(today2), n) === today2);
+    if (ti >= 0 && pv.week === "cur") pv.day = DAYS[ti].key;
+  }
   const saved = getPlan(ws), removed = pv.hadSaved && !saved && state.sources.p === "server";
   if (pv.repId !== state.repId || pv.key !== ws || removed || !pv.dirty) {
     pv.repId = state.repId;
@@ -6037,6 +6042,47 @@ setInterval(() => {
   } catch (e) {
   }
 }, 6e4);
+var liveDay = dayKeyOf();
+var midnightTimer = null;
+function dayTick() {
+  const d = dayKeyOf();
+  if (d === liveDay) return;
+  liveDay = d;
+  try {
+    refreshRepData().catch(() => {
+    });
+  } catch (e) {
+  }
+  try {
+    if (signedIn) {
+      rDirty = false;
+      renderView();
+      toast2("New day started \u2014 showing " + d, "inf", 4e3);
+    }
+  } catch (e) {
+  }
+}
+function armMidnight() {
+  clearTimeout(midnightTimer);
+  const now = /* @__PURE__ */ new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 2, 0);
+  midnightTimer = setTimeout(() => {
+    dayTick();
+    armMidnight();
+  }, Math.max(1e3, next - now));
+}
+armMidnight();
+setInterval(dayTick, 6e4);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) dayTick();
+});
+window.addEventListener("focus", () => dayTick());
+setInterval(() => {
+  if (rDirty && signedIn && !document.hidden) {
+    rDirty = false;
+    scheduleRender();
+  }
+}, 5e3);
 window.addEventListener("pt-perms", () => {
   const j = effSig(state.perms);
   if (j === lastPermsJ) return;
@@ -6067,7 +6113,8 @@ function renderLogin(err = "", notice = "") {
       <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
       <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
       <div id="l-err"></div>
-      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
+      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form>
+    <div class="login-ver" dir="ltr">v${esc(APP_BUILD)}</div></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
@@ -6213,9 +6260,15 @@ function scheduleRender() {
   clearTimeout(rTimer);
   rTimer = setTimeout(() => {
     if (!signedIn) return;
-    if ($("#sheet-root")?.children.length) return;
+    if ($("#sheet-root")?.children.length) {
+      rDirty = true;
+      return;
+    }
     const ae = document.activeElement;
-    if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && $("#view")?.contains(ae)) return;
+    if (ae && ["INPUT", "TEXTAREA", "SELECT"].includes(ae.tagName) && $("#view")?.contains(ae)) {
+      rDirty = true;
+      return;
+    }
     if (document.hidden) {
       rDirty = true;
       return;

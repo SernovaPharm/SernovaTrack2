@@ -79,6 +79,10 @@ body{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 .b-success{background:var(--t-ok);color:var(--ok)}.b-danger{background:var(--t-bad);color:var(--bad)}
 .b-gold{background:var(--t-gold);color:var(--gold-ink)}.b-secondary{background:var(--soft);color:var(--mut)}.b-navy{background:var(--soft);color:var(--title)}
 .late-box{border-right:3px solid var(--bad)}
+/* v6.59: 3 كروت في اليوم + سطر الوصول للمتأخرات بدل ليستة أيام فاتت */
+.stat-3{max-width:440px}
+.stat-3 b{font-size:1.35rem}
+.late-note{display:flex;align-items:center;gap:6px;font-size:.84rem;font-weight:700;color:var(--title);text-decoration:none;border-inline-start:3px solid var(--bad)}
 /* Rep bottom navigation */
 .bnav{position:fixed;bottom:0;right:0;left:0;background:#0B1F3A;color:#b9c5d8;padding:3px max(4px,env(safe-area-inset-right)) calc(5px + env(safe-area-inset-bottom)) max(4px,env(safe-area-inset-left));box-shadow:0 -5px 19px rgb(8 19 37 / .16);z-index:50;border-top:1px solid #3b4962}
 .bnav-track{position:relative;display:grid;grid-template-columns:repeat(var(--tab-count),minmax(0,1fr));direction:ltr}
@@ -260,19 +264,19 @@ html[data-theme=light] .note-bg.mpop{background:rgba(15,27,51,.35)}
 .plan-shift legend small { margin-inline-start:.3rem; font-size:.75em; font-weight:500; }
 .work-request-form { display:grid; gap:.7rem; }
 .work-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6rem; }
-.work-point-map { height:clamp(185px, 39dvh, 350px); min-height:185px; border:1px solid var(--line); border-radius:8px; z-index:1; }
+.work-point-map { height:clamp(185px, 39vh, 350px); height:clamp(185px, 39dvh, 350px); min-height:185px; border:1px solid var(--line); border-radius:8px; z-index:1; }
 
 .rep-sync{display:flex;align-items:center;justify-content:space-between;gap:.45rem;margin:0 0 .6rem;padding:.35rem .5rem .35rem .65rem;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:.76rem;color:var(--mut)}
 .rep-sync span[data-status=cache]{color:var(--gold-ink);font-weight:800}
 .rep-sync .btn{white-space:nowrap;font-size:.75rem;min-height:35px}
 @media(max-width:360px){.topbar{padding-inline:12px}.topbar .brand{min-width:0;gap:6px;font-size:.85rem}.topbar .brand>div{min-width:0;overflow-wrap:anywhere}.topbar .net{display:none}.topbar .iconbtn{width:34px;flex:none}.rep-tools{flex-wrap:wrap}}
 
-.pin-gate{min-height:100dvh;display:grid;place-items:center;padding:20px}
+.pin-gate{min-height:100vh;min-height:100dvh;display:grid;place-items:center;padding:20px}
 .pin-gate-card{width:min(100%,370px);text-align:start}.pin-gate-card h1{font-size:1.35rem;color:var(--title);font-weight:800}.pin-gate-card p{color:var(--mut);font-size:.9rem}.pin-gate-icon{width:45px;height:45px;display:grid;place-items:center;border-radius:12px;font-size:1.25rem;color:#0B1F3A;background:#C9A24B;margin-bottom:12px}
 
 .rep-tab-enter{will-change:opacity,transform}@media(prefers-reduced-motion:reduce){.rep-tab-enter{will-change:auto}}
 
-body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:has(.bnav) #pt-toasts.above-inst{bottom:calc(168px + env(safe-area-inset-bottom))}
+#pt-toasts{--has-bnav:0}body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:has(.bnav) #pt-toasts.above-inst{bottom:calc(168px + env(safe-area-inset-bottom))}
 .work-point-meta { display:flex; justify-content:space-between; gap:6px 12px; align-items:center; flex-wrap:wrap; margin:12px 0 8px; }
 .work-point-label { font-size:.75rem; font-weight:700; }
 .work-point-coords { display:block; font-variant-numeric:tabular-nums; font-size:.96rem; font-weight:700; white-space:nowrap; }
@@ -281,7 +285,7 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .work-point-marker { background:transparent; border:0; filter:drop-shadow(0 2px 2px #0006); }
 /* Rep form sheets: a visible frame, inner scroll, and actions within thumb reach. */
 .sheet-bg {padding:8px max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));}
-.sheet-bg .sheet {max-width:min(560px,100%);max-height:calc(100dvh - 16px - env(safe-area-inset-bottom));margin-inline:auto;border:3px solid #fff;border-radius:19px;padding:14px;scroll-padding-bottom:74px;overscroll-behavior:contain;box-shadow:0 0 0 1px #6b778b,0 12px 45px #0008;}
+.sheet-bg .sheet {max-width:min(560px,100%);max-height:calc(100vh - 16px - env(safe-area-inset-bottom));max-height:calc(100dvh - 16px - env(safe-area-inset-bottom));margin-inline:auto;border:3px solid #fff;border-radius:19px;padding:14px;scroll-padding-bottom:74px;overscroll-behavior:contain;box-shadow:0 0 0 1px #6b778b,0 12px 45px #0008;}
 .sheet .sheet-close,.sheet .form-control,.sheet .form-select,.sheet button.btn {min-height:44px}
 .sheet .form-control,.sheet .form-select {font-size:16px}
 .sheet .rep-sheet-action {position:sticky;bottom:-14px;z-index:4;background:var(--card);padding-top:7px;padding-bottom:6px;box-shadow:0 -8px 12px var(--card);}
@@ -582,8 +586,11 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .lock-msg{min-height:22px;color:#ffc2c8;font-size:.82rem;margin-top:10px}
 .lock-alt{color:#B9C4D4;text-decoration:none;font-size:.85rem;margin-top:4px;border:0;background:none}
 /* v6.48: قفل البصمة كطبقة فوق التطبيق — الشاشة اللي تحته بتفضل زي ما هي */
-.lock.lock-overlay{position:fixed;inset:0;z-index:6000;min-height:0;height:100dvh;overflow:auto}
+.lock.lock-overlay{position:fixed;inset:0;z-index:6000;min-height:0;height:100vh;height:100dvh;overflow:auto}
 
 .bio-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:14px}
 .bio-row b{display:block;color:var(--title);font-size:.92rem}
 .bio-row small{color:var(--mut);font-size:.76rem}
+
+/* v6.60: رقم النسخة على شاشة الدخول — يبان أي نسخة شغالة على الموبايل */
+.login-ver{margin-top:14px;font-size:.72rem;color:var(--mut);letter-spacing:.04em}

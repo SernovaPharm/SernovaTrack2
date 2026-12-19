@@ -4,6 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
   <script>try{var p=localStorage.getItem("pt-theme")||"dark";if(p==="auto")p=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",p);document.documentElement.setAttribute("data-bs-theme",p)}catch(e){}</script>
+  <meta name="app-build" content="6.60">
+  <!-- v6.60: لو الموبايل لسه شايف نسخة قديمة محفوظة (سيرفس وركر / كاش)، الصفحة بتقارن رقمها بنسخة السيرفر
+       وتمسح الكاش وتعيد التحميل مرة واحدة — عشان الآيفون والأندرويد يشوفوا نفس التطبيق بالظبط -->
+  <script>
+  (function () {
+    try {
+      var here = (document.querySelector('meta[name="app-build"]') || {}).content || "";
+      if (!here || here === "0.0") return;
+      var key = "st-guard-" + here;
+      if (sessionStorage.getItem(key)) return;
+      fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+        var there = String((j && (j.v || j.build || j.version)) || "");
+        if (!there || there === here) return;
+        sessionStorage.setItem(key, "1");
+        var done = function () { location.replace(location.pathname + "?v=" + encodeURIComponent(there)); };
+        var jobs = [];
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+          jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (x) { return x.unregister(); })); }).catch(function () {}));
+        }
+        if (window.caches && caches.keys) {
+          jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
+        }
+        Promise.all(jobs).then(done, done);
+      }).catch(function () {});
+    } catch (e) {}
+  })();
+  </script>
   <meta name="theme-color" content="#0B1F3A">
   <title>Sernova Track Dashboard</title>
   <link rel="icon" href="./icon-192-v2.png">
@@ -27,7 +54,7 @@
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js" defer></script>
   <link rel="modulepreload" href="./dash-analytics.js">
-  <link rel="modulepreload" href="./app-dash.js?v=6.58">
+  <link rel="modulepreload" href="./app-dash.js?v=6.60">
   <link rel="modulepreload" href="./dash-common.js">
   <link rel="modulepreload" href="./dash-data.js">
   <link rel="modulepreload" href="./dash-kpidetail.js">
@@ -88,7 +115,7 @@
     setTimeout(paint, 4000);   /* لو حاجة علّقت، المؤشر يفضل صادق ومش بيوهم إنه خلص */
   })();
   </script>
-  <script type="module" src="./app-dash.js?v=6.58"></script>
+  <script type="module" src="./app-dash.js?v=6.60"></script>
 <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية
