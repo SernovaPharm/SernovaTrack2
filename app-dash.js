@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.8";
+var APP_BUILD = "6.10";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -787,13 +787,23 @@ function parseBranding(d) {
       if (nm) types.push({ name: nm, days: Number.isFinite(days) && days > 0 ? Math.min(365, days) : 0, who });
     });
   }
+  const roleNum = (v, max) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(max, n) : 0;
+  };
+  const rs = raw.roleSettings && typeof raw.roleSettings === "object" ? raw.roleSettings : {};
+  const roleSettings = {
+    rep: { leaveBalance: roleNum(rs.rep && rs.rep.leaveBalance, 365), visitsTarget: roleNum(rs.rep && rs.rep.visitsTarget, 9999) },
+    manager: { leaveBalance: roleNum(rs.manager && rs.manager.leaveBalance, 365), visitsTarget: roleNum(rs.manager && rs.manager.visitsTarget, 9999) }
+  };
   return {
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
     logo: typeof raw.logo === "string" && raw.logo.startsWith("data:image/") ? raw.logo : "",
     kmRate: Number.isFinite(Number(raw.kmRate)) && Number(raw.kmRate) >= 0 ? Number(raw.kmRate) : 0,
     visitsTargets: targets,
     leaveBalances: balances,
-    leaveTypes: types
+    leaveTypes: types,
+    roleSettings
   };
 }
 async function loadBranding() {
@@ -803,7 +813,7 @@ async function loadBranding() {
     brandCache(out);
     return out;
   } catch (e) {
-    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {}, leaveTypes: [] };
+    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {}, leaveTypes: [], roleSettings: { rep: { leaveBalance: 0, visitsTarget: 0 }, manager: { leaveBalance: 0, visitsTarget: 0 } } };
   }
 }
 function watchBranding(onData) {
@@ -820,7 +830,7 @@ function watchBranding(onData) {
     };
   }
 }
-async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes } = {}) {
+async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes, roleSettings } = {}) {
   const ref = (0, shared_fb_exports.doc)(db, "settings", "branding");
   const patch = {};
   const needMap = visitsTargets != null || leaveBalances != null || leaveTypes != null;
@@ -868,6 +878,16 @@ async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveType
       return nm ? { name: nm, days: Number.isFinite(n) && n > 0 ? Math.min(365, n) : 0, who } : null;
     }).filter(Boolean);
     patch.leaveTypes = list3;
+  }
+  if (roleSettings != null) {
+    const clamp = (v, max) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.min(max, n) : 0;
+    };
+    patch.roleSettings = {
+      rep: { leaveBalance: clamp(roleSettings.rep && roleSettings.rep.leaveBalance, 365), visitsTarget: clamp(roleSettings.rep && roleSettings.rep.visitsTarget, 9999) },
+      manager: { leaveBalance: clamp(roleSettings.manager && roleSettings.manager.leaveBalance, 365), visitsTarget: clamp(roleSettings.manager && roleSettings.manager.visitsTarget, 9999) }
+    };
   }
   if (!Object.keys(patch).length) return patch;
   await (0, shared_fb_exports.setDoc)(ref, patch, { merge: true });
@@ -4454,19 +4474,37 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   window.onafterprint = endPrint;
   clearTimeout(safety);
   safety = setTimeout(endPrint, 4e3);
+  let printStarted = false;
+  const markPrint = () => {
+    printStarted = true;
+  };
+  try {
+    window.addEventListener("beforeprint", markPrint, { once: true });
+  } catch (e) {
+  }
   setTimeout(() => {
     const b = bridge();
-    if (b && typeof b.printPage === "function") {
-      try {
-        b.printPage(root.outerHTML);
-        return;
-      } catch (e) {
+    if (b) {
+      for (const m of ["printPage", "print", "printHtml"]) {
+        if (typeof b[m] !== "function") continue;
+        try {
+          b[m](root.outerHTML);
+          return;
+        } catch (e) {
+        }
       }
     }
     try {
       window.print();
     } catch (e) {
     }
+    setTimeout(() => {
+      try {
+        window.removeEventListener("beforeprint", markPrint);
+      } catch (e) {
+      }
+      if (!printStarted) exportHelp("print");
+    }, 1600);
   }, 80);
 }
 function kvPart(name, pairs) {
@@ -4522,14 +4560,85 @@ function kitNote(text, ms2 = 5200) {
     box.style.display = "none";
   }, ms2);
 }
+var APP_URL = () => {
+  try {
+    return String(location.href).split("#")[0];
+  } catch (e) {
+    return "";
+  }
+};
+function chromeIntent(url) {
+  const u = String(url || APP_URL());
+  const clean3 = u.replace(/^https?:\/\//, "");
+  return `intent://${clean3}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+function openExternal(url) {
+  try {
+    window.open(url, "_blank");
+  } catch (e) {
+  }
+  try {
+    location.href = url;
+  } catch (e) {
+  }
+}
+function exportHelp(kind = "print") {
+  const isPrint = kind === "print";
+  let box = document.getElementById("pr-help");
+  if (box) box.remove();
+  box = document.createElement("div");
+  box.id = "pr-help";
+  box.setAttribute("dir", "auto");
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483001;background:rgba(8,14,26,.72);display:flex;align-items:flex-end;justify-content:center;padding:14px";
+  const url = APP_URL();
+  box.innerHTML = `<div style="background:#fff;color:#0F1B33;border-radius:16px;padding:16px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px/1.6 system-ui,'Cairo',sans-serif">
+    <h3 style="margin:0 0 6px;font-size:16px">${isPrint ? "Print / Save as PDF" : "Save the Excel file"}</h3>
+    <p style="margin:0 0 10px;color:#41506b">${isPrint ? "This app window cannot open the phone's print dialog. Open the same page in Chrome and the Print button gives you Print or Save as PDF." : "This app window cannot save files. Open the same page in Chrome and the Excel button downloads the file."}</p>
+    <p style="margin:0 0 12px;color:#41506b;font-size:12px;word-break:break-all">${url}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="prh-open" style="flex:1 1 140px;padding:11px 14px;border:0;border-radius:10px;background:#0F1B33;color:#fff;font-weight:700">Open in Chrome</button>
+      <button id="prh-copy" style="flex:1 1 120px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Copy the link</button>
+      <button id="prh-x" style="flex:1 1 90px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Close</button>
+    </div></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.querySelector("#prh-x").onclick = close;
+  box.onclick = (e) => {
+    if (e.target === box) close();
+  };
+  box.querySelector("#prh-open").onclick = () => {
+    openExternal(chromeIntent(url));
+    close();
+  };
+  box.querySelector("#prh-copy").onclick = async () => {
+    const b = box.querySelector("#prh-copy");
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = "Copied";
+    } catch (e) {
+      b.textContent = url.slice(0, 40) + "\u2026";
+    }
+  };
+}
 async function saveBlob(blob, filename) {
   const b = bridge();
-  if (b && typeof b.saveFile === "function") {
-    try {
-      b.saveFile(filename, await toB64(blob));
-      kitNote(`Saved: ${filename}`);
-      return "bridge";
-    } catch (e) {
+  if (b) {
+    for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        kitNote(`Saved: ${filename}`);
+        return "bridge";
+      } catch (e) {
+      }
+    }
+    for (const m of ["shareFile", "shareBase64", "openFile"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        return "bridge-share";
+      } catch (e) {
+      }
     }
   }
   if (isWebView() && navigator.canShare) {
@@ -4559,7 +4668,7 @@ async function saveBlob(blob, filename) {
     kitNote(isWebView() ? `File ready: ${filename} \u2014 if it does not appear, open the app in Chrome.` : `Downloaded: ${filename}`);
     return "download";
   } catch (e) {
-    kitNote("The file could not be saved on this device. Open the app in Chrome and try again.", 8e3);
+    exportHelp("excel");
     return "fail";
   }
 }
@@ -5850,6 +5959,7 @@ function openMapVisitDetails(visit, number, origin) {
 init_shared_fb();
 var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
+var LEAVE_TYPE_CHOICES = ["Annual", "Casual", "Sick", "Emergency", "Unpaid", "Public holiday", "Maternity", "Paternity", "Marriage", "Bereavement", "Hajj", "Compensatory", "Instead of\u2026"];
 var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
 var MAX_REQUEST_FILE = 225 * 1024;
 function leaveTypesOf(branding, role = "") {
@@ -6263,6 +6373,10 @@ var dash_page_settings_default = {
   title: "Settings",
   async render(host) {
     if (host.dataset.built === "1" && host.querySelector("#br-name")) return;
+    const rv = (role, field) => {
+      const v = state.branding?.roleSettings?.[role]?.[field];
+      return v === void 0 || v === null || Number(v) <= 0 ? "" : String(v);
+    };
     host.dataset.built = "1";
     host.innerHTML = `<div class="row g-3">
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -6296,8 +6410,8 @@ var dash_page_settings_default = {
         <p class="small text-secondary mb-2">These are the types the rep sees in the Type field of the leave screen. Days = the allowance for that type. Who = which role can pick it.</p>
         <div id="lt-list"></div>
         <div class="d-flex gap-2 mt-2">
-          <input class="form-control form-control-sm" id="lt-name" placeholder="Type name, e.g. Annual" maxlength="40">
-          <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:96px">
+          <select class="form-select form-select-sm" id="lt-name">${LEAVE_TYPE_CHOICES.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select>
+          <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:92px">
           <select class="form-select form-select-sm" id="lt-who" style="max-width:120px"><option value="all">All</option><option value="rep">Reps</option><option value="manager">Managers</option></select>
           <button class="btn btn-soft text-nowrap" id="lt-add"><i class="bi bi-plus-lg ms-1"></i> Add</button>
         </div>
@@ -6306,18 +6420,17 @@ var dash_page_settings_default = {
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
           <div><h6 class="mb-1">Leave balance and monthly visits target</h6>
-            <p class="small text-secondary mb-0">Pick a role, then set the yearly leave balance and the monthly visits target for each person in it. The rep app shows the remaining leave and calculates the achievement from the target, live.</p></div>
-          <div class="d-flex gap-2 align-items-center">
-            <div class="btn-group btn-group-sm" id="lb-role" role="group" aria-label="Filter by role">
-              <button type="button" class="btn btn-gold" data-role="all">All</button>
-              <button type="button" class="btn btn-soft" data-role="Employee">Reps</button>
-              <button type="button" class="btn btn-soft" data-role="Manager">Managers</button>
-            </div>
-            <input class="form-control form-control-sm" id="lb-q" placeholder="Search name or code" style="max-width:190px">
-            <button class="btn btn-gold text-nowrap" id="lb-save"><i class="bi bi-check2 ms-1"></i> Save</button>
-          </div>
+            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. Every person takes the value of their role, and the rep app applies it straight away.</p></div>
+          <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button>
         </div>
-        <div id="lb-list"><div class="small text-secondary">Loading employees\u2026</div></div>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Monthly visits target</th></tr></thead><tbody>
+          <tr><td><b>Reps</b> <span class="text-secondary small">(all field employees)</span></td>
+            <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("rep", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 120" value="${rv("rep", "visitsTarget")}"></td></tr>
+          <tr><td><b>Managers</b> <span class="text-secondary small">(all managers)</span></td>
+            <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("manager", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
+        </tbody></table></div>
       </div></div>
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
@@ -6373,7 +6486,7 @@ var dash_page_settings_default = {
         return;
       }
       ltList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr><th>Type</th><th style="width:110px">Days</th><th style="width:120px">Who</th><th style="width:50px"></th></tr></thead><tbody>
-        ${ltRows.map((t2, i) => `<tr><td><input class="form-control form-control-sm" data-lt-name="${i}" value="${esc(t2.name)}" maxlength="40"></td>
+        ${ltRows.map((t2, i) => `<tr><td><select class="form-select form-select-sm" data-lt-name="${i}">${LEAVE_TYPE_CHOICES.concat(LEAVE_TYPE_CHOICES.includes(t2.name) ? [] : [t2.name]).map((x2) => `<option${x2 === t2.name ? " selected" : ""}>${esc(x2)}</option>`).join("")}</select></td>
           <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lt-days="${i}" value="${t2.days ? t2.days : ""}" placeholder="not set"></td>
           <td><select class="form-select form-select-sm" data-lt-who="${i}"><option value="all"${t2.who === "all" ? " selected" : ""}>All</option><option value="rep"${t2.who === "rep" ? " selected" : ""}>Reps</option><option value="manager"${t2.who === "manager" ? " selected" : ""}>Managers</option></select></td>
           <td class="text-end"><button class="btn btn-soft btn-sm text-danger" data-lt-del="${i}" title="Remove"><i class="bi bi-trash"></i></button></td></tr>`).join("")}
@@ -6382,8 +6495,8 @@ var dash_page_settings_default = {
         ltRows.splice(Number(b.dataset.ltDel), 1);
         paintLt();
       });
-      $$("[data-lt-name]", ltList).forEach((inp) => inp.oninput = () => {
-        ltRows[Number(inp.dataset.ltName)].name = inp.value;
+      $$("[data-lt-name]", ltList).forEach((sel) => sel.onchange = () => {
+        ltRows[Number(sel.dataset.ltName)].name = sel.value;
       });
       $$("[data-lt-days]", ltList).forEach((inp) => inp.oninput = () => {
         ltRows[Number(inp.dataset.ltDays)].days = Number(inp.value) || 0;
@@ -6420,85 +6533,24 @@ var dash_page_settings_default = {
         ltSave.disabled = false;
       }
     };
-    const lbList = $("#lb-list", host);
-    let lbRole = "all";
-    const lbRows = () => {
-      const emp = (ff.employees || []).map((e) => ({ code: String(e.code || "").trim(), name: e.name || "", role: "Employee" }));
-      const mgr = (ff.managers || []).map((m) => ({ code: String(m.code || "").trim(), name: m.name || "", role: "Manager" }));
-      return [...emp, ...mgr].filter((p) => p.code || p.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
-    };
-    const lbValue = (code) => {
-      const v = (state.branding?.leaveBalances || {})[code];
-      return v === void 0 || v === null ? "" : String(v);
-    };
-    const vtValue = (code) => {
-      const v = (state.branding?.visitsTargets || {})[code];
-      return v === void 0 || v === null || Number(v) <= 0 ? "" : String(v);
-    };
-    const paintLb = () => {
-      if (!lbList || !lbList.isConnected) return;
-      const q2 = String($("#lb-q", host)?.value || "").trim().toLowerCase();
-      const rows2 = lbRows().filter((p) => (lbRole === "all" || p.role === lbRole) && (!q2 || `${p.name} ${p.code}`.toLowerCase().includes(q2)));
-      if (!rows2.length) {
-        lbList.innerHTML = `<div class="small text-secondary">No employees loaded yet. Open Employees once, then come back.</div>`;
-        return;
-      }
-      lbList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Employee</th><th>Code</th><th>Role</th><th style="width:160px">Leave balance (days)</th><th style="width:160px">Monthly visits target</th></tr></thead><tbody>
-        ${rows2.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="ff-code">${esc(p.code || "\u2014")}</span></td><td class="text-secondary">${esc(p.role)}</td>
-          <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lb="${esc(p.code)}" value="${esc(lbValue(p.code))}" placeholder="not set"></td>
-          <td><input class="form-control form-control-sm" type="number" min="0" max="9999" step="1" data-vt="${esc(p.code)}" value="${esc(vtValue(p.code))}" placeholder="not set" ${p.role === "Manager" ? 'title="Managers do not have a visits target"' : ""}></td></tr>`).join("")}
-      </tbody></table></div>`;
-    };
-    paintLb();
-    const lbQ = $("#lb-q", host);
-    if (lbQ) lbQ.oninput = paintLb;
-    $$("#lb-role button", host).forEach((b) => b.onclick = () => {
-      lbRole = b.dataset.role;
-      $$("#lb-role button", host).forEach((x2) => {
-        const on = x2 === b;
-        x2.classList.toggle("btn-gold", on);
-        x2.classList.toggle("btn-soft", !on);
-      });
-      paintLb();
-    });
-    const stopLb = onFF(paintLb);
-    const lbSave = $("#lb-save", host);
-    if (lbSave) lbSave.onclick = async () => {
-      lbSave.disabled = true;
+    const roleSave = $("#role-save", host);
+    if (roleSave) roleSave.onclick = async () => {
+      roleSave.disabled = true;
       try {
-        const map2 = { ...state.branding?.leaveBalances || {} };
-        $$("[data-lb]", host).forEach((inp) => {
-          const code = inp.dataset.lb;
-          if (!code) return;
-          const raw = String(inp.value || "").trim();
-          if (raw === "") delete map2[code];
-          else {
-            const n = Number(raw);
-            if (Number.isFinite(n) && n >= 0) map2[code] = n;
-          }
-        });
-        const tgt = { ...state.branding?.visitsTargets || {} };
-        $$("[data-vt]", host).forEach((inp) => {
-          const code = inp.dataset.vt;
-          if (!code) return;
-          const raw = String(inp.value || "").trim();
-          if (raw === "") delete tgt[code];
-          else {
-            const n = Number(raw);
-            if (Number.isFinite(n) && n >= 0) tgt[code] = Math.round(n);
-          }
-        });
-        await saveOpsSettings({ leaveBalances: map2, visitsTargets: tgt });
-        state.branding = { ...state.branding, leaveBalances: map2, visitsTargets: tgt };
-        toast2("Leave balances and visits targets saved", "ok");
-        paintLb();
+        const num5 = (sel) => Number(String($(sel, host).value || "").trim() || 0) || 0;
+        const roleSettings = {
+          rep: { leaveBalance: num5("#role-rep-lb"), visitsTarget: num5("#role-rep-vt") },
+          manager: { leaveBalance: num5("#role-mgr-lb"), visitsTarget: num5("#role-mgr-vt") }
+        };
+        await saveOpsSettings({ roleSettings });
+        state.branding = { ...state.branding, roleSettings };
+        toast2("Leave balance and visits target saved for the roles", "ok");
       } catch (err) {
-        toast2(`The balances were NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
+        toast2(`NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
       } finally {
-        lbSave.disabled = false;
+        roleSave.disabled = false;
       }
     };
-    host._lbCleanup = stopLb;
     const kmBtn = $("#km-save", host);
     if (kmBtn) kmBtn.onclick = async () => {
       kmBtn.disabled = true;
@@ -7235,6 +7287,10 @@ var dash_page_bplans_default = {
 init_shared_fb();
 var COL2 = "settings";
 var ALLOWANCE = 21;
+var roleAllowance = () => {
+  const n = Number(state.branding?.roleSettings?.rep?.leaveBalance);
+  return Number.isFinite(n) && n > 0 ? n : ALLOWANCE;
+};
 var MAX_FILES = 3;
 var MAX_FILE = 350 * 1024;
 var S5 = (v) => v == null ? "" : String(v);
@@ -7424,7 +7480,7 @@ function makePage(kind) {
             return;
           }
           const n = daysBetween(from, to);
-          const bal = type === "Annual" ? ALLOWANCE - usedAnnual(rows2, e.code, yearOf(from)) : null;
+          const bal = type === "Annual" ? roleAllowance() - usedAnnual(rows2, e.code, yearOf(from)) : null;
           box.innerHTML = `<span class="hint">${n ? `${n} day${n === 1 ? "" : "s"}` : "Pick the dates"}${bal != null ? ` \xB7 annual balance before this request: <b>${bal}</b> day${bal === 1 ? "" : "s"}` : ""}</span>`;
         };
         if (!row2 && $("#rq-from", w)) $("#rq-from", w).value = dayKeyOf2(/* @__PURE__ */ new Date());

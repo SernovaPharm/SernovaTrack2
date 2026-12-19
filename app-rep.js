@@ -381,13 +381,23 @@ function parseBranding(d) {
       if (nm) types.push({ name: nm, days: Number.isFinite(days) && days > 0 ? Math.min(365, days) : 0, who });
     });
   }
+  const roleNum = (v, max) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? Math.min(max, n) : 0;
+  };
+  const rs = raw.roleSettings && typeof raw.roleSettings === "object" ? raw.roleSettings : {};
+  const roleSettings = {
+    rep: { leaveBalance: roleNum(rs.rep && rs.rep.leaveBalance, 365), visitsTarget: roleNum(rs.rep && rs.rep.visitsTarget, 9999) },
+    manager: { leaveBalance: roleNum(rs.manager && rs.manager.leaveBalance, 365), visitsTarget: roleNum(rs.manager && rs.manager.visitsTarget, 9999) }
+  };
   return {
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
     logo: typeof raw.logo === "string" && raw.logo.startsWith("data:image/") ? raw.logo : "",
     kmRate: Number.isFinite(Number(raw.kmRate)) && Number(raw.kmRate) >= 0 ? Number(raw.kmRate) : 0,
     visitsTargets: targets,
     leaveBalances: balances,
-    leaveTypes: types
+    leaveTypes: types,
+    roleSettings
   };
 }
 async function loadBranding() {
@@ -397,7 +407,7 @@ async function loadBranding() {
     brandCache(out);
     return out;
   } catch (e) {
-    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {}, leaveTypes: [] };
+    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {}, leaveTypes: [], roleSettings: { rep: { leaveBalance: 0, visitsTarget: 0 }, manager: { leaveBalance: 0, visitsTarget: 0 } } };
   }
 }
 function watchBranding(onData) {
@@ -1018,7 +1028,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.8";
+var APP_BUILD = "6.10";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2068,12 +2078,22 @@ function pickByCode(map) {
   }
   return null;
 }
+function roleValue(field) {
+  const rs = state.branding && state.branding.roleSettings;
+  const v = rs && rs.rep ? rs.rep[field] : null;
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 function leaveBalanceValue() {
+  const byRole = roleValue("leaveBalance");
+  if (byRole) return byRole;
   const v = pickByCode(state.branding && state.branding.leaveBalances);
   const n = Number(v);
   return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
 }
 function visitsTargetValue() {
+  const byRole = roleValue("visitsTarget");
+  if (byRole) return byRole;
   const v = pickByCode(state.branding && state.branding.visitsTargets);
   const n = Number(v);
   return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
@@ -2158,7 +2178,7 @@ function todayItems(today2 = dayKeyOf()) {
   });
   return out.sort((a, b) => a.order - b.order);
 }
-async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
+async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt: saveAttempt2 = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   await guardAction();
   const manager = visitType === "double" && state.managers.find((m) => managerValue(m) === withManagerKey);
@@ -2168,7 +2188,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
   products = [...new Set(products.map((name) => current.get(productNameKey(name))))];
   const ref = doctor.refLocation && typeof doctor.refLocation.lat === "number" ? doctor.refLocation : null;
   const ev = evalLocation(pos, ref, MATCH_RADIUS_M);
-  const vref = saveAttempt.ref || (saveAttempt.ref = (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "visits")));
+  const vref = saveAttempt2.ref || (saveAttempt2.ref = (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "visits")));
   const now = /* @__PURE__ */ new Date();
   const geo = geoOf(pos, now.getTime());
   const nmock = nativeMockFacts(pos);
@@ -2220,15 +2240,15 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
     // v2.99: الزيارة بموقع متزيّف تتسجل زي أي زيارة، وعليها علامة صريحة بدل ما تتمنع
     ...nmock ? { mockLocation: !!nmock.flag } : {}
   };
-  return confirmServerSave(saveAttempt, async () => {
+  return confirmServerSave(saveAttempt2, async () => {
     const batch = (0, shared_fb_exports.writeBatch)(db);
     batch.set(vref, data);
     if (ev.status === "reference" && !pos.lowAccuracy && !(nmock && nmock.flag)) {
       batch.update((0, shared_fb_exports.doc)(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: (0, shared_fb_exports.serverTimestamp)(), refVisitId: vref.id });
     }
-    if (saveAttempt.written) {
+    if (saveAttempt2.written) {
       const already = await (0, shared_fb_exports.getDocFromServer)(vref);
-      if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
+      if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt2.result;
     } else {
       try {
         await batch.commit();
@@ -2242,13 +2262,13 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
         }
         throw e;
       }
-      saveAttempt.written = true;
-      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
+      saveAttempt2.written = true;
+      saveAttempt2.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
     }
     const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
     if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
     addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
-    return saveAttempt.result;
+    return saveAttempt2.result;
   });
 }
 var tokenKey = (tk) => {
@@ -2842,40 +2862,6 @@ var text = (id, label, opts = "") => control(id, label, `<input class="form-cont
 var date = (id, label, def = "") => text(id, label, `type="date" value="${def}" required`);
 var money = (id, label, req = "") => text(id, label, `type="number" min="0" max="99999999" step="0.01" ${req}`);
 var point = (id, label) => control(id, label, `<div class="d-flex gap-2"><input class="form-control" id="${id}" required readonly><button type="button" class="btn btn-soft" data-map-point="${id}">Map</button></div>`);
-var reqWhy = (r) => String(r && (r.rejectReason || r.reason || r.decisionNote || r.managerNote) || "").trim();
-function openMyRequest(kind, name, r) {
-  if (!r) return;
-  const st = r.status === "approved" ? `<span class="badge-soft b-success"><i class="bi bi-check2"></i> Approved</span>` : r.status === "rejected" ? `<span class="badge-soft b-danger"><i class="bi bi-x"></i> Rejected</span>` : `<span class="badge-soft b-gold"><i class="bi bi-hourglass-split"></i> Pending</span>`;
-  const row = (k, v) => v === "" || v == null ? "" : `<tr><th>${esc(k)}</th><td>${esc(String(v))}</td></tr>`;
-  const money2 = (v) => Number(v) > 0 ? `${Number(v).toFixed(2)} EGP` : "";
-  const rows = [
-    row("Type", r.type || ""),
-    row("Title", r.title || ""),
-    row("Customer", r.customerName || ""),
-    row("Date", r.date || ""),
-    row("From", r.from || ""),
-    row("To", r.to || ""),
-    row("Shift", r.startShift ? `${r.startShift} \u2013 ${r.endShift || ""}` : ""),
-    row("Target date", r.targetDate || ""),
-    row("Event date", r.eventDate || ""),
-    row("Venue", r.venue || ""),
-    row("Mobile", r.mobile || ""),
-    row("Invitees", r.inviteeCount || ""),
-    row("Distance (km)", Number(r.km) > 0 ? Number(r.km).toFixed(2) : ""),
-    row("Amount", money2(r.amount)),
-    row("Notes", r.description || ""),
-    row("Sent", r.createdAt?.toDate ? r.createdAt.toDate().toLocaleString("en-GB") : ""),
-    row("Decided by", r.decidedByName || ""),
-    row("Decided", r.decidedAt?.toDate ? r.decidedAt.toDate().toLocaleString("en-GB") : "")
-  ].join("");
-  const files = Array.isArray(r.attachments) ? r.attachments.filter((f) => f && /^data:/.test(f.data || "")) : [];
-  openSheet(`<h5 class="mb-2" style="color:var(--title)">${esc(name)}</h5>
-    <div class="mb-2">${st}</div>
-    ${r.status === "rejected" ? `<div class="alert alert-danger py-2 small mb-2"><i class="bi bi-exclamation-circle ms-1"></i> ${esc(reqWhy(r) || "Rejected by the manager. No reason was written.")}</div>` : ""}
-    <table class="table table-sm"><tbody>${rows}</tbody></table>
-    ${files.length ? `<div class="small mb-1">Attachments</div><div class="d-flex flex-wrap gap-2 mb-2">${files.map((f) => `<a class="btn btn-soft btn-sm" href="${esc(f.data)}" target="_blank" rel="noopener" download="${esc(f.name || "file")}"><i class="bi bi-paperclip ms-1"></i>${esc(f.name || "file")}</a>`).join("")}</div>` : ""}
-    <button class="btn btn-soft w-100 mt-2" data-close>Close</button>`);
-}
 function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer = null, invitees = [] }) {
   const v = values || {};
   const rec = {
@@ -3019,47 +3005,7 @@ function openWorkRequest(kind, enabled = () => true) {
     const typeHint = typeList.length ? `<div class="small text-secondary mb-2" id="wr-type-days">${typeList.map((t2) => `${esc(t2.name)}${Number(t2.days) > 0 ? `: ${t2.days} day${Number(t2.days) === 1 ? "" : "s"}` : ""}`).join(" \xB7 ")}</div>` : "";
     balanceCard = `<div class="alert ${info.set ? info.remaining <= 0 ? "alert-danger" : "alert-success" : "alert-secondary"} py-2 small mb-2" id="wr-balance">${info.set ? `Leave balance this year: <b>${info.allowed}</b> days \xB7 used ${info.used} \xB7 remaining <b>${info.remaining}</b>` : "No leave balance is set for you yet. Ask the admin."}</div>${typeHint}`;
   }
-  openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form><div id="wr-mine" class="work-mine"></div>`, (sheet, close) => {
-    const mineBox = $("#wr-mine", sheet);
-    const saveAttempt = {};
-    const paintMine = () => {
-      if (!mineBox || !mineBox.isConnected) return;
-      if (state.requestsError) {
-        mineBox.innerHTML = `<div class="alert alert-warning py-2 mb-2 small">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). Check the connection, then reopen this page.</div>`;
-        return;
-      }
-      const all = (state.requests || []).filter((r) => r.kind === kind);
-      const mine = all.slice(0, 40);
-      if (!mine.length) {
-        mineBox.innerHTML = `<div class="work-mine-h">My requests (0)</div><div class="small text-secondary">Nothing sent yet. Your requests will appear here with their status.</div>`;
-        return;
-      }
-      const cnt = { approved: all.filter((r) => r.status === "approved").length, pending: all.filter((r) => !r.status || r.status === "pending").length, rejected: all.filter((r) => r.status === "rejected").length };
-      const badge = (st) => st === "approved" ? `<span class="badge-soft b-success"><i class="bi bi-check2"></i> Approved</span>` : st === "rejected" ? `<span class="badge-soft b-danger"><i class="bi bi-x"></i> Rejected</span>` : `<span class="badge-soft b-gold"><i class="bi bi-hourglass-split"></i> Pending</span>`;
-      const when = (r) => r.from ? `${esc(r.from)}${r.to && r.to !== r.from ? ` \u2192 ${esc(r.to)}` : ""}${r.startShift ? ` \xB7 ${esc(r.startShift)}\u2013${esc(r.endShift || "")}` : ""}` : esc(r.date || "");
-      const amount = (r) => Number(r.amount) > 0 ? ` \xB7 ${Number(r.amount).toFixed(2)} EGP` : "";
-      mineBox.innerHTML = `<div class="work-mine-h">My requests (${all.length}) <span class="work-mine-cnt">${cnt.approved} approved \xB7 ${cnt.pending} pending \xB7 ${cnt.rejected} rejected</span></div>
-        ${mine.map((r) => `<button type="button" class="work-mine-row" data-mine="${esc(r.id)}">
-          <div><b>${esc(r.type || r.title || r.customerName || name)}</b><small>${when(r)}${amount(r)}</small>
-          ${r.status === "rejected" ? `<small class="work-mine-why"><i class="bi bi-exclamation-circle"></i> ${esc(reqWhy(r) || "Rejected by the manager")}</small>` : ""}</div>
-          <span class="work-mine-st">${badge(r.status)}<i class="bi bi-chevron-right"></i></span></button>`).join("")}`;
-      $$("[data-mine]", mineBox).forEach((b) => b.onclick = () => openMyRequest(kind, name, (state.requests || []).find((r) => String(r.id) === b.dataset.mine)));
-    };
-    paintMine();
-    const unMine = subscribe(paintMine);
-    const watcher = new MutationObserver(() => {
-      if (!sheet.isConnected) {
-        try {
-          unMine();
-        } catch (e) {
-        }
-        watcher.disconnect();
-      }
-    });
-    try {
-      watcher.observe(document.body, { childList: true });
-    } catch (e) {
-    }
+  openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
     const form = $("form", sheet);
     const val = (id) => $(`#wr-${id}`, form)?.value.trim() || "";
     let invitees;
@@ -3664,19 +3610,37 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   window.onafterprint = endPrint;
   clearTimeout(safety);
   safety = setTimeout(endPrint, 4e3);
+  let printStarted = false;
+  const markPrint = () => {
+    printStarted = true;
+  };
+  try {
+    window.addEventListener("beforeprint", markPrint, { once: true });
+  } catch (e) {
+  }
   setTimeout(() => {
     const b = bridge();
-    if (b && typeof b.printPage === "function") {
-      try {
-        b.printPage(root.outerHTML);
-        return;
-      } catch (e) {
+    if (b) {
+      for (const m of ["printPage", "print", "printHtml"]) {
+        if (typeof b[m] !== "function") continue;
+        try {
+          b[m](root.outerHTML);
+          return;
+        } catch (e) {
+        }
       }
     }
     try {
       window.print();
     } catch (e) {
     }
+    setTimeout(() => {
+      try {
+        window.removeEventListener("beforeprint", markPrint);
+      } catch (e) {
+      }
+      if (!printStarted) exportHelp("print");
+    }, 1600);
   }, 80);
 }
 function csvDownload(filename, headers, rows) {
@@ -3729,14 +3693,85 @@ function kitNote(text2, ms2 = 5200) {
     box.style.display = "none";
   }, ms2);
 }
+var APP_URL = () => {
+  try {
+    return String(location.href).split("#")[0];
+  } catch (e) {
+    return "";
+  }
+};
+function chromeIntent(url) {
+  const u = String(url || APP_URL());
+  const clean2 = u.replace(/^https?:\/\//, "");
+  return `intent://${clean2}#Intent;scheme=https;package=com.android.chrome;end`;
+}
+function openExternal(url) {
+  try {
+    window.open(url, "_blank");
+  } catch (e) {
+  }
+  try {
+    location.href = url;
+  } catch (e) {
+  }
+}
+function exportHelp(kind = "print") {
+  const isPrint = kind === "print";
+  let box = document.getElementById("pr-help");
+  if (box) box.remove();
+  box = document.createElement("div");
+  box.id = "pr-help";
+  box.setAttribute("dir", "auto");
+  box.style.cssText = "position:fixed;inset:0;z-index:2147483001;background:rgba(8,14,26,.72);display:flex;align-items:flex-end;justify-content:center;padding:14px";
+  const url = APP_URL();
+  box.innerHTML = `<div style="background:#fff;color:#0F1B33;border-radius:16px;padding:16px;max-width:520px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.35);font:14px/1.6 system-ui,'Cairo',sans-serif">
+    <h3 style="margin:0 0 6px;font-size:16px">${isPrint ? "Print / Save as PDF" : "Save the Excel file"}</h3>
+    <p style="margin:0 0 10px;color:#41506b">${isPrint ? "This app window cannot open the phone's print dialog. Open the same page in Chrome and the Print button gives you Print or Save as PDF." : "This app window cannot save files. Open the same page in Chrome and the Excel button downloads the file."}</p>
+    <p style="margin:0 0 12px;color:#41506b;font-size:12px;word-break:break-all">${url}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button id="prh-open" style="flex:1 1 140px;padding:11px 14px;border:0;border-radius:10px;background:#0F1B33;color:#fff;font-weight:700">Open in Chrome</button>
+      <button id="prh-copy" style="flex:1 1 120px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Copy the link</button>
+      <button id="prh-x" style="flex:1 1 90px;padding:11px 14px;border:1px solid #cfd6e4;border-radius:10px;background:#fff;color:#0F1B33;font-weight:700">Close</button>
+    </div></div>`;
+  document.body.appendChild(box);
+  const close = () => box.remove();
+  box.querySelector("#prh-x").onclick = close;
+  box.onclick = (e) => {
+    if (e.target === box) close();
+  };
+  box.querySelector("#prh-open").onclick = () => {
+    openExternal(chromeIntent(url));
+    close();
+  };
+  box.querySelector("#prh-copy").onclick = async () => {
+    const b = box.querySelector("#prh-copy");
+    try {
+      await navigator.clipboard.writeText(url);
+      b.textContent = "Copied";
+    } catch (e) {
+      b.textContent = url.slice(0, 40) + "\u2026";
+    }
+  };
+}
 async function saveBlob(blob, filename) {
   const b = bridge();
-  if (b && typeof b.saveFile === "function") {
-    try {
-      b.saveFile(filename, await toB64(blob));
-      kitNote(`Saved: ${filename}`);
-      return "bridge";
-    } catch (e) {
+  if (b) {
+    for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        kitNote(`Saved: ${filename}`);
+        return "bridge";
+      } catch (e) {
+      }
+    }
+    for (const m of ["shareFile", "shareBase64", "openFile"]) {
+      if (typeof b[m] !== "function") continue;
+      try {
+        b[m](filename, await toB64(blob));
+        return "bridge-share";
+      } catch (e) {
+      }
     }
   }
   if (isWebView() && navigator.canShare) {
@@ -3766,7 +3801,7 @@ async function saveBlob(blob, filename) {
     kitNote(isWebView() ? `File ready: ${filename} \u2014 if it does not appear, open the app in Chrome.` : `Downloaded: ${filename}`);
     return "download";
   } catch (e) {
-    kitNote("The file could not be saved on this device. Open the app in Chrome and try again.", 8e3);
+    exportHelp("excel");
     return "fail";
   }
 }
@@ -4059,7 +4094,7 @@ function openVisitSheet(doctor, kind, planDate) {
         mgrWrap.style.display = vType === "double" ? "" : "none";
       });
       let fix = null, fixAt = 0;
-      const saveAttempt = {};
+      const saveAttempt2 = {};
       const card = $("#f-loc", sh), lh = $("#loc-h", sh), ls = $("#loc-s", sh), lgo = $("#loc-go", sh);
       lgo.onclick = async () => {
         lgo.disabled = true;
@@ -4112,7 +4147,7 @@ function openVisitSheet(doctor, kind, planDate) {
           });
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const products = prod.get(), samples = samp.get();
-          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
+          const r = await saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt: saveAttempt2 });
           samp.remember();
           close();
           const txt = r.mock ? "Visit saved. Mock location was on, so the visit is flagged for review." : r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
@@ -4444,7 +4479,7 @@ function doctorForm(d) {
     }
   );
 }
-var hv = { range: "all", tab: "visits", status: "all" };
+var hv = { range: "all", tab: "plans", status: "all" };
 var REQ_TABS = [["leave", "Leaves"], ["timeoff", "Time off"], ["expense", "Expenses"], ["carexpense", "Car expenses"], ["crequest", "Customer requests"], ["event", "Events"]];
 var statusWord = (st) => st === "approved" ? "Approved" : st === "rejected" ? "Rejected" : "Pending";
 var statusBadge = (st) => st === "approved" ? '<span class="badge-soft b-success"><i class="bi bi-check2"></i> Approved</span>' : st === "rejected" ? '<span class="badge-soft b-danger"><i class="bi bi-x"></i> Rejected</span>' : '<span class="badge-soft b-gold"><i class="bi bi-hourglass-split"></i> Pending</span>';
@@ -4494,8 +4529,8 @@ function viewHistory(el) {
   const stBtns = [["all", "All"], ["approved", "Approved"], ["pending", "Pending"], ["rejected", "Rejected"]];
   el.innerHTML = `<div class="pcard">
     <div class="seg">${rangeBtns.map(([k, t2]) => `<button data-r="${k}" class="${hv.range === k ? "active" : ""}">${t2}</button>`).join("")}</div>
-    <div class="hist-tabs">${[["visits", "Visits"], ["plans", "Plans"]].concat(REQ_TABS).map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2}${k === "visits" ? ` <span>${L.length}</span>` : k === "plans" ? ` <span>${plansAll.length}</span>` : ` <span>${ofKindAll(k).length}</span>`}</button>`).join("")}</div>
-    ${tab2 === "visits" || tab2 === "plans" ? "" : `<div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>`}
+    <div class="hist-tabs">${[["plans", "Plans"]].concat(REQ_TABS).map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2}${k === "plans" ? ` <span>${plansAll.length}</span>` : ` <span>${ofKindAll(k).length}</span>`}</button>`).join("")}</div>
+    ${tab2 === "plans" ? "" : `<div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>`}
     <div class="rep-tools no-print">
       <button class="btn btn-soft btn-sm" id="h-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
       <button class="btn btn-soft btn-sm" id="h-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
