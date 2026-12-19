@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.55";
+var APP_BUILD = "6.58";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4597,8 +4597,9 @@ function locBadge(v) {
 function kpi(icon, val3, label2, cls = "", kind = "") {
   return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label2}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label2}</span></div></div></div>`;
 }
-function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null } = {}) {
-  let sIdx = sortIdx, dir = sortDir, page = 0, mode = false;
+var SVG_SEARCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>';
+function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null, search = true, searchPlaceholder = "Search name or code" } = {}) {
+  let sIdx = sortIdx, dir = sortDir, page = 0, mode = false, q2 = "";
   const idOf = bulk && bulk.idOf ? bulk.idOf : (r) => r && r.id != null ? r.id : "";
   const sel = /* @__PURE__ */ new Set();
   const noun = bulk && bulk.noun || "items";
@@ -4606,6 +4607,22 @@ function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, s
   const one = bulk && bulk.one || "1 item";
   const en2 = getLang() === "en";
   const count = (n) => n === 1 ? t(one) : en2 ? `${n} ${t(cNoun)}` : `${n} of ${cNoun}`;
+  const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
+  const rowText = (r) => norm8(cols2.map((c) => c.val ? String(c.val(r) == null ? "" : c.val(r)) : String(c.render(r) == null ? "" : c.render(r)).replace(/<[^>]*>/g, " ")).join(" "));
+  host.innerHTML = (search ? `<div class="dt-search no-print"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="form-control dt-q" placeholder="${esc(searchPlaceholder)}" autocomplete="off" aria-label="${esc(searchPlaceholder)}"></div>` : "") + `<div class="dt-body"></div>`;
+  const body = host.querySelector(".dt-body");
+  const input = host.querySelector(".dt-q");
+  if (input) {
+    let tmr = 0;
+    input.oninput = () => {
+      clearTimeout(tmr);
+      tmr = setTimeout(() => {
+        q2 = norm8(input.value);
+        page = 0;
+        draw3();
+      }, 120);
+    };
+  }
   const bar = () => {
     if (!bulk) return "";
     if (!mode) return `<div class="dt-bulk no-print"><button class="btn btn-soft btn-sm" data-bulk="on"><i class="bi bi-check2-square ms-1"></i> ${t("Select")}</button><span class="dt-hint">${t("Tick more than one row to delete them together")}</span></div>`;
@@ -4620,9 +4637,10 @@ function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, s
   };
   const draw3 = () => {
     let L2 = rows2;
+    if (q2) L2 = L2.filter((r) => rowText(r).includes(q2));
     if (sIdx !== null && cols2[sIdx].val) {
       const f4 = cols2[sIdx].val;
-      L2 = [...rows2].sort((a, b) => {
+      L2 = [...L2].sort((a, b) => {
         const x3 = f4(a), y = f4(b);
         return (x3 > y ? 1 : x3 < y ? -1 : 0) * dir;
       });
@@ -4632,27 +4650,28 @@ function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, s
     const slice = L2.slice(page * pageSize, (page + 1) * pageSize);
     const allOn = rows2.length > 0 && rows2.every((r) => sel.has(String(idOf(r))));
     const ck = mode ? `<th class="dt-ck"><input type="checkbox" id="dt-all" ${allOn ? "checked" : ""} title="Select all"></th>` : "";
-    host.innerHTML = bar() + (rows2.length ? `<div class="tbl-wrap"><table class="dt"><thead><tr>${ck}${cols2.map((c, i) => `<th data-i="${i}" class="${c.cls || ""}">${c.t}${sIdx === i ? dir > 0 ? " \u25B2" : " \u25BC" : ""}</th>`).join("")}</tr></thead>
+    const tally = q2 ? `${L2.length} of ${rows2.length} records` : `${rows2.length} records`;
+    body.innerHTML = bar() + (L2.length ? `<div class="tbl-wrap"><table class="dt"><thead><tr>${ck}${cols2.map((c, i) => `<th data-i="${i}" class="${c.cls || ""}">${c.t}${sIdx === i ? dir > 0 ? " \u25B2" : " \u25BC" : ""}</th>`).join("")}</tr></thead>
       <tbody>${slice.map((r, ri) => {
       const id = String(idOf(r));
       const on = sel.has(id);
       return `<tr data-r="${page * pageSize + ri}" class="${[rowCls ? rowCls(r) : "", on ? "dt-sel" : ""].filter(Boolean).join(" ")}" ${onRow && !mode ? 'style="cursor:pointer"' : ""}>${mode ? `<td class="dt-ck"><input type="checkbox" class="form-check-input" data-sel="${esc(id)}" ${on ? "checked" : ""}></td>` : ""}${cols2.map((c) => `<td class="${c.cls || ""}">${c.render(r)}</td>`).join("")}</tr>`;
     }).join("")}</tbody></table></div>
-      <div class="d-flex justify-content-between align-items-center mt-2"><small class="text-secondary">${rows2.length} records</small>
-      <div class="btn-group btn-group-sm"><button class="btn btn-soft" data-pg="-1" ${page === 0 ? "disabled" : ""}>Previous</button><span class="btn btn-soft disabled">${page + 1} / ${pages}</span><button class="btn btn-soft" data-pg="1" ${page >= pages - 1 ? "disabled" : ""}>Next</button></div></div>` : empty("bi-inbox", "No data"));
-    host.querySelectorAll("th[data-i]").forEach((th) => th.onclick = () => {
+      <div class="d-flex justify-content-between align-items-center mt-2"><small class="text-secondary">${tally}</small>
+      <div class="btn-group btn-group-sm"><button class="btn btn-soft" data-pg="-1" ${page === 0 ? "disabled" : ""}>Previous</button><span class="btn btn-soft disabled">${page + 1} / ${pages}</span><button class="btn btn-soft" data-pg="1" ${page >= pages - 1 ? "disabled" : ""}>Next</button></div></div>` : empty("bi-search", q2 ? "No match for this search" : "No data"));
+    body.querySelectorAll("th[data-i]").forEach((th) => th.onclick = () => {
       const i = +th.dataset.i;
       if (!cols2[i].val) return;
       dir = sIdx === i ? -dir : cols2[i].descFirst ? -1 : 1;
       sIdx = i;
       draw3();
     });
-    host.querySelectorAll("[data-pg]").forEach((b) => b.onclick = () => {
+    body.querySelectorAll("[data-pg]").forEach((b) => b.onclick = () => {
       page += +b.dataset.pg;
       draw3();
     });
     if (bulk) {
-      const b = (k) => host.querySelector(`[data-bulk="${k}"]`);
+      const b = (k) => body.querySelector(`[data-bulk="${k}"]`);
       const on = b("on"), all = b("all"), none = b("none"), del = b("del"), off = b("off");
       if (on) on.onclick = () => {
         mode = true;
@@ -4691,20 +4710,20 @@ function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, s
           del.disabled = false;
         }
       };
-      const head = host.querySelector("#dt-all");
+      const head = body.querySelector("#dt-all");
       if (head) head.onchange = () => {
         if (head.checked) rows2.forEach((r) => sel.add(String(idOf(r))));
         else sel.clear();
         draw3();
       };
-      host.querySelectorAll("[data-sel]").forEach((c) => c.onchange = () => {
+      body.querySelectorAll("[data-sel]").forEach((c) => c.onchange = () => {
         const id = c.dataset.sel;
         if (c.checked) sel.add(id);
         else sel.delete(id);
         draw3();
       });
     }
-    if (onRow) host.querySelectorAll("tbody tr").forEach((tr) => tr.onclick = (e) => {
+    if (onRow) body.querySelectorAll("tbody tr").forEach((tr) => tr.onclick = (e) => {
       if (e.target.closest("button,a,input")) return;
       const r = L2[+tr.dataset.r];
       if (mode) {
@@ -4766,7 +4785,7 @@ function destroyCharts() {
 function filterBar({ reps, areas, f: f4, presets = true, extra = "" }) {
   return `<div class="card-x"><div class="filters">
     <div><label>Rep</label>${picker({ id: "f-rep", allLabel: "All reps", placeholder: "Type a rep name", value: f4.rep || "", items: reps.map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
-    <div><label>Area</label><select class="form-select" id="f-area"><option value="">All areas</option>${areas.map((a) => `<option ${f4.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+    <div><label>Area</label>${picker({ id: "f-area", allLabel: "All areas", placeholder: "Search area", value: f4.area || "", items: areas.map((a) => ({ v: a, label: a })) })}</div>
     <div><label>From date</label><input type="date" class="form-control" id="f-from" value="${f4.from}"></div>
     <div><label>To date</label><input type="date" class="form-control" id="f-to" value="${f4.to}"></div>
     ${presets ? `<div style="flex:none"><label>Quick range</label><div class="btn-group"><button class="btn btn-soft" data-p="today">Today</button><button class="btn btn-soft" data-p="week">Week</button><button class="btn btn-soft" data-p="month">Month</button></div></div>` : ""}
@@ -4809,70 +4828,49 @@ function picker({ id, items, value = "", placeholder = "Type to search", allLabe
   allLabel = allLabel ? t(allLabel) : "";
   const cur2 = items.find((x3) => x3.v === value);
   const label2 = cur2 ? cur2.label : !value ? allLabel : "";
-  return `<div class="pk ${cls}" data-pk="${id}">
+  return `<div class="pk ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
     <input type="hidden" id="${id}" value="${esc(value)}">
-    <input type="text" class="form-control pk-in" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(label2)}" aria-label="${esc(placeholder)}">
-    <i class="bi bi-search pk-ic"></i>
-    <div class="pk-list" hidden>
-      ${allLabel ? `<button type="button" class="pk-i" data-v=""><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` : ""}
-      ${items.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("")}
+    <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false">
+      <span class="pk-cur${label2 ? "" : " ph"}">${esc(label2 || placeholder)}</span>
+      <i class="bi bi-chevron-down pk-cv" aria-hidden="true"></i>
+    </button>
+    <div class="pk-pop" hidden>
+      <div class="pk-search"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="pk-q" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}"></div>
+      <div class="pk-list" role="listbox">
+        ${allLabel ? `<button type="button" class="pk-i" data-v="" role="option"><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` : ""}
+        ${items.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("")}
+      </div>
     </div></div>`;
 }
 function bindPicker(root, id, onChange) {
   const box = root.querySelector(`[data-pk="${id}"]`);
   if (!box) return null;
-  const hid = box.querySelector(`#${id}`), inp = box.querySelector(".pk-in"), list3 = box.querySelector(".pk-list");
+  const hid = box.querySelector(`#${id}`), btn = box.querySelector(".pk-btn"), curEl = box.querySelector(".pk-cur"), pop = box.querySelector(".pk-pop"), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list");
   const items = [...list3.querySelectorAll(".pk-i")];
   const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
+  const ph = box.dataset.ph || "";
   let idx = -1;
-  const place = (retry) => {
-    let r = inp.getBoundingClientRect();
-    const below = window.innerHeight - r.bottom - 16;
-    if (below < 130 && !retry) {
-      try {
-        inp.scrollIntoView({ block: "center" });
-      } catch (e) {
-      }
-      r = inp.getBoundingClientRect();
-    }
-    list3.style.position = "fixed";
-    list3.style.insetInline = "auto";
-    list3.style.bottom = "auto";
-    list3.style.left = r.left + "px";
-    list3.style.width = r.width + "px";
-    list3.style.top = r.bottom + 4 + "px";
-    list3.style.maxHeight = Math.min(240, Math.max(110, window.innerHeight - r.bottom - 16)) + "px";
+  const labelOf = (v) => {
+    const it = items.find((x3) => x3.dataset.v === String(v));
+    return it ? it.querySelector(".pk-nm").textContent : "";
   };
-  const open = () => {
-    place();
-    list3.hidden = false;
-    box.classList.add("on");
+  const paint2 = () => {
+    const l = labelOf(hid.value);
+    curEl.textContent = l || ph;
+    curEl.classList.toggle("ph", !l);
   };
-  window.addEventListener("scroll", () => {
-    if (!list3.hidden) place();
-  }, true);
-  window.addEventListener("resize", () => {
-    if (!list3.hidden) place();
-  });
   const close = () => {
-    list3.hidden = true;
+    pop.hidden = true;
     box.classList.remove("on");
+    btn.setAttribute("aria-expanded", "false");
     idx = -1;
     items.forEach((x3) => x3.classList.remove("on"));
   };
-  const labelOf = (v) => {
-    const it = items.find((x3) => x3.dataset.v === v);
-    return it ? it.querySelector(".pk-nm").textContent : "";
-  };
-  const setVal = (v) => {
-    hid.value = v;
-    inp.value = labelOf(v);
-  };
   const filter = () => {
-    const q2 = norm8(inp.value);
+    const s = norm8(q2.value);
     let n = 0;
     items.forEach((it) => {
-      const ok = !q2 || norm8(it.textContent).includes(q2) || norm8(t(it.textContent)).includes(q2);
+      const ok = !s || norm8(it.textContent).includes(s) || norm8(t(it.textContent)).includes(s);
       it.hidden = !ok;
       if (ok) n++;
     });
@@ -4885,28 +4883,46 @@ function bindPicker(root, id, onChange) {
         list3.appendChild(emp);
       }
     } else if (emp) emp.remove();
-    open();
+    list3.scrollTop = 0;
+  };
+  const open = () => {
+    pop.hidden = false;
+    box.classList.add("on");
+    btn.setAttribute("aria-expanded", "true");
+    q2.value = "";
+    filter();
+    setTimeout(() => {
+      try {
+        q2.focus({ preventScroll: true });
+      } catch (e) {
+        q2.focus();
+      }
+    }, 0);
+  };
+  const setVal = (v) => {
+    hid.value = v;
+    paint2();
   };
   const choose = (it) => {
     setVal(it.dataset.v);
     close();
     onChange && onChange(it.dataset.v);
   };
-  inp.addEventListener("focus", () => {
-    if (inp.value === labelOf(hid.value)) inp.value = "";
-    filter();
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pop.hidden ? open() : close();
   });
-  inp.addEventListener("input", filter);
-  inp.addEventListener("keydown", (e) => {
+  q2.addEventListener("input", filter);
+  q2.addEventListener("keydown", (e) => {
     const vis = items.filter((x3) => !x3.hidden);
     if (e.key === "Escape") {
-      setVal(hid.value);
       close();
+      btn.focus();
       return;
     }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      if (list3.hidden) return open();
       idx = Math.max(0, Math.min(vis.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)));
       vis.forEach((x3, i) => x3.classList.toggle("on", i === idx));
       if (vis[idx]) vis[idx].scrollIntoView({ block: "nearest" });
@@ -4918,16 +4934,18 @@ function bindPicker(root, id, onChange) {
       if (pick) choose(pick);
     }
   });
-  items.forEach((it) => it.addEventListener("mousedown", (e) => {
+  items.forEach((it) => it.addEventListener("click", (e) => {
     e.preventDefault();
     choose(it);
   }));
-  box.addEventListener("focusout", () => setTimeout(() => {
-    if (!box.contains(document.activeElement)) {
-      setVal(hid.value);
-      close();
+  const onDoc = (e) => {
+    if (!box.isConnected) {
+      document.removeEventListener("mousedown", onDoc);
+      return;
     }
-  }, 150));
+    if (!pop.hidden && !box.contains(e.target)) close();
+  };
+  document.addEventListener("mousedown", onDoc);
   setVal(hid.value);
   return { get value() {
     return hid.value;
@@ -5139,7 +5157,7 @@ function setupMapStyle(L2, map2, host, { onError = () => {
     satellite: L2.tileLayer(eox, { ...common, maxNativeZoom: 14, attribution: credits })
   };
   const labelsLayer = L2.tileLayer(labels, { ...common, maxNativeZoom: 18, attribution: '&copy; <a href="https://www.esri.com/">Esri</a>' });
-  let active2, fallback = false, styleKey = "", hadTile = false;
+  let active2, fallback = false, streetFallback = false, styleKey = "", hadTile = false;
   let baseChoice = defaults.base;
   for (const [key, tile] of Object.entries(layers)) {
     tile.on("loading", () => {
@@ -5159,14 +5177,21 @@ function setupMapStyle(L2, map2, host, { onError = () => {
         map2.removeLayer(layers.hd);
         layers.satellite.addTo(map2);
         onError("Satellite HD could not load. Showing Satellite basic.");
+      } else if (key === "satellite" && !streetFallback) {
+        streetFallback = true;
+        active2 = "street";
+        map2.removeLayer(layers.satellite);
+        layers.street.addTo(map2);
+        onError("The satellite images could not load on this connection. Showing the street map.");
       } else onError();
     });
   }
   const sync = () => {
     const { rep, visit, color, line, names } = mapAppearance;
     const base = baseChoice;
-    if (base !== active2 && !(fallback && base === "hd" && active2 === "satellite")) {
+    if (base !== active2 && !(fallback && base === "hd" && active2 === "satellite") && !(streetFallback && base === "hd" && active2 === "street")) {
       fallback = false;
+      streetFallback = false;
       if (active2) map2.removeLayer(layers[active2]);
       active2 = base;
       hadTile = false;
@@ -5190,6 +5215,7 @@ function setupMapStyle(L2, map2, host, { onError = () => {
     L2.DomEvent.disableScrollPropagation(el);
     for (const b of el.querySelectorAll("button")) b.onclick = () => {
       fallback = false;
+      streetFallback = false;
       baseChoice = b.dataset.layer;
       sync();
       el.open = false;
@@ -5228,6 +5254,25 @@ function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.
 
 // shared-visit-tracking.js
 var hasGps = (v) => typeof v.lat === "number" && typeof v.lng === "number" && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
+var toR = (d) => d * Math.PI / 180;
+var toD = (r) => r * 180 / Math.PI;
+var bearing = (a, b) => {
+  const y = Math.sin(toR(b[1] - a[1])) * Math.cos(toR(b[0]));
+  const x3 = Math.cos(toR(a[0])) * Math.sin(toR(b[0])) - Math.sin(toR(a[0])) * Math.cos(toR(b[0])) * Math.cos(toR(b[1] - a[1]));
+  return (toD(Math.atan2(y, x3)) + 360) % 360;
+};
+var distM = (a, b) => {
+  const R = 6371e3, dLat = toR(b[0] - a[0]), dLng = toR(b[1] - a[1]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toR(a[0])) * Math.cos(toR(b[0])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+};
+var arrowIcon = (L2, deg, color) => L2.divIcon({
+  className: "tracking-arrow-icon",
+  iconSize: [20, 20],
+  iconAnchor: [10, 10],
+  html: `<span class="tracking-arrow" style="--tracking-color:${color};transform:rotate(${Math.round(deg)}deg)"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 2 20 20 12 15.6 4 20Z" fill="currentColor"/></svg></span>`
+});
+var PALETTE = ["#1755af", "#0f7b6c", "#a2318a", "#b35a00", "#3f3fa8", "#8a6d00"];
 var when = (v) => v.serverTime?.toMillis?.() || Date.parse(v.deviceTime || "") || 0;
 var pointGroups = (visits) => {
   const groups = /* @__PURE__ */ new Map();
@@ -5256,12 +5301,21 @@ function drawTracking(L2, map2, visits, style, { layer, repName, onVisit } = {})
   else layer = L2.layerGroup().addTo(map2);
   const color = /^#[\da-f]{6}$/i.test(style.color) ? style.color : "#1755af";
   const groups = pointGroups(visits), last2 = /* @__PURE__ */ new Map(), pins = [];
+  let gi = 0;
   for (const group of groups) {
+    const gcol = style.colorOf && style.colorOf(group[0]?.repId) || PALETTE[gi % PALETTE.length] || color;
+    gi += 1;
     const coordinates = group.map((v) => [v.lat, v.lng]);
     pins.push(...coordinates);
     if (style.line && coordinates.length > 1) {
       L2.polyline(coordinates, { className: "tracking-path-outline", color: "#fff", weight: 8, opacity: 0.88, interactive: false }).addTo(layer);
-      L2.polyline(coordinates, { className: "tracking-path", color, weight: 4.5, opacity: 0.94, interactive: false }).addTo(layer);
+      L2.polyline(coordinates, { className: "tracking-path", color: gcol, weight: 4.5, opacity: 0.94, interactive: false }).addTo(layer);
+      const step = coordinates.length > 14 ? 2 : 1;
+      for (let i = 1; i < coordinates.length; i += step) {
+        const a = coordinates[i - 1], b = coordinates[i];
+        if (distM(a, b) < 40) continue;
+        L2.marker([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], { icon: arrowIcon(L2, bearing(a, b), gcol), interactive: false, keyboard: false, zIndexOffset: 300 }).addTo(layer);
+      }
     }
     const colocated = /* @__PURE__ */ new Map();
     group.forEach((v, i) => {
@@ -6498,7 +6552,7 @@ var dash_page_visits_default = {
       <div><label>Location risk</label><select id="x-risk" class="form-select" style="${x.risk ? "border-color:var(--bad);color:var(--bad);font-weight:700" : ""}"><option value="">All</option><option value="flagged" ${x.risk === "flagged" ? "selected" : ""}>Visits with a questioned location</option><option value="suspect" ${x.risk === "suspect" ? "selected" : ""}>Questioned only</option><option value="check" ${x.risk === "check" ? "selected" : ""}>Needs review</option></select></div>
       <div><label>Visit type</label><select id="x-kind" class="form-select"><option value="">All</option>${Object.entries(VISIT_KIND).map(([k, v]) => `<option value="${k}" ${x.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
       <div><label>Single / Double</label><select id="x-vt" class="form-select"><option value="">All</option>${Object.entries(VISIT_TYPE).map(([k, v]) => `<option value="${k}" ${x.vt === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-      <div><label for="x-manager">Accompanying manager</label><select id="x-manager" class="form-select">${managerOptions(state.managers, x.manager)}</select></div>
+      <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
       <div class="d-flex gap-2 no-print">${state.me?.role !== "supervisor" && can2("pages", "map") ? `<a class="btn btn-soft" id="v-map" href="#/map"><i class="bi bi-map ms-1"></i> ${t("Tracking map")}</a>` : ""}<button class="btn btn-soft" id="v-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-soft" id="v-exp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Export Excel</button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
@@ -6519,10 +6573,10 @@ var dash_page_visits_default = {
       x.vt = e.target.value;
       draw3();
     };
-    $("#x-manager", host).onchange = (e) => {
-      x.manager = e.target.value;
+    bindPicker(host, "x-manager", (v) => {
+      x.manager = v;
       draw3();
-    };
+    });
     $("#x-text", host).oninput = (e) => {
       x.text = e.target.value;
       draw3();
@@ -6561,6 +6615,7 @@ var dash_page_visits_default = {
         { t: "Notes", render: (v) => `<span title="${esc(v.notes)}">${esc((v.notes || "").slice(0, 40))}${(v.notes || "").length > 40 ? "\u2026" : ""}</span>` },
         { t: "", render: (v) => `<a class="btn btn-soft btn-sm" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-box-arrow-up-right"></i></a>${state.me?.role === "supervisor" ? "" : ` <button class="btn btn-soft btn-sm text-danger" data-del="${v.id}"><i class="bi bi-trash"></i></button>`}` }
       ], rows2, {
+        search: false,
         onRow: (v) => visitDetail(v, () => this.render(host)),
         // v6.53: الافتراضي الأحدث للأقدم، والسهم فوق عمود التاريخ هو اللي بيقلب الترتيب
         sortIdx: 1,
@@ -6856,10 +6911,10 @@ var managerFilter = "";
 var focusRep = "";
 var map = null;
 var token = 0;
-var PALETTE = ["#0d47a1", "#6a1b9a", "#00695c", "#e65100", "#ad1457", "#283593", "#2e7d32", "#00838f", "#4e342e"];
+var PALETTE2 = ["#0d47a1", "#6a1b9a", "#00695c", "#e65100", "#ad1457", "#283593", "#2e7d32", "#00838f", "#4e342e"];
 var repColor2 = /* @__PURE__ */ new Map();
 function colorOf(rid) {
-  if (!repColor2.has(rid)) repColor2.set(rid, PALETTE[repColor2.size % PALETTE.length]);
+  if (!repColor2.has(rid)) repColor2.set(rid, PALETTE2[repColor2.size % PALETTE2.length]);
   return repColor2.get(rid);
 }
 var dash_page_map_default = {
@@ -6876,7 +6931,7 @@ var dash_page_map_default = {
     const t3 = today();
     const manager = state.managers.find((m) => managerValue(m) === managerFilter);
     if (!manager) managerFilter = "";
-    const extra = `<div><label for="m-manager">Accompanying manager</label><select id="m-manager" class="form-select">${managerOptions(state.managers, managerFilter)}</select></div>`;
+    const extra = `<div><label>Accompanying manager</label>${picker({ id: "m-manager", value: managerFilter, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f3, extra }) + `
       <div class="map-sum" id="m-sum"></div>
       <div class="rep-strip" id="m-reps"></div>
@@ -6888,10 +6943,10 @@ var dash_page_map_default = {
 
         </div></div></div>`;
     bindFilters(host, f3, () => this.render(host), t3, weekStartOf);
-    $("#m-manager", host).onchange = (e) => {
-      managerFilter = e.target.value;
+    bindPicker(host, "m-manager", (v) => {
+      managerFilter = v;
       this.render(host);
-    };
+    });
     let trips = [];
     try {
       const repCode = String((state.reps.get(f3.rep) || {}).code || "").toUpperCase();
@@ -9046,7 +9101,7 @@ function makePage(kind) {
         $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet.");
         return;
       }
-      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails });
+      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails, search: false });
       $("#rq-tbl", host).onclick = async (event) => {
         const b = event.target.closest("[data-ok],[data-no],[data-att]");
         if (!b || b.disabled) return;
@@ -9488,14 +9543,14 @@ var visitsLogPage = (() => {
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
             <div><label class="hint d-block">Rep</label><div id="v-picker"></div></div>
-            <div><label class="hint d-block" for="v-area">Area</label><select class="form-select form-select-sm" id="v-area"></select></div>
+            <div><label class="hint d-block">Area</label><div id="v-area-pick"></div></div>
             <div><label class="hint d-block" for="v-from">From date</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
             <div><label class="hint d-block" for="v-to">To date</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
             <div><label class="hint d-block" for="v-quick">Quick range</label><select class="form-select form-select-sm" id="v-quick">${[["", "Custom"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${v === quick ? "selected" : ""}>${l}</option>`).join("")}</select></div>
             <div><label class="hint d-block" for="v-loc">Location status</label><select class="form-select form-select-sm" id="v-loc"><option value="">All</option><option value="reference">Reference location</option><option value="matched">Matches reference</option><option value="mismatch">Outside reference area</option><option value="missing">No location</option></select></div>
             <div><label class="hint d-block" for="v-risk">Location risk</label><select class="form-select form-select-sm" id="v-risk"><option value="">All</option><option value="flagged">Flagged only</option><option value="suspect">Suspected</option><option value="check">Needs review</option><option value="unknown">No detailed data</option></select></div>
             <div><label class="hint d-block" for="v-type">Visit type</label><select class="form-select form-select-sm" id="v-type"><option value="">All</option><option value="single">Single</option><option value="double">Double</option></select></div>
-            <div><label class="hint d-block" for="v-manager">Accompanying manager</label><select class="form-select form-select-sm" id="v-manager"></select></div>
+            <div><label class="hint d-block">Accompanying manager</label><div id="v-manager-pick"></div></div>
           </div>
         </div>
         <label class="hint d-block" for="v-q">Search (doctor / notes / product)</label><input class="form-control form-control-sm mb-3" id="v-q" value="${esc(q2)}">
@@ -9539,10 +9594,6 @@ var visitsLogPage = (() => {
       load2();
     };
     repPickerKey = "";
-    $("#v-area", host).onchange = (e) => {
-      area = e.target.value;
-      drawTable();
-    };
     for (const [id, setter, current2] of [["v-loc", (v) => locFilter = v, locFilter], ["v-risk", (v) => riskFilter = v, riskFilter], ["v-type", (v) => typeFilter = v, typeFilter]]) {
       const el = $("#" + id, host);
       el.value = current2;
@@ -9551,10 +9602,6 @@ var visitsLogPage = (() => {
         drawTable();
       };
     }
-    $("#v-manager", host).onchange = (e) => {
-      managerFilter2 = e.target.value;
-      drawTable();
-    };
     $("#v-q", host).oninput = (e) => {
       q2 = e.target.value;
       drawTable();
@@ -9598,7 +9645,7 @@ var visitsLogPage = (() => {
     if (v) openMapVisitDetails(v, visitSequence(rows2, v), target);
   };
   const visitExport = (list3) => ({ name: "Visits Log", headers: titles, rows: list3.map(visitValues) });
-  let visibleRows = [], repPickerKey = "", repPicker;
+  let visibleRows = [], repPickerKey = "", repPicker, areaPickerKey = "", mgrPickerKey = "";
   const remove = async (list3) => {
     const failed = /* @__PURE__ */ new Set(), successful = /* @__PURE__ */ new Set();
     for (let offset = 0; offset < list3.length; offset += 400) {
@@ -9637,14 +9684,30 @@ var visitsLogPage = (() => {
         drawTable();
       });
     }
-    const areaSelect = $("#v-area", host);
     const areas = [...new Set([...rows2.map((v) => v.area), ...[...state.reps.values()].map((r) => r.area)].filter(Boolean))].sort();
-    areaSelect.innerHTML = `<option value="">All areas</option>${areas.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join("")}`;
-    if (area && !areas.includes(area)) areaSelect.add(new Option(area, area));
-    areaSelect.value = area;
+    if (area && !areas.includes(area)) areas.push(area);
+    const areaBox = $("#v-area-pick", host);
+    const areaKey = JSON.stringify(areas) + "|" + area;
+    if (areaBox && areaKey !== areaPickerKey) {
+      areaPickerKey = areaKey;
+      areaBox.innerHTML = picker({ id: "v-area", value: area, allLabel: "All areas", placeholder: "Search area", items: areas.map((a) => ({ v: a, label: a })) });
+      bindPicker(host, "v-area", (value) => {
+        area = value;
+        drawTable();
+      });
+    }
     const manager = state.managers.find((m) => managerValue(m) === managerFilter2);
     if (!manager) managerFilter2 = "";
-    $("#v-manager", host).innerHTML = managerOptions(state.managers, managerFilter2);
+    const mgrBox = $("#v-manager-pick", host);
+    const mgrKey = JSON.stringify(state.managers.map((m) => [managerValue(m), m.name])) + "|" + managerFilter2;
+    if (mgrBox && mgrKey !== mgrPickerKey) {
+      mgrPickerKey = mgrKey;
+      mgrBox.innerHTML = picker({ id: "v-manager", value: managerFilter2, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) });
+      bindPicker(host, "v-manager", (value) => {
+        managerFilter2 = value;
+        drawTable();
+      });
+    }
     const needle = normText(q2);
     const list3 = rows2.filter((v) => (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!area || v.area === area) && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter) && (!needle || normText([v.doctorName, v.notes, ...v.products || []].join(" ")).includes(needle))).map((v) => ({ ...v, _risk: riskForVisit(v, rows2, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
     visibleRows = loaded2 && !tableError && !state.errors.visits ? list3 : [];
@@ -9671,7 +9734,7 @@ var visitsLogPage = (() => {
       return `<span title="${esc(value)}">${esc(value || "\u2014")}</span>`;
     }, val: (v) => i === 0 ? (v._risk.score || 0) * 1e13 + (visitTime(v)?.getTime() || 0) : i === 1 ? v.dayKey : i === 2 ? visitTime(v) : visitValues(v)[i] }));
     cols2.push({ t: "Actions", render: (v) => `<div class="rq-act"><button type="button" class="btn btn-soft btn-sm" title="View visit" aria-label="View visit" data-viewv="${esc(v.id)}"><i class="bi bi-eye"></i></button>${allowDelete ? `<button type="button" class="btn btn-soft btn-sm" title="Delete visit" aria-label="Delete visit" data-delv="${esc(v.id)}"><i class="bi bi-trash"></i></button>` : ""}</div>` });
-    dataTable(tbl, cols2, list3, { pageSize: 30, sortIdx: 0, sortDir: -1, onRow: (v) => openRow(v), bulk: allowDelete ? { noun: "visits", confirmNoun: "visits", one: "one visit", warn: "This cannot be undone.", onDelete: remove, reload: drawTable, errText: (e) => e.message } : null });
+    dataTable(tbl, cols2, list3, { pageSize: 30, sortIdx: 0, sortDir: -1, search: false, onRow: (v) => openRow(v), bulk: allowDelete ? { noun: "visits", confirmNoun: "visits", one: "one visit", warn: "This cannot be undone.", onDelete: remove, reload: drawTable, errText: (e) => e.message } : null });
     tbl.onclick = (e) => {
       const view = e.target.closest("[data-viewv]");
       if (view) {
@@ -9741,7 +9804,7 @@ var visitsLogPage = (() => {
 })();
 var movementPage = (() => {
   let host = null, map2 = null, rows2 = [], rep = "", day = todayKey2(), loaded2 = false;
-  const COLORS2 = ["#1755af"];
+  const COLORS2 = ["#1755af", "#0f7b6c", "#a2318a", "#b35a00", "#3f3fa8", "#8a6d00"];
   async function load2() {
     loaded2 = false;
     draw3();
@@ -9767,12 +9830,16 @@ var movementPage = (() => {
     if (!host) return;
     const gs = loaded2 ? groups() : [];
     const all = gs.flatMap((g) => g.pts).sort(chronological);
+    const colorForRep2 = (rid) => {
+      const i = gs.findIndex((g) => String(g.pts[0]?.repId || "") === String(rid || ""));
+      return COLORS2[(i < 0 ? 0 : i) % COLORS2.length];
+    };
     host.innerHTML = `
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
             <div><label class="hint d-block">Date</label><input class="form-control form-control-sm" type="date" id="m-day" value="${esc(day)}"></div>
-            <div><label class="hint d-block">Employee</label><select class="form-select form-select-sm" id="m-rep" style="min-width:190px"><option value="">All employees</option>${trackingPeople(rows2).map((e) => `<option value="${esc(e.id)}" ${e.id === rep ? "selected" : ""}>${esc(e.name || e.code || e.id)}</option>`).join("")}</select></div>
+            <div><label class="hint d-block">Employee</label>${picker({ id: "m-rep", value: rep, allLabel: "All employees", placeholder: "Search employee", items: trackingPeople(rows2).map((e) => ({ v: e.id, label: e.name || e.code || e.id, sub: e.code || "" })) })}</div>
           </div>
           <div class="d-flex align-items-center gap-2 flex-wrap">
             <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "\u2014"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "\u2014"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "\u2014"}</b></span></div>
@@ -9780,7 +9847,8 @@ var movementPage = (() => {
           </div>
         </div>
         <div class="row g-3">
-          <div class="col-12 col-lg-8"><div class="sernova-map-layout"><div>${mapLegend()}<div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div></div></div></div>
+          <div class="col-12 col-lg-8"><div class="sernova-map-layout"><div>${mapLegend()}<div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div>
+            <small class="hint d-block mt-1">Numbers are the visit order. The line joins them in time order and the arrows show the direction of travel.</small></div></div></div>
           <div class="col-12 col-lg-4"><div class="mv-list">${!loaded2 ? skeleton(2) : !gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
             <div class="mv-rep"><span class="mv-dot" style="background:${COLORS2[gi % COLORS2.length]}"></span><b>${esc(g.name)}</b><small>${g.pts.length} points \xB7 ${dist(g.pts).toFixed(1)} km</small></div>
             ${g.pts.map((v, i) => {
@@ -9810,10 +9878,10 @@ var movementPage = (() => {
       day = e.target.value;
       load2();
     };
-    $("#m-rep", host).onchange = (e) => {
-      rep = e.target.value;
+    bindPicker(host, "m-rep", (v) => {
+      rep = v;
       draw3();
-    };
+    });
     $$("[data-mvdel]", host).forEach((b) => {
       b.onclick = async (ev) => {
         ev.stopPropagation();
@@ -9855,7 +9923,7 @@ var movementPage = (() => {
     setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, all.map((v) => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
     let track;
     setupMapStyle(L2, map2, host, { draw: (appearance) => {
-      track = drawTracking(L2, map2, all, appearance, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
+      track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorForRep }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
     } });
   }
   return {
@@ -9959,7 +10027,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
         $("#e-tbl", host).innerHTML = empty("bi-wallet2", "No records submitted yet.");
         return;
       }
-      dataTable($("#e-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
+      dataTable($("#e-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -10223,7 +10291,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records submitted yet.");
         return;
       }
-      dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2 });
+      dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -11943,7 +12011,7 @@ var dash_page_applog_default = {
         tbl.innerHTML = `<div class="text-secondary small py-4">${rows2.length ? "No sign-in matches this filter." : "No sign-ins recorded yet. The record starts from the next sign-in after this build and the rules file are uploaded."}</div>`;
         return;
       }
-      dataTable(tbl, cols, list3, { pageSize: 25, sortIdx: 1, sortDir: -1 });
+      dataTable(tbl, cols, list3, { pageSize: 25, sortIdx: 1, sortDir: -1, search: false });
     };
     draw3();
     host.querySelector("#al-q").oninput = (e) => {
@@ -12851,6 +12919,7 @@ var ADMIN_NAV = [
   ] },
   { type: "group", id: "vis", label: "Visits", icon: "bi-clipboard2-check", items: [
     { key: "b-visits", label: "Visits Log", icon: "bi-clipboard2-check" },
+    { key: "map", label: "Tracking map", icon: "bi-map" },
     { key: "b-movement", label: "Movement Log", icon: "bi-signpost-split" }
   ] },
   { type: "group", id: "exp", label: "Expenses", icon: "bi-wallet2", items: [
@@ -12863,9 +12932,9 @@ var ADMIN_NAV = [
   ] },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
     { key: "settings", label: "Settings", icon: "bi-gear" },
-    { key: "perms", label: "Permissions", icon: "bi-shield-lock" },
-    { key: "app-log", label: "App sign-ins", icon: "bi-phone" }
+    { key: "perms", label: "Permissions", icon: "bi-shield-lock" }
   ] },
+  { type: "item", key: "app-log", label: "App sign-ins", icon: "bi-phone" },
   { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];
 var ADMIN_LABELS = (() => {

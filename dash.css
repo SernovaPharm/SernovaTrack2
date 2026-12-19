@@ -644,11 +644,21 @@ html[data-theme=dark] .modal-content{border-color:rgba(255,255,255,.12)}
 @media (prefers-reduced-motion:reduce){.m-x{transition:none}.m-x:hover,.m-x:active{transform:none}}
 
 /* ===== v1.54: قائمة بحث للمناديب بدل القائمة الطويلة ===== */
-.pk{position:relative}
-.pk-in{padding-inline-start:32px;padding-inline-end:12px}
-.pk-ic{position:absolute;top:50%;transform:translateY(-50%);inset-inline-start:11px;font-size:.8rem;color:var(--mut);pointer-events:none}
-.pk.on .pk-in{border-color:var(--navy2);box-shadow:0 0 0 3px rgba(63,109,179,.16)}
-.pk-list{position:absolute;z-index:1080;top:calc(100% + 4px);inset-inline:0;max-height:240px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.26);padding:6px}
+/* v6.57: اللوحة مربوطة بالخانة نفسها وبتبقى منسدلة عادية — بحث فوق وصفوف بتسكرول جوّها */
+.pk{position:relative;min-width:0}
+.pk-btn{width:100%;display:flex;align-items:center;gap:8px;justify-content:space-between;text-align:start;background:var(--card);color:var(--title);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font-size:.9rem;min-height:38px;line-height:1.3}
+.pk-cur{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.pk-cur.ph{color:var(--mut);font-weight:500}
+.pk-cv{font-size:.72rem;color:var(--mut);flex:none;transition:transform .15s}
+.pk.on .pk-btn{border-color:var(--navy2);box-shadow:0 0 0 3px rgba(63,109,179,.16)}
+.pk.on .pk-cv{transform:rotate(180deg)}
+.pk-pop{position:absolute;z-index:1200;top:calc(100% + 6px);inset-inline-start:0;min-width:100%;width:max(100%,240px);max-width:min(92vw,380px);background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 40px rgba(0,0,0,.26);padding:6px;display:flex;flex-direction:column;max-height:320px}
+.pk-pop[hidden]{display:none}
+.pk-search{position:relative;flex:none;padding:2px 2px 7px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.pk-search .s-ic{position:absolute;inset-inline-start:12px;top:calc(50% - 5px);display:flex;color:var(--mut);pointer-events:none}
+.pk-search input{width:100%;border:1px solid var(--line);background:var(--soft);border-radius:8px;padding-block:7px;padding-inline:30px 10px;color:var(--title);font-size:.86rem;outline:0}
+.pk-search input:focus{border-color:var(--navy2)}
+.pk-list{overflow:auto;flex:1;min-height:0;overscroll-behavior:contain}
 .pk-i{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:var(--title);padding:7px 8px;border-radius:9px;text-align:start;font-size:.86rem}
 .pk-i:hover,.pk-i.on{background:var(--soft)}
 .pk-i[hidden]{display:none}
@@ -657,7 +667,7 @@ html[data-theme=dark] .modal-content{border-color:rgba(255,255,255,.12)}
 .pk-t small{font-size:.7rem;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pk-emp{padding:10px;text-align:center;color:var(--mut);font-size:.8rem}
 .pk .kd-av{width:26px;height:26px;font-size:.68rem}
-@media (max-width:576px){.pk-list{max-height:200px}}
+@media (max-width:576px){.pk-pop{max-height:260px}}
 
 /* ===== v1.54: تمييز المندوب عن الدكتور في كل الشاشات ===== */
 .who{display:inline-flex;align-items:center;gap:6px;min-width:0}
@@ -968,6 +978,10 @@ html[dir=ltr] .form-sec{border-right:0;border-left:4px solid var(--gold);padding
 .tracking-visit-icon span,.tracking-rep-icon span { box-sizing:border-box; display:grid; place-items:center; box-shadow:0 1px 4px #0007; text-align:center; border-radius:50%; }
 .tracking-visit-icon span { width:30px; height:30px; border:2px solid #fff; background:var(--tracking-color,#1755af); color:#fff; font-size:13px; text-shadow:0 1px 2px #000; }
 .tracking-visit-icon.tracking-diamond span { transform:rotate(45deg) scale(.83); border-radius:5px; }
+/* v6.56: أسهم اتجاه السير على خط الحركة */
+.tracking-arrow-icon { background:transparent; border:0; }
+.tracking-arrow { display:block; width:20px; height:20px; color:var(--tracking-color,#1755af); filter:drop-shadow(0 1px 2px rgba(0,0,0,.55)); transform-origin:50% 50%; }
+.tracking-arrow svg { display:block; }
 .tracking-diamond b { transform:rotate(-45deg) scale(1.2); }
 .tracking-rep-icon span { width:57px; height:57px; margin-inline:auto; border:2px solid #a57c25; background:#fffaf0; color:#14223b; font-size:10px; overflow:hidden; padding:3px; line-height:1; overflow-wrap:anywhere; }
 .tracking-rep-icon b { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; }
@@ -1489,6 +1503,9 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
 .dev-banner i{margin-inline-end:6px}
 
 /* v6.53: نوع الموبايل بلون مميز في سطر الزيارة */
-.dev-model{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:800;color:#f0b429;white-space:nowrap}
-.dev-model i{font-size:.85rem}
+.dev-model{display:inline-flex;align-items:center;gap:5px;font-size:.8rem;font-weight:800;color:#f0b429;white-space:nowrap}.dev-model i{font-size:.85rem}
+/* v6.58: خانة بحث فوق أي قايمة */
+.dt-search{position:relative;margin-bottom:10px;max-width:340px}
+.dt-search .s-ic{position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-50%);display:flex;color:var(--mut);pointer-events:none}
+.dt-search input{padding-inline-start:32px}
 .dev-os{font-size:.7rem;color:var(--mut);margin-top:1px}

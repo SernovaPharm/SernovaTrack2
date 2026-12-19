@@ -1137,7 +1137,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.55";
+var APP_BUILD = "6.58";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2891,7 +2891,7 @@ function setupMapStyle(L, map, host, { onError = () => {
     satellite: L.tileLayer(eox, { ...common, maxNativeZoom: 14, attribution: credits })
   };
   const labelsLayer = L.tileLayer(labels, { ...common, maxNativeZoom: 18, attribution: '&copy; <a href="https://www.esri.com/">Esri</a>' });
-  let active, fallback = false, styleKey = "", hadTile = false;
+  let active, fallback = false, streetFallback = false, styleKey = "", hadTile = false;
   let baseChoice = defaults.base;
   for (const [key, tile] of Object.entries(layers)) {
     tile.on("loading", () => {
@@ -2911,14 +2911,21 @@ function setupMapStyle(L, map, host, { onError = () => {
         map.removeLayer(layers.hd);
         layers.satellite.addTo(map);
         onError("Satellite HD could not load. Showing Satellite basic.");
+      } else if (key === "satellite" && !streetFallback) {
+        streetFallback = true;
+        active = "street";
+        map.removeLayer(layers.satellite);
+        layers.street.addTo(map);
+        onError("The satellite images could not load on this connection. Showing the street map.");
       } else onError();
     });
   }
   const sync = () => {
     const { rep, visit, color, line, names } = mapAppearance;
     const base = baseChoice;
-    if (base !== active && !(fallback && base === "hd" && active === "satellite")) {
+    if (base !== active && !(fallback && base === "hd" && active === "satellite") && !(streetFallback && base === "hd" && active === "street")) {
       fallback = false;
+      streetFallback = false;
       if (active) map.removeLayer(layers[active]);
       active = base;
       hadTile = false;
@@ -2942,6 +2949,7 @@ function setupMapStyle(L, map, host, { onError = () => {
     L.DomEvent.disableScrollPropagation(el);
     for (const b of el.querySelectorAll("button")) b.onclick = () => {
       fallback = false;
+      streetFallback = false;
       baseChoice = b.dataset.layer;
       sync();
       el.open = false;
