@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.43";
+var APP_BUILD = "6.45";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3566,7 +3566,7 @@ var device = null;
 var notifications = false;
 var hybridNative = nativeReady();
 var post = (obj) => tp().postMessage(JSON.stringify(obj));
-var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
+var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3, biometric: 6e4 };
 var MSG = {
   locate: "The phone did not return a location. Try again.",
   saveFile: "This app version cannot save the file on the phone.",

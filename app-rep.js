@@ -1111,7 +1111,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.44";
+var APP_BUILD = "6.45";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4394,6 +4394,33 @@ var bioForget = () => {
   }
 };
 var bioName = () => /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent || "") ? "Face ID / Touch ID" : "Fingerprint";
+function bioFriendly(e) {
+  const n = String(e && (e.name || e.code) || "");
+  const m = String(e && e.message || "");
+  if (/^(This phone|Fingerprint)/.test(m)) return m;
+  if (/InvalidState/i.test(n + m)) return "Fingerprint is already set up on this device.";
+  if (/NotAllowed|AbortError|Timeout/i.test(n + m)) return "Fingerprint was cancelled. You can still sign in with your password.";
+  if (/SecurityError|invalid domain|secure/i.test(n + m)) return "Fingerprint login needs the site opened over https on a real domain. Use your password for now.";
+  if (/NotSupported|Constraint|no fingerprint sensor|not available/i.test(n + m)) return "This device does not offer fingerprint to the browser. Use your password.";
+  if (/no-native-biometric/i.test(m)) return "Fingerprint is not available in this version of the app. Use your password.";
+  return "Fingerprint did not work on this device. You can still sign in with your password.";
+}
+var friendlyError = (e) => {
+  const err = new Error(bioFriendly(e));
+  err.friendly = true;
+  return err;
+};
+function bioPossible() {
+  try {
+    if (nativeBiometricReady()) return true;
+    if (typeof window === "undefined") return false;
+    if (!window.isSecureContext) return false;
+    if (!window.PublicKeyCredential || !navigator.credentials || typeof navigator.credentials.create !== "function") return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 var webAuthnOk = async () => {
   try {
     if (!window.PublicKeyCredential || !navigator.credentials) return false;
@@ -4403,7 +4430,17 @@ var webAuthnOk = async () => {
     return false;
   }
 };
+async function bioReady() {
+  if (await bioAvailable()) return true;
+  if (!nativeReady()) return false;
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 300));
+    if (await bioAvailable()) return true;
+  }
+  return false;
+}
 async function bioAvailable() {
+  if (!bioPossible()) return false;
   if (nativeBiometricReady()) return true;
   return webAuthnOk();
 }
@@ -4418,25 +4455,31 @@ var rpId = () => {
   return h;
 };
 async function bioEnroll(uid, name) {
-  if (!uid) throw new Error("Sign in first");
+  if (!uid) throw friendlyError(new Error("Sign in first"));
+  if (!bioPossible()) throw friendlyError(new Error("NotSupported"));
   if (nativeBiometricReady()) {
     await nativeBiometric("Enable fingerprint login");
     localStorage.setItem(KEY3, JSON.stringify({ k: "native", uid: String(uid), name: String(name || ""), at: Date.now() }));
     return true;
   }
-  if (!await webAuthnOk()) throw new Error("This device has no fingerprint sensor for the browser");
-  const cred = await navigator.credentials.create({
-    publicKey: {
-      challenge: rand(),
-      rp: { name: "Sernova Track", ...rpId() ? { id: rpId() } : {} },
-      user: { id: new TextEncoder().encode(String(uid)), name: String(name || uid), displayName: String(name || uid) },
-      pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
-      authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred", requireResidentKey: false },
-      timeout: 6e4,
-      attestation: "none"
-    }
-  });
-  if (!cred || !cred.rawId) throw new Error("Fingerprint was not set up");
+  if (!await webAuthnOk()) throw friendlyError(new Error("NotSupported"));
+  let cred = null;
+  try {
+    cred = await navigator.credentials.create({
+      publicKey: {
+        challenge: rand(),
+        rp: { name: "Sernova Track", ...rpId() ? { id: rpId() } : {} },
+        user: { id: new TextEncoder().encode(String(uid)), name: String(name || uid), displayName: String(name || uid) },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred", requireResidentKey: false },
+        timeout: 6e4,
+        attestation: "none"
+      }
+    });
+  } catch (e) {
+    throw friendlyError(e);
+  }
+  if (!cred || !cred.rawId) throw friendlyError(new Error("NotAllowed"));
   localStorage.setItem(KEY3, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
   return true;
 }
@@ -4444,19 +4487,28 @@ async function bioVerify(reason = "Unlock Sernova Track") {
   const rec = bioRecord();
   if (!rec) return false;
   if (rec.k === "native" || nativeBiometricReady()) {
-    await nativeBiometric(reason);
-    return true;
+    try {
+      await nativeBiometric(reason);
+      return true;
+    } catch (e) {
+      throw friendlyError(e);
+    }
   }
   if (!await webAuthnOk()) return false;
-  const res = await navigator.credentials.get({
-    publicKey: {
-      challenge: rand(),
-      ...rpId() ? { rpId: rpId() } : {},
-      allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
-      userVerification: "required",
-      timeout: 6e4
-    }
-  });
+  let res = null;
+  try {
+    res = await navigator.credentials.get({
+      publicKey: {
+        challenge: rand(),
+        ...rpId() ? { rpId: rpId() } : {},
+        allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
+        userVerification: "required",
+        timeout: 6e4
+      }
+    });
+  } catch (e) {
+    throw friendlyError(e);
+  }
   return !!res;
 }
 
@@ -5394,12 +5446,22 @@ function viewMore(el) {
 function openPasswordSheet() {
   const bioOn = bioEnabledFor(state.uid);
   openSheet(`<h5 class="fw-bold mb-3"><i class="bi bi-key ms-1"></i> Account and password</h5>
-    <div class="bio-row"><div><b>${esc(bioName())}</b><small>${bioOn ? "Sign in without typing the password" : "Turn on to sign in without typing"}</small></div><button class="btn ${bioOn ? "btn-soft" : "btn-gold"} btn-sm" id="bio-tgl">${bioOn ? "Turn off" : "Turn on"}</button></div>
+    <div class="bio-row"><div><b>${esc(bioName())}</b><small id="bio-note">${bioOn ? "Sign in without typing the password" : "Turn on to sign in without typing"}</small></div><button class="btn ${bioOn ? "btn-soft" : "btn-gold"} btn-sm" id="bio-tgl">${bioOn ? "Turn off" : "Turn on"}</button></div>
     <input id="p-old" type="password" maxlength="128" autocomplete="current-password" class="form-control mb-2" placeholder="Current password">
     <input id="p-new" type="password" maxlength="128" autocomplete="new-password" class="form-control mb-2" placeholder="New password (at least ${PASSWORD_MIN} characters)">
     <div id="p-msg"></div>
     <div class="form-actions mt-2"><button type="button" class="btn btn-soft" data-close>Cancel</button><button class="btn btn-gold" id="p-ok">Save</button></div>`, (s2, c2) => {
     const bt = $("#bio-tgl", s2);
+    if (bt && !bioOn) bioReady().then((ok) => {
+      if (ok) return;
+      try {
+        bt.remove();
+      } catch (e) {
+      }
+      const note = $("#bio-note", s2);
+      if (note) note.textContent = "Not available on this device. Sign in with your password.";
+    }).catch(() => {
+    });
     if (bt) bt.onclick = async () => {
       bt.disabled = true;
       try {
@@ -5409,8 +5471,8 @@ function openPasswordSheet() {
           c2();
           return;
         }
-        if (!await bioAvailable()) {
-          toast2("This device does not offer a fingerprint sensor to the app.", "err", 7e3);
+        if (!await bioReady()) {
+          toast2("This device does not offer fingerprint to the app. Use your password.", "inf", 7e3);
           bt.disabled = false;
           return;
         }
@@ -5418,7 +5480,7 @@ function openPasswordSheet() {
         toast2(`${bioName()} login is on`, "ok");
         c2();
       } catch (e) {
-        toast2(String(e && e.message || e).slice(0, 90), "err", 8e3);
+        toast2(bioFriendly(e), "inf", 9e3);
         bt.disabled = false;
       }
     };
@@ -6085,7 +6147,7 @@ function renderLock() {
       <button class="btn btn-link lock-alt" id="lock-pw">Use the password instead</button>
     </div>
   </div>`;
-  const go = async () => {
+  const go = async (auto = false) => {
     if (lockBusy) return;
     lockBusy = true;
     const b = $("#lock-bio"), m = $("#lock-msg");
@@ -6093,23 +6155,25 @@ function renderLock() {
       b.disabled = true;
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
-    if (m) m.textContent = "";
+    if (m && !auto) m.textContent = "";
     try {
       const ok = await bioVerify("Unlock Sernova Track");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
       openSignedIn();
+      return;
     } catch (e) {
-      if (m) m.textContent = "Fingerprint was not accepted. Try again or use the password.";
-      if (b) {
-        b.disabled = false;
-        b.innerHTML = `<i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}`;
-      }
+      if (m && !auto) m.textContent = bioFriendly(e);
     } finally {
       lockBusy = false;
+      const bb = $("#lock-bio");
+      if (bb) {
+        bb.disabled = false;
+        bb.innerHTML = `<i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}`;
+      }
     }
   };
-  $("#lock-bio").onclick = go;
+  $("#lock-bio").onclick = () => go(false);
   $("#lock-pw").onclick = async () => {
     try {
       await logout();
@@ -6119,12 +6183,12 @@ function renderLock() {
     signedIn = false;
     renderLogin();
   };
-  setTimeout(go, 350);
+  setTimeout(() => go(true), 450);
 }
 async function offerBiometric() {
   try {
     if (!state.uid || bioEnabledFor(state.uid)) return;
-    if (!await bioAvailable()) return;
+    if (!await bioReady()) return;
     openSheet(`<h5 class="fw-bold mb-2"><i class="bi bi-fingerprint ms-1"></i> Sign in with ${esc(bioName())}?</h5>
       <div class="small text-secondary mb-3">Next time you open the app, ${esc(bioName())} signs you in without typing. Your password is never saved on the phone \u2014 only a key for this device. You can turn it off any time from the key icon.</div>
       <div class="form-actions"><button type="button" class="btn btn-soft" data-close>Not now</button><button class="btn btn-gold" id="bio-on">Enable ${esc(bioName())}</button></div>`, (sh, close) => {
@@ -6139,7 +6203,8 @@ async function offerBiometric() {
         } catch (e) {
           b.disabled = false;
           b.textContent = "Enable " + bioName();
-          toast2(String(e && e.message || e).slice(0, 90), "err", 8e3);
+          const msg = bioFriendly(e);
+          toast2(msg, /needs https|does not offer|did not work/i.test(msg) ? "inf" : "err", 9e3);
         }
       };
     });
