@@ -1115,7 +1115,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.20";
+var APP_BUILD = "6.22";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1241,6 +1241,75 @@ async function silentUpdate(build) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+async function forceRefresh() {
+  busy = true;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs) {
+      if (String(r.scope || "").indexOf("push-scope") >= 0) continue;
+      try {
+        await r.unregister();
+      } catch (e) {
+      }
+    }
+  } catch (e) {
+  }
+  try {
+    const ks = await caches.keys();
+    await Promise.all(ks.map((k) => caches.delete(k)));
+  } catch (e) {
+  }
+  try {
+    [DONE, TRY, GIVEUP, "pt-apk-upd"].forEach((k) => {
+      try {
+        sessionStorage.removeItem(k);
+      } catch (e) {
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    await fetch("./version.json", { cache: "reload" });
+  } catch (e) {
+  }
+  const u = new URL(location.href);
+  u.searchParams.set("_t", String(Date.now()));
+  location.replace(u.href);
+}
+var forceBound = false;
+function bindForceRefresh() {
+  if (forceBound) return;
+  forceBound = true;
+  const SEL = ".brand, #brand-mark, .login .logo, .sb-logo, .topbar .brand, .login .brand";
+  let timer = null;
+  const stop = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+    if (!el) return;
+    stop();
+    timer = setTimeout(() => {
+      timer = null;
+      try {
+        if (navigator.vibrate) navigator.vibrate(30);
+      } catch (er) {
+      }
+      forceRefresh().catch(() => {
+      });
+    }, 3e3);
+  }, true);
+  ["pointerup", "pointercancel", "pointerleave", "pointermove"].forEach((ev) => document.addEventListener(ev, (e) => {
+    if (ev === "pointermove") {
+      if (e.buttons) return;
+    }
+    stop();
+  }, true));
+  document.addEventListener("blur", stop, true);
+}
 var APK_TRY = "pt-apk-upd";
 async function apkCheck() {
   if (busy) return false;
@@ -1354,6 +1423,8 @@ function initUpdate() {
       }, 800);
     });
     window.__ptApkCheck = apkCheck;
+    window.__ptForceRefresh = forceRefresh;
+    bindForceRefresh();
     return;
   }
   started2 = true;
@@ -1364,7 +1435,8 @@ function initUpdate() {
   });
   window.addEventListener("focus", () => checkNow());
   window.addEventListener("online", () => checkNow(true));
-  window.__ptUpdater = { checkNow, APP_BUILD, isNewer };
+  window.__ptUpdater = { checkNow, APP_BUILD, isNewer, forceRefresh };
+  bindForceRefresh();
 }
 
 // shared-perms.js
@@ -3055,6 +3127,7 @@ var text = (id, label, opts = "") => control(id, label, `<input class="form-cont
 var date = (id, label, def = "") => text(id, label, `type="date" value="${def}" required`);
 var money = (id, label, req = "") => text(id, label, `type="number" min="0" max="99999999" step="0.01" ${req}`);
 var point = (id, label) => control(id, label, `<div class="d-flex gap-2"><input class="form-control" id="${id}" required readonly><button type="button" class="btn btn-soft" data-map-point="${id}">Map</button></div>`);
+var fixedDate = (id, label, def = "") => control(id, label, `<input class="form-control" id="${id}" type="date" value="${def}" readonly aria-readonly="true"><small class="text-secondary" style="font-size:.72rem">Set to today automatically</small>`);
 function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer = null, invitees = [] }) {
   const v = values || {};
   const rec = {
@@ -3200,7 +3273,7 @@ function openWorkRequest(kind, enabled = () => true) {
   if (absence) fields = pick("wr-type", "Type *", kind === "leave" ? leaveTypeOptions() : options(TIME_TYPES)) + desc + `<div class="work-pair">${date("wr-start", "Start Date *", today2)}${date("wr-end", "End Date *", today2)}${pick("wr-ss", "Start shift", options(["AM", "PM"]))}${pick("wr-es", "End shift", options(["AM", "PM"]))}</div>`;
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
-  if (kind === "crequest") fields = `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
+  if (kind === "crequest") fields = fixedDate("wr-date", "Customer Request Date *", today2) + `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
   if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {

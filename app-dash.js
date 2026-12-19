@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.20";
+var APP_BUILD = "6.22";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -225,6 +225,75 @@ async function silentUpdate(build2) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+async function forceRefresh() {
+  busy = true;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs) {
+      if (String(r.scope || "").indexOf("push-scope") >= 0) continue;
+      try {
+        await r.unregister();
+      } catch (e) {
+      }
+    }
+  } catch (e) {
+  }
+  try {
+    const ks = await caches.keys();
+    await Promise.all(ks.map((k) => caches.delete(k)));
+  } catch (e) {
+  }
+  try {
+    [DONE, TRY, GIVEUP, "pt-apk-upd"].forEach((k) => {
+      try {
+        sessionStorage.removeItem(k);
+      } catch (e) {
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    await fetch("./version.json", { cache: "reload" });
+  } catch (e) {
+  }
+  const u = new URL(location.href);
+  u.searchParams.set("_t", String(Date.now()));
+  location.replace(u.href);
+}
+var forceBound = false;
+function bindForceRefresh() {
+  if (forceBound) return;
+  forceBound = true;
+  const SEL = ".brand, #brand-mark, .login .logo, .sb-logo, .topbar .brand, .login .brand";
+  let timer2 = null;
+  const stop2 = () => {
+    if (timer2) {
+      clearTimeout(timer2);
+      timer2 = null;
+    }
+  };
+  document.addEventListener("pointerdown", (e) => {
+    const el = e.target && e.target.closest ? e.target.closest(SEL) : null;
+    if (!el) return;
+    stop2();
+    timer2 = setTimeout(() => {
+      timer2 = null;
+      try {
+        if (navigator.vibrate) navigator.vibrate(30);
+      } catch (er) {
+      }
+      forceRefresh().catch(() => {
+      });
+    }, 3e3);
+  }, true);
+  ["pointerup", "pointercancel", "pointerleave", "pointermove"].forEach((ev) => document.addEventListener(ev, (e) => {
+    if (ev === "pointermove") {
+      if (e.buttons) return;
+    }
+    stop2();
+  }, true));
+  document.addEventListener("blur", stop2, true);
+}
 var APK_TRY = "pt-apk-upd";
 async function apkCheck() {
   if (busy) return false;
@@ -338,6 +407,8 @@ function initUpdate() {
       }, 800);
     });
     window.__ptApkCheck = apkCheck;
+    window.__ptForceRefresh = forceRefresh;
+    bindForceRefresh();
     return;
   }
   started2 = true;
@@ -348,7 +419,8 @@ function initUpdate() {
   });
   window.addEventListener("focus", () => checkNow());
   window.addEventListener("online", () => checkNow(true));
-  window.__ptUpdater = { checkNow, APP_BUILD, isNewer };
+  window.__ptUpdater = { checkNow, APP_BUILD, isNewer, forceRefresh };
+  bindForceRefresh();
 }
 
 // shared-theme.js
