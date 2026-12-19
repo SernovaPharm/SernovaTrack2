@@ -101,7 +101,40 @@ table.dt tr:hover td{background:var(--soft)}
 .gpin-c{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;border-radius:10px;background:var(--navy,#14263F);color:#fff;font-size:.68rem;font-weight:800;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);z-index:3}
 .leaflet-popup-content .pv{padding:5px 0;border-bottom:1px solid var(--line)}.leaflet-popup-content .pv:last-child{border-bottom:0}
 @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-@media print{.side,.tb,.filters,.no-print{display:none!important}.main{margin:0}}
+/* ===== v6.41: طباعة الأدمن — A4 طولي، هوامش حقيقية، تصغير ٩٣٪، أبيض وأسود، من غير أي حدود سودة ===== */
+@media print{
+  @page{size:A4 portrait;margin:12mm}
+  html,html[data-theme=dark],html[data-theme=light],body{background:#fff!important;color:#000!important}
+  html[data-theme=dark]{--bg:#fff;--card:#fff;--soft:#f5f5f5;--line:#c9c9c9;--ink:#000;--mut:#333;--title:#000;--navy:#000}
+  body{-webkit-print-color-adjust:economy!important;print-color-adjust:economy!important}
+  .side,.tb,.filters,.no-print,.backdrop,.dt-bulk,.bulk-bar,#toasts,.toast-stack,.side-x,.side-tgl,#burger{display:none!important}
+  .main{margin:0!important;padding:0!important;width:auto!important;max-width:none!important}
+  #page,.page{padding:0!important;margin:0!important;max-width:none!important;overflow:visible!important}
+  .ph{border-bottom:1px solid #999!important;padding-bottom:8px!important;margin-bottom:12px!important;zoom:1}
+  .ph-act{display:none!important}
+  .card-x,.kpi,.stat,.panel{background:#fff!important;box-shadow:none!important;border:1px solid #bdbdbd!important;break-inside:avoid;page-break-inside:avoid}
+  .kpi .ic{background:#eee!important;color:#000!important}
+  .tbl-wrap,.table-responsive{overflow:visible!important;max-height:none!important}
+  table{width:100%!important;max-width:100%!important;border-collapse:collapse;table-layout:fixed!important;font-size:8pt!important}
+  table col{width:auto!important}
+  th,td{white-space:normal!important;overflow-wrap:break-word!important;word-break:normal!important;hyphens:none!important}
+  td .d-flex,th .d-flex{flex-wrap:wrap!important}
+  td img,td .av,td .avatar,td .dt-av{display:none!important}
+  td,th{overflow:hidden!important}
+  #page *{text-overflow:clip!important;white-space:normal!important}
+  td *{min-width:0!important;max-width:100%!important}
+  /* أزرار الشاشة مش بتتطبع */
+  button,.btn{display:none!important}
+  table.dt,table.ff-tbl,table{font-size:9pt}
+  thead{display:table-header-group}
+  tfoot{display:table-footer-group}
+  tr,td,th{break-inside:avoid!important;page-break-inside:avoid!important}
+  th{background:#e8e8e8!important;color:#000!important;border:1px solid #999!important}
+  td{border:1px solid #c9c9c9!important;color:#000!important}
+  img,canvas,svg{max-width:100%!important}
+  a{color:#000!important;text-decoration:none!important}
+  .badge-soft,.badge{border:1px solid #999!important;background:#fff!important;color:#000!important}
+}
 
 /* هوية الشركة */
 .brand-img{object-fit:contain;background:#fff;border-radius:8px}
@@ -109,7 +142,7 @@ table.dt tr:hover td{background:var(--soft)}
 .side .brand img.logo{width:38px;height:38px;padding:2px}
 /* طباعة A4 */
 #print-root{display:none;font-family:"Cairo",sans-serif;color:#000}
-@media print{body.printing #app{display:none!important}body.printing #print-root{display:block}@page{size:A4;margin:12mm}}
+@media print{body.printing #app{display:none!important}body.printing #print-root{display:block!important}}
 .pr-head{display:flex;align-items:center;gap:14px;border-bottom:3px solid #14263F;padding-bottom:10px;margin-bottom:14px}
 .pr-head img{max-height:64px;max-width:130px;object-fit:contain}
 .pr-head h2{margin:0;color:#14263F;font-size:1.35rem}
@@ -215,9 +248,11 @@ code{color:var(--title);background:var(--soft);padding:2px 7px;border-radius:4px
   #print-root .pr-head h4{font-size:12.5pt;font-weight:700}
   #print-root .pr-sub{color:#333!important;font-size:9.5pt}
   #print-root h3{font-size:11.5pt;font-weight:800;border-right:4px solid #000;padding-right:8px;margin:16px 0 6px;break-after:avoid;page-break-after:avoid}
-  #print-root .pr-tbl{width:100%;border-collapse:collapse;font-size:9.5pt;border:1.5px solid #000}
+  #print-root{width:100%!important;max-width:100%!important;overflow:hidden!important}
+  #print-root .pr-tbl{width:100%!important;max-width:100%!important;table-layout:fixed!important;border-collapse:collapse;font-size:9.5pt;border:1.5px solid #000}
+  #print-root .pr-tbl th,#print-root .pr-tbl td{white-space:normal!important;overflow-wrap:break-word;word-break:normal;hyphens:none}
   #print-root .pr-tbl thead{display:table-header-group}
-  #print-root .pr-tbl th{background:#e6e6e6!important;font-weight:800;border:1px solid #000;padding:5px 7px;text-align:left}
+  #print-root .pr-tbl th{background:#e6e6e6!important;font-weight:800;font-size:8.6pt;border:1px solid #000;padding:5px 6px;text-align:left;overflow-wrap:normal;word-break:keep-all}
   #print-root .pr-tbl td{border:1px solid #777;padding:4px 7px;text-align:left;vertical-align:top}
   #print-root .pr-tbl td.n,#print-root .pr-tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
   #print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}

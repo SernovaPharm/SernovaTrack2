@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.39";
+var APP_BUILD = "6.41";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3707,9 +3707,29 @@ var NUM = /^[+-]?[\d\u0660-\u0669.,]+\s?%?$/;
 function periodLine(from, to) {
   return from === to || !to ? `Period: ${from}` : `Period: from ${from} to ${to}`;
 }
+function autoWidths(part) {
+  const nc4 = part.headers.length;
+  const longestWord = (str) => String(str || "").split(/\s+/).reduce((m, w2) => Math.max(m, w2.length), 0);
+  const raw = part.headers.map((h, i) => {
+    const vals = part.rows.slice(0, 120).map((r) => String(r[i] == null ? "" : r[i]));
+    const avg = vals.length ? vals.reduce((a, v) => a + v.length, 0) / vals.length : 0;
+    const word = vals.length ? Math.max(...vals.map(longestWord)) : 0;
+    const hdrWord = longestWord(h);
+    return Math.max(hdrWord * 1.4, word * 1.12, Math.min(avg, 24), 4);
+  });
+  const total = raw.reduce((a, b) => a + b, 0) || 1;
+  let w = raw.map((v) => Math.max(5, v / total * 100));
+  const sum = w.reduce((a, b) => a + b, 0);
+  w = w.map((v) => v / sum * 100);
+  const rounded = w.map((v) => Math.round(v * 10) / 10);
+  const diff = Math.round((100 - rounded.reduce((a, b) => a + b, 0)) * 10) / 10;
+  rounded[rounded.length - 1] = Math.round((rounded[rounded.length - 1] + diff) * 10) / 10;
+  return rounded;
+}
 function tableHtml(part, widths) {
   const nc4 = part.headers.length;
-  const colgroup = widths && widths.length === nc4 ? `<colgroup>${widths.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>` : "";
+  const useW = widths && widths.length === nc4 ? widths : autoWidths(part);
+  const colgroup = `<colgroup>${useW.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>`;
   const kind = part.headers.map((h, i) => {
     const vals = part.rows.map((r) => String(r[i] == null ? "" : r[i]));
     if (vals.length && vals.every((v) => v === "" || v === "\u2014" || NUM.test(v.trim()))) return "n";
@@ -3722,7 +3742,7 @@ function tableHtml(part, widths) {
   };
   const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
   const body = part.rows.length ? part.rows.map((rw) => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt2(c, kind[i])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${nc4}" style="text-align:center;color:#777">No data</td></tr>`;
-  const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
+  const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + " pr-fixed";
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
@@ -3735,9 +3755,9 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     pageCss.id = "pr-page";
     document.head.appendChild(pageCss);
   }
-  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:274mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:10mm}#print-root{width:187mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
+  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:12mm}#print-root{width:100%!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:12mm}#print-root{width:100%!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
   const scoped = !!(page || dir || widths);
-  if (scoped) css3 += "@media print{#print-root.pr-doc{width:" + (wide ? "272mm" : "185mm") + "!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
+  if (scoped) css3 += "@media print{#print-root.pr-doc{width:100%!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
   if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
   if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css3;

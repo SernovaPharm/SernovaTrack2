@@ -1109,7 +1109,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.39";
+var APP_BUILD = "6.41";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3775,9 +3775,29 @@ function ensureRoot() {
 var cell = (c) => esc(String(tExact(c == null ? "" : c)));
 var bidi = (s2) => String(s2).replace(/\d{4}-\d{2}-\d{2}/g, (m) => "\u2066" + m + "\u2069");
 var NUM = /^[+-]?[\d\u0660-\u0669.,]+\s?%?$/;
+function autoWidths(part) {
+  const nc = part.headers.length;
+  const longestWord = (str) => String(str || "").split(/\s+/).reduce((m, w2) => Math.max(m, w2.length), 0);
+  const raw = part.headers.map((h, i) => {
+    const vals = part.rows.slice(0, 120).map((r) => String(r[i] == null ? "" : r[i]));
+    const avg = vals.length ? vals.reduce((a, v) => a + v.length, 0) / vals.length : 0;
+    const word = vals.length ? Math.max(...vals.map(longestWord)) : 0;
+    const hdrWord = longestWord(h);
+    return Math.max(hdrWord * 1.4, word * 1.12, Math.min(avg, 24), 4);
+  });
+  const total = raw.reduce((a, b) => a + b, 0) || 1;
+  let w = raw.map((v) => Math.max(5, v / total * 100));
+  const sum = w.reduce((a, b) => a + b, 0);
+  w = w.map((v) => v / sum * 100);
+  const rounded = w.map((v) => Math.round(v * 10) / 10);
+  const diff = Math.round((100 - rounded.reduce((a, b) => a + b, 0)) * 10) / 10;
+  rounded[rounded.length - 1] = Math.round((rounded[rounded.length - 1] + diff) * 10) / 10;
+  return rounded;
+}
 function tableHtml(part, widths) {
   const nc = part.headers.length;
-  const colgroup = widths && widths.length === nc ? `<colgroup>${widths.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>` : "";
+  const useW = widths && widths.length === nc ? widths : autoWidths(part);
+  const colgroup = `<colgroup>${useW.map((w) => `<col style="width:${w}%"></col>`).join("")}</colgroup>`;
   const kind = part.headers.map((h, i) => {
     const vals = part.rows.map((r) => String(r[i] == null ? "" : r[i]));
     if (vals.length && vals.every((v) => v === "" || v === "\u2014" || NUM.test(v.trim()))) return "n";
@@ -3790,7 +3810,7 @@ function tableHtml(part, widths) {
   };
   const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
   const body = part.rows.length ? part.rows.map((rw) => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt(c, kind[i])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${nc}" style="text-align:center;color:#777">No data</td></tr>`;
-  const cls = (nc >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
+  const cls = (nc >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + " pr-fixed";
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
@@ -3803,9 +3823,9 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     pageCss.id = "pr-page";
     document.head.appendChild(pageCss);
   }
-  let css2 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:274mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:10mm}#print-root{width:187mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
+  let css2 = wide ? "@media print{@page{size:A4 landscape;margin:12mm}#print-root{width:100%!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:12mm}#print-root{width:100%!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
   const scoped = !!(page || dir || widths);
-  if (scoped) css2 += "@media print{#print-root.pr-doc{width:" + (wide ? "272mm" : "185mm") + "!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
+  if (scoped) css2 += "@media print{#print-root.pr-doc{width:100%!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
   if (dir === "ltr") css2 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
   if (widths) css2 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css2;
@@ -4406,7 +4426,9 @@ function viewToday(el) {
         <span class="badge-soft b-navy">${p}% achievement</span>
       </div>
       <div class="rep-tools no-print">
-        <button class="btn btn-soft btn-sm" id="t-img"><i class="bi bi-image ms-1"></i> Image</button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="t-print" title="Print / PDF" aria-label="Print / PDF"><i class="bi bi-printer" aria-hidden="true"></i></button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="t-xls" title="Export Excel" aria-label="Export Excel"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i></button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="t-img" title="Report image" aria-label="Report image"><i class="bi bi-image" aria-hidden="true"></i></button>
       </div>
       <div class="progress mb-2"><div class="progress-bar" style="width:${p}%"></div></div>
       <div class="small text-secondary mb-2">${esc(achNote)}</div>
@@ -4740,7 +4762,9 @@ function viewPlan(el) {
     <div class="pcard">
       <div class="seg"><button data-w="cur" class="${pv.week === "cur" ? "active" : ""}">This week</button><button data-w="next" class="${pv.week === "next" ? "active" : ""}">Next week</button></div>
       <div class="rep-tools no-print">
-        <button class="btn btn-soft btn-sm" id="pl-img"><i class="bi bi-image ms-1"></i> Image</button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="pl-print" title="Print / PDF" aria-label="Print / PDF"><i class="bi bi-printer" aria-hidden="true"></i></button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="pl-xls" title="Export Excel" aria-label="Export Excel"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i></button>
+        <button class="btn btn-soft btn-sm no-print tool-ico" id="pl-img" title="Report image" aria-label="Report image"><i class="bi bi-image" aria-hidden="true"></i></button>
       </div>
       <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(lastDate))}</div>
@@ -4918,8 +4942,9 @@ function viewDoctors(el) {
   const specs = uniqOf("specialty"), bricks = uniqOf("brick");
   el.innerHTML = `<div class="pcard"><div class="d-flex gap-2 mb-2"><input id="dq" class="form-control" placeholder="Search by name or area..." value="${esc(dv.q)}">
     ${""}
-    ${can2("actions", "print") ? `<button class="btn btn-soft no-print" id="d-print" style="white-space:nowrap" title="Print / PDF"><i class="bi bi-printer"></i></button>` : ""}
-    ${can2("actions", "export") ? `<button class="btn btn-soft no-print" id="d-xls" style="white-space:nowrap" title="Export Excel"><i class="bi bi-file-earmark-excel"></i></button>` : ""}</div>
+    ${can2("actions", "print") ? `<button class="btn btn-soft no-print tool-ico" id="d-print" style="white-space:nowrap" title="Print / PDF"><i class="bi bi-printer"></i></button>` : ""}
+    ${can2("actions", "export") ? `<button class="btn btn-soft no-print tool-ico" id="d-xls" style="white-space:nowrap" title="Export Excel"><i class="bi bi-file-earmark-excel"></i></button>` : ""}
+    <button class="btn btn-soft no-print tool-ico" id="d-img" style="white-space:nowrap" title="Report image" aria-label="Report image"><i class="bi bi-image"></i></button></div>
     <div class="row g-2 mb-3">
       <div class="col-6"><select id="dspec" class="form-select form-select-sm" aria-label="Filter by specialty"><option value="">All specialties</option>${specs.map((v) => `<option value="${esc(v)}" ${dv.spec === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
       <div class="col-6"><select id="dbrick" class="form-select form-select-sm" aria-label="Filter by brick"><option value="">All bricks</option>${bricks.map((v) => `<option value="${esc(v)}" ${dv.brick === v ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
@@ -4955,6 +4980,8 @@ function viewDoctors(el) {
   if (dpb) dpb.onclick = () => printReport({ title: "My doctors", sub: `${state.rep.name} \xB7 ${(el._L || []).length} Doctor`, meta: [dv.q ? `Search: ${dv.q}` : "All doctors", dv.spec ? `Specialty: ${dv.spec}` : "", dv.brick ? `Brick: ${dv.brick}` : ""].filter(Boolean), parts: [dPart()], brand: state.branding });
   const dxb = $("#d-xls", el);
   if (dxb) dxb.onclick = () => exportParts({ filename: `my-doctors-${dayKeyOf()}.xlsx`, parts: [dPart()], dir: "rtl" });
+  const dib = $("#d-img", el);
+  if (dib) dib.onclick = () => openReportImage({ title: "My doctors", sub: `${state.rep.name} \xB7 ${(el._L || []).length} Doctor`, meta: [dv.q ? `Search: ${dv.q}` : "All doctors", dv.spec ? `Specialty: ${dv.spec}` : "", dv.brick ? `Brick: ${dv.brick}` : ""].filter(Boolean), parts: [dPart()], brand: state.branding, filename: `my-doctors-${dayKeyOf()}.png` });
   $("#dlist", el).addEventListener("click", (e) => {
     const b = e.target.closest("[data-id]");
     if (b) doctorForm(state.doctors.get(b.dataset.id));
@@ -5099,7 +5126,9 @@ function viewHistory(el) {
     <div class="hist-tabs">${REQ_TABS.map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2} <span>${ofKindAll(k).length}</span></button>`).join("")}</div>
     <div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>
     <div class="rep-tools no-print">
-      <button class="btn btn-soft btn-sm" id="h-img"><i class="bi bi-image ms-1"></i> Image</button>
+      <button class="btn btn-soft btn-sm no-print tool-ico" id="h-print" title="Print / PDF" aria-label="Print / PDF"><i class="bi bi-printer" aria-hidden="true"></i></button>
+      <button class="btn btn-soft btn-sm no-print tool-ico" id="h-xls" title="Export Excel" aria-label="Export Excel"><i class="bi bi-file-earmark-excel" aria-hidden="true"></i></button>
+      <button class="btn btn-soft btn-sm no-print tool-ico" id="h-img" title="Report image" aria-label="Report image"><i class="bi bi-image" aria-hidden="true"></i></button>
       <span class="live-dot${navigator.onLine ? "" : " off"}" id="h-live" role="status" aria-label="Updates live from the server" title="Updates live from the server"></span>
     </div>
     ${state.requestsError ? `<div class="alert alert-danger py-2 small mb-2">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). <button class="btn btn-soft btn-sm ms-2" id="h-retry">Try again</button></div>` : ""}
@@ -5193,7 +5222,8 @@ function viewHistory(el) {
       <tr><th>Notes</th><td>${esc(v.notes)}</td></tr></tbody></table>
       <a class="btn btn-navy w-100" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-geo-alt ms-1"></i> Open the location on the map</a>
       <div class="d-flex gap-2 mt-2 no-print"><button class="btn btn-soft flex-fill" id="vs-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
-      <button class="btn btn-soft flex-fill" id="vs-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button></div>`,
+      <button class="btn btn-soft flex-fill" id="vs-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+      <button class="btn btn-soft tool-ico" id="vs-img" title="Report image" aria-label="Report image"><i class="bi bi-image"></i></button></div>`,
       (sh) => {
         const part = { name: "Visit", headers: ["Item", "Value"], rows: [
           ["Doctor", v.doctorName],
@@ -5207,6 +5237,7 @@ function viewHistory(el) {
         ] };
         $("#vs-print", sh).onclick = () => printReport({ title: "Visit details", sub: `${v.doctorName} \xB7 ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [`Rep: ${state.rep.name}`], parts: [part], brand: state.branding });
         $("#vs-xls", sh).onclick = () => exportParts({ filename: `visit-${v.dayKey}.xlsx`, parts: [part], dir: "rtl" });
+        $("#vs-img", sh).onclick = () => openReportImage({ title: "Visit details", sub: `${v.doctorName} \xB7 ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [`Rep: ${state.rep.name}`], parts: [part], brand: state.branding, filename: `visit-${v.dayKey}.png` });
       }
     );
   });
