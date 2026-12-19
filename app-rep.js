@@ -1137,7 +1137,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.60";
+var APP_BUILD = "6.61";
 
 // shared-updater.js
 var VURL = "version.json";
