@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.7";
+var APP_BUILD = "6.8";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -777,12 +777,23 @@ function parseBranding(d) {
       if (Number.isFinite(n) && n > 0) targets[m[1].trim()] = Math.round(n);
     }
   });
+  const types = [];
+  if (Array.isArray(raw.leaveTypes)) {
+    raw.leaveTypes.forEach((t2) => {
+      if (!t2 || typeof t2 !== "object") return;
+      const nm = String(t2.name || "").trim().slice(0, 40);
+      const days = Number(t2.days);
+      const who = t2.who === "rep" || t2.who === "manager" ? t2.who : "all";
+      if (nm) types.push({ name: nm, days: Number.isFinite(days) && days > 0 ? Math.min(365, days) : 0, who });
+    });
+  }
   return {
     name: typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().slice(0, 60) : DEFAULT_BRAND.name,
     logo: typeof raw.logo === "string" && raw.logo.startsWith("data:image/") ? raw.logo : "",
     kmRate: Number.isFinite(Number(raw.kmRate)) && Number(raw.kmRate) >= 0 ? Number(raw.kmRate) : 0,
     visitsTargets: targets,
-    leaveBalances: balances
+    leaveBalances: balances,
+    leaveTypes: types
   };
 }
 async function loadBranding() {
@@ -792,7 +803,7 @@ async function loadBranding() {
     brandCache(out);
     return out;
   } catch (e) {
-    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {} };
+    return { ...DEFAULT_BRAND, kmRate: 0, visitsTargets: {}, leaveBalances: {}, leaveTypes: [] };
   }
 }
 function watchBranding(onData) {
@@ -809,10 +820,10 @@ function watchBranding(onData) {
     };
   }
 }
-async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances } = {}) {
+async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes } = {}) {
   const ref = (0, shared_fb_exports.doc)(db, "settings", "branding");
   const patch = {};
-  const needMap = visitsTargets != null || leaveBalances != null;
+  const needMap = visitsTargets != null || leaveBalances != null || leaveTypes != null;
   let current2 = {};
   if (needMap) {
     try {
@@ -848,6 +859,15 @@ async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances } = {}) {
       else delete map2[code];
     });
     patch.leaveBalances = map2;
+  }
+  if (leaveTypes != null) {
+    const list3 = (Array.isArray(leaveTypes) ? leaveTypes : []).map((t2) => {
+      const nm = String(t2 && t2.name || "").trim().slice(0, 40);
+      const n = Number(t2 && t2.days);
+      const who = t2 && (t2.who === "rep" || t2.who === "manager") ? t2.who : "all";
+      return nm ? { name: nm, days: Number.isFinite(n) && n > 0 ? Math.min(365, n) : 0, who } : null;
+    }).filter(Boolean);
+    patch.leaveTypes = list3;
   }
   if (!Object.keys(patch).length) return patch;
   await (0, shared_fb_exports.setDoc)(ref, patch, { merge: true });
@@ -3396,6 +3416,41 @@ function modal(title, body, { size = "", footer = "", onMount } = {}) {
   m.show();
   return api;
 }
+function askReason(title, hint = "") {
+  return new Promise((res) => {
+    let done = false;
+    const body = `${hint ? `<div class="small text-secondary mb-2">${hint}</div>` : ""}
+      <label class="form-label small" for="rsn-txt">Reason (optional) \u2014 the employee will see it</label>
+      <textarea class="form-control" id="rsn-txt" rows="3" maxlength="300" placeholder="Why is it rejected?"></textarea>`;
+    const api = modal(esc(title), body, {
+      footer: `<button class="btn btn-soft px-3" id="rsn-skip">Reject without a reason</button><button class="btn btn-gold px-3" id="rsn-ok"><i class="bi bi-x-circle ms-1"></i> Reject</button>`,
+      onMount: (w, m) => {
+        const txt = $("#rsn-txt", w);
+        const end = (v) => {
+          if (done) return;
+          done = true;
+          m.close();
+          res(v);
+        };
+        w.addEventListener("hidden.bs.modal", () => {
+          if (!done) {
+            done = true;
+            res(null);
+          }
+        });
+        $("#rsn-skip", w).onclick = () => end("");
+        $("#rsn-ok", w).onclick = () => end(String(txt && txt.value || "").trim());
+        setTimeout(() => {
+          try {
+            txt.focus();
+          } catch (e) {
+          }
+        }, 120);
+      }
+    });
+    api;
+  });
+}
 function blockedMsg(title, msg) {
   return modal(title, `<div class="alert alert-warning py-2 mb-0">${msg}</div>`, { footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button>` });
 }
@@ -4277,35 +4332,41 @@ function riskShort(risk) {
 
 // shared-reportkit.js
 var CSS = `
-#print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box}
+#print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box;direction:ltr}
 #print-root *{box-sizing:border-box}
 #print-root *{line-height:1.45}
 @media print{
+  #pr-kit-note{display:none!important}
   body.printing #app,body.printing #toasts,body.printing #sheet-root,body.printing #modal-root,body.printing .modal,body.printing .modal-backdrop{display:none!important}
   body.printing #print-root{display:block!important}
   body.printing{background:#fff!important}
   body.printing .demo-pill,body.printing #inst-bar,body.printing .no-print{display:none!important}
 
 }
-#print-root .pr-head{display:flex;align-items:flex-start;gap:14px;border-bottom:2px solid #0F1B33;padding:0 3px 8px;margin-bottom:12px;overflow:hidden}
+#print-root .pr-head{display:flex;align-items:flex-start;gap:14px;border-bottom:2px solid #000;padding:0 3px 8px;margin-bottom:6px;overflow:hidden}
+#print-root .pr-head img{filter:grayscale(1)}
+#print-root .pr-filter{font-size:9pt;color:#111;border-bottom:1px solid #000;padding:0 3px 7px;margin-bottom:10px}
 #print-root .pr-head img{flex:0 0 auto;max-height:60px;max-width:130px;object-fit:contain}
 #print-root .pr-head .pr-id{flex:1 1 auto;min-width:0}
-#print-root .pr-head .pr-meta{flex:0 0 auto;max-width:45%;text-align:end;padding-top:3px}
+#print-root .pr-head .pr-meta{flex:0 1 auto;min-width:0;max-width:42%;text-align:end;padding-top:3px;overflow-wrap:anywhere}
 #print-root .pr-head h2,#print-root .pr-head h4,#print-root .pr-head .pr-sub{display:block;clear:none}
-#print-root .pr-head h2{margin:0;color:#0F1B33;font-size:16pt;font-weight:800;padding-inline-end:2px}
-#print-root .pr-head h4{margin:2px 0;color:#8a6410;font-size:12pt;font-weight:700}
-#print-root .pr-sub{color:#444;font-size:9.5pt;white-space:nowrap}
-#print-root h3{font-size:11pt;font-weight:800;color:#0F1B33;border-left:4px solid #C9962B;padding-left:8px;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
-#print-root .pr-tbl{width:100%;border-collapse:collapse;font-size:9.5pt;border:1px solid #b9c1cd;table-layout:auto}
+#print-root .pr-head h2{margin:0;color:#000;font-size:16pt;font-weight:800;padding-inline-end:2px}
+#print-root .pr-head h4{margin:2px 0;color:#000;font-size:12pt;font-weight:700}
+#print-root .pr-sub{color:#444;font-size:9.5pt;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+#print-root h3{font-size:11pt;font-weight:800;color:#000;border:0;border-left:3px solid #000!important;border-inline-start:0!important;border-right:0!important;padding-left:8px;padding-right:0;margin:14px 0 6px;break-after:avoid;page-break-after:avoid}
+#print-root .pr-tbl{width:100%;max-width:100%;border-collapse:collapse;font-size:9.5pt;border:1px solid #000;table-layout:auto}
 #print-root .pr-tbl thead{display:table-header-group}
-#print-root .pr-tbl th{background:#e6ebf2;color:#0F1B33;font-weight:800;border:1px solid #b9c1cd;border-bottom:2px solid #0F1B33;padding:6px 8px;text-align:left;vertical-align:middle;white-space:nowrap}
-#print-root .pr-tbl td{border:1px solid #cfd5df;padding:5px 8px;text-align:left;vertical-align:middle;overflow-wrap:break-word}
+#print-root .pr-tbl th{background:#e6e6e6;color:#000;font-weight:800;border:1px solid #000;border-bottom:2px solid #000;padding:6px 8px;text-align:left;vertical-align:middle;white-space:normal;overflow-wrap:anywhere}
+#print-root .pr-tbl td{border:1px solid #000;padding:5px 8px;text-align:left;vertical-align:middle;overflow-wrap:break-word}
 #print-root .pr-tbl td.nw{white-space:nowrap}
 #print-root .pr-tbl td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 #print-root .pr-tbl th.n{text-align:right}
 #print-root .pr-tbl td.w{min-width:34mm}
 #print-root .pr-tbl tr{break-inside:avoid;page-break-inside:avoid}
-#print-root .pr-tbl tbody tr:nth-child(even) td{background:#f5f7fa}
+#print-root .pr-tbl tbody tr:nth-child(even) td{background:#f2f2f2}
+#print-root .pr-badge{font-weight:700}
+#print-root .pr-badge.ok::before{content:"\u2713 "}
+#print-root .pr-badge.no::before{content:"\u2715 "}
 #print-root .pr-tbl.pr-wide{font-size:8.3pt}
 #print-root .pr-tbl.pr-wide th,#print-root .pr-tbl.pr-wide td{padding:4px 6px}
 #print-root bdi{unicode-bidi:isolate}
@@ -4358,7 +4419,7 @@ function tableHtml(part, widths) {
   const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + (colgroup ? " pr-fixed" : "");
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
-function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "" }) {
+function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
   const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
   const root = ensureRoot();
   const wide = page ? page === "landscape" : landscape || parts.some((p) => p.headers && p.headers.length >= 9);
@@ -4368,10 +4429,10 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     pageCss.id = "pr-page";
     document.head.appendChild(pageCss);
   }
-  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:277mm!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:190mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:12mm}#print-root{width:186mm!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
+  let css3 = wide ? "@media print{@page{size:A4 landscape;margin:10mm}#print-root{width:274mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:186mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}" : "@media print{@page{size:A4 portrait;margin:10mm}#print-root{width:187mm!important;max-width:100%!important;margin:0 auto}body.printing #print-root.pr-fit{min-height:273mm;display:flex!important;flex-direction:column}#print-root.pr-fit .pr-foot{margin-top:auto}}";
   const scoped = !!(page || dir || widths);
-  if (scoped) css3 += "@media print{#print-root.pr-doc{width:" + (wide ? "275mm" : "184mm") + "!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "269mm") + "}}";
-  if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:4px solid #C9962B;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
+  if (scoped) css3 += "@media print{#print-root.pr-doc{width:" + (wide ? "272mm" : "185mm") + "!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
+  if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
   if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css3;
   const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
@@ -4382,17 +4443,26 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
+    ${filter ? `<div class="pr-filter">${esc(t("Filter"))}: ${esc(bidi(filter))}</div>` : ""}
     ${parts.map((p) => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
     <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} \xB7 ${esc(issued)}</div>`;
   root.classList.remove("pr-fit");
-  root.style.width = page || dir || widths ? wide ? "275mm" : "184mm" : wide ? "277mm" : "186mm";
+  root.style.width = page || dir || widths ? wide ? "272mm" : "185mm" : wide ? "274mm" : "187mm";
   if (root.scrollHeight <= (wide ? 700 : 1e3)) root.classList.add("pr-fit");
   document.body.classList.add("printing");
   window.onafterprint = endPrint;
   clearTimeout(safety);
   safety = setTimeout(endPrint, 4e3);
   setTimeout(() => {
+    const b = bridge();
+    if (b && typeof b.printPage === "function") {
+      try {
+        b.printPage(root.outerHTML);
+        return;
+      } catch (e) {
+      }
+    }
     try {
       window.print();
     } catch (e) {
@@ -4408,34 +4478,132 @@ function csvDownload(filename, headers, rows2) {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const csv = "\uFEFF" + [headers, ...rows2].map((r) => r.map(q2).join(",")).join("\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  a.download = filename.replace(/\.xlsx$/i, "") + ".csv";
-  document.body.appendChild(a);
-  a.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(a.href);
-    a.remove();
-  }, 1500);
+  return saveBlob(new Blob([csv], { type: "text/csv;charset=utf-8" }), filename.replace(/\.xlsx$/i, "") + ".csv");
 }
-function loadXlsx() {
-  return ensureXlsx();
+var bridge = () => {
+  try {
+    return window.AndroidNative || window.SernovaTransport || null;
+  } catch (e) {
+    return null;
+  }
+};
+var isWebView = () => {
+  try {
+    if (bridge()) return true;
+    const ua = String(navigator.userAgent || "");
+    return /;\s*wv\)/i.test(ua) || /Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua);
+  } catch (e) {
+    return false;
+  }
+};
+var toB64 = (blob) => new Promise((res, rej) => {
+  const r = new FileReader();
+  r.onload = () => {
+    const s = String(r.result || "");
+    res(s.slice(s.indexOf(",") + 1));
+  };
+  r.onerror = () => rej(r.error || new Error("read failed"));
+  r.readAsDataURL(blob);
+});
+var kitToastTimer = null;
+function kitNote(text, ms2 = 5200) {
+  let box = document.getElementById("pr-kit-note");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "pr-kit-note";
+    box.setAttribute("dir", "auto");
+    box.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:2147483000;background:#0F1B33;color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;line-height:1.5;max-width:92vw;box-shadow:0 8px 24px rgba(0,0,0,.28);text-align:center";
+    document.body.appendChild(box);
+  }
+  box.textContent = text;
+  box.style.display = "block";
+  clearTimeout(kitToastTimer);
+  kitToastTimer = setTimeout(() => {
+    box.style.display = "none";
+  }, ms2);
 }
-async function exportParts({ filename, parts, dir = "" }) {
+async function saveBlob(blob, filename) {
+  const b = bridge();
+  if (b && typeof b.saveFile === "function") {
+    try {
+      b.saveFile(filename, await toB64(blob));
+      kitNote(`Saved: ${filename}`);
+      return "bridge";
+    } catch (e) {
+    }
+  }
+  if (isWebView() && navigator.canShare) {
+    try {
+      const file = new File([blob], filename, { type: blob.type || "application/octet-stream" });
+      if (navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file], title: filename });
+        return "share";
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return "cancel";
+    }
+  }
+  try {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(url);
+      a.remove();
+    }, 4e3);
+    kitNote(isWebView() ? `File ready: ${filename} \u2014 if it does not appear, open the app in Chrome.` : `Downloaded: ${filename}`);
+    return "download";
+  } catch (e) {
+    kitNote("The file could not be saved on this device. Open the app in Chrome and try again.", 8e3);
+    return "fail";
+  }
+}
+var loadXlsx = () => ensureXlsx();
+var numish = (v) => {
+  if (typeof v === "number") return Number.isFinite(v) ? v : "";
+  const s = String(v == null ? "" : v).trim();
+  if (s === "" || s === "\u2014") return "";
+  return /^-?\d{1,12}(\.\d{1,6})?$/.test(s) ? Number(s) : v;
+};
+var sheetName = (name, i) => {
+  const s = String(tExact(name) || `Sheet${i + 1}`).replace(/[\\/?*\[\]:]/g, " ").replace(/\s+/g, " ").trim();
+  return (s || `Sheet${i + 1}`).slice(0, 31);
+};
+var safeFile = (name) => String(name || "report.xlsx").replace(/[\\/:*?"<>|]+/g, "-").replace(/\.xlsx$/i, "") + ".xlsx";
+async function exportParts({ filename, parts, dir = "", sheet = "" }) {
+  const name = safeFile(filename);
+  const clean3 = (parts || []).filter(Boolean);
+  if (!clean3.length) return "empty";
   const ok = await loadXlsx();
   if (!ok) {
-    csvDownload(filename, parts[0].headers.map((h) => tExact(h)), parts[0].rows.map((r) => r.map((c) => tExact(c))));
+    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
     return "csv";
   }
-  const wb = XLSX.utils.book_new();
-  parts.forEach((p) => {
-    const ws3 = XLSX.utils.aoa_to_sheet([p.headers.map((h) => tExact(h)), ...p.rows.map((r) => r.map((c) => tExact(c)))]);
-    ws3["!cols"] = p.headers.map((h, i) => ({ wch: Math.min(40, Math.max(String(h).length + 4, ...p.rows.slice(0, 60).map((r) => String(r[i] ?? "").length + 2))) }));
-    XLSX.utils.book_append_sheet(wb, ws3, tExact(p.name || "\u0648\u0631\u0642\u0629").slice(0, 31));
-  });
-  wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : !isEn() }] };
-  XLSX.writeFile(wb, filename);
-  return "xlsx";
+  try {
+    const wb = XLSX.utils.book_new();
+    clean3.forEach((p, i) => {
+      const aoa = [p.headers.map((h) => tExact(h)), ...p.rows.map((r) => r.map((c) => numish(tExact(c))))];
+      const ws3 = XLSX.utils.aoa_to_sheet(aoa);
+      ws3["!cols"] = p.headers.map((h, j) => ({
+        wch: Math.min(42, Math.max(10, String(h).length + 4, ...p.rows.slice(0, 100).map((r) => String(r[j] == null ? "" : r[j]).length + 2)))
+      }));
+      ws3["!autofilter"] = { ref: XLSX.utils.encode_range({ s: { c: 0, r: 0 }, e: { c: Math.max(0, p.headers.length - 1), r: Math.max(0, p.rows.length) } }) };
+      XLSX.utils.book_append_sheet(wb, ws3, sheet && i === 0 ? sheetName(sheet, i) : sheetName(p.name, i));
+    });
+    const hasArabic = clean3.some((p) => p.rows.some((r) => r.some((c) => /[\u0600-\u06FF]/.test(String(c == null ? "" : c)))));
+    wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : dir === "rtl" ? true : hasArabic || !isEn() }] };
+    const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
+    await saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
+    return "xlsx";
+  } catch (e) {
+    await csvDownload(name, clean3[0].headers.map((h) => tExact(h)), clean3[0].rows.map((r) => r.map((c) => tExact(c))));
+    return "csv";
+  }
 }
 
 // dash-visitdetail.js
@@ -5684,6 +5852,11 @@ var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
 var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
 var MAX_REQUEST_FILE = 225 * 1024;
+function leaveTypesOf(branding, role = "") {
+  const all = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes.filter((t2) => t2 && String(t2.name || "").trim()) : [];
+  const list3 = role ? all.filter((t2) => !t2.who || t2.who === "all" || t2.who === role) : all;
+  return list3.length ? list3.map((t2) => String(t2.name).trim()) : LEAVE_TYPES.slice();
+}
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 function pointOf(value) {
   if (value == null) return null;
@@ -6118,6 +6291,34 @@ var dash_page_settings_default = {
         <input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
         <button class="btn btn-gold mt-3" type="button" id="km-save">Save rate</button>
       </div></div>
+      <div class="col-12 col-lg-6"><div class="card-x h-100">
+        <h6 class="mb-1">Leave types</h6>
+        <p class="small text-secondary mb-2">These are the types the rep sees in the Type field of the leave screen. Days = the allowance for that type. Who = which role can pick it.</p>
+        <div id="lt-list"></div>
+        <div class="d-flex gap-2 mt-2">
+          <input class="form-control form-control-sm" id="lt-name" placeholder="Type name, e.g. Annual" maxlength="40">
+          <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:96px">
+          <select class="form-select form-select-sm" id="lt-who" style="max-width:120px"><option value="all">All</option><option value="rep">Reps</option><option value="manager">Managers</option></select>
+          <button class="btn btn-soft text-nowrap" id="lt-add"><i class="bi bi-plus-lg ms-1"></i> Add</button>
+        </div>
+        <button class="btn btn-gold mt-3" id="lt-save"><i class="bi bi-check2 ms-1"></i> Save leave types</button>
+      </div></div>
+      <div class="col-12"><div class="card-x">
+        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
+          <div><h6 class="mb-1">Leave balance and monthly visits target</h6>
+            <p class="small text-secondary mb-0">Pick a role, then set the yearly leave balance and the monthly visits target for each person in it. The rep app shows the remaining leave and calculates the achievement from the target, live.</p></div>
+          <div class="d-flex gap-2 align-items-center">
+            <div class="btn-group btn-group-sm" id="lb-role" role="group" aria-label="Filter by role">
+              <button type="button" class="btn btn-gold" data-role="all">All</button>
+              <button type="button" class="btn btn-soft" data-role="Employee">Reps</button>
+              <button type="button" class="btn btn-soft" data-role="Manager">Managers</button>
+            </div>
+            <input class="form-control form-control-sm" id="lb-q" placeholder="Search name or code" style="max-width:190px">
+            <button class="btn btn-gold text-nowrap" id="lb-save"><i class="bi bi-check2 ms-1"></i> Save</button>
+          </div>
+        </div>
+        <div id="lb-list"><div class="small text-secondary">Loading employees\u2026</div></div>
+      </div></div>
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
           <div><h6 class="mb-1">My password</h6><p class="small text-secondary mb-0">Change the password you sign in with. It is never mandatory, and nothing else depends on it.</p></div>
@@ -6162,6 +6363,142 @@ var dash_page_settings_default = {
         }
       }
     );
+    const ltList = $("#lt-list", host);
+    const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
+    let ltRows = (state.branding?.leaveTypes || []).map((t2) => ({ name: String(t2.name || ""), days: Number(t2.days) || 0, who: t2.who === "rep" || t2.who === "manager" ? t2.who : "all" }));
+    const paintLt = () => {
+      if (!ltList || !ltList.isConnected) return;
+      if (!ltRows.length) {
+        ltList.innerHTML = `<div class="small text-secondary mb-2">No types yet. The rep app uses the built-in list until you add one.</div>`;
+        return;
+      }
+      ltList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr><th>Type</th><th style="width:110px">Days</th><th style="width:120px">Who</th><th style="width:50px"></th></tr></thead><tbody>
+        ${ltRows.map((t2, i) => `<tr><td><input class="form-control form-control-sm" data-lt-name="${i}" value="${esc(t2.name)}" maxlength="40"></td>
+          <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lt-days="${i}" value="${t2.days ? t2.days : ""}" placeholder="not set"></td>
+          <td><select class="form-select form-select-sm" data-lt-who="${i}"><option value="all"${t2.who === "all" ? " selected" : ""}>All</option><option value="rep"${t2.who === "rep" ? " selected" : ""}>Reps</option><option value="manager"${t2.who === "manager" ? " selected" : ""}>Managers</option></select></td>
+          <td class="text-end"><button class="btn btn-soft btn-sm text-danger" data-lt-del="${i}" title="Remove"><i class="bi bi-trash"></i></button></td></tr>`).join("")}
+      </tbody></table></div>`;
+      $$("[data-lt-del]", ltList).forEach((b) => b.onclick = () => {
+        ltRows.splice(Number(b.dataset.ltDel), 1);
+        paintLt();
+      });
+      $$("[data-lt-name]", ltList).forEach((inp) => inp.oninput = () => {
+        ltRows[Number(inp.dataset.ltName)].name = inp.value;
+      });
+      $$("[data-lt-days]", ltList).forEach((inp) => inp.oninput = () => {
+        ltRows[Number(inp.dataset.ltDays)].days = Number(inp.value) || 0;
+      });
+      $$("[data-lt-who]", ltList).forEach((sel) => sel.onchange = () => {
+        ltRows[Number(sel.dataset.ltWho)].who = sel.value;
+      });
+    };
+    paintLt();
+    const ltAdd = $("#lt-add", host);
+    if (ltAdd) ltAdd.onclick = () => {
+      const nm = String($("#lt-name", host).value || "").trim();
+      if (!nm) return toast2("Write the type name first", "err");
+      if (ltRows.some((t2) => t2.name.trim().toLowerCase() === nm.toLowerCase())) return toast2("This type already exists", "err");
+      ltRows.push({ name: nm, days: Number($("#lt-days", host).value) || 0, who: $("#lt-who", host).value || "all" });
+      $("#lt-name", host).value = "";
+      $("#lt-days", host).value = "";
+      $("#lt-who", host).value = "all";
+      paintLt();
+    };
+    const ltSave = $("#lt-save", host);
+    if (ltSave) ltSave.onclick = async () => {
+      ltSave.disabled = true;
+      try {
+        const list3 = ltRows.map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who || "all" })).filter((t2) => t2.name);
+        await saveOpsSettings({ leaveTypes: list3 });
+        state.branding = { ...state.branding, leaveTypes: list3 };
+        ltRows = list3.map((t2) => ({ ...t2 }));
+        toast2("Leave types saved", "ok");
+        paintLt();
+      } catch (err) {
+        toast2(`The leave types were NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
+      } finally {
+        ltSave.disabled = false;
+      }
+    };
+    const lbList = $("#lb-list", host);
+    let lbRole = "all";
+    const lbRows = () => {
+      const emp = (ff.employees || []).map((e) => ({ code: String(e.code || "").trim(), name: e.name || "", role: "Employee" }));
+      const mgr = (ff.managers || []).map((m) => ({ code: String(m.code || "").trim(), name: m.name || "", role: "Manager" }));
+      return [...emp, ...mgr].filter((p) => p.code || p.name).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    };
+    const lbValue = (code) => {
+      const v = (state.branding?.leaveBalances || {})[code];
+      return v === void 0 || v === null ? "" : String(v);
+    };
+    const vtValue = (code) => {
+      const v = (state.branding?.visitsTargets || {})[code];
+      return v === void 0 || v === null || Number(v) <= 0 ? "" : String(v);
+    };
+    const paintLb = () => {
+      if (!lbList || !lbList.isConnected) return;
+      const q2 = String($("#lb-q", host)?.value || "").trim().toLowerCase();
+      const rows2 = lbRows().filter((p) => (lbRole === "all" || p.role === lbRole) && (!q2 || `${p.name} ${p.code}`.toLowerCase().includes(q2)));
+      if (!rows2.length) {
+        lbList.innerHTML = `<div class="small text-secondary">No employees loaded yet. Open Employees once, then come back.</div>`;
+        return;
+      }
+      lbList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Employee</th><th>Code</th><th>Role</th><th style="width:160px">Leave balance (days)</th><th style="width:160px">Monthly visits target</th></tr></thead><tbody>
+        ${rows2.map((p) => `<tr><td>${esc(p.name)}</td><td><span class="ff-code">${esc(p.code || "\u2014")}</span></td><td class="text-secondary">${esc(p.role)}</td>
+          <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lb="${esc(p.code)}" value="${esc(lbValue(p.code))}" placeholder="not set"></td>
+          <td><input class="form-control form-control-sm" type="number" min="0" max="9999" step="1" data-vt="${esc(p.code)}" value="${esc(vtValue(p.code))}" placeholder="not set" ${p.role === "Manager" ? 'title="Managers do not have a visits target"' : ""}></td></tr>`).join("")}
+      </tbody></table></div>`;
+    };
+    paintLb();
+    const lbQ = $("#lb-q", host);
+    if (lbQ) lbQ.oninput = paintLb;
+    $$("#lb-role button", host).forEach((b) => b.onclick = () => {
+      lbRole = b.dataset.role;
+      $$("#lb-role button", host).forEach((x2) => {
+        const on = x2 === b;
+        x2.classList.toggle("btn-gold", on);
+        x2.classList.toggle("btn-soft", !on);
+      });
+      paintLb();
+    });
+    const stopLb = onFF(paintLb);
+    const lbSave = $("#lb-save", host);
+    if (lbSave) lbSave.onclick = async () => {
+      lbSave.disabled = true;
+      try {
+        const map2 = { ...state.branding?.leaveBalances || {} };
+        $$("[data-lb]", host).forEach((inp) => {
+          const code = inp.dataset.lb;
+          if (!code) return;
+          const raw = String(inp.value || "").trim();
+          if (raw === "") delete map2[code];
+          else {
+            const n = Number(raw);
+            if (Number.isFinite(n) && n >= 0) map2[code] = n;
+          }
+        });
+        const tgt = { ...state.branding?.visitsTargets || {} };
+        $$("[data-vt]", host).forEach((inp) => {
+          const code = inp.dataset.vt;
+          if (!code) return;
+          const raw = String(inp.value || "").trim();
+          if (raw === "") delete tgt[code];
+          else {
+            const n = Number(raw);
+            if (Number.isFinite(n) && n >= 0) tgt[code] = Math.round(n);
+          }
+        });
+        await saveOpsSettings({ leaveBalances: map2, visitsTargets: tgt });
+        state.branding = { ...state.branding, leaveBalances: map2, visitsTargets: tgt };
+        toast2("Leave balances and visits targets saved", "ok");
+        paintLb();
+      } catch (err) {
+        toast2(`The balances were NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
+      } finally {
+        lbSave.disabled = false;
+      }
+    };
+    host._lbCleanup = stopLb;
     const kmBtn = $("#km-save", host);
     if (kmBtn) kmBtn.onclick = async () => {
       kmBtn.disabled = true;
@@ -6963,10 +7300,22 @@ function readFiles(input) {
   });
 }
 async function decide(rows2, row2, status) {
-  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} ${esc(row2.employeeName)}'s ${esc(row2.type)} request?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
-  if (!ok) return false;
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL2, row2.id), { status, decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: state.me?.name || "Manager" });
-  toast2(status === "approved" ? "Request approved" : "Request rejected", status === "approved" ? "ok" : "err");
+  let reason = "";
+  if (status === "approved") {
+    const ok = await confirmBox(`Approve ${esc(row2.employeeName)}'s ${esc(row2.type)} request?`, "Approve", false);
+    if (!ok) return false;
+  } else {
+    reason = await askReason(`Reject ${row2.employeeName}'s ${row2.type} request`, "The employee sees this reason in the History tab.");
+    if (reason === null) return false;
+  }
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL2, row2.id), {
+    status,
+    rejectReason: status === "rejected" ? reason : "",
+    decidedAt: (0, shared_fb_exports.serverTimestamp)(),
+    decidedBy: state.uid || "",
+    decidedByName: state.me?.name || "Manager"
+  });
+  toast2(status === "approved" ? "Request approved" : reason ? "Request rejected with a reason" : "Request rejected", status === "approved" ? "ok" : "err");
   return true;
 }
 function requestDetails(r) {
@@ -6974,7 +7323,9 @@ function requestDetails(r) {
     <dt class="col-4">Employee</dt><dd class="col-8">${esc(r.employeeName)}</dd>
     <dt class="col-4">From</dt><dd class="col-8">${esc(fmtDay(r.from))} ${esc(r.startShift || r.startTime || "")}</dd>
     <dt class="col-4">To</dt><dd class="col-8">${esc(fmtDay(r.to || r.from))} ${esc(r.endShift || r.endTime || "")}</dd>
-    <dt class="col-4">Description</dt><dd class="col-8 text-break">${esc(r.description || "\u2014")}</dd></dl>`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+    <dt class="col-4">Description</dt><dd class="col-8 text-break">${esc(r.description || "\u2014")}</dd>
+    <dt class="col-4">Status</dt><dd class="col-8"><span class="badge-soft ${st2(r).c}">${st2(r).t}</span></dd>
+    ${r.status === "rejected" ? `<dt class="col-4">Rejection reason</dt><dd class="col-8 text-break">${esc(S5(r.rejectReason) || "No reason was written.")}</dd>` : ""}</dl>`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
 }
 function attachmentsModal(row2) {
   const list3 = Array.isArray(row2.attachments) ? row2.attachments : [];
@@ -6990,7 +7341,7 @@ onFF(() => LIVE.forEach((f4) => {
 function makePage(kind) {
   const isLeave = kind === "leave";
   const title = isLeave ? "Leaves" : "Time Off Territory";
-  const types = isLeave ? LEAVE_TYPES : TIME_TYPES;
+  const types = isLeave ? leaveTypesOf(state.branding) : TIME_TYPES;
   let rows2 = [];
   let loaded2 = false;
   let err = null;
@@ -7150,6 +7501,9 @@ function makePage(kind) {
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${isLeave ? "Leave requests" : "Time off territory requests"}</h6>
           <div class="d-flex gap-2 align-items-center">
+            <select class="form-select form-select-sm" id="rq-st" style="max-width:150px" title="Filter by status">
+              <option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
+            </select>
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
             <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
@@ -7161,9 +7515,9 @@ function makePage(kind) {
       refreshBtn.disabled = true;
       reload2();
     };
-    let q2 = "";
+    let q2 = "", stF = "";
     const paint2 = () => {
-      const list3 = rows2.filter((r) => !q2 || `${r.employeeName} ${r.code}`.toLowerCase().includes(q2));
+      const list3 = rows2.filter((r) => (!q2 || `${r.employeeName} ${r.code}`.toLowerCase().includes(q2)) && (!stF || (stF === "pending" ? !r.status || r.status === "pending" : r.status === stF)));
       if (!loaded2) {
         $("#rq-tbl", host).innerHTML = skeleton(2);
         return;
@@ -7187,7 +7541,7 @@ function makePage(kind) {
         } },
         { t: "Status", render: (r) => {
           const s22 = st2(r);
-          return `<span class="badge-soft ${s22.c}">${s22.t}</span>`;
+          return `<span class="badge-soft ${s22.c}">${s22.t}</span>${r.status === "rejected" && S5(r.rejectReason) ? `<div class="hint rq-why">${esc(S5(r.rejectReason))}</div>` : ""}`;
         }, val: (r) => S5(r.status) },
         { t: "", cls: "text-end", render: (r) => {
           const atts = Array.isArray(r.attachments) && r.attachments.length ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${r.attachments.length}</button>` : "";
@@ -7232,6 +7586,11 @@ function makePage(kind) {
     const s2 = $("#rq-search", host);
     if (s2) s2.oninput = () => {
       q2 = s2.value.trim().toLowerCase();
+      paint2();
+    };
+    const stSel = $("#rq-st", host);
+    if (stSel) stSel.onchange = () => {
+      stF = stSel.value;
       paint2();
     };
     paint2();
@@ -7442,21 +7801,30 @@ async function loadKind(kind) {
 }
 var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL3)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
 async function decide2(row2, status) {
-  const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row2.employeeName)}?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
-  if (!ok) return false;
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { status, decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
+  let reason = "";
+  if (status === "approved") {
+    const ok = await confirmBox(`Approve this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row2.employeeName)}?`, "Approve", false);
+    if (!ok) return false;
+  } else {
+    reason = await askReason(`Reject this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${row2.employeeName}`, "The employee sees this reason in the History tab.");
+    if (reason === null) return false;
+  }
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
   if (row2.repId) {
-    const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : "request";
-    await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.`, "note", { requestId: row2.id }).catch(() => {
+    const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : row2.kind === "crequest" ? "customer request" : row2.kind === "event" ? "event request" : "request";
+    await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.${reason ? ` Reason: ${reason}` : ""}`, "note", { requestId: row2.id }).catch(() => {
     });
   }
-  toast2(status === "approved" ? "Approved" : "Rejected", status === "approved" ? "ok" : "err");
+  toast2(status === "approved" ? "Approved" : reason ? "Rejected with a reason" : "Rejected", status === "approved" ? "ok" : "err");
   return true;
 }
 var statusBadge = (r) => {
   const s = r.status === "approved" ? ["Approved", "b-success"] : r.status === "rejected" ? ["Rejected", "b-danger"] : ["Pending", "b-gold"];
-  return `<span class="badge-soft ${s[1]}">${s[0]}</span>`;
+  const why = r.status === "rejected" ? S6(r.rejectReason) || "" : "";
+  return `<span class="badge-soft ${s[1]}">${s[0]}</span>${why ? `<div class="hint rq-why">${esc(why)}</div>` : ""}`;
 };
+var stMatch = (r, f4) => !f4 || (f4 === "pending" ? !r.status || r.status === "pending" : r.status === f4);
+var stSelect = (id) => `<select class="form-select form-select-sm" id="${id}" style="max-width:150px" title="Filter by status"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>`;
 var filesHtml2 = (label = "Attachments") => `<label class="form-label small">${label}</label>
   <input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
   <div class="ff-hint">Up to ${MAX_FILES2} files, ${Math.round(MAX_FILE2 / 1024)} KB each.</div>`;
@@ -7970,7 +8338,7 @@ var movementPage = (() => {
   };
 })();
 function expensesPage(kind, title, addLabel, cols, form4, totals) {
-  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", unwatch = null;
+  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", stF = "", unwatch = null;
   const reload2 = async () => {
     try {
       rows2 = await loadKind(kind);
@@ -7998,6 +8366,7 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
+            ${stSelect("e-st")}
             <input class="form-control form-control-sm" id="e-q" value="${esc(q2)}" placeholder="Search employee or type" style="max-width:220px">
             <button class="btn btn-soft btn-sm text-nowrap" id="e-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
             <button class="btn btn-gold btn-sm text-nowrap" id="e-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>
@@ -8036,8 +8405,16 @@ function expensesPage(kind, title, addLabel, cols, form4, totals) {
       q2 = s.value.trim().toLowerCase();
       paint2();
     };
+    const stE = $("#e-st", host);
+    if (stE) {
+      stE.value = stF;
+      stE.onchange = () => {
+        stF = stE.value;
+        paint2();
+      };
+    }
     const paint2 = () => {
-      const list3 = rows2.filter((r) => !q2 || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q2));
+      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q2)));
       if (!loaded2) {
         $("#e-tbl", host).innerHTML = skeleton(2);
         return;
@@ -8236,7 +8613,7 @@ var carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Add car exp
   toolsCol
 ], (onDone, row2) => expenseForm("carexpense", onDone, row2), "Approved total (EGP)");
 function marketingPage(kind, title, addLabel, cols, form4) {
-  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", unwatch = null;
+  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", stF = "", unwatch = null;
   const reload2 = async () => {
     try {
       rows2 = await loadKind(kind);
@@ -8255,6 +8632,7 @@ function marketingPage(kind, title, addLabel, cols, form4) {
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <h6 class="mb-0">${title}</h6>
           <div class="d-flex gap-2 align-items-center">
+            ${stSelect("k-st")}
             <input class="form-control form-control-sm" id="k-q" value="${esc(q2)}" placeholder="Search" style="max-width:220px">
             <button class="btn btn-soft btn-sm text-nowrap" id="k-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
           </div>
@@ -8289,8 +8667,16 @@ function marketingPage(kind, title, addLabel, cols, form4) {
       q2 = s.value.trim().toLowerCase();
       paint2();
     };
+    const stK = $("#k-st", host);
+    if (stK) {
+      stK.value = stF;
+      stK.onchange = () => {
+        stF = stK.value;
+        paint2();
+      };
+    }
     const paint2 = () => {
-      const list3 = rows2.filter((r) => !q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q2));
+      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q2)));
       if (!loaded2) {
         $("#k-tbl", host).innerHTML = skeleton(2);
         return;
@@ -9745,8 +10131,6 @@ function ffPeoplePage(kind) {
         ${isMgr ? "" : `<div class="col-12 col-md-6"><label class="form-label">Manager</label>${comboHtml(mgrs, "Search manager", "", { text: "No managers yet", btn: "Add manager", act: "manager" })}</div>`}
         <div class="col-12 col-md-6"><label class="form-label">Area</label><input class="form-control" id="ff-area" placeholder="e.g. Dahar" value="${esc(row2 ? row2.area : "")}"></div>
         <div class="col-12 col-md-6"><label class="form-label">Hiring date</label>${dateHtml()}</div>
-        ${isMgr ? "" : `<div class="col-12 col-md-6"><label class="form-label">Monthly visits target</label><input class="form-control" id="ff-target" type="number" min="0" max="9999" step="1" placeholder="e.g. 120" value="${esc(String((state.branding?.visitsTargets || {})[row2 ? row2.code : code] || ""))}"></div>`}
-        <div class="col-12 col-md-6"><label class="form-label">Annual leave balance (days)</label><input class="form-control" id="ff-leavebal" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${esc(String((state.branding?.leaveBalances || {})[row2 ? row2.code : code] ?? ""))}"></div>
       </div>
 `;
     modal(`${isEdit ? "Edit" : "Add"} ${one}`, body, {
@@ -9821,28 +10205,6 @@ function ffPeoplePage(kind) {
           }
           if (!isEdit) {
             f4.pw = defaultPassword(f4.name);
-          }
-          {
-            const lbRaw = val(w, "#ff-leavebal");
-            saveOpsSettings({ leaveBalances: { [f4.code]: lbRaw === "" ? "" : Number(lbRaw) } }).then(() => {
-              const list3 = { ...state.branding?.leaveBalances || {} };
-              if (lbRaw === "" || !(Number(lbRaw) >= 0)) delete list3[f4.code];
-              else list3[f4.code] = Number(lbRaw);
-              state.branding = { ...state.branding, leaveBalances: list3 };
-              if (lbRaw !== "") toast2(`Leave balance saved: ${lbRaw} days for ${f4.code}`, "ok");
-            }).catch((err) => {
-              toast2(`The leave balance was NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
-            });
-          }
-          if (!isMgr) {
-            const tv = Number(val(w, "#ff-target") || 0);
-            saveOpsSettings({ visitsTargets: { [f4.code]: tv } }).then(() => {
-              const targets = { ...state.branding?.visitsTargets || {} };
-              if (tv > 0) targets[f4.code] = Math.round(tv);
-              else delete targets[f4.code];
-              state.branding = { ...state.branding, visitsTargets: targets };
-            }).catch(() => {
-            });
           }
           api.close();
           const makeLogin = () => createRep({ name: f4.name, code: f4.code, pin: f4.pw || defaultPassword(f4.name), area: f4.area, phone: "" });

@@ -416,3 +416,22 @@ html[data-theme=light] .sheet .grab{background:var(--line2)}
 .wp-res-item:last-child{border-bottom:0}
 .wp-res-item i{color:var(--blue);margin-top:2px}
 .wp-res-item.muted{color:var(--mut);cursor:default}
+
+/* ===== v6.8: فلتر الحالة في History + سبب الرفض ===== */
+.seg-sm{margin:0 0 8px;padding:3px}
+.seg-sm button{padding:6px 4px;font-size:.74rem;border-radius:7px;white-space:nowrap}
+.seg-sm button span{opacity:.7;font-weight:600;font-size:.72rem}
+.hist-st button[data-st="approved"].active{color:#0f7b43}
+.hist-st button[data-st="rejected"].active{color:#b3261e}
+.hist-st button[data-st="pending"].active{color:#8a6410}
+.hist-rej{color:#b3261e;margin-top:2px}
+.hist-row .badge-soft{flex:none;white-space:nowrap}
+
+/* ===== v6.8: قايمة «My requests» تحت كل فورم ===== */
+.work-mine-cnt{display:block;font-size:.7rem;font-weight:600;color:var(--mut);margin-top:2px}
+.work-mine-row{width:100%;text-align:start;cursor:pointer;font:inherit;color:inherit}
+.work-mine-row:hover{border-color:var(--blue)}
+.work-mine-st{display:flex;align-items:center;gap:6px;flex:none}
+.work-mine-st .badge-soft{white-space:nowrap}
+.work-mine-st .bi-chevron-right{color:var(--mut);font-size:.8rem}
+.work-mine-why{color:#b3261e;font-weight:700;margin-top:2px}

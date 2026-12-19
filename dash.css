@@ -846,6 +846,7 @@ html[data-theme=light] .side .ng.open>.ng-h::after{opacity:.42}
 
 /* ===== v1.76: موديول Planning — خطط الزيارات ===== */
 .hint{font-size:.74rem;color:var(--mut);font-weight:600}
+.rq-why{color:#b3261e;font-weight:700;margin-top:2px;max-width:190px;white-space:normal}
 .plan-wk{color:var(--title);font-size:.95rem}
 .legend{display:flex;gap:16px;align-items:center;flex-wrap:wrap;font-size:.76rem;color:var(--mut);font-weight:700}
 .legend i{font-size:.8rem;margin-inline-end:4px}
