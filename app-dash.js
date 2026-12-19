@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.18";
+var APP_BUILD = "6.19";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1921,7 +1921,7 @@ function errText(e) {
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "Incorrect email or password";
   if (c.includes("too-many-requests")) return "Too many attempts. Wait a bit";
   if (c.includes("email-already-in-use")) return "This code is already used by a sign-in account";
-  if (c.includes("permission-denied")) return "No permission (check Firestore rules are published and the manager profile in profiles)";
+  if (c.includes("permission-denied")) return "No permission (check that the server permissions are published and the manager profile exists)";
   if (c.includes("network")) return "No internet connection";
   return e.message || "Unexpected error";
 }
@@ -2170,13 +2170,13 @@ function log(action, details = {}) {
 function authErrText(e) {
   const c = String(e && (e.code || e.message) || "");
   if (c.includes("email-already-in-use")) return "This code already has a login account.";
-  if (c.includes("unauthorized-domain")) return "This site address is not allowed to create logins in Firebase (Authorized domains).";
-  if (c.includes("operation-not-allowed")) return "Email/Password sign-in is turned off in Firebase Authentication.";
-  if (c.includes("invalid-api-key") || c.includes("api-key-not-valid")) return "The Firebase API key in the app config is wrong.";
-  if (c.includes("weak-password")) return "The password is too weak for Firebase.";
+  if (c.includes("unauthorized-domain")) return "This site address is not allowed to create logins (Authorized domains).";
+  if (c.includes("operation-not-allowed")) return "Email/Password sign-in is turned off in the sign-in settings.";
+  if (c.includes("invalid-api-key") || c.includes("api-key-not-valid")) return "The app configuration key is wrong.";
+  if (c.includes("weak-password")) return "The password is too weak.";
   if (c.includes("invalid-email")) return "The generated login email is not valid.";
   if (c.includes("too-many-requests") || c.includes("TOO_MANY_ATTEMPTS")) return "Too many attempts. Wait a minute and try again.";
-  if (c.includes("network")) return "No connection to Firebase. Check the internet and try again.";
+  if (c.includes("network")) return "No connection to the server. Check the internet and try again.";
   return e && (e.code || e.message) || "Unknown error";
 }
 async function restAuth2(path, body) {
@@ -2331,7 +2331,7 @@ async function prepareRepLogin(o) {
   if (st4.working) return { status: "skipped", code, repId: st4.user.id, uid: String(st4.user.authUid || ""), email: "" };
   let email = "", uid = "";
   const made = await createCodeLogin(code, pin);
-  if (!made) throw new Error("Every login address for this code is already taken. Use another code or delete the old account in Firebase.");
+  if (!made) throw new Error("Every login address for this code is already taken. Use another code or delete the old account from the sign-in service.");
   uid = made.uid;
   email = made.email;
   await writeLoginMapping(code, email).catch(() => "");
@@ -3039,7 +3039,7 @@ async function deleteRep(rep) {
     return true;
   });
   const auth2 = await removeAuthLogin({ uid, email: authEmail });
-  if (auth2 === "failed") throw new Error("Could not remove this login account (the deletion service refused it). Nothing was deleted. Try again, or delete the account from Firebase Console \u2192 Authentication.");
+  if (auth2 === "failed") throw new Error("Could not remove this login account (the deletion service refused it). Nothing was deleted. Try again, or delete the account from the admin console \u2192 Authentication.");
   try {
     await commitDeletes(docs);
   } catch (e) {
@@ -6773,13 +6773,13 @@ var dash_page_settings_default = {
           return;
         }
         leftHost.innerHTML = `<div class="card-x"><h6>Leftover account records</h6>
-          <p class="small text-secondary mb-2">The database holds <b>${info.total}</b> account records, and <b>${info.leftovers.length}</b> of them belong to sign-in accounts that no longer exist. They are leftovers from deletions made before the automatic deletion service existed. Removing them deletes the old sign-in account from Firebase Authentication first, then the record.</p>
+          <p class="small text-secondary mb-2">The database holds <b>${info.total}</b> account records, and <b>${info.leftovers.length}</b> of them belong to sign-in accounts that no longer exist. They are leftovers from deletions made before the automatic deletion service existed. Removing them deletes the old sign-in account first, then the record.</p>
           <button class="btn btn-soft text-danger" id="acct-purge"><i class="bi bi-eraser ms-1"></i> Clean up ${info.leftovers.length} leftover record${info.leftovers.length === 1 ? "" : "s"}</button>
           <div id="acct-purge-msg" class="small mt-2"></div></div>`;
         const btn = $("#acct-purge", leftHost);
         if (btn) btn.onclick = async () => {
           const msg = $("#acct-purge-msg", leftHost);
-          if (!await confirmBox(`Remove <b>${info.leftovers.length}</b> leftover account record${info.leftovers.length === 1 ? "" : "s"}?<br><span class="small">Their sign-in accounts are deleted from Firebase Authentication first. Records that still belong to a live account are not touched.</span>`, "Clean up", true)) return;
+          if (!await confirmBox(`Remove <b>${info.leftovers.length}</b> leftover account record${info.leftovers.length === 1 ? "" : "s"}?<br><span class="small">Their sign-in accounts are deleted from the sign-in service first. Records that still belong to a live account are not touched.</span>`, "Clean up", true)) return;
           btn.disabled = true;
           if (msg) msg.textContent = "Working\u2026";
           const out = await purgeAccountLeftovers((n, total) => {
@@ -7716,7 +7716,7 @@ function makePage(kind) {
     }
     const empErr = ffError("employees");
     host.innerHTML = `
-      ${empErr ? `<div class="alert alert-danger py-2 small">The employee list did not load (${esc(errText(empErr))}). Requests are hidden until it loads, so this is a Firestore rules or connection problem, not missing requests.</div>` : ""}
+      ${empErr ? `<div class="alert alert-danger py-2 small">The employee list did not load (${esc(errText(empErr))}). Requests are hidden until it loads, so this is a server permission or connection problem, not missing requests.</div>` : ""}
       ${err ? `<div class="alert alert-warning py-2 small">The requests did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
       ${kpis()}
       <div class="card-x">
@@ -11684,7 +11684,7 @@ function go() {
   clearTimeout(watch);
   watch = setTimeout(() => {
     const pg = $("#page");
-    if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the Firestore rules are published. If it keeps happening, send a screenshot of this page.</div>`);
+    if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the server permissions are published. If it keeps happening, send a screenshot of this page.</div>`);
   }, 9e3);
 }
 function showHealth() {
@@ -11693,7 +11693,7 @@ function showHealth() {
   const errs = Object.entries(state.errors || {});
   pg.querySelector("#health")?.remove();
   if (!errs.length) return;
-  const hint = errs.some(([, c]) => String(c).includes("permission")) ? "Most likely the Firestore rules or the manager profile: make sure you published the full firestore.rules file, and that your profiles document exists with role set to exactly manager (lowercase, no spaces)." : "Check your internet connection, then reload the page.";
+  const hint = errs.some(([, c]) => String(c).includes("permission")) ? "Most likely the server permissions or the manager profile: make sure you published the full permissions file, and that your profile record exists with role set to exactly manager (lowercase, no spaces)." : "Check your internet connection, then reload the page.";
   pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger" id="health"><b>Some data could not be loaded:</b> ${errs.map(([k, c]) => `${esc(k)} (${esc(String(c))})`).join(", ")}<br><small>${hint}</small></div>`);
 }
 window.addEventListener("pt-swept", (ev) => {

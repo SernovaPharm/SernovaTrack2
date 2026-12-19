@@ -1115,7 +1115,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.18";
+var APP_BUILD = "6.19";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2150,7 +2150,7 @@ async function refreshRepData() {
       }
     }));
     if (session !== dataSession) return false;
-    if (outcomes.some((x) => x.status === "rejected")) throw new Error("Could not refresh all data from Firebase. Check the connection and retry.");
+    if (outcomes.some((x) => x.status === "rejected")) throw new Error("Could not refresh all data. Check the connection and retry.");
     return true;
   } finally {
     if (session === dataSession) {
@@ -3040,7 +3040,7 @@ function compatRequestDoc(rec) {
   }
   return changed ? out : null;
 }
-var RULES_MSG = "The server refused this request (Firestore rules). Tell the admin to publish the firestore.rules file from the latest build.";
+var RULES_MSG = "The server refused this request. Tell the admin that the server permissions of the latest build are not published yet.";
 async function submitRequest(rec, attempt = {}) {
   const ref = attempt.ref || (attempt.ref = (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION)));
   return confirmServerSave(attempt, async () => {
@@ -3327,7 +3327,7 @@ function openWorkRequest(kind, enabled = () => true) {
           const problems = await requestProblems(lastRec);
           const current = problems.length ? false : await rulesAreCurrent();
           if (problems.length) msg = "This request was refused by the server. What the app can check: " + problems.join(" ") + " Ask the manager to fix the record above.";
-          else if (!current) msg = "This request was refused by the server, and everything the app can check is correct. The Firestore rules published in Firebase are older than this build (" + APP_BUILD + "). Ask the admin to publish firestore.rules from build " + APP_BUILD + ", then submit again.";
+          else if (!current) msg = "This request was refused by the server, and everything the app can check is correct. The server permissions are older than this build (" + APP_BUILD + "). Ask the admin to publish the permissions file of build " + APP_BUILD + ", then submit again.";
           else msg = "The server refused this request even though the published rules are current and every field the app checks is correct. Send this message to the admin: refused with " + (e && e.code || "no code") + ".";
         }
         const box = $("#wr-msg", sheet);
@@ -4250,7 +4250,7 @@ function diagHtml() {
   const src = state.sources || {}, err = state.errors || {};
   const rows = [["doctors", "d"], ["plans", "p"], ["visits", "v"]].map(([n, k]) => `<div class="d-flex justify-content-between small"><span>${n}</span><b>${esc(src[k] || "no answer")}${err[k] ? " \xB7 " + esc(err[k]) : ""}</b></div>`).join("");
   return `<h6 class="text-danger mb-2">Data is not arriving</h6>
-    <div class="small text-secondary mb-2">The app asked Firebase for the data and nothing came back. This is not your password and not your code \u2014 it is either the connection or the account link.</div>
+    <div class="small text-secondary mb-2">The app asked the server for the data and nothing came back. This is not your password and not your code \u2014 it is either the connection or the account link.</div>
     ${rows}
     <div class="small mt-2" style="opacity:.75">code ${esc(String(state.rep?.code || "-"))} \xB7 repId ${esc(String(state.repId || "-"))} \xB7 uid ${esc(String(state.uid || "-"))}</div>
     <button class="btn btn-soft btn-sm w-100 mt-2" id="today-retry"><i class="bi bi-arrow-clockwise ms-1"></i> Try again</button>`;
@@ -5491,12 +5491,12 @@ function renderShell() {
       if (state.mode === "manager") {
         await startManager();
         renderView();
-        toast2("Refreshed from Firebase", "ok");
+        toast2("Refreshed", "ok");
         return;
       }
       if (await refreshRepData()) {
         renderView();
-        toast2("Refreshed from Firebase", "ok");
+        toast2("Refreshed", "ok");
       }
     } catch (e) {
       renderView();
