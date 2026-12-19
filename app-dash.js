@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.42";
+var APP_BUILD = "6.43";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6759,14 +6759,45 @@ var tsText = (v) => {
   if (!d || isNaN(d.getTime())) return "";
   return d.toLocaleString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 };
-var cellOf = (v) => {
+var MAX_CELL = 900;
+var MAX_ROWS = 6e4;
+var withTimeout = (pr, ms2, fallback) => Promise.race([
+  Promise.resolve(pr).catch(() => fallback),
+  new Promise((r) => setTimeout(() => r(fallback), ms2))
+]);
+var trim = (s) => s.length > MAX_CELL ? s.slice(0, MAX_CELL) + "\u2026" : s;
+var plainOf = (v, depth = 0, seen = /* @__PURE__ */ new Set()) => {
   if (v == null) return "";
-  if (typeof v === "number") return Number.isFinite(v) ? v : "";
-  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (depth > 3) return "\u2026";
+  if (typeof v !== "object") return String(v);
   if (isTs(v)) return tsText(v);
-  if (Array.isArray(v)) return v.map((x2) => x2 && typeof x2 === "object" ? JSON.stringify(x2) : String(x2)).join(", ");
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
+  if (seen.has(v)) return "\u2026";
+  seen.add(v);
+  try {
+    if (Array.isArray(v)) return v.slice(0, 60).map((x2) => plainOf(x2, depth + 1, seen)).join(", ");
+    if (typeof v.path === "string" && typeof v.id === "string") return v.path;
+    const out = {};
+    Object.keys(v).slice(0, 40).forEach((k) => {
+      const x2 = v[k];
+      if (typeof x2 === "function") return;
+      out[k] = typeof x2 === "object" && x2 !== null ? plainOf(x2, depth + 1, seen) : x2;
+    });
+    return JSON.stringify(out);
+  } catch (e) {
+    return "\u2026";
+  }
+};
+var cellOf = (v) => {
+  try {
+    if (v == null) return "";
+    if (typeof v === "number") return Number.isFinite(v) ? v : "";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (isTs(v)) return tsText(v);
+    if (typeof v === "object") return trim(plainOf(v));
+    return trim(String(v));
+  } catch (e) {
+    return "\u2026";
+  }
 };
 var label = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
 var PREFERRED = [
@@ -6818,6 +6849,14 @@ var PREFERRED = [
   "id"
 ];
 function sheetOf(name, records, color, defaults2 = []) {
+  try {
+    return sheetOfRaw(name, records, color, defaults2);
+  } catch (e) {
+    console.warn("sheet failed:", name, e);
+    return { name, headers: (defaults2 || []).map(label), rows: [], color };
+  }
+}
+function sheetOfRaw(name, records, color, defaults2 = []) {
   const recs = (records || []).filter((r) => r && typeof r === "object");
   if (!recs.length) return { name, headers: defaults2.map(label), rows: [], color };
   const keys2 = [];
@@ -6832,7 +6871,9 @@ function sheetOf(name, records, color, defaults2 = []) {
   }));
   [...extra].sort().forEach((k) => keys2.push(k));
   const headers = keys2.map(label);
-  const rows2 = recs.map((r) => keys2.map((k) => cellOf(r[k])));
+  const cut = recs.slice(0, MAX_ROWS);
+  const rows2 = cut.map((r) => keys2.map((k) => cellOf(r[k])));
+  if (recs.length > MAX_ROWS) rows2.push([`\u2026 ${recs.length - MAX_ROWS} more rows are not included (Excel export limit)`]);
   return { name, headers, rows: rows2, color };
 }
 var enc = new TextEncoder();
@@ -7081,7 +7122,16 @@ ${all.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxml
   files.push({ name: "xl/workbook.xml", data: enc.encode(wb) });
   files.push({ name: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRels) });
   files.push({ name: "xl/styles.xml", data: enc.encode(STYLES) });
-  all.forEach((s, i) => files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(s.dash ? dashboardXml(s.dash) : sheetXml(s)) }));
+  all.forEach((s, i) => {
+    let xml;
+    try {
+      xml = s.dash ? dashboardXml(s.dash) : sheetXml(s);
+    } catch (e) {
+      console.warn("sheet xml failed:", s.name, e);
+      xml = sheetXml({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]], color: s.color || "BFBFBF" });
+    }
+    files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(xml) });
+  });
   return zipStore(files);
 }
 var KIND_SHEETS = [
@@ -7094,16 +7144,10 @@ var KIND_SHEETS = [
 ];
 async function fullSystemWorkbook() {
   const t2 = today();
-  const load2 = async (kind) => {
-    try {
-      return await managerRequestRows(kind, COL, {});
-    } catch (e) {
-      return [];
-    }
-  };
+  const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
   const [visits, plans2, ...reqs] = await Promise.all([
-    visitsRange("2000-01-01", t2).catch(() => []),
-    plansRange("2000-01-01", addDays(t2, 400)).catch(() => []),
+    withTimeout(visitsRange("2000-01-01", t2), 2e4, []),
+    withTimeout(plansRange("2000-01-01", addDays(t2, 400)), 2e4, []),
     ...KIND_SHEETS.map(([, kind]) => load2(kind))
   ]);
   const sheets = [
@@ -7306,7 +7350,11 @@ var dash_page_reports_default = {
     }
     if (!typesNow().includes(st.type)) st.type = typesNow()[0];
     host.dataset.built = "1";
-    host.innerHTML = `<div class="card-x"><div class="filters">
+    host.innerHTML = pageHead(
+      "Reports center",
+      "Pick a report type and a period, or export every part of the system in one Excel file",
+      can2("actions", "export") ? `<button class="btn btn-navy px-3" id="rp-full" title="One Excel file with every part of the system, a sheet for each"><i class="bi bi-file-earmark-excel ms-1"></i> Whole system Excel</button>` : ""
+    ) + `<div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label><select id="rp-t" class="form-select">${typesNow().map((k) => `<option value="${k}" ${st.type === k ? "selected" : ""}>${TYPES[k]}</option>`).join("")}</select></div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
@@ -7320,6 +7368,22 @@ var dash_page_reports_default = {
     };
     hint();
     refreshManagerFilter(host);
+    const fb = $("#rp-full", host);
+    if (fb) fb.onclick = async () => {
+      const old = fb.innerHTML;
+      fb.disabled = true;
+      fb.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Building\u2026';
+      try {
+        const r = await fullSystemWorkbook();
+        toast2(r === "empty" ? "No data to export yet." : "Excel exported \u2014 every part of the system in one file.", r === "empty" ? "inf" : "ok");
+      } catch (e) {
+        console.error("full excel failed", e);
+        toast2("Excel failed: " + String(e && e.message || e).slice(0, 90), "err", 9e3);
+      } finally {
+        fb.disabled = false;
+        fb.innerHTML = old;
+      }
+    };
     $("#rp-m", host).onchange = (e) => {
       st.manager = e.target.value;
     };
@@ -7341,7 +7405,7 @@ var dash_page_reports_default = {
       try {
         const rep = await build();
         out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
-          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x" title="One Excel file with every part of the system, a sheet for each"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel \u2014 whole system</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
+          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x" title="Export this report to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
         rep.parts.forEach((p, i) => dataTable($("#rp-p" + i, out), p.headers.map((h, c) => ({ t: h, render: (r) => {
@@ -7353,20 +7417,7 @@ var dash_page_reports_default = {
         const ib = $("#rp-img", out);
         if (ib) ib.onclick = () => openReportImage({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding, filename: `${TYPES[st.type]}-${rep.from}.png` });
         const xb = $("#rp-x", out);
-        if (xb) xb.onclick = async () => {
-          const old = xb.innerHTML;
-          xb.disabled = true;
-          xb.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-          try {
-            const r = await fullSystemWorkbook();
-            toast2(r === "empty" ? "No data to export yet." : "Excel exported \u2014 every part of the system in one file.", r === "empty" ? "inf" : "ok");
-          } catch (e) {
-            toast2("Could not build the Excel file. Try again.", "err");
-          } finally {
-            xb.disabled = false;
-            xb.innerHTML = old;
-          }
-        };
+        if (xb) xb.onclick = () => exportXlsx(`${TYPES[st.type]}-${rep.from}.xlsx`, rep.parts);
         const pb = $("#rp-print", out);
         if (pb) pb.onclick = () => printReport({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding });
       } catch (e) {
