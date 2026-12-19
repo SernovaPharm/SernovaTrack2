@@ -435,3 +435,15 @@ html[data-theme=light] .sheet .grab{background:var(--line2)}
 .work-mine-st .badge-soft{white-space:nowrap}
 .work-mine-st .bi-chevron-right{color:var(--mut);font-size:.8rem}
 .work-mine-why{color:#b3261e;font-weight:700;margin-top:2px}
+
+/* ===== v6.13: كل حقل في فورم الطلب عمود واحد — العنوان فوق والخانة تحته بنفس العرض ===== */
+.work-request-form{grid-auto-flow:row;align-items:stretch}
+.work-request-form .wf-field{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0;width:100%}
+.work-request-form .wf-field>label{display:block;margin:0;font-size:.8rem;font-weight:700;color:var(--title);line-height:1.35}
+.work-request-form .wf-field>input,
+.work-request-form .wf-field>select,
+.work-request-form .wf-field>textarea,
+.work-request-form .wf-field>.form-control,
+.work-request-form .wf-field>.form-select{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:0}
+.work-request-form .wf-field>.doc-pick-list{width:100%;max-width:100%}
+@media(max-width:400px){.work-request-form .work-pair{grid-template-columns:1fr}}

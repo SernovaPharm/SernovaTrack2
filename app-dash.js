@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.10";
+var APP_BUILD = "6.15";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4350,6 +4350,95 @@ function riskShort(risk) {
   return risk.flags.slice().sort((a, b) => b.weight - a.weight)[0].label;
 }
 
+// shared-native.js
+var tp = () => {
+  try {
+    return window.SernovaTransport || null;
+  } catch (e) {
+    return null;
+  }
+};
+var nativeReady = () => {
+  const t2 = tp();
+  return !!(t2 && typeof t2.postMessage === "function");
+};
+var handlers = /* @__PURE__ */ new Set();
+var inflight = /* @__PURE__ */ new Map();
+var sequence = 0;
+var device = null;
+var notifications = false;
+var hybridNative = nativeReady();
+var post = (obj) => tp().postMessage(JSON.stringify(obj));
+var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
+var MSG = {
+  locate: "The phone did not return a location. Try again.",
+  saveFile: "This app version cannot save the file on the phone.",
+  print: "This app version cannot print.",
+  share: "This app version cannot share the file."
+};
+function onMessage(ev) {
+  let m;
+  try {
+    m = JSON.parse(ev.data);
+  } catch (e) {
+    return;
+  }
+  if (m.type === "state") {
+    device = m.device || null;
+    notifications = m.notificationsAllowed === true;
+    for (const fn of handlers) {
+      try {
+        fn(device ? { ...device } : null);
+      } catch (e) {
+      }
+    }
+    return;
+  }
+  if (m.type !== "reply" || !inflight.has(m.id)) return;
+  const pending2 = inflight.get(m.id);
+  inflight.delete(m.id);
+  clearTimeout(pending2.timer);
+  if (m.error) pending2.reject(new Error(String(m.error)));
+  else pending2.resolve(m.data);
+}
+function bind() {
+  const t2 = tp();
+  if (!t2) return false;
+  if (!t2.__ptBound) {
+    try {
+      t2.__ptBound = true;
+      t2.onmessage = onMessage;
+    } catch (e) {
+    }
+  }
+  return true;
+}
+function call(type, extra = {}) {
+  bind();
+  return new Promise((resolve, reject) => {
+    const id = "n" + ++sequence;
+    const timer2 = setTimeout(() => {
+      inflight.delete(id);
+      const err = new Error(MSG[type] || "The phone did not finish notification setup.");
+      err.unsupported = type === "saveFile" || type === "print" || type === "share";
+      reject(err);
+    }, TIMEOUTS[type] || 18e3);
+    inflight.set(id, { resolve, reject, timer: timer2 });
+    try {
+      post({ type, id, ...extra });
+    } catch (e) {
+      clearTimeout(timer2);
+      inflight.delete(id);
+      reject(e);
+    }
+  });
+}
+var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
+var nativePrintHtml = (html) => call("print", { html });
+var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
+var nativePushPermission = () => notifications ? "granted" : "default";
+var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
+
 // shared-reportkit.js
 var CSS = `
 #print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box;direction:ltr}
@@ -4482,7 +4571,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     window.addEventListener("beforeprint", markPrint, { once: true });
   } catch (e) {
   }
-  setTimeout(() => {
+  const fallbackPrint = () => {
     const b = bridge();
     if (b) {
       for (const m of ["printPage", "print", "printHtml"]) {
@@ -4505,6 +4594,18 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
       }
       if (!printStarted) exportHelp("print");
     }, 1600);
+  };
+  setTimeout(() => {
+    if (nativeReady() && !nativePrintOff) {
+      nativePrintHtml(root.outerHTML).then(() => {
+        printStarted = true;
+      }).catch((e) => {
+        if (e && e.unsupported) nativePrintOff = true;
+        fallbackPrint();
+      });
+      return;
+    }
+    fallbackPrint();
   }, 80);
 }
 function kvPart(name, pairs) {
@@ -4572,16 +4673,6 @@ function chromeIntent(url) {
   const clean3 = u.replace(/^https?:\/\//, "");
   return `intent://${clean3}#Intent;scheme=https;package=com.android.chrome;end`;
 }
-function openExternal(url) {
-  try {
-    window.open(url, "_blank");
-  } catch (e) {
-  }
-  try {
-    location.href = url;
-  } catch (e) {
-  }
-}
 function exportHelp(kind = "print") {
   const isPrint = kind === "print";
   let box = document.getElementById("pr-help");
@@ -4607,7 +4698,16 @@ function exportHelp(kind = "print") {
     if (e.target === box) close();
   };
   box.querySelector("#prh-open").onclick = () => {
-    openExternal(chromeIntent(url));
+    try {
+      window.open(url, "_blank");
+    } catch (e) {
+    }
+    if (!nativeReady()) {
+      try {
+        location.href = chromeIntent(url);
+      } catch (e) {
+      }
+    }
     close();
   };
   box.querySelector("#prh-copy").onclick = async () => {
@@ -4620,7 +4720,31 @@ function exportHelp(kind = "print") {
     }
   };
 }
+var nativeFileOff = false;
+var nativePrintOff = false;
 async function saveBlob(blob, filename) {
+  if (nativeReady() && !nativeFileOff) {
+    const type = blob.type || "application/octet-stream";
+    const b64 = await toB64(blob).catch(() => "");
+    if (b64) {
+      try {
+        await nativeSaveFile(filename, type, b64);
+        kitNote(`Saved: ${filename}`);
+        return "native";
+      } catch (e) {
+        if (e && e.unsupported) {
+          nativeFileOff = true;
+        }
+      }
+      if (!nativeFileOff) {
+        try {
+          await nativeShareFile(filename, type, b64);
+          return "native-share";
+        } catch (e) {
+        }
+      }
+    }
+  }
   const b = bridge();
   if (b) {
     for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
@@ -5835,13 +5959,13 @@ function openMapVisitDetails(visit, number, origin) {
   const app2 = source.app ? ["Android app", version].filter(Boolean).join(" \xB7 ") : platform.type === "android" ? "Android browser" : platform.type === "ios" ? "iPhone browser" : platform.type || platform.desc ? "Web browser" : "\u2014";
   const products = Array.isArray(visit.products) ? visit.products.filter(Boolean) : [];
   const summary = [["Visit time", time], ["Location reference", locations[visit.locationStatus] || "\u2014"], ["Visit type", kinds[visit.kind] || "\u2014"]];
-  const device = visit.geo?.mock?.model;
+  const device2 = visit.geo?.mock?.model;
   const server = toDate(visit.serverTime), sec = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
   const distance = visit.refDistance;
   const limit2 = Number.isFinite(visit.radius) ? visit.radius : 150;
   const attempts = Number.isFinite(visit.attempts) && visit.attempts > 0 ? ` (${visit.attempts} ${visit.attempts === 1 ? "attempt" : "attempts"})` : "";
   const detailType = double ? `Double \xB7 With manager: ${val2(companion)}` : "Single";
-  const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device ? `${app2} \xB7 ${device}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
+  const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} \xB7 ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
   const pairs = [["Visit number", Number.isFinite(number) ? String(number) : "\u2014"], ["Rep", repName], ["Doctor", doctorName], ["Area / street", val2(address)], ...summary, ...fields.map(([k, v]) => [k === "Visit type" ? "Single / double" : k, v])];
   const book = { name: "Visit details", headers: pairs.map(([label]) => label), rows: [pairs.map(([, value]) => value)] };
   const googleLink = mapsLink(visit.lat, visit.lng);
@@ -5959,12 +6083,13 @@ function openMapVisitDetails(visit, number, origin) {
 init_shared_fb();
 var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
-var LEAVE_TYPE_CHOICES = ["Annual", "Casual", "Sick", "Emergency", "Unpaid", "Public holiday", "Maternity", "Paternity", "Marriage", "Bereavement", "Hajj", "Compensatory", "Instead of\u2026"];
+var LEAVE_TYPE_CHOICES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
 var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
 var MAX_REQUEST_FILE = 225 * 1024;
 function leaveTypesOf(branding, role = "") {
+  const allowed = LEAVE_TYPE_CHOICES;
   const all = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes.filter((t2) => t2 && String(t2.name || "").trim()) : [];
-  const list3 = role ? all.filter((t2) => !t2.who || t2.who === "all" || t2.who === role) : all;
+  const list3 = all.filter((t2) => allowed.includes(String(t2.name).trim())).filter((t2) => !role || !t2.who || t2.who === "all" || t2.who === role);
   return list3.length ? list3.map((t2) => String(t2.name).trim()) : LEAVE_TYPES.slice();
 }
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -6478,7 +6603,8 @@ var dash_page_settings_default = {
     );
     const ltList = $("#lt-list", host);
     const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
-    let ltRows = (state.branding?.leaveTypes || []).map((t2) => ({ name: String(t2.name || ""), days: Number(t2.days) || 0, who: t2.who === "rep" || t2.who === "manager" ? t2.who : "all" }));
+    const allowedTypes2 = () => LEAVE_TYPE_CHOICES;
+    let ltRows = (state.branding?.leaveTypes || []).map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who === "rep" || t2.who === "manager" ? t2.who : "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
     const paintLt = () => {
       if (!ltList || !ltList.isConnected) return;
       if (!ltRows.length) {
@@ -6486,7 +6612,7 @@ var dash_page_settings_default = {
         return;
       }
       ltList.innerHTML = `<div class="table-responsive"><table class="table table-sm align-middle mb-2"><thead><tr><th>Type</th><th style="width:110px">Days</th><th style="width:120px">Who</th><th style="width:50px"></th></tr></thead><tbody>
-        ${ltRows.map((t2, i) => `<tr><td><select class="form-select form-select-sm" data-lt-name="${i}">${LEAVE_TYPE_CHOICES.concat(LEAVE_TYPE_CHOICES.includes(t2.name) ? [] : [t2.name]).map((x2) => `<option${x2 === t2.name ? " selected" : ""}>${esc(x2)}</option>`).join("")}</select></td>
+        ${ltRows.map((t2, i) => `<tr><td><select class="form-select form-select-sm" data-lt-name="${i}">${LEAVE_TYPE_CHOICES.map((x2) => `<option${x2 === t2.name ? " selected" : ""}>${esc(x2)}</option>`).join("")}</select></td>
           <td><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-lt-days="${i}" value="${t2.days ? t2.days : ""}" placeholder="not set"></td>
           <td><select class="form-select form-select-sm" data-lt-who="${i}"><option value="all"${t2.who === "all" ? " selected" : ""}>All</option><option value="rep"${t2.who === "rep" ? " selected" : ""}>Reps</option><option value="manager"${t2.who === "manager" ? " selected" : ""}>Managers</option></select></td>
           <td class="text-end"><button class="btn btn-soft btn-sm text-danger" data-lt-del="${i}" title="Remove"><i class="bi bi-trash"></i></button></td></tr>`).join("")}
@@ -6521,7 +6647,7 @@ var dash_page_settings_default = {
     if (ltSave) ltSave.onclick = async () => {
       ltSave.disabled = true;
       try {
-        const list3 = ltRows.map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who || "all" })).filter((t2) => t2.name);
+        const list3 = ltRows.map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who || "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
         await saveOpsSettings({ leaveTypes: list3 });
         state.branding = { ...state.branding, leaveTypes: list3 };
         ltRows = list3.map((t2) => ({ ...t2 }));
@@ -10993,40 +11119,13 @@ var dash_page_perms_default = {
   }
 };
 
-// shared-native.js
-var transport = window.SernovaTransport;
-var inflight = /* @__PURE__ */ new Map();
-var sequence = 0;
-var notifications = false;
-var hybridNative = !!(transport && typeof transport.postMessage === "function");
-var post = (obj) => transport.postMessage(JSON.stringify(obj));
-function call(type) {
-  return new Promise((resolve, reject) => {
-    const id = "n" + ++sequence;
-    const timer2 = setTimeout(() => {
-      inflight.delete(id);
-      reject(new Error(type === "locate" ? "The phone did not return a location. Try again." : "The phone did not finish notification setup."));
-    }, type === "locate" ? 39e3 : 18e3);
-    inflight.set(id, { resolve, reject, timer: timer2 });
-    try {
-      post({ type, id });
-    } catch (e) {
-      clearTimeout(timer2);
-      inflight.delete(id);
-      reject(e);
-    }
-  });
-}
-var nativePushPermission = () => notifications ? "granted" : "default";
-var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
-
 // shared-push-config.js
 var PUSH_VAPID = "BGalMKUg1PPPp0WOUIbxslo3y2r0qKXSicS7NBB4CmvvyLVdIoUEegfbaNg9QOas9dtHL4u6pDAhfmbM6QLAnHM";
 
 // shared-push.js
 var SW_URL = "push-sw.js";
 var SW_SCOPE = "./push-scope/";
-var MSG = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
+var MSG2 = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 function pushSupported() {
   if (hybridNative) return true;
   try {
@@ -11058,7 +11157,7 @@ async function enablePush() {
   const perm = pushPermission() === "granted" ? "granted" : await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Notifications were not allowed. Open the site settings in the browser, allow notifications, then try again");
   const reg = await registration();
-  const mod = await import(MSG);
+  const mod = await import(MSG2);
   const messaging = mod.getMessaging(app);
   const token2 = await mod.getToken(messaging, { vapidKey: PUSH_VAPID, serviceWorkerRegistration: reg });
   if (!token2) throw new Error("Could not get the device token from Google");
@@ -11069,7 +11168,7 @@ async function existingToken() {
   if (!pushConfigured() || !pushSupported() || pushPermission() !== "granted") return "";
   try {
     const reg = await registration();
-    const mod = await import(MSG);
+    const mod = await import(MSG2);
     const messaging = mod.getMessaging(app);
     return await mod.getToken(messaging, { vapidKey: PUSH_VAPID, serviceWorkerRegistration: reg }) || "";
   } catch (e) {

@@ -590,25 +590,82 @@ function riskForVisit(v, all = [], ref = null) {
 }
 
 // shared-native.js
-var transport = window.SernovaTransport;
+var tp = () => {
+  try {
+    return window.SernovaTransport || null;
+  } catch (e) {
+    return null;
+  }
+};
+var nativeReady = () => {
+  const t2 = tp();
+  return !!(t2 && typeof t2.postMessage === "function");
+};
 var handlers = /* @__PURE__ */ new Set();
 var inflight = /* @__PURE__ */ new Map();
 var sequence = 0;
 var device = null;
 var notifications = false;
 var booted = false;
-var hybridNative = !!(transport && typeof transport.postMessage === "function");
-var post = (obj) => transport.postMessage(JSON.stringify(obj));
-function call(type) {
+var hybridNative = nativeReady();
+var post = (obj) => tp().postMessage(JSON.stringify(obj));
+var TIMEOUTS = { locate: 39e3, push: 18e3, pushExisting: 18e3, saveFile: 3e3, print: 3e3, share: 3e3 };
+var MSG = {
+  locate: "The phone did not return a location. Try again.",
+  saveFile: "This app version cannot save the file on the phone.",
+  print: "This app version cannot print.",
+  share: "This app version cannot share the file."
+};
+function onMessage(ev) {
+  let m;
+  try {
+    m = JSON.parse(ev.data);
+  } catch (e) {
+    return;
+  }
+  if (m.type === "state") {
+    device = m.device || null;
+    notifications = m.notificationsAllowed === true;
+    for (const fn of handlers) {
+      try {
+        fn(device ? { ...device } : null);
+      } catch (e) {
+      }
+    }
+    return;
+  }
+  if (m.type !== "reply" || !inflight.has(m.id)) return;
+  const pending2 = inflight.get(m.id);
+  inflight.delete(m.id);
+  clearTimeout(pending2.timer);
+  if (m.error) pending2.reject(new Error(String(m.error)));
+  else pending2.resolve(m.data);
+}
+function bind() {
+  const t2 = tp();
+  if (!t2) return false;
+  if (!t2.__ptBound) {
+    try {
+      t2.__ptBound = true;
+      t2.onmessage = onMessage;
+    } catch (e) {
+    }
+  }
+  return true;
+}
+function call(type, extra = {}) {
+  bind();
   return new Promise((resolve, reject) => {
     const id = "n" + ++sequence;
     const timer = setTimeout(() => {
       inflight.delete(id);
-      reject(new Error(type === "locate" ? "The phone did not return a location. Try again." : "The phone did not finish notification setup."));
-    }, type === "locate" ? 39e3 : 18e3);
+      const err = new Error(MSG[type] || "The phone did not finish notification setup.");
+      err.unsupported = type === "saveFile" || type === "print" || type === "share";
+      reject(err);
+    }, TIMEOUTS[type] || 18e3);
     inflight.set(id, { resolve, reject, timer });
     try {
-      post({ type, id });
+      post({ type, id, ...extra });
     } catch (e) {
       clearTimeout(timer);
       inflight.delete(id);
@@ -617,33 +674,9 @@ function call(type) {
   });
 }
 function startNative(version) {
-  if (!hybridNative || booted) return;
+  if (!nativeReady() || booted) return;
   booted = true;
-  transport.onmessage = (ev) => {
-    let m;
-    try {
-      m = JSON.parse(ev.data);
-    } catch (e) {
-      return;
-    }
-    if (m.type === "state") {
-      device = m.device || null;
-      notifications = m.notificationsAllowed === true;
-      for (const fn of handlers) {
-        try {
-          fn(device ? { ...device } : null);
-        } catch (e) {
-        }
-      }
-      return;
-    }
-    if (m.type !== "reply" || !inflight.has(m.id)) return;
-    const pending2 = inflight.get(m.id);
-    inflight.delete(m.id);
-    clearTimeout(pending2.timer);
-    if (m.error) pending2.reject(new Error(String(m.error)));
-    else pending2.resolve(m.data);
-  };
+  bind();
   window.SernovaNative = Object.freeze({
     isMock: () => device?.mock ?? null,
     deviceInfo: () => device ? { ...device, apps: [...device.apps || []] } : null,
@@ -659,6 +692,9 @@ function startNative(version) {
   post({ type: "ready", version });
 }
 var getNativePosition = () => call("locate");
+var nativeSaveFile = (name, mime, base64) => call("saveFile", { name, mime, base64 });
+var nativePrintHtml = (html) => call("print", { html });
+var nativeShareFile = (name, mime, base64) => call("share", { name, mime, base64 });
 var nativePushPermission = () => notifications ? "granted" : "default";
 var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
 
@@ -936,6 +972,7 @@ async function getValidPosition(onAttempt = () => {
 // shared-work-requests.js
 var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
+var LEAVE_TYPE_CHOICES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
 var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
 var EXPENSE_TYPES = ["Meal", "Public Transport", "Fuel", "Parking", "Accommodation", "Phone / Internet", "Sample delivery", "Misc."];
 var REQUEST_TYPES = ["AV action", "Conference Participation", "SAM", "Engagement", "ROI activity"];
@@ -943,8 +980,9 @@ var EVENT_TYPES = ["RTD", "Local SA", "International SA"];
 var MAX_REQUEST_FILES = 3;
 var MAX_REQUEST_FILE = 225 * 1024;
 function leaveTypesOf(branding, role = "") {
+  const allowed = LEAVE_TYPE_CHOICES;
   const all = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes.filter((t2) => t2 && String(t2.name || "").trim()) : [];
-  const list = role ? all.filter((t2) => !t2.who || t2.who === "all" || t2.who === role) : all;
+  const list = all.filter((t2) => allowed.includes(String(t2.name).trim())).filter((t2) => !role || !t2.who || t2.who === "all" || t2.who === role);
   return list.length ? list.map((t2) => String(t2.name).trim()) : LEAVE_TYPES.slice();
 }
 function leaveDays(rec) {
@@ -1028,7 +1066,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.10";
+var APP_BUILD = "6.15";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1337,7 +1375,7 @@ var PUSH_VAPID = "BGalMKUg1PPPp0WOUIbxslo3y2r0qKXSicS7NBB4CmvvyLVdIoUEegfbaNg9QO
 // shared-push.js
 var SW_URL = "push-sw.js";
 var SW_SCOPE = "./push-scope/";
-var MSG = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
+var MSG2 = "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 function pushSupported() {
   if (hybridNative) return true;
   try {
@@ -1369,7 +1407,7 @@ async function enablePush() {
   const perm = pushPermission() === "granted" ? "granted" : await Notification.requestPermission();
   if (perm !== "granted") throw new Error("Notifications were not allowed. Open the site settings in the browser, allow notifications, then try again");
   const reg = await registration();
-  const mod = await import(MSG);
+  const mod = await import(MSG2);
   const messaging = mod.getMessaging(app);
   const token = await mod.getToken(messaging, { vapidKey: PUSH_VAPID, serviceWorkerRegistration: reg });
   if (!token) throw new Error("Could not get the device token from Google");
@@ -1380,7 +1418,7 @@ async function existingToken() {
   if (!pushConfigured() || !pushSupported() || pushPermission() !== "granted") return "";
   try {
     const reg = await registration();
-    const mod = await import(MSG);
+    const mod = await import(MSG2);
     const messaging = mod.getMessaging(app);
     return await mod.getToken(messaging, { vapidKey: PUSH_VAPID, serviceWorkerRegistration: reg }) || "";
   } catch (e) {
@@ -2857,7 +2895,7 @@ var ensureLeaflet = () => {
 var WORK_FORMS = [["leave", "Leaves"], ["timeoff", "Time Off Territory"], ["expense", "Expenses"], ["carexpense", "Car Expenses"], ["crequest", "Customer Request"], ["event", "Events"]];
 var pick = (id, label, opts, attrs = "") => control(id, label, `<select class="form-select" id="${id}" ${attrs}>${opts}</select>`);
 var options = (values) => values.map((x) => `<option>${esc(x)}</option>`).join("");
-var control = (id, label, html) => `<div><label class="form-label mb-1" for="${id}">${label}</label>${html}</div>`;
+var control = (id, label, html) => `<div class="wf-field"><label class="form-label mb-1" for="${id}">${label}</label>${html}</div>`;
 var text = (id, label, opts = "") => control(id, label, `<input class="form-control" id="${id}" ${opts}>`);
 var date = (id, label, def = "") => text(id, label, `type="date" value="${def}" required`);
 var money = (id, label, req = "") => text(id, label, `type="number" min="0" max="99999999" step="0.01" ${req}`);
@@ -2882,9 +2920,9 @@ function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer 
   if (kind === "expense") Object.assign(rec, { date: v.date, type: v.type, amount: Number(v.cost) });
   if (kind === "carexpense") {
     Object.assign(rec, { date: v.date, from: v.from, to: v.to, km: Number(v.km), amount: Number(v.cost) });
-    const fp = pointOf(v.from), tp = pointOf(v.to);
+    const fp = pointOf(v.from), tp2 = pointOf(v.to);
     if (fp) Object.assign(rec, { fromLat: fp.lat, fromLng: fp.lng });
-    if (tp) Object.assign(rec, { toLat: tp.lat, toLng: tp.lng });
+    if (tp2) Object.assign(rec, { toLat: tp2.lat, toLng: tp2.lng });
   }
   if (kind === "crequest") Object.assign(rec, { date: v.date, type: v.type, customerId: customer.id, customerName: customer.name, mobile: v.mobile, targetDate: v.target, amount: Number(v.cost) });
   if (kind === "event") Object.assign(rec, { date: v.date, title: v.title, type: v.type, eventDate: v.target, timeFrom: v.time, venue: v.venue, invitees: invitees.map((d) => d.name), inviteeCount: invitees.length, costPerDoctor: Number(v.per), amount: Number(v.cost) });
@@ -2996,7 +3034,7 @@ function openWorkRequest(kind, enabled = () => true) {
   if (absence) fields = pick("wr-type", "Type *", options(kind === "leave" ? leaveTypesOf(state.branding, "rep") : TIME_TYPES)) + desc + `<div class="work-pair">${date("wr-start", "Start Date *", today2)}${date("wr-end", "End Date *", today2)}${pick("wr-ss", "Start shift", options(["AM", "PM"]))}${pick("wr-es", "End shift", options(["AM", "PM"]))}</div>`;
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
-  if (kind === "crequest") fields = `<div><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
+  if (kind === "crequest") fields = `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
   if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {
@@ -3138,7 +3176,7 @@ function openWorkRequest(kind, enabled = () => true) {
         if (!enabled()) throw new Error("This section is no longer available.");
         if (uid !== state.uid || repId !== state.repId) throw new Error("Sign in again before submitting.");
         const values = {
-          date: val("date"),
+          date: kind === "crequest" ? dayKeyOf() : val("date"),
           start: val("start"),
           end: val("end"),
           description: val("desc"),
@@ -3618,7 +3656,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     window.addEventListener("beforeprint", markPrint, { once: true });
   } catch (e) {
   }
-  setTimeout(() => {
+  const fallbackPrint = () => {
     const b = bridge();
     if (b) {
       for (const m of ["printPage", "print", "printHtml"]) {
@@ -3641,6 +3679,18 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
       }
       if (!printStarted) exportHelp("print");
     }, 1600);
+  };
+  setTimeout(() => {
+    if (nativeReady() && !nativePrintOff) {
+      nativePrintHtml(root.outerHTML).then(() => {
+        printStarted = true;
+      }).catch((e) => {
+        if (e && e.unsupported) nativePrintOff = true;
+        fallbackPrint();
+      });
+      return;
+    }
+    fallbackPrint();
   }, 80);
 }
 function csvDownload(filename, headers, rows) {
@@ -3705,16 +3755,6 @@ function chromeIntent(url) {
   const clean2 = u.replace(/^https?:\/\//, "");
   return `intent://${clean2}#Intent;scheme=https;package=com.android.chrome;end`;
 }
-function openExternal(url) {
-  try {
-    window.open(url, "_blank");
-  } catch (e) {
-  }
-  try {
-    location.href = url;
-  } catch (e) {
-  }
-}
 function exportHelp(kind = "print") {
   const isPrint = kind === "print";
   let box = document.getElementById("pr-help");
@@ -3740,7 +3780,16 @@ function exportHelp(kind = "print") {
     if (e.target === box) close();
   };
   box.querySelector("#prh-open").onclick = () => {
-    openExternal(chromeIntent(url));
+    try {
+      window.open(url, "_blank");
+    } catch (e) {
+    }
+    if (!nativeReady()) {
+      try {
+        location.href = chromeIntent(url);
+      } catch (e) {
+      }
+    }
     close();
   };
   box.querySelector("#prh-copy").onclick = async () => {
@@ -3753,7 +3802,31 @@ function exportHelp(kind = "print") {
     }
   };
 }
+var nativeFileOff = false;
+var nativePrintOff = false;
 async function saveBlob(blob, filename) {
+  if (nativeReady() && !nativeFileOff) {
+    const type = blob.type || "application/octet-stream";
+    const b64 = await toB64(blob).catch(() => "");
+    if (b64) {
+      try {
+        await nativeSaveFile(filename, type, b64);
+        kitNote(`Saved: ${filename}`);
+        return "native";
+      } catch (e) {
+        if (e && e.unsupported) {
+          nativeFileOff = true;
+        }
+      }
+      if (!nativeFileOff) {
+        try {
+          await nativeShareFile(filename, type, b64);
+          return "native-share";
+        } catch (e) {
+        }
+      }
+    }
+  }
   const b = bridge();
   if (b) {
     for (const m of ["saveFile", "saveBase64", "downloadFile", "saveToDownloads"]) {
@@ -4479,7 +4552,7 @@ function doctorForm(d) {
     }
   );
 }
-var hv = { range: "all", tab: "plans", status: "all" };
+var hv = { range: "all", tab: "leave", status: "all" };
 var REQ_TABS = [["leave", "Leaves"], ["timeoff", "Time off"], ["expense", "Expenses"], ["carexpense", "Car expenses"], ["crequest", "Customer requests"], ["event", "Events"]];
 var statusWord = (st) => st === "approved" ? "Approved" : st === "rejected" ? "Rejected" : "Pending";
 var statusBadge = (st) => st === "approved" ? '<span class="badge-soft b-success"><i class="bi bi-check2"></i> Approved</span>' : st === "rejected" ? '<span class="badge-soft b-danger"><i class="bi bi-x"></i> Rejected</span>' : '<span class="badge-soft b-gold"><i class="bi bi-hourglass-split"></i> Pending</span>';
@@ -4529,8 +4602,8 @@ function viewHistory(el) {
   const stBtns = [["all", "All"], ["approved", "Approved"], ["pending", "Pending"], ["rejected", "Rejected"]];
   el.innerHTML = `<div class="pcard">
     <div class="seg">${rangeBtns.map(([k, t2]) => `<button data-r="${k}" class="${hv.range === k ? "active" : ""}">${t2}</button>`).join("")}</div>
-    <div class="hist-tabs">${[["plans", "Plans"]].concat(REQ_TABS).map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2}${k === "plans" ? ` <span>${plansAll.length}</span>` : ` <span>${ofKindAll(k).length}</span>`}</button>`).join("")}</div>
-    ${tab2 === "plans" ? "" : `<div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>`}
+    <div class="hist-tabs">${REQ_TABS.map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2} <span>${ofKindAll(k).length}</span></button>`).join("")}</div>
+    <div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>
     <div class="rep-tools no-print">
       <button class="btn btn-soft btn-sm" id="h-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
       <button class="btn btn-soft btn-sm" id="h-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
