@@ -985,6 +985,11 @@ function leaveTypesOf(branding, role = "") {
   const list = all.filter((t2) => allowed.includes(String(t2.name).trim())).filter((t2) => !role || !t2.who || t2.who === "all" || t2.who === role);
   return list.length ? list.map((t2) => String(t2.name).trim()) : LEAVE_TYPES.slice();
 }
+function leaveTypeDays(branding, name) {
+  const list = branding && Array.isArray(branding.leaveTypes) ? branding.leaveTypes : [];
+  const hit = list.find((t2) => String(t2.name || "").trim() === String(name || "").trim());
+  return hit ? Number(hit.days) || 0 : 0;
+}
 function leaveDays(rec) {
   const from = String(rec && rec.from || ""), to = String(rec && rec.to || from);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return 0;
@@ -1004,6 +1009,44 @@ function leaveBalanceInfo(balance, requests, year) {
   const used = leaveUsed(requests, year);
   return { allowed, used, remaining: allowed > 0 ? Math.max(0, Math.round((allowed - used) * 10) / 10) : null, set: allowed > 0 };
 }
+var PLACE_NAMES = /* @__PURE__ */ new Map();
+async function placeName(lat, lng) {
+  const a = Number(lat), b = Number(lng);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return "";
+  const k = a.toFixed(4) + "," + b.toFixed(4);
+  if (PLACE_NAMES.has(k)) return PLACE_NAMES.get(k);
+  let name = "";
+  try {
+    const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${a}&lon=${b}`, { headers: { Accept: "application/json" } });
+    if (r.ok) {
+      const j = await r.json();
+      name = String(j.display_name || "").slice(0, 140);
+    }
+  } catch (e) {
+    name = "";
+  }
+  PLACE_NAMES.set(k, name);
+  return name;
+}
+var lbEsc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+var lbNum = (n) => {
+  const x = Math.round(Number(n) * 10) / 10;
+  return Number.isFinite(x) ? Number.isInteger(x) ? String(x) : x.toFixed(1) : "0";
+};
+function leaveBalanceCard(branding, balance, requests, year, opts = {}) {
+  const info = leaveBalanceInfo(balance, requests, year);
+  const idAttr = opts.id ? ` id="${lbEsc(opts.id)}"` : "";
+  if (!info.set) {
+    return `<div class="lb-line lb-line-empty"${idAttr}><i class="bi bi-calendar-x" aria-hidden="true"></i><span>No leave balance is set for you yet. Ask the admin.</span></div>`;
+  }
+  return `<div class="lb-line"${idAttr}>
+    <span class="lb-i"><span class="lb-k">Total</span> <b>${lbNum(info.allowed)}</b></span>
+    <span class="lb-sep">\xB7</span>
+    <span class="lb-i"><span class="lb-k">Used</span> <b>${lbNum(info.used)}</b></span>
+    <span class="lb-sep">\xB7</span>
+    <span class="lb-i lb-rem"><span class="lb-k">Remaining</span> <b>${lbNum(info.remaining)}</b></span>
+  </div>`;
+}
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 function pointOf(value) {
   if (value == null) return null;
@@ -1012,6 +1055,12 @@ function pointOf(value) {
   if (parts.length !== 2) return null;
   const lat = Number(parts[0].trim()), lng = Number(parts[1].trim());
   return valid(lat, lng) ? { lat, lng } : null;
+}
+function carPoints(rec) {
+  if (!rec) return { from: null, to: null };
+  const from = valid(Number(rec.fromLat), Number(rec.fromLng)) ? { lat: Number(rec.fromLat), lng: Number(rec.fromLng) } : pointOf(rec.from);
+  const to = valid(Number(rec.toLat), Number(rec.toLng)) ? { lat: Number(rec.toLat), lng: Number(rec.toLng) } : pointOf(rec.to);
+  return { from, to };
 }
 async function shrinkPhoto(file) {
   if (file.size > 25 * 1024 * 1024) throw new Error("Choose a photo smaller than 25 MB before compression.");
@@ -1066,7 +1115,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.15";
+var APP_BUILD = "6.18";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1739,24 +1788,78 @@ async function changePassword(newPw, oldPw = "") {
       localStorage.setItem("pt-pw-ok-" + String(state.uid || ""), "1");
     } catch (e) {
     }
-    const code = mark.error && (mark.error.code || mark.error.message) || "unknown";
-    const err = new Error("Your password was changed, but the server refused to update your record (" + code + "). You can continue on this phone, and the manager should save your record again.");
-    err.code = "record-update-refused";
-    throw err;
+    try {
+      localStorage.setItem(PW_PENDING_KEY, JSON.stringify({ at: Date.now(), code: mark.reason || mark.error && (mark.error.code || mark.error.message) || "unknown" }));
+    } catch (e) {
+    }
+    try {
+      console.warn("[pw] record flag not saved yet:", mark.reason || mark.error && (mark.error.code || mark.error.message) || "unknown");
+    } catch (e) {
+    }
+    retryPendingPwMark().catch(() => {
+    });
   }
   return true;
 }
+async function resolveRepDocId() {
+  if (state.repId) return String(state.repId);
+  if (state.rep && state.rep.id) return String(state.rep.id);
+  const u = auth.currentUser;
+  if (!u) return "";
+  try {
+    const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid));
+    if (p && p.exists()) {
+      const rid = String((p.data() || {}).repId || "");
+      if (rid) return rid;
+    }
+  } catch (e) {
+  }
+  return String(u.uid || "");
+}
 async function markPasswordChanged(newPw = "") {
-  const id = state.repId;
   const pw = String(newPw == null ? "" : newPw);
   if (state.rep) state.rep = { ...state.rep, pwDefault: false };
-  if (!id) return { ok: false, error: null };
-  try {
-    await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), { pwDefault: false, pwChangedAt: (0, shared_fb_exports.serverTimestamp)(), pwChangedBy: "owner" });
-    return { ok: true, error: null };
-  } catch (e) {
-    return { ok: false, error: e };
+  const id = await resolveRepDocId();
+  if (!id) return { ok: false, error: null, reason: "no-record-id" };
+  const patch = { pwDefault: false, pwChangedAt: (0, shared_fb_exports.serverTimestamp)(), pwChangedBy: "owner" };
+  let lastErr = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), patch);
+      return { ok: true, error: null };
+    } catch (e) {
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, 600));
+    }
   }
+  const u = auth.currentUser;
+  if (u && u.uid && String(u.uid) !== id) {
+    try {
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", u.uid), patch);
+      return { ok: true, error: null };
+    } catch (e) {
+      lastErr = lastErr || e;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+var PW_PENDING_KEY = "pt-pw-pending";
+async function retryPendingPwMark() {
+  let pend = null;
+  try {
+    pend = JSON.parse(localStorage.getItem(PW_PENDING_KEY) || "null");
+  } catch (e) {
+  }
+  if (!pend) return false;
+  const m = await markPasswordChanged("");
+  if (m.ok) {
+    try {
+      localStorage.removeItem(PW_PENDING_KEY);
+    } catch (e) {
+    }
+    return true;
+  }
+  return false;
 }
 var codeChanged = (stored, shown) => {
   const a = normCode(stored), b = normCode(shown);
@@ -3031,17 +3134,25 @@ function openWorkRequest(kind, enabled = () => true) {
   const files = control("wr-files", ["carexpense", "event"].includes(kind) ? "Attachment" : "Attachments", `<input class="form-control" type="file" id="wr-files" ${["carexpense", "event"].includes(kind) ? "" : "multiple"} accept="image/jpeg,image/png,image/webp,application/pdf"><small class="text-secondary">${["carexpense", "event"].includes(kind) ? "A photo or a PDF, up to 225 KiB (photos are resized automatically)." : "Up to 3 files: photos or PDFs, 225 KiB each (photos are resized automatically)."}</small><small class="d-block mt-1" id="wr-file-status" role="status"></small>`);
   const absence = kind === "leave" || kind === "timeoff";
   let fields;
-  if (absence) fields = pick("wr-type", "Type *", options(kind === "leave" ? leaveTypesOf(state.branding, "rep") : TIME_TYPES)) + desc + `<div class="work-pair">${date("wr-start", "Start Date *", today2)}${date("wr-end", "End Date *", today2)}${pick("wr-ss", "Start shift", options(["AM", "PM"]))}${pick("wr-es", "End shift", options(["AM", "PM"]))}</div>`;
+  const leaveTypeOptions = () => {
+    const names = leaveTypesOf(state.branding, "rep");
+    const year = String(today2).slice(0, 4);
+    return names.map((n) => {
+      const days = leaveTypeDays(state.branding, n);
+      if (!(days > 0)) return `<option value="${esc(n)}">${esc(n)}</option>`;
+      const usedT = (state.requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === year && String(r.type || "").trim() === n).reduce((t2, r) => t2 + leaveDays(r), 0);
+      const left = Math.max(0, Math.round((days - usedT) * 10) / 10);
+      return `<option value="${esc(n)}">${esc(n)} \u2014 ${left} of ${days} left</option>`;
+    }).join("");
+  };
+  if (absence) fields = pick("wr-type", "Type *", kind === "leave" ? leaveTypeOptions() : options(TIME_TYPES)) + desc + `<div class="work-pair">${date("wr-start", "Start Date *", today2)}${date("wr-end", "End Date *", today2)}${pick("wr-ss", "Start shift", options(["AM", "PM"]))}${pick("wr-es", "End shift", options(["AM", "PM"]))}</div>`;
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
   if (kind === "crequest") fields = `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
   if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {
-    const info = leaveBalanceInfo(leaveBalanceValue(), state.requests, String(today2).slice(0, 4));
-    const typeList = (state.branding && Array.isArray(state.branding.leaveTypes) ? state.branding.leaveTypes : []).filter((t2) => !t2.who || t2.who === "all" || t2.who === "rep");
-    const typeHint = typeList.length ? `<div class="small text-secondary mb-2" id="wr-type-days">${typeList.map((t2) => `${esc(t2.name)}${Number(t2.days) > 0 ? `: ${t2.days} day${Number(t2.days) === 1 ? "" : "s"}` : ""}`).join(" \xB7 ")}</div>` : "";
-    balanceCard = `<div class="alert ${info.set ? info.remaining <= 0 ? "alert-danger" : "alert-success" : "alert-secondary"} py-2 small mb-2" id="wr-balance">${info.set ? `Leave balance this year: <b>${info.allowed}</b> days \xB7 used ${info.used} \xB7 remaining <b>${info.remaining}</b>` : "No leave balance is set for you yet. Ask the admin."}</div>${typeHint}`;
+    balanceCard = leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "wr-balance" });
   }
   openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
     const form = $("form", sheet);
@@ -3059,6 +3170,7 @@ function openWorkRequest(kind, enabled = () => true) {
     if (kind === "leave" || kind === "timeoff") $("#wr-es", form).value = "PM";
     let recalcCar = () => {
     };
+    const carNames = { from: "", to: "" };
     if (kind === "carexpense") {
       const rate = Number(state.branding && state.branding.kmRate ? state.branding.kmRate : 0);
       const note = $("#wr-rate-note", form);
@@ -3074,11 +3186,13 @@ function openWorkRequest(kind, enabled = () => true) {
         const km = haversine(f.lat, f.lng, t2.lat, t2.lng) / 1e3;
         if (kmEl) kmEl.value = km.toFixed(2);
         if (costEl) costEl.value = (km * rate).toFixed(2);
-        placeName(f.lat, f.lng).then((n) => {
+        placeName2(f.lat, f.lng).then((n) => {
+          carNames.from = n || "";
           const el = $("#wr-from-name", form);
           if (el && n) el.textContent = "From: " + n;
         });
-        placeName(t2.lat, t2.lng).then((n) => {
+        placeName2(t2.lat, t2.lng).then((n) => {
+          carNames.to = n || "";
           const el = $("#wr-to-name", form);
           if (el && n) el.textContent = "To: " + n;
         });
@@ -3195,6 +3309,10 @@ function openWorkRequest(kind, enabled = () => true) {
           per: val("per")
         };
         const rec = requestDoc(kind, { rep, uid, repId, values, attachments, customer, invitees: selected() });
+        if (kind === "carexpense") {
+          if (carNames.from) rec.fromName = carNames.from;
+          if (carNames.to) rec.toName = carNames.to;
+        }
         lastRec = rec;
         await submitRequest(rec, saveAttempt);
         close();
@@ -3219,7 +3337,7 @@ function openWorkRequest(kind, enabled = () => true) {
     };
   });
 }
-async function placeName(lat, lng) {
+async function placeName2(lat, lng) {
   try {
     const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&lat=${lat}&lon=${lng}`, { headers: { Accept: "application/json" } });
     if (!r.ok) return "";
@@ -3258,7 +3376,7 @@ function openExpensePoint(title, previous, onPick) {
       }
       const id = ++placeReq, at = selected;
       placeEl.textContent = "Reading the place name\u2026";
-      placeName(at[0], at[1]).then((n) => {
+      placeName2(at[0], at[1]).then((n) => {
         if (id === placeReq) placeEl.textContent = n || `Point at ${at[0].toFixed(5)}, ${at[1].toFixed(5)}`;
       });
     };
@@ -3920,6 +4038,182 @@ async function exportParts({ filename, parts, dir = "", sheet = "" }) {
     return "csv";
   }
 }
+var IMG_DPR = 2;
+var IMG_W = 620;
+var IMG_PAD = 26;
+function imgCtx() {
+  return document.createElement("canvas").getContext("2d");
+}
+function imgWrap(meas, text2, font, maxW) {
+  meas.font = font;
+  const words = String(text2 == null ? "" : text2).replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  if (!words.length) return [""];
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const next = cur ? cur + " " + w : w;
+    if (!cur || meas.measureText(next).width <= maxW) cur = next;
+    else {
+      lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function reportImageData({ title = "Report", sub = "", filter = "", meta = [], parts = [], brand = {}, lang = "" }) {
+  const F = { brand: "800 16px Cairo, sans-serif", title: "800 19px Cairo, sans-serif", sub: "400 12px Cairo, sans-serif", sec: "800 13px Cairo, sans-serif", th: "700 11.5px Cairo, sans-serif", td: "400 11.5px Cairo, sans-serif", foot: "400 10.5px Cairo, sans-serif" };
+  const meas = imgCtx();
+  const AVAIL = IMG_W - IMG_PAD * 2;
+  const LH = 15, CELLP = 7;
+  const blocks = [];
+  const br = brand && brand.name ? brand.name : "PharmaTrack";
+  const push = (lines, font, color, gapTop = 0, gapAfter = 0, align = "left") => blocks.push({ lines, font, color, gapTop, gapAfter, align, h: lines.length * LH + gapTop + gapAfter });
+  push(imgWrap(meas, br, F.brand, AVAIL), F.brand, "#0F2440");
+  push(imgWrap(meas, title, F.title, AVAIL), F.title, "#0F2440", 6, 2);
+  if (sub) push(imgWrap(meas, sub, F.sub, AVAIL), F.sub, "#5A6678", 2);
+  if (filter) push(imgWrap(meas, filter, F.sub, AVAIL), F.sub, "#5A6678", 1);
+  const metaLine = (meta || []).filter(Boolean).join("  \xB7  ");
+  if (metaLine) push(imgWrap(meas, metaLine, F.sub, AVAIL), F.sub, "#5A6678", 1);
+  blocks.push({ rule: true, h: 14, gapTop: 8 });
+  const tables = [];
+  for (const part of parts) {
+    if (!part || !part.headers) continue;
+    const headers = part.headers.map((h) => String(h == null ? "" : h));
+    const rows = (part.rows || []).map((r) => r.map((c) => String(c == null ? "" : c)));
+    const nc = headers.length;
+    meas.font = F.td;
+    const natural = headers.map((h, i) => {
+      let w = meas.measureText(h).width;
+      for (const r of rows) w = Math.max(w, meas.measureText(String(r[i] == null ? "" : r[i])).width);
+      return Math.min(Math.max(w + CELLP * 2, 46), 200);
+    });
+    const sum = natural.reduce((a, b) => a + b, 0);
+    const widths = sum > AVAIL ? natural.map((w) => Math.max(38, w * AVAIL / sum)) : natural;
+    const scale = AVAIL / widths.reduce((a, b) => a + b, 0);
+    const cols = widths.map((w) => w * scale);
+    const laid = rows.map((r) => {
+      const cells = cols.map((w, i) => imgWrap(meas, r[i], F.td, w - CELLP * 2));
+      return { cells, h: Math.max(...cells.map((c) => c.length)) * LH + CELLP * 2 };
+    });
+    const headH = Math.max(...headers.map((h, i) => imgWrap(meas, h, F.th, cols[i] - CELLP * 2).length)) * LH + CELLP * 2;
+    tables.push({ name: part.name || "", headers, cols, headH, laid });
+  }
+  let y = IMG_PAD;
+  for (const b of blocks) y += b.h;
+  for (const t2 of tables) y += 18 + t2.headH + t2.laid.reduce((a, r) => a + r.h, 0) + 10;
+  const H = Math.max(240, y + 40);
+  const cv = document.createElement("canvas");
+  cv.width = IMG_W * IMG_DPR;
+  cv.height = Math.ceil(H) * IMG_DPR;
+  const ctx = cv.getContext("2d");
+  ctx.scale(IMG_DPR, IMG_DPR);
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillRect(0, 0, IMG_W, H);
+  ctx.fillStyle = "#0F2440";
+  ctx.fillRect(0, 0, IMG_W, 6);
+  let cy = IMG_PAD;
+  const drawLines = (lines, font, color, x, yTop) => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    lines.forEach((l, i) => ctx.fillText(l, x, yTop + i * LH + 11));
+  };
+  for (const b of blocks) {
+    if (b.rule) {
+      cy += b.h;
+      ctx.fillStyle = "#C9A24B";
+      ctx.fillRect(IMG_PAD, cy - 8, AVAIL, 2);
+      continue;
+    }
+    cy += b.gapTop;
+    drawLines(b.lines, b.font, b.color, IMG_PAD, cy);
+    cy += b.lines.length * LH + b.gapAfter;
+  }
+  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  for (const t2 of tables) {
+    cy += 18;
+    ctx.font = F.sec;
+    ctx.fillStyle = "#0F2440";
+    ctx.fillText(t2.name, IMG_PAD, cy + 12);
+    ctx.fillStyle = "#C9A24B";
+    ctx.fillRect(IMG_PAD, cy + 17, 34, 2);
+    cy += 24;
+    let x = IMG_PAD;
+    ctx.fillStyle = "#0F2440";
+    ctx.fillRect(IMG_PAD, cy, AVAIL, t2.headH);
+    t2.headers.forEach((h, i) => {
+      drawLines(imgWrap(meas, h, F.th, t2.cols[i] - CELLP * 2), F.th, "#FFFFFF", x + CELLP, cy + CELLP);
+      x += t2.cols[i];
+    });
+    cy += t2.headH;
+    t2.laid.forEach((row, ri) => {
+      if (ri % 2 === 1) {
+        ctx.fillStyle = "#F4F6FA";
+        ctx.fillRect(IMG_PAD, cy, AVAIL, row.h);
+      }
+      x = IMG_PAD;
+      row.cells.forEach((cellLines, i) => {
+        drawLines(cellLines, F.td, "#1C2433", x + CELLP, cy + CELLP);
+        x += t2.cols[i];
+      });
+      ctx.strokeStyle = "#E3E8F0";
+      ctx.beginPath();
+      ctx.moveTo(IMG_PAD, cy + row.h);
+      ctx.lineTo(IMG_PAD + AVAIL, cy + row.h);
+      ctx.stroke();
+      cy += row.h;
+    });
+    cy += 10;
+  }
+  cy += 14;
+  ctx.strokeStyle = "#C9A24B";
+  ctx.beginPath();
+  ctx.moveTo(IMG_PAD, cy);
+  ctx.lineTo(IMG_PAD + AVAIL, cy);
+  ctx.stroke();
+  ctx.font = F.foot;
+  ctx.fillStyle = "#6B7686";
+  ctx.fillText(`${br} \xB7 ${issued}`, IMG_PAD, cy + 16);
+  return cv.toDataURL("image/png");
+}
+function showReportImage(url, filename = "report.png") {
+  let ov = document.getElementById("img-modal");
+  if (ov) ov.remove();
+  ov = document.createElement("div");
+  ov.id = "img-modal";
+  ov.setAttribute("role", "dialog");
+  ov.setAttribute("aria-modal", "true");
+  ov.style.cssText = "position:fixed;inset:0;z-index:9999;background:rgba(8,16,28,.975);display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:10px;padding:16px;overflow:auto";
+  const btn = "border:0;border-radius:11px;padding:11px 18px;font-weight:800;font-size:.9rem;font-family:inherit";
+  ov.innerHTML = `<div style="width:100%;max-width:640px;background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45)"><img id="img-out" src="${url}" alt="Report image" style="display:block;width:100%;height:auto"></div>
+    <p style="color:#fff;font-size:.85rem;margin:2px 0 0;text-align:center">Press and hold the image to save it</p>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><a id="img-dl" download="${esc(filename)}" href="${url}" style="${btn};background:#C9A24B;color:#0F2440;text-decoration:none">Download</a><button type="button" id="img-x" style="${btn};background:rgba(255,255,255,.14);color:#fff">Close</button></div>`;
+  document.body.appendChild(ov);
+  const close = () => {
+    try {
+      ov.remove();
+    } catch (e) {
+    }
+  };
+  ov.querySelector("#img-x").onclick = close;
+  ov.addEventListener("click", (e) => {
+    if (e.target === ov) close();
+  });
+  return ov;
+}
+function openReportImage(opts = {}) {
+  try {
+    const url = reportImageData(opts);
+    showReportImage(url, String(opts.filename || "report.png"));
+    return url;
+  } catch (e) {
+    try {
+      alert("The image could not be made: " + (e && e.message ? e.message : e));
+    } catch (e2) {
+    }
+    return "";
+  }
+}
 
 // rep-views.js
 var locPhaseTxt = (i, n, ph) => ph === "net" ? "Locating from the network (faster, less accurate)..." : ph === "wait" ? "Getting the best possible location reading..." : `attempt ${i} from ${n} \u2014 Looking for a GPS signal. Stay in an open area if you can..`;
@@ -3983,7 +4277,7 @@ function mountDiag(el) {
     };
   }, 6e3);
 }
-function monthTarget() {
+function dailyTarget() {
   return visitsTargetValue() || 0;
 }
 function viewToday(el) {
@@ -3998,11 +4292,9 @@ function viewToday(el) {
   const unplannedToday = state.visits.filter((v) => v.dayKey === today2 && v.kind === "unplanned");
   const lateToday = state.visits.filter((v) => v.dayKey === today2 && v.kind === "late");
   const totalDone = doneToday + unplannedToday.length + lateToday.length;
-  const month = today2.slice(0, 7);
-  const monthVisits = state.visits.filter((v) => String(v.dayKey || "").slice(0, 7) === month).length;
-  const target = monthTarget();
-  const p = target > 0 ? Math.min(100, pct(monthVisits, target)) : pct(doneToday, items.length);
-  const achNote = target > 0 ? `${monthVisits} of ${target} visits this month` : `${doneToday} of ${items.length} planned visits done today`;
+  const target = dailyTarget();
+  const p = target > 0 ? Math.min(100, pct(totalDone, target)) : pct(doneToday, items.length);
+  const achNote = target > 0 ? `${totalDone} of ${target} visits today` : `${doneToday} of ${items.length} planned visits done today`;
   const wk = weekStartOf(today2), cur = getPlan(wk);
   const planNote = !cur ? "No plan for this week yet." : cur.status === "submitted" ? "Your plan was sent and is waiting for the manager's approval." : "";
   el.innerHTML = `
@@ -4011,10 +4303,9 @@ function viewToday(el) {
         <div><div class="fw-bold" style="color:var(--title)">${esc(fmtDate(today2))}</div><small class="text-secondary">${esc(state.rep.name)}</small></div>
         <span class="badge-soft b-navy">${p}% achievement</span>
       </div>
-      ${can2("actions", "print") || can2("actions", "export") ? `<div class="rep-tools no-print">
-        ${can2("actions", "print") ? `<button class="btn btn-soft btn-sm" id="t-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>` : ""}
-        ${can2("actions", "export") ? `<button class="btn btn-soft btn-sm" id="t-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>` : ""}
-      </div>` : ""}
+      <div class="rep-tools no-print">
+        <button class="btn btn-soft btn-sm" id="t-img"><i class="bi bi-image ms-1"></i> Image</button>
+      </div>
       <div class="progress mb-2"><div class="progress-bar" style="width:${p}%"></div></div>
       <div class="small text-secondary mb-2">${esc(achNote)}</div>
       <div class="stat">
@@ -4053,6 +4344,8 @@ function viewToday(el) {
   if (tpb) tpb.onclick = () => printReport({ title: "Rep day", sub: `${state.rep.name} \xB7 ${fmtDate(today2)}`, filter: `Today \xB7 ${today2}`, meta: [`${totalDone} visits logged`, `Achievement ${p}%`, achNote], parts: todayParts(), brand: state.branding });
   const txb = $("#t-xls", el);
   if (txb) txb.onclick = () => exportParts({ filename: `day-${today2}.xlsx`, parts: todayParts(), dir: "rtl" });
+  const tib = $("#t-img", el);
+  if (tib) tib.onclick = () => openReportImage({ title: "Rep day", sub: `${state.rep.name} \xB7 ${fmtDate(today2)}`, filter: `Today \xB7 ${today2}`, meta: [`${totalDone} visits logged`, `Achievement ${p}%`, achNote], parts: todayParts(), brand: state.branding, filename: `day-${today2}.png` });
   el.onclick = (e) => {
     const b = e.target.closest("[data-visit]");
     if (!b) return;
@@ -4346,8 +4639,7 @@ function viewPlan(el) {
     <div class="pcard">
       <div class="seg"><button data-w="cur" class="${pv.week === "cur" ? "active" : ""}">This week</button><button data-w="next" class="${pv.week === "next" ? "active" : ""}">Next week</button></div>
       <div class="rep-tools no-print">
-        <button class="btn btn-soft btn-sm" id="pl-print"><i class="bi bi-printer ms-1"></i> Print plan</button>
-        <button class="btn btn-soft btn-sm" id="pl-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+        <button class="btn btn-soft btn-sm" id="pl-img"><i class="bi bi-image ms-1"></i> Image</button>
       </div>
       <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(lastDate))}</div>
@@ -4409,8 +4701,11 @@ function viewPlan(el) {
     rows: list.map((x, n) => [n + 1, x.doctorName, x.specialty || "", x.area || "", x.shift || "", dayLeave ? `${dayLeave.type} (${dayLeave.status})` : dayStatusOf(saved, pv.day, dk) === "approved" ? "Approved" : daySt === "submitted" ? "Sent" : "Draft"])
   });
   const planFilter = `Week ${ws} \u2192 ${lastDate} \xB7 ${DAYS[idx].name} ${dk} \xB7 ${planStatus}`;
-  $("#pl-print", el).onclick = () => printReport({ title: "Weekly plan", sub: `${state.rep.name} \xB7 from ${fmtShortDate(ws)} to ${fmtShortDate(lastDate)}`, filter: planFilter, meta: [`${total} visits`, planStatus], parts: [planPart(), dayPart()], brand: state.branding });
-  $("#pl-xls", el).onclick = () => exportParts({ filename: `plan-${ws}.xlsx`, parts: [planPart(), dayPart()], dir: "rtl" });
+  const plp = $("#pl-print", el);
+  if (plp) plp.onclick = () => printReport({ title: "Weekly plan", sub: `${state.rep.name} \xB7 from ${fmtShortDate(ws)} to ${fmtShortDate(lastDate)}`, filter: planFilter, meta: [`${total} visits`, planStatus], parts: [planPart(), dayPart()], brand: state.branding });
+  const plx = $("#pl-xls", el);
+  if (plx) plx.onclick = () => exportParts({ filename: `plan-${ws}.xlsx`, parts: [planPart(), dayPart()], dir: "rtl" });
+  $("#pl-img", el).onclick = () => openReportImage({ title: "Weekly plan", sub: `${state.rep.name} \xB7 from ${fmtShortDate(ws)} to ${fmtShortDate(lastDate)}`, filter: planFilter, meta: [`${total} visits`, planStatus], parts: [planPart(), dayPart()], brand: state.branding, filename: `plan-${ws}.png` });
   $$(".seg button", el).forEach((b) => b.onclick = () => {
     if (pv.dirty && !confirm("You have unsaved changes. Discard them?")) return;
     pv.week = b.dataset.w;
@@ -4554,6 +4849,46 @@ function doctorForm(d) {
 }
 var hv = { range: "all", tab: "leave", status: "all" };
 var REQ_TABS = [["leave", "Leaves"], ["timeoff", "Time off"], ["expense", "Expenses"], ["carexpense", "Car expenses"], ["crequest", "Customer requests"], ["event", "Events"]];
+var CAR_PLACES = /* @__PURE__ */ new Map();
+var CAR_PENDING = /* @__PURE__ */ new Set();
+var histEl = null;
+var coordText = (p) => p ? `${p.lat.toFixed(5)}, ${p.lng.toFixed(5)}` : "";
+var carPlace = (r, which) => {
+  const stored = String(r[which + "Name"] || "").trim();
+  if (stored) return stored;
+  const p = carPoints(r)[which];
+  if (!p) return "";
+  const k = p.lat.toFixed(4) + "," + p.lng.toFixed(4);
+  if (CAR_PLACES.has(k)) return CAR_PLACES.get(k) || coordText(p);
+  if (!CAR_PENDING.has(k)) {
+    CAR_PENDING.add(k);
+    placeName(p.lat, p.lng).then((n) => {
+      CAR_PLACES.set(k, n || "");
+      CAR_PENDING.delete(k);
+      if (n && histEl && document.contains(histEl)) {
+        try {
+          viewHistory(histEl);
+        } catch (e) {
+        }
+      }
+    }).catch(() => {
+      CAR_PLACES.set(k, "");
+      CAR_PENDING.delete(k);
+    });
+  }
+  return coordText(p);
+};
+var shortPlace = (t2) => {
+  const x = String(t2 || "").trim();
+  return x.length > 12 ? x.slice(0, 11).trimEnd() + "\u2026" : x;
+};
+var carRoute = (r) => {
+  const a = carPlace(r, "from"), b = carPlace(r, "to");
+  if (!a && !b) return "";
+  const full = `From: ${a || "\u2014"} \u2192 To: ${b || "\u2014"}`;
+  return `<span class="rt-l">From:</span> <bdi class="rt-n">${esc(shortPlace(a) || "\u2014")}</bdi> <span class="rt-ar">\u2192</span> <span class="rt-l">To:</span> <bdi class="rt-n">${esc(shortPlace(b) || "\u2014")}</bdi>`;
+};
+var carRouteFull = (r) => `From: ${carPlace(r, "from") || "\u2014"} \u2192 To: ${carPlace(r, "to") || "\u2014"}`;
 var statusWord = (st) => st === "approved" ? "Approved" : st === "rejected" ? "Rejected" : "Pending";
 var statusBadge = (st) => st === "approved" ? '<span class="badge-soft b-success"><i class="bi bi-check2"></i> Approved</span>' : st === "rejected" ? '<span class="badge-soft b-danger"><i class="bi bi-x"></i> Rejected</span>' : '<span class="badge-soft b-gold"><i class="bi bi-hourglass-split"></i> Pending</span>';
 var reqReason = (r) => S(r.rejectReason) || S(r.reason) || S(r.decisionNote) || S(r.managerNote) || "";
@@ -4573,7 +4908,7 @@ function reqPart(kind, list) {
   const why = (r) => reqReason(r);
   if (kind === "leave" || kind === "timeoff") return { ...base, headers: ["Type", "From", "To", "Start", "End", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.type || "", r.from || "", r.to || "", r.startShift || "", r.endShift || "", st(r), why(r), r.description || ""]) };
   if (kind === "expense") return { ...base, headers: ["Date", "Type", "Amount (EGP)", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.date || "", r.type || "", Number(r.amount || 0).toFixed(2), st(r), why(r), r.description || ""]) };
-  if (kind === "carexpense") return { ...base, headers: ["Date", "From", "To", "Distance (km)", "Cost (EGP)", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.date || "", r.from || "", r.to || "", Number(r.km || 0).toFixed(2), Number(r.amount || 0).toFixed(2), st(r), why(r), r.description || ""]) };
+  if (kind === "carexpense") return { ...base, headers: ["Date", "From", "To", "Distance (km)", "Cost (EGP)", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.date || "", carPlace(r, "from"), carPlace(r, "to"), Number(r.km || 0).toFixed(2), Number(r.amount || 0).toFixed(2), st(r), why(r), r.description || ""]) };
   if (kind === "crequest") return { ...base, headers: ["Date", "Customer", "Type", "Mobile", "Target date", "Cost (EGP)", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.date || "", r.customerName || "", r.type || "", r.mobile || "", r.targetDate || "", r.amount ? Number(r.amount).toFixed(2) : "", st(r), why(r), r.description || ""]) };
   return { ...base, headers: ["Date", "Title", "Type", "Event date", "Venue", "Doctors", "Cost (EGP)", "Status", "Rejection reason"], rows: list.map((r) => [r.date || "", r.title || "", r.type || "", r.eventDate || "", r.venue || "", r.inviteeCount || 0, Number(r.amount || 0).toFixed(2), st(r), why(r)]) };
 }
@@ -4588,9 +4923,10 @@ function viewHistory(el) {
   const stOk = (r) => hv.status === "all" ? true : hv.status === "approved" ? r.status === "approved" : hv.status === "rejected" ? r.status === "rejected" : !r.status || r.status === "pending";
   const ofKindAll = (k) => reqs.filter((r) => r.kind === k).sort((a, b) => String(reqDay(b)).localeCompare(String(reqDay(a))));
   const ofKind = (k) => ofKindAll(k).filter(stOk);
-  const stCount = { all: reqs.length, approved: reqs.filter((r) => r.status === "approved").length, pending: reqs.filter((r) => !r.status || r.status === "pending").length, rejected: reqs.filter((r) => r.status === "rejected").length };
   const tab2 = hv.tab;
   const reqList = tab2 === "visits" || tab2 === "plans" ? [] : ofKind(tab2);
+  const tabReqs = tab2 === "visits" || tab2 === "plans" ? [] : ofKindAll(tab2);
+  const stCount = { all: tabReqs.length, approved: tabReqs.filter((r) => r.status === "approved").length, pending: tabReqs.filter((r) => !r.status || r.status === "pending").length, rejected: tabReqs.filter((r) => r.status === "rejected").length };
   const plansAll = [...state.plans.values()].filter((p) => p && p.weekStart && (from === "0000" || p.weekStart >= from)).sort((a, b) => String(b.weekStart).localeCompare(String(a.weekStart)));
   const planVisits = (p) => Object.values(p.days || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0);
   const planState = (p) => (p.rejectedDays || []).length || (p.rejectedVisitIds || []).length ? "returned" : p.status === "approved" ? "approved" : p.status === "submitted" ? "submitted" : "draft";
@@ -4605,9 +4941,8 @@ function viewHistory(el) {
     <div class="hist-tabs">${REQ_TABS.map(([k, t2]) => `<button data-t="${k}" class="${tab2 === k ? "on" : ""}">${t2} <span>${ofKindAll(k).length}</span></button>`).join("")}</div>
     <div class="seg seg-sm hist-st">${stBtns.map(([k, t2]) => `<button data-st="${k}" class="${hv.status === k ? "active" : ""}">${t2} <span>${stCount[k]}</span></button>`).join("")}</div>
     <div class="rep-tools no-print">
-      <button class="btn btn-soft btn-sm" id="h-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
-      <button class="btn btn-soft btn-sm" id="h-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
-      <span class="badge-soft b-success" title="Updates live from the server"><i class="bi bi-broadcast"></i> Live</span>
+      <button class="btn btn-soft btn-sm" id="h-img"><i class="bi bi-image ms-1"></i> Image</button>
+      <span class="live-dot${navigator.onLine ? "" : " off"}" id="h-live" role="status" aria-label="Updates live from the server" title="Updates live from the server"></span>
     </div>
     ${state.requestsError ? `<div class="alert alert-danger py-2 small mb-2">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). <button class="btn btn-soft btn-sm ms-2" id="h-retry">Try again</button></div>` : ""}
     ${tab2 === "plans" ? `<div class="small text-secondary mb-2">${plansAll.length} weekly plans</div>
@@ -4616,14 +4951,19 @@ function viewHistory(el) {
         ${planState(p) === "returned" ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Returned for editing${(p.rejectedDays || []).length ? `: ${esc((p.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", "))}` : ""}</small>` : ""}</div>
         ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
-      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div>${locBadge(v)}</button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? (() => {
-    const info = leaveBalanceInfo(leaveBalanceValue(), state.requests, String(today2).slice(0, 4));
-    return `<div class="alert ${info.set ? info.remaining <= 0 ? "alert-danger" : "alert-success" : "alert-secondary"} py-2 small mb-2">${info.set ? `Leave balance this year: <b>${info.allowed}</b> days \xB7 used ${info.used} \xB7 remaining <b>${info.remaining}</b>` : "No leave balance is set for you yet. Ask the admin."}</div>`;
-  })() : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
+      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div>${locBadge(v)}</button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
       ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}${r.status === "rejected" && reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Reason: ${esc(reqReason(r))}</small>` : ""}${r.status === "rejected" && !reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Rejected by the manager</small>` : ""}</div>
-        ${statusBadge(r.status)}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
+        ${statusBadge(r.status)}${r.kind === "carexpense" && carRoute(r) ? `<small class="hist-note hist-route hist-route-wide" dir="ltr" title="${esc(carRouteFull(r))}">${carRoute(r)}</small>` : ""}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
   </div>`;
+  histEl = el;
+  const liveDot = $("#h-live", el);
+  if (liveDot) {
+    const syncLive = () => liveDot.classList.toggle("off", !navigator.onLine);
+    syncLive();
+    window.addEventListener("online", syncLive);
+    window.addEventListener("offline", syncLive);
+  }
   const retry = $("#h-retry", el);
   if (retry) retry.onclick = () => {
     retry.disabled = true;
@@ -4667,8 +5007,11 @@ function viewHistory(el) {
   const hStart = from === "0000" ? (tab2 === "visits" ? L[L.length - 1]?.dayKey : reqList[reqList.length - 1] && reqDay(reqList[reqList.length - 1])) || today2 : from;
   const simpleTab = tab2 === "visits" || tab2 === "plans";
   const rowCount = tab2 === "visits" ? L.length : tab2 === "plans" ? plansAll.length : reqList.length;
-  $("#h-print", el).onclick = () => printReport({ title: label, sub: `${state.rep.name} \xB7 from ${fmtShortDate(hStart)} to ${fmtShortDate(today2)}`, filter: hFilter, meta: [hv.range === "all" ? "All records" : `${rowCount} records`], parts: simpleTab ? [partNow()] : [partNow(), stSummary()], brand: state.branding });
-  $("#h-xls", el).onclick = () => exportParts({ filename: `${tab2}-${simpleTab ? "" : hv.status + "-"}${today2}.xlsx`, parts: simpleTab ? [partNow()] : [partNow(), stSummary()], dir: "rtl" });
+  const hp = $("#h-print", el);
+  if (hp) hp.onclick = () => printReport({ title: label, sub: `${state.rep.name} \xB7 from ${fmtShortDate(hStart)} to ${fmtShortDate(today2)}`, filter: hFilter, meta: [hv.range === "all" ? "All records" : `${rowCount} records`], parts: simpleTab ? [partNow()] : [partNow(), stSummary()], brand: state.branding });
+  const hx = $("#h-xls", el);
+  if (hx) hx.onclick = () => exportParts({ filename: `${tab2}-${simpleTab ? "" : hv.status + "-"}${today2}.xlsx`, parts: simpleTab ? [partNow()] : [partNow(), stSummary()], dir: "rtl" });
+  $("#h-img", el).onclick = () => openReportImage({ title: label, sub: `${state.rep.name} \xB7 from ${fmtShortDate(hStart)} to ${fmtShortDate(today2)}`, filter: hFilter, meta: [hv.range === "all" ? "All records" : `${rowCount} records`], parts: simpleTab ? [partNow()] : [partNow(), stSummary()], brand: state.branding, filename: `${tab2}-${simpleTab ? "" : hv.status + "-"}${today2}.png` });
   $$("[data-plan]", el).forEach((b) => b.onclick = () => {
     const p = state.plans.get(b.dataset.plan) || [...state.plans.values()].find((x) => String(x.id) === b.dataset.plan);
     if (!p) return;
@@ -5357,6 +5700,8 @@ subscribe(updateBell);
 tab = fixTab();
 async function openSignedIn() {
   clearKick();
+  retryPendingPwMark().catch(() => {
+  });
   const uid = state.uid;
   state.branding = brandNow();
   signedIn = true;

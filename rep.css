@@ -447,3 +447,37 @@ html[data-theme=light] .sheet .grab{background:var(--line2)}
 .work-request-form .wf-field>.form-select{display:block;width:100%;max-width:100%;box-sizing:border-box;margin:0}
 .work-request-form .wf-field>.doc-pick-list{width:100%;max-width:100%}
 @media(max-width:400px){.work-request-form .work-pair{grid-template-columns:1fr}}
+
+/* ===== v6.17: سطر رصيد الإجازات — سطر واحد رفيع ومميز ===== */
+.lb-line{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;max-width:100%;
+  padding:6px 12px;border-radius:11px;margin-bottom:10px;font-size:.84rem;line-height:1.35;
+  background:rgba(15,36,64,.055);border:1px solid rgba(15,36,64,.1);color:var(--title)}
+.lb-line .lb-ic{color:var(--gold);font-size:.95rem}
+.lb-i{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
+.lb-k{font-size:.76rem;color:var(--mut);font-weight:600}
+.lb-i b{font-weight:800;color:var(--title);font-variant-numeric:tabular-nums}
+.lb-sep{color:var(--mut);opacity:.6}
+.lb-rem b{color:var(--gold);font-size:1rem}
+.lb-line-empty{color:var(--mut);font-size:.8rem;gap:8px}
+html[data-theme=dark] .lb-line{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.13);color:#fff}
+html[data-theme=dark] .lb-line .lb-k{color:#aab6c8}
+html[data-theme=dark] .lb-line .lb-i b{color:#fff}
+html[data-theme=dark] .lb-line .lb-rem b{color:var(--gold)}
+/* v6.17: مؤشر Live — نقطة خضراء بدون نص */
+.live-dot{width:34px;height:34px;border-radius:11px;display:inline-flex;align-items:center;justify-content:center;flex:none;
+  background:rgba(30,142,90,.14);border:1px solid rgba(30,142,90,.3)}
+.live-dot::before{content:"";width:9px;height:9px;border-radius:50%;background:#1E8E5A;box-shadow:0 0 0 0 rgba(30,142,90,.5);animation:livedot 2.4s ease-out infinite}
+.live-dot.off{background:rgba(107,118,134,.12);border-color:rgba(107,118,134,.28)}
+.live-dot.off::before{background:#6B7686;animation:none;box-shadow:none}
+@keyframes livedot{0%{box-shadow:0 0 0 0 rgba(30,142,90,.45)}70%{box-shadow:0 0 0 7px rgba(30,142,90,0)}100%{box-shadow:0 0 0 0 rgba(30,142,90,0)}}
+@media(prefers-reduced-motion:reduce){.live-dot::before{animation:none}}
+/* v6.18: سطر المسار في طلبات مصروف العربية — سطر واحد ثابت الارتفاع مع قصّ بثلاث نقط */
+.hist-note.hist-route{display:block;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+  font-size:.71rem;line-height:1.55;font-weight:600;color:var(--mut);direction:ltr;text-align:left;margin-top:1px}
+.hist-note.hist-route .rt-l{color:var(--mut);opacity:.85}
+.hist-note.hist-route .rt-n{color:var(--title);font-weight:700;unicode-bidi:isolate}
+.hist-note.hist-route .rt-ar{color:var(--gold);margin:0 2px}
+html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
+/* v6.18: سطر المسار بياخد عرض الصف كامل تحت العنوان والشارة */
+.vitem.hist-row{flex-wrap:wrap}
+.hist-note.hist-route.hist-route-wide{flex:0 0 100%;width:auto;max-width:100%;box-sizing:border-box;margin:2px 0 0;padding-inline-start:52px;padding-inline-end:0}

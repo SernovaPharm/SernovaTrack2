@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.15";
+var APP_BUILD = "6.18";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6532,8 +6532,9 @@ var dash_page_settings_default = {
       </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Leave types</h6>
-        <p class="small text-secondary mb-2">These are the types the rep sees in the Type field of the leave screen. Days = the allowance for that type. Who = which role can pick it.</p>
+        <p class="small text-secondary mb-2">These are the types the rep sees in the Type field of the leave screen. Days = the allowance for that type. Who = which role can pick it. The days of the types must add up to the leave balance of the same role.</p>
         <div id="lt-list"></div>
+        <div id="lt-sum" class="small mb-2"></div>
         <div class="d-flex gap-2 mt-2">
           <select class="form-select form-select-sm" id="lt-name">${LEAVE_TYPE_CHOICES.map((t2) => `<option>${esc(t2)}</option>`).join("")}</select>
           <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:92px">
@@ -6544,14 +6545,14 @@ var dash_page_settings_default = {
       </div></div>
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
-          <div><h6 class="mb-1">Leave balance and monthly visits target</h6>
-            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. Every person takes the value of their role, and the rep app applies it straight away.</p></div>
+          <div><h6 class="mb-1">Leave balance and daily visits target</h6>
+            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it.</p></div>
           <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button>
         </div>
-        <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Monthly visits target</th></tr></thead><tbody>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Daily visits target</th></tr></thead><tbody>
           <tr><td><b>Reps</b> <span class="text-secondary small">(all field employees)</span></td>
             <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("rep", "leaveBalance")}"></td>
-            <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 120" value="${rv("rep", "visitsTarget")}"></td></tr>
+            <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 10" value="${rv("rep", "visitsTarget")}"></td></tr>
           <tr><td><b>Managers</b> <span class="text-secondary small">(all managers)</span></td>
             <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("manager", "leaveBalance")}"></td>
             <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
@@ -6605,6 +6606,30 @@ var dash_page_settings_default = {
     const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
     const allowedTypes2 = () => LEAVE_TYPE_CHOICES;
     let ltRows = (state.branding?.leaveTypes || []).map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who === "rep" || t2.who === "manager" ? t2.who : "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
+    const balanceOf2 = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
+    const typesSum = (role) => ltRows.filter((t2) => !t2.who || t2.who === "all" || t2.who === role).reduce((n, t2) => n + (Number(t2.days) || 0), 0);
+    const fmtDays = (n) => (Math.round(Number(n) * 10) / 10).toString();
+    const balanceState = () => {
+      const out = {};
+      for (const role of ["rep", "manager"]) {
+        const bal = balanceOf2(role), sum = typesSum(role);
+        out[role] = { bal, sum, diff: Math.round((bal - sum) * 10) / 10, ok: bal <= 0 ? true : Math.abs(bal - sum) < 1e-3 };
+      }
+      return out;
+    };
+    const paintSum = () => {
+      const box = $("#lt-sum", host);
+      if (!box || !box.isConnected) return;
+      const st4 = balanceState();
+      const line = (label, role) => {
+        const x2 = st4[role];
+        if (x2.bal <= 0 && x2.sum <= 0) return `<div class="text-secondary">${label}: no balance set yet.</div>`;
+        if (x2.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label}: ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} days \u2014 the distribution matches the balance.</div>`;
+        if (x2.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x2.sum)} of ${fmtDays(x2.bal)} \u2014 ${fmtDays(x2.diff)} day(s) still not distributed.</div>`;
+        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x2.sum)} but the balance is ${fmtDays(x2.bal)} \u2014 ${fmtDays(-x2.diff)} day(s) over.</div>`;
+      };
+      box.innerHTML = `<div class="mb-1"><b>Days per role</b></div>${line("Reps", "rep")}${line("Managers", "manager")}`;
+    };
     const paintLt = () => {
       if (!ltList || !ltList.isConnected) return;
       if (!ltRows.length) {
@@ -6626,12 +6651,19 @@ var dash_page_settings_default = {
       });
       $$("[data-lt-days]", ltList).forEach((inp) => inp.oninput = () => {
         ltRows[Number(inp.dataset.ltDays)].days = Number(inp.value) || 0;
+        paintSum();
       });
       $$("[data-lt-who]", ltList).forEach((sel) => sel.onchange = () => {
         ltRows[Number(sel.dataset.ltWho)].who = sel.value;
+        paintSum();
       });
+      paintSum();
     };
     paintLt();
+    ["#role-rep-lb", "#role-mgr-lb"].forEach((sel) => {
+      const el2 = $(sel, host);
+      if (el2) el2.addEventListener("input", paintSum);
+    });
     const ltAdd = $("#lt-add", host);
     if (ltAdd) ltAdd.onclick = () => {
       const nm = String($("#lt-name", host).value || "").trim();
@@ -6645,6 +6677,14 @@ var dash_page_settings_default = {
     };
     const ltSave = $("#lt-save", host);
     if (ltSave) ltSave.onclick = async () => {
+      const st4 = balanceState();
+      const bad = ["rep", "manager"].filter((r) => !st4[r].ok);
+      if (bad.length) {
+        const msg = bad.map((r) => `${r === "rep" ? "Reps" : "Managers"}: ${fmtDays(st4[r].sum)} of ${fmtDays(st4[r].bal)} (${st4[r].diff > 0 ? fmtDays(st4[r].diff) + " left" : fmtDays(-st4[r].diff) + " over"})`).join(" \xB7 ");
+        toast2(`Not saved \u2014 the days of the types must equal the leave balance. ${msg}`, "err", 11e3);
+        paintSum();
+        return;
+      }
       ltSave.disabled = true;
       try {
         const list3 = ltRows.map((t2) => ({ name: String(t2.name || "").trim(), days: Number(t2.days) || 0, who: t2.who || "all" })).filter((t2) => t2.name && allowedTypes2().includes(t2.name));
@@ -9104,9 +9144,10 @@ var dash_page_rep_default = {
     }
     const t2 = today(), cur2 = weekStartOf(t2), nxt = addDays(cur2, 7), mo = t2.slice(0, 8) + "01";
     const s = summarize(state.plans, state.visits, mo, t2, t2, { rep: id }), sLate = summarize(state.plans, state.visits, addDays(t2, -35), t2, t2, { rep: id });
-    const visitsTarget = Number((state.branding?.visitsTargets || {})[r.code] || 0);
-    const rate = visitsTarget > 0 ? Math.min(100, Math.round(s.visits.length * 100 / visitsTarget)) : s.rate;
-    const rateNote = visitsTarget > 0 ? `${s.visits.length} of ${visitsTarget} target` : `${s.executed} of ${s.due}`;
+    const dailyTarget = Number((state.branding?.roleSettings?.rep || {}).visitsTarget || 0);
+    const todayVisits = state.visits.filter((v) => v.repId === id && v.dayKey === t2).length;
+    const rate = dailyTarget > 0 ? Math.min(100, Math.round(todayVisits * 100 / dailyTarget)) : s.rate;
+    const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
     const myDocs = [...state.doctors.values()].filter((d) => d.repId === id);
     const planHtml = (ws3, label) => {
@@ -9120,7 +9161,7 @@ var dash_page_rep_default = {
         <div class="rh-info"><div class="rh-name">${esc(r.name)} ${statusBadge2(r)}</div>
           <div class="rh-meta"><span><i class="bi bi-hash"></i>Code ${esc(r.code)}</span><span><i class="bi bi-telephone"></i>${esc(r.phone || "No phone")}</span><span><i class="bi bi-geo-alt"></i>${esc(r.area || "\u2014")}</span></div>
           <div class="rh-act no-print"><button class="btn btn-gold btn-sm" id="d-edit"><i class="bi bi-pencil ms-1"></i> Edit details</button><button class="btn btn-light btn-sm" id="d-note"><i class="bi bi-bell ms-1"></i> Send note</button></div></div>
-        <div class="rh-rate"><b>${rate}%</b><span>This month's achievement</span><small>${rateNote}</small></div></div>
+        <div class="rh-rate"><b>${rate}%</b><span>Today's achievement</span><small>${rateNote}</small></div></div>
       <div class="row g-3 mb-3">
         <div class="col-6 col-lg-3"><div class="kpi"><div><b>${s.visits.length}</b><span>Visits this month</span></div></div></div>
         <div class="col-6 col-lg-3"><div class="kpi ok"><div><b>${s.executed}</b><span>Plans done</span></div></div></div>
