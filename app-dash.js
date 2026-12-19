@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.23";
+var APP_BUILD = "6.28";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4311,7 +4311,7 @@ function visitSequence(rows2, visit) {
   return index < 0 ? null : index + 1;
 }
 function namedRepMarker(L2, latLng, name, { shape = "circle", names = true, lifted = false, onClick } = {}) {
-  name || (name = "Rep");
+  name ||= "Rep";
   const short = name.split(/\s+/).map((bit) => bit[0]).filter(Boolean).slice(0, 2).join("");
   const icon = L2.divIcon({ className: `tracking-rep-icon tracking-${shape}`, iconSize: [46, 48], iconAnchor: [23, lifted ? 72 : 23], html: `<span class="tracking-rep-initial" data-nt><b>${esc(short || "\u2022")}</b></span>${names ? `<strong class="tracking-rep-label" dir="auto" data-nt>${esc(name)}</strong>` : ""}` });
   const marker = L2.marker(latLng, { icon, title: name, alt: name, zIndexOffset: 900, keyboard: !!onClick, interactive: !!onClick });
