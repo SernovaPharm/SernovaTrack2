@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.79";
+var APP_BUILD = "6.81";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -902,19 +902,6 @@ function managerOptions(roster, current2 = "") {
 // shared-branding.js
 init_shared_fb();
 var DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
-async function saveLeaveBalance(uid, days) {
-  const id = String(uid || "").trim();
-  if (!id) throw new Error("Pick the rep first.");
-  if (days === "" || days == null) {
-    await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "leaveBalances", id));
-    return null;
-  }
-  const n = Number(days);
-  if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error("The balance must be between 0 and 365 days.");
-  const v = Math.round(n * 10) / 10;
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "leaveBalances", id), { days: v, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: auth.currentUser && auth.currentUser.uid || "" }, { merge: true });
-  return v;
-}
 var BK = "pt-brand";
 function brandCache(b) {
   try {
@@ -1003,6 +990,18 @@ function watchBranding(onData) {
     return () => {
     };
   }
+}
+async function saveLeavePolicy({ repDays, managerDays } = {}) {
+  const patch = { updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: auth.currentUser && auth.currentUser.uid || "" };
+  const set = (key, v, label2) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error(`${label2} must be between 0 and 365 days.`);
+    patch[key] = Math.round(n * 10) / 10;
+  };
+  if (repDays != null) set("repDays", repDays, "Rep balance");
+  if (managerDays != null) set("managerDays", managerDays, "Manager balance");
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), patch, { merge: true });
+  return patch;
 }
 async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes, roleSettings } = {}) {
   const ref = (0, shared_fb_exports.doc)(db, "settings", "branding");
@@ -2414,8 +2413,8 @@ function start() {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "leaveBalances"), (s) => {
-    state.leaveBalances = new Map(s.docs.map((d) => [d.id, Number(d.data().days) || 0]));
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+    state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify2();
   }, () => {
   }));
@@ -2459,7 +2458,7 @@ function start() {
 function stop() {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
-  state.leaveBalances = /* @__PURE__ */ new Map();
+  state.leavePolicy = null;
   state.perms = null;
   state.ready = {};
   state.errors = {};
@@ -7805,6 +7804,12 @@ var dash_page_settings_default = {
       const v = state.branding?.roleSettings?.[role]?.[field];
       return v === void 0 || v === null || Number(v) <= 0 ? "" : String(v);
     };
+    const lbv = (role) => {
+      const key = role === "rep" ? "repDays" : "managerDays";
+      const v = state.leavePolicy ? state.leavePolicy[key] : null;
+      if (v !== void 0 && v !== null && Number(v) > 0) return String(v);
+      return rv(role, "leaveBalance");
+    };
     host.dataset.built = "1";
     host.innerHTML = `<div class="row g-3">
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -7849,15 +7854,15 @@ var dash_page_settings_default = {
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
           <div><h6 class="mb-1">Leave balance and daily visits target</h6>
-            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it.</p></div>
+            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it. The leave balance is stored in a separate settings document that only signed-in users can read.</p></div>
           <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button>
         </div>
         <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Daily visits target</th></tr></thead><tbody>
           <tr><td><b>Reps</b> <span class="text-secondary small">(all field employees)</span></td>
-            <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("rep", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("rep")}"></td>
             <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 10" value="${rv("rep", "visitsTarget")}"></td></tr>
           <tr><td><b>Managers</b> <span class="text-secondary small">(all managers)</span></td>
-            <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("manager", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("manager")}"></td>
             <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
         </tbody></table></div>
       </div></div>
@@ -8007,12 +8012,24 @@ var dash_page_settings_default = {
       roleSave.disabled = true;
       try {
         const num5 = (sel) => Number(String($(sel, host).value || "").trim() || 0) || 0;
+        const repDays = num5("#role-rep-lb"), managerDays = num5("#role-mgr-lb");
+        await saveLeavePolicy({ repDays, managerDays });
         const roleSettings = {
-          rep: { leaveBalance: num5("#role-rep-lb"), visitsTarget: num5("#role-rep-vt") },
-          manager: { leaveBalance: num5("#role-mgr-lb"), visitsTarget: num5("#role-mgr-vt") }
+          rep: { visitsTarget: num5("#role-rep-vt") },
+          manager: { visitsTarget: num5("#role-mgr-vt") }
         };
         await saveOpsSettings({ roleSettings });
-        state.branding = { ...state.branding, roleSettings };
+        try {
+          const legacy = state.branding?.leaveBalances || {};
+          const keys2 = Object.keys(legacy);
+          if (keys2.length) {
+            await saveOpsSettings({ leaveBalances: Object.fromEntries(keys2.map((k) => [k, ""])) });
+            state.branding = { ...state.branding, leaveBalances: {} };
+          }
+        } catch (e) {
+        }
+        state.leavePolicy = { ...state.leavePolicy || {}, repDays, managerDays };
+        state.branding = { ...state.branding, roleSettings: { rep: { ...state.branding?.roleSettings?.rep || {}, ...roleSettings.rep }, manager: { ...state.branding?.roleSettings?.manager || {}, ...roleSettings.manager } } };
         toast2("Leave balance and visits target saved for the roles", "ok");
       } catch (err) {
         toast2(`NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
@@ -8895,14 +8912,9 @@ async function loadAll(kind) {
   });
 }
 var usedAnnual = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
-var allowanceFor = (code) => {
-  const rep = [...state.reps ? state.reps.values() : []].find((r) => nc2(r.code) === nc2(code));
-  const perUid = rep ? state.leaveBalances ? state.leaveBalances.get(rep.id) : null : null;
-  if (Number.isFinite(perUid) && perUid > 0) return perUid;
-  const v = (state.branding?.leaveBalances || {})[nc2(code)];
-  const n = Number(v);
-  if (v !== void 0 && v !== null && v !== "" && Number.isFinite(n) && n > 0) return n;
-  return roleAllowance();
+var allowanceFor = () => {
+  const n = Number(state.leavePolicy?.repDays);
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
 var takenOf = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
 var empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("");
@@ -9145,75 +9157,10 @@ function makePage(kind) {
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
             ${reportButtons("rq")}
             <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
-            ${isLeave ? `<button class="btn btn-soft btn-sm text-nowrap" id="rq-balances" title="Set each rep's leave balance"><i class="bi bi-calendar-check ms-1"></i> \u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0625\u062C\u0627\u0632\u0627\u062A</button>` : ""}
           </div>
         </div>
         <div id="rq-tbl"></div>
       </div>`;
-    const balBtn = $("#rq-balances", host);
-    if (balBtn) balBtn.onclick = () => {
-      const reps = [...state.reps ? state.reps.values() : []].filter((r) => r && r.id).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"));
-      const rowsHtml = reps.map((r) => {
-        const cur2 = state.leaveBalances && state.leaveBalances.has(r.id) ? state.leaveBalances.get(r.id) : "";
-        return `<tr><td><b>${esc(r.name || "")}</b><div class="hint">${esc(r.code || "")}</div></td>
-          <td style="max-width:120px"><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-bal="${esc(r.id)}" value="${cur2 === "" ? "" : esc(String(cur2))}" placeholder="not set"></td></tr>`;
-      }).join("");
-      modal(
-        "\u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0625\u062C\u0627\u0632\u0627\u062A",
-        `<div class="small text-secondary mb-2">\u0643\u0644 \u0631\u0642\u0645 \u0628\u064A\u062A\u062D\u0641\u0638 \u0641\u064A \u0645\u0633\u062A\u0646\u062F \u0627\u0644\u0645\u0646\u062F\u0648\u0628 \u0646\u0641\u0633\u0647 (\u0645\u0634 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0639\u0627\u0645\u0629). \u0633\u064A\u0628\u0647 \u0641\u0627\u0636\u064A \u0644\u0648 \u0645\u0634 \u0645\u062A\u0633\u062C\u0644.</div>
-        <div class="table-responsive" style="max-height:55vh;overflow:auto"><table class="table table-sm align-middle mb-0"><thead><tr><th>Rep</th><th>Balance (days)</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="2" class="text-secondary">No reps loaded.</td></tr>'}</tbody></table></div>`,
-        {
-          footer: `<button class="btn btn-soft" id="bal-mig" title="Copy the old balances from settings/branding into each rep document, then clear the old map">\u0646\u0642\u0644 \u0627\u0644\u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629</button><button class="btn btn-soft" data-bs-dismiss="modal">Close</button><button class="btn btn-gold" id="bal-save">Save</button>`,
-          onMount: (w, api) => {
-            const save = async () => {
-              const inputs = [...w.querySelectorAll("[data-bal]")];
-              let ok = 0, fail = 0;
-              for (const el of inputs) {
-                const val3 = el.value;
-                const before = state.leaveBalances && state.leaveBalances.has(el.dataset.bal) ? String(state.leaveBalances.get(el.dataset.bal)) : "";
-                if (String(val3) === before) continue;
-                try {
-                  await saveLeaveBalance(el.dataset.bal, val3);
-                  ok++;
-                } catch (e) {
-                  fail++;
-                }
-              }
-              toast2(`\u0627\u062A\u062D\u0641\u0638 ${ok}${fail ? ` \xB7 \u0641\u0634\u0644 ${fail}` : ""}`, fail ? "err" : "ok");
-              api.close();
-            };
-            $("#bal-save", w).onclick = save;
-            $("#bal-mig", w).onclick = async () => {
-              const legacy = state.branding?.leaveBalances || {};
-              const entries = Object.entries(legacy);
-              if (!entries.length) return toast2("\u0645\u0641\u064A\u0634 \u0623\u0631\u0635\u062F\u0629 \u0642\u062F\u064A\u0645\u0629 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "ok");
-              if (!await confirmBox(`\u0646\u0642\u0644 ${entries.length} \u0631\u0635\u064A\u062F \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0644\u0645\u0633\u062A\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0627\u062F\u064A\u0628\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0646\u0645\u0633\u062D \u0627\u0644\u062E\u0631\u064A\u0637\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u061F`, "\u0646\u0642\u0644", false)) return;
-              let ok = 0, fail = 0;
-              for (const [code, days] of entries) {
-                const rep = [...state.reps ? state.reps.values() : []].find((r) => String(r.code || "").trim().toUpperCase() === String(code || "").trim().toUpperCase());
-                if (!rep) {
-                  fail++;
-                  continue;
-                }
-                try {
-                  await saveLeaveBalance(rep.id, days);
-                  ok++;
-                } catch (e) {
-                  fail++;
-                }
-              }
-              try {
-                const clear = Object.fromEntries(entries.map(([code]) => [code, ""]));
-                await saveOpsSettings({ leaveBalances: clear });
-              } catch (e) {
-              }
-              toast2(`\u0627\u062A\u0646\u0642\u0644 ${ok}${fail ? ` \xB7 \u0645\u0634 \u0644\u0627\u0642\u064A \u0645\u0646\u062F\u0648\u0628 \u0644\u0640${fail}` : ""}`, fail ? "err" : "ok");
-              api.close();
-            };
-          }
-        }
-      );
-    };
     const refreshBtn = $("#rq-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => {
       refreshBtn.disabled = true;
@@ -9232,13 +9179,22 @@ function makePage(kind) {
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
         { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(r.startTime)}` : ""}`, val: (r) => S5(r.from) },
         { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S5(r.to || r.from) },
-        { t: "Balance", render: (r) => isLeave ? `<b>${allowanceFor(r.code)}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? allowanceFor(r.code) : -1 },
+        { t: "Balance", render: () => {
+          if (!isLeave) return "\u2014";
+          const a = allowanceFor();
+          return a == null ? `<span class="hint">not set</span>` : `<b>${a}</b> <span class="hint">days</span>`;
+        }, val: () => isLeave ? allowanceFor() == null ? -1 : allowanceFor() : -1 },
         { t: "Taken", render: (r) => isLeave ? `<b>${takenOf(rows2, r.code, yearOf(r.from))}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? takenOf(rows2, r.code, yearOf(r.from)) : -1 },
         { t: "Remaining", render: (r) => {
           if (!isLeave) return "\u2014";
-          const left = Math.max(0, allowanceFor(r.code) - takenOf(rows2, r.code, yearOf(r.from)));
+          const a = allowanceFor();
+          if (a == null) return `<span class="hint">not set</span>`;
+          const left = Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from)));
           return `<b style="color:${left > 0 ? "#1E8E5A" : "#C62F3E"}">${left}</b> <span class="hint">days</span>`;
-        }, val: (r) => isLeave ? Math.max(0, allowanceFor(r.code) - takenOf(rows2, r.code, yearOf(r.from))) : -1 },
+        }, val: (r) => {
+          const a = allowanceFor();
+          return isLeave && a != null ? Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from))) : -1;
+        } },
         { t: "Status", render: (r) => {
           const s22 = st2(r);
           return `<span class="badge-soft ${s22.c}">${s22.t}</span>${r.status === "rejected" && S5(r.rejectReason) ? `<div class="hint rq-why">${esc(S5(r.rejectReason))}</div>` : ""}`;

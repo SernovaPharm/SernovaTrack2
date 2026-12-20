@@ -2401,8 +2401,8 @@ function startListeners() {
     onKicked(kickMsg);
   };
   state.kick = kick;
-  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "leaveBalances", rid), (s) => {
-    state.myLeaveBalance = s.exists() && Number.isFinite(Number(s.data().days)) ? Number(s.data().days) : null;
+  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+    state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify();
   }, () => {
   }));
@@ -2631,13 +2631,10 @@ function roleValue(field) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 function leaveBalanceValue() {
-  const mine = Number(state.myLeaveBalance);
-  if (Number.isFinite(mine) && mine > 0) return mine;
+  const n = Number(state.leavePolicy && state.leavePolicy.repDays);
+  if (Number.isFinite(n) && n > 0) return n;
   const byRole = roleValue("leaveBalance");
   if (byRole) return byRole;
-  const v = pickByCode(state.branding && state.branding.leaveBalances);
-  const n = Number(v);
-  if (v !== null && v !== void 0 && v !== "" && Number.isFinite(n) && n > 0) return n;
   return null;
 }
 function visitsTargetValue() {

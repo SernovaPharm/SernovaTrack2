@@ -126,16 +126,11 @@ service cloud.firestore {
     // Public branding; other settings are restricted to managers.
     match /settings/{id} {
       // v2.81: كود تأكيد «ابدأ من جديد» (settings/reset) يقراه المدير العام بس — مش أي مستخدم
-      allow read: if id == 'branding' || id == 'loginMap' || (id == 'reset' ? isFull() : isManager());
+      // v6.81: سياسة الإجازات (settings/leavePolicy) مقروءة للمسجلين بس — مش عامة زي branding
+      allow read: if id == 'branding' || id == 'loginMap' || (id == 'leavePolicy' && signedIn()) || (id == 'reset' ? isFull() : isManager());
       allow create, update, delete: if isFull();
     }
 
-    // v6.79: رصيد الإجازات لكل مندوب في مستند خاص بيه — يقراه المندوب نفسه والمدير بس.
-    // (settings/branding مقروء للجميع، فمينفعش أرصدة الموظفين تفضل جواه)
-    match /leaveBalances/{uid} {
-      allow read: if isFull() || isManager() || (signedIn() && request.auth.uid == uid);
-      allow write: if isFull() || isManager();
-    }
 
     // Directory entries expose only current manager display fields, not profiles or login details.
     match /managerDirectory/{id} {
