@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.61";
+var APP_BUILD = "6.102";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -320,6 +320,15 @@ async function apkCheck() {
   }
   if (!b || !isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
+  if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
+    if (!deferFrom) deferFrom = Date.now();
+    if (!deferTimer) deferTimer = setTimeout(() => {
+      deferTimer = null;
+      apkCheck();
+    }, 5e3);
+    return true;
+  }
+  deferFrom = 0;
   writeSS(APK_TRY, b);
   busy = true;
   try {
@@ -419,6 +428,20 @@ function initUpdate() {
         });
       }, 800);
     });
+    window.addEventListener("focus", () => setTimeout(() => {
+      apkCheck().catch(() => {
+      });
+    }, 600));
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) setTimeout(() => {
+        apkCheck().catch(() => {
+        });
+      }, 600);
+    });
+    setInterval(() => {
+      if (!document.hidden) apkCheck().catch(() => {
+      });
+    }, 60 * 1e3);
     window.__ptApkCheck = apkCheck;
     window.__ptForceRefresh = forceRefresh;
     bindForceRefresh();
@@ -431,6 +454,9 @@ function initUpdate() {
     if (!document.hidden) checkNow();
   });
   window.addEventListener("focus", () => checkNow());
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) checkNow(true);
+  });
   window.addEventListener("online", () => checkNow(true));
   window.__ptUpdater = { checkNow, APP_BUILD, isNewer, forceRefresh };
   bindForceRefresh();
@@ -490,7 +516,7 @@ function registerNames() {
 }
 
 // shared-title.js
-var APP_TITLE = "Sernova Track Dashboard";
+var APP_TITLE = "Sernova Dashboard";
 function initTitleAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.title = APP_TITLE;
@@ -705,10 +731,8 @@ function planItems(plan) {
   });
   return out;
 }
-var DR_RE = /^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])/i;
 function drName(n) {
-  const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
-  return !s || DR_RE.test(s) ? s : "Dr. " + s;
+  return (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
 }
 function stripDr(n) {
   const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
@@ -967,6 +991,18 @@ function watchBranding(onData) {
     };
   }
 }
+async function saveLeavePolicy({ repDays, managerDays } = {}) {
+  const patch = { updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: auth.currentUser && auth.currentUser.uid || "" };
+  const set = (key, v, label) => {
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error(`${label} must be between 0 and 365 days.`);
+    patch[key] = Math.round(n * 10) / 10;
+  };
+  if (repDays != null) set("repDays", repDays, "Rep balance");
+  if (managerDays != null) set("managerDays", managerDays, "Manager balance");
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), patch, { merge: true });
+  return patch;
+}
 async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes, roleSettings } = {}) {
   const ref = (0, shared_fb_exports.doc)(db, "settings", "branding");
   const patch = {};
@@ -1054,7 +1090,7 @@ function compressLogo(file, size = 180) {
     img.src = URL.createObjectURL(file);
   });
 }
-var BRAND_ICON = "./icon-192-v2.png";
+var BRAND_ICON = "./icon-mark-v8.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -2135,7 +2171,7 @@ async function nextManagerCode() {
 }
 var state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: "PharmaTrack", logo: "" }, reps: /* @__PURE__ */ new Map(), doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: /* @__PURE__ */ new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 var normRep = (id, x3) => ({ id, ...x3, name: S(x3.name), code: S(x3.code).toUpperCase(), area: S(x3.area), phone: S(x3.phone), email: S(x3.email), status: S(x3.status), allowBrowserVisits: x3.allowBrowserVisits === true });
-var normDoc = (id, x3) => ({ id, ...x3, name: drName(S(x3.name)), area: S(x3.area), specialty: S(x3.specialty), phone: S(x3.phone), address: S(x3.address), repId: S(x3.repId) });
+var normDoc = (id, x3) => ({ id, ...x3, name: stripDr(drName(S(x3.name))), area: S(x3.area), specialty: S(x3.specialty), phone: S(x3.phone), address: S(x3.address), repId: S(x3.repId) });
 var normPlan = (id, x3) => ({ id, ...x3, repId: S(x3.repId), repName: S(x3.repName), weekStart: validDayKey(x3.weekStart) ? x3.weekStart : "", status: S(x3.status), days: drDays(x3.days) });
 var applyRef = (v) => {
   const ref = (state.doctors.get(v.doctorId) || {}).refLocation || null;
@@ -2352,6 +2388,21 @@ function start() {
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
+    state.visits.forEach((v) => {
+      const dd = state.doctors.get(v.doctorId);
+      if (dd && dd.name) v.doctorName = dd.name;
+    });
+    state.plans.forEach((pl) => {
+      if (pl && pl.days) Object.keys(pl.days).forEach((k) => {
+        const a = pl.days[k];
+        if (Array.isArray(a)) a.forEach((it) => {
+          if (it && it.doctorId) {
+            const dd = state.doctors.get(it.doctorId);
+            if (dd && dd.name) it.doctorName = dd.name;
+          }
+        });
+      });
+    });
     mark("doctors");
   }, err("doctors")));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
@@ -2362,6 +2413,11 @@ function start() {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+    state.leavePolicy = s.exists() ? s.data() || {} : null;
+    notify2();
+  }, () => {
+  }));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
@@ -2402,6 +2458,7 @@ function start() {
 function stop() {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
+  state.leavePolicy = null;
   state.perms = null;
   state.ready = {};
   state.errors = {};
@@ -4594,8 +4651,8 @@ function locBadge(v) {
   const chip3 = s.label ? `<span class="badge-soft b-${s.cls}">${s.label}</span>` : "";
   return chip3 + (v.lowAccuracy ? ` <span class="badge-soft b-gold" title="Weak GPS accuracy">${t("Low accuracy")}</span>` : "");
 }
-function kpi(icon, val3, label2, cls = "", kind = "") {
-  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label2}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label2}</span></div></div></div>`;
+function kpi(icon, val3, label, cls = "", kind = "") {
+  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label}</span></div></div></div>`;
 }
 var SVG_SEARCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>';
 function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null, search = true, searchPlaceholder = "Search name or code" } = {}) {
@@ -4827,11 +4884,11 @@ function picker({ id, items, value = "", placeholder = "Type to search", allLabe
   placeholder = t(placeholder);
   allLabel = allLabel ? t(allLabel) : "";
   const cur2 = items.find((x3) => x3.v === value);
-  const label2 = cur2 ? cur2.label : !value ? allLabel : "";
+  const label = cur2 ? cur2.label : !value ? allLabel : "";
   return `<div class="pk ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
     <input type="hidden" id="${id}" value="${esc(value)}">
     <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false">
-      <span class="pk-cur${label2 ? "" : " ph"}">${esc(label2 || placeholder)}</span>
+      <span class="pk-cur${label ? "" : " ph"}">${esc(label || placeholder)}</span>
       <i class="bi bi-chevron-down pk-cv" aria-hidden="true"></i>
     </button>
     <div class="pk-pop" hidden>
@@ -5233,23 +5290,50 @@ function setupMapStyle(L2, map2, host, { onError = () => {
 }
 var viewKey = (id) => `sernova-session-map-${id}`;
 function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.8116]) {
-  try {
-    const remembered = JSON.parse(sessionStorage.getItem(viewKey(id)));
-    if (remembered && remembered.latLng?.length === 2 && Number.isFinite(remembered.zoom)) map2.setView(remembered.latLng, remembered.zoom);
-  } catch {
-  }
-  if (!map2._loaded) {
-    if (pins.length >= 2) map2.fitBounds(pins, { padding: [42, 75], maxZoom: 13 });
-    else map2.setView(pins[0] || lastPoint || fallback, 13);
-  }
-  const write = () => {
+  const sig = pins.map((p) => `${(+p[0]).toFixed(4)},${(+p[1]).toFixed(4)}`).join("|");
+  let busy3 = false, moved = false;
+  const fit = () => {
+    busy3 = true;
     try {
-      const c = map2.getCenter();
-      sessionStorage.setItem(viewKey(id), JSON.stringify({ latLng: [c.lat, c.lng], zoom: map2.getZoom() }));
+      map2.invalidateSize();
     } catch {
     }
+    try {
+      if (pins.length >= 2) map2.fitBounds(pins, { padding: [34, 34], maxZoom: 16 });
+      else map2.setView(pins[0] || lastPoint || fallback, 15);
+    } catch {
+    }
+    setTimeout(() => {
+      busy3 = false;
+    }, 450);
   };
-  map2.on("moveend", write);
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(viewKey(id)));
+  } catch {
+  }
+  const usable = saved && saved.sig === sig && Array.isArray(saved.latLng) && saved.latLng.length === 2 && Number.isFinite(saved.zoom);
+  if (usable) {
+    try {
+      map2.setView(saved.latLng, saved.zoom);
+    } catch {
+      fit();
+    }
+  } else fit();
+  map2.on("zoomend dragend", () => {
+    if (!busy3) moved = true;
+  });
+  if (!usable) setTimeout(() => {
+    if (!moved) fit();
+  }, 300);
+  map2.on("moveend", () => {
+    if (!moved) return;
+    try {
+      const c = map2.getCenter();
+      sessionStorage.setItem(viewKey(id), JSON.stringify({ sig, latLng: [c.lat, c.lng], zoom: map2.getZoom() }));
+    } catch {
+    }
+  });
 }
 
 // shared-visit-tracking.js
@@ -5366,7 +5450,7 @@ function computeRisk(geo, ctx = {}) {
     return { score: 0, level: "unknown", flags: [], label: RISK_LABEL.unknown, v: 1 };
   }
   const flags2 = fromApp.slice();
-  const add = (code, label2, weight) => flags2.push({ code, label: label2, weight });
+  const add = (code, label, weight) => flags2.push({ code, label, weight });
   const acc = geo.accuracy;
   const hist = (ctx.history || []).filter((h) => h && h.geo && num(h.geo.accuracy) != null);
   if (num(acc) != null && acc <= 0) add("zero_accuracy", t("Impossible accuracy: 0 m"), 40);
@@ -5478,7 +5562,7 @@ function riskShort(risk) {
 var en = (english, arabic) => L(arabic, english);
 var ini2 = (s) => (s || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 function visitDetail(v, onDone) {
-  const doc9 = state.doctors.get(v.doctorId), ref = doc9?.refLocation;
+  const doc10 = state.doctors.get(v.doctorId), ref = doc10?.refLocation;
   const risk = v._risk || riskForVisit(v, state.visits || [], ref);
   const flagged = risk.level === "suspect" || risk.level === "check";
   const rvNow = v.review && REVIEW_STATUS[v.review.status] ? `<span class="badge-soft ${v.review.status === "approved" ? "b-success" : v.review.status === "rejected" ? "b-danger" : "b-gold"}">${esc(REVIEW_STATUS[v.review.status])}${v.review.byName ? " \xB7 " + esc(v.review.byName) : ""}</span>` : "";
@@ -6294,8 +6378,8 @@ var dash_page_plans_default = {
         if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, /* @__PURE__ */ new Set());
         byPlan.get(c.dataset.plan).add(c.dataset.day);
       });
-      const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-      if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+      const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+      if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
       let done = 0;
       for (const [pid, set] of byPlan) {
         try {
@@ -6350,12 +6434,12 @@ var dash_page_plans_default = {
 };
 function show(p, refresh) {
   const done = doneKeySet(state.visits), t3 = today();
-  const timeOf2 = (v) => {
+  const timeOf3 = (v) => {
     const d = toDate(v);
     return d ? fmtTime(d) : "\u2014";
   };
-  const opened = p.openedAt ? timeOf2(p.openedAt) : "\u2014";
-  const closed = p.closedAt ? timeOf2(p.closedAt) : p.submittedAt ? timeOf2(p.submittedAt) : "\u2014";
+  const opened = p.openedAt ? timeOf3(p.openedAt) : "\u2014";
+  const closed = p.closedAt ? timeOf3(p.closedAt) : p.submittedAt ? timeOf3(p.submittedAt) : "\u2014";
   const approvedDays = new Set(p.approvedDays || []);
   const approvedVisits = new Set(p.approvedVisitIds || []);
   const rejectedDays = new Set(p.rejectedDays || []);
@@ -6388,7 +6472,7 @@ function show(p, refresh) {
       return `<tr><td><b>${d.name}</b> <small class="text-secondary">${esc(fmtShortDate(dk))}</small></td>
           <td><span class="badge-soft ${st22.c}">${st22.t}</span></td>
           <td>${list3.length}</td>
-          <td>${esc(p.submittedAt ? timeOf2(p.submittedAt) : "\u2014")}</td>
+          <td>${esc(p.submittedAt ? timeOf3(p.submittedAt) : "\u2014")}</td>
           ${canApprove ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(d.key)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(d.key)}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>`;
     }).join("");
     return `<table class="table table-sm plan-days-tbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canApprove ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>${rows2}</tbody></table>`;
@@ -6403,7 +6487,7 @@ function show(p, refresh) {
       const m = haversine(a.lat, a.lng, b.lat, b.lng);
       return Number.isFinite(m) ? `${(m / 1e3).toFixed(1)} km from the previous visit` : "";
     };
-    const dayOpened = p.dayOpened && p.dayOpened[dk] ? timeOf2(p.dayOpened[dk]) : opened;
+    const dayOpened = p.dayOpened && p.dayOpened[dk] ? timeOf3(p.dayOpened[dk]) : opened;
     const dayAll = L2.length && L2.every((x3) => isVisitApproved(d.key, x3));
     return `<div class="col-md-6 col-xl-4"><div class="daycol" data-day-box="${esc(d.key)}">
         <div class="d-flex align-items-start justify-content-between gap-2">
@@ -6467,9 +6551,9 @@ function show(p, refresh) {
         update();
       });
       update();
-      const act = async (days, visits, label2) => {
+      const act = async (days, visits, label) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
+        if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
         try {
           const res = await approvePlanSelection(p.id, { days, visits });
           api.close();
@@ -6497,9 +6581,9 @@ function show(p, refresh) {
           toast2(e.message || errText(e), "err");
         }
       };
-      const rej = async (days, visits, label2) => {
+      const rej = async (days, visits, label) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
+        if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
         try {
           await rejectPlanSelection(p.id, { days, visits });
           api.close();
@@ -6680,8 +6764,8 @@ var locations = { matched: "Matches reference", mismatch: "Outside reference are
 var val2 = (v) => v || "\u2014";
 var timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 var dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
-var chip2 = (cls, icon, label2) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label2)}</span>`;
-var item = ([label2, value]) => `<div><dt>${esc(label2)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
+var chip2 = (cls, icon, label) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label)}</span>`;
+var item = ([label, value]) => `<div><dt>${esc(label)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
 function openMapVisitDetails(visit, number, origin) {
   if (!visit || document.querySelector(".track-visit-detail-modal.show")) return;
   const doctor = state.doctors.get(visit.doctorId);
@@ -6703,7 +6787,7 @@ function openMapVisitDetails(visit, number, origin) {
   const detailType = double ? `Double \xB7 With manager: ${val2(companion)}` : "Single";
   const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} \xB7 ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
   const pairs = [["Visit number", Number.isFinite(number) ? String(number) : "\u2014"], ["Rep", repName], ["Doctor", doctorName], ["Area / street", val2(address)], ...summary, ...fields.map(([k, v]) => [k === "Visit type" ? "Single / double" : k, v])];
-  const book = { name: "Visit details", headers: pairs.map(([label2]) => label2), rows: [pairs.map(([, value]) => value)] };
+  const book = { name: "Visit details", headers: pairs.map(([label]) => label), rows: [pairs.map(([, value]) => value)] };
   const googleLink = mapsLink(visit.lat, visit.lng);
   const allowed = { print: can2("actions", "print"), export: can2("actions", "export") };
   const api = modal("Location details", `<article class="track-details" lang="en" dir="ltr">
@@ -6747,9 +6831,9 @@ function openMapVisitDetails(visit, number, origin) {
       w.classList.add("track-visit-detail-modal");
       w.dir = "ltr";
       w.lang = "en";
-      const label2 = `track-visit-title-${Math.random().toString(36).slice(2)}`;
-      w.querySelector(".modal-title").id = label2;
-      w.setAttribute("aria-labelledby", label2);
+      const label = `track-visit-title-${Math.random().toString(36).slice(2)}`;
+      w.querySelector(".modal-title").id = label;
+      w.setAttribute("aria-labelledby", label);
       const close = w.querySelector(".m-x");
       close.setAttribute("aria-label", "Close location details");
       close.title = "Close";
@@ -7012,15 +7096,15 @@ var dash_page_map_default = {
       const Lf = Leaflet();
       if (!Lf || !map) return;
       const layer = Lf.layerGroup().addTo(map);
-      const pin = (label2, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label2}</span>` });
+      const pin = (label, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label}</span>` });
       for (const t4 of list3) {
         const r = t4.r;
         const title = `${r.employeeName || "Rep"} \xB7 ${r.date || ""}${r.km ? ` \xB7 ${r.km} km` : ""}${r.amount ? ` \xB7 ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
         if (t4.from && t4.to) Lf.polyline([[t4.from.lat, t4.from.lng], [t4.to.lat, t4.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
-        const add = (pt, label2, color, place) => {
+        const add = (pt, label, color, place) => {
           if (!pt) return;
-          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label2, color), title: `${label2} \xB7 ${title}`, alt: `${label2} ${title}`, riseOnHover: true }).addTo(layer);
-          m.bindPopup(`<b>${esc(label2)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
+          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} \xB7 ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
+          m.bindPopup(`<b>${esc(label)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
         };
         add(t4.from, "A", "#7b3fa0", r.from);
         add(t4.to, "B", "#c62f3e", r.to);
@@ -7083,83 +7167,6 @@ var cellOf = (v) => {
     return "\u2026";
   }
 };
-var label = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
-var PREFERRED = [
-  "name",
-  "code",
-  "title",
-  "role",
-  "status",
-  "email",
-  "phone",
-  "area",
-  "governorate",
-  "brick",
-  "specialty",
-  "address",
-  "frequency",
-  "repName",
-  "managerName",
-  "teamName",
-  "productName",
-  "dayKey",
-  "planDate",
-  "deviceTime",
-  "doctorName",
-  "kind",
-  "visitType",
-  "withManager",
-  "locationStatus",
-  "refDistance",
-  "accuracy",
-  "products",
-  "samples",
-  "notes",
-  "weekStart",
-  "type",
-  "from",
-  "to",
-  "startShift",
-  "endShift",
-  "days",
-  "amount",
-  "description",
-  "customerName",
-  "eventDate",
-  "venue",
-  "inviteeCount",
-  "createdAt",
-  "updatedAt",
-  "id"
-];
-function sheetOf(name, records, color, defaults2 = []) {
-  try {
-    return sheetOfRaw(name, records, color, defaults2);
-  } catch (e) {
-    console.warn("sheet failed:", name, e);
-    return { name, headers: (defaults2 || []).map(label), rows: [], color };
-  }
-}
-function sheetOfRaw(name, records, color, defaults2 = []) {
-  const recs = (records || []).filter((r) => r && typeof r === "object");
-  if (!recs.length) return { name, headers: defaults2.map(label), rows: [], color };
-  const keys2 = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const k of PREFERRED) if (recs.some((r) => r[k] !== void 0)) {
-    keys2.push(k);
-    seen.add(k);
-  }
-  const extra = /* @__PURE__ */ new Set();
-  recs.forEach((r) => Object.keys(r).forEach((k) => {
-    if (!seen.has(k)) extra.add(k);
-  }));
-  [...extra].sort().forEach((k) => keys2.push(k));
-  const headers = keys2.map(label);
-  const cut = recs.slice(0, MAX_ROWS);
-  const rows2 = cut.map((r) => keys2.map((k) => cellOf(r[k])));
-  if (recs.length > MAX_ROWS) rows2.push([`\u2026 ${recs.length - MAX_ROWS} more rows are not included (Excel export limit)`]);
-  return { name, headers, rows: rows2, color };
-}
 var enc = new TextEncoder();
 var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 var colName = (i) => {
@@ -7315,7 +7322,7 @@ function sheetXml(sheet) {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><tabColor rgb="FF${sheet.color}"/><pageSetUpPr fitToPage="1"/></sheetPr>
 <dimension ref="A1:${last2}"/>
-<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetViews><sheetView rightToLeft="0" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${cols2}</cols>
 <sheetData><row r="1" ht="24" customHeight="1">${head}</row>${body}</sheetData>
@@ -7363,7 +7370,7 @@ function dashboardXml(d) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><tabColor rgb="FF0F2440"/><pageSetUpPr fitToPage="1"/></sheetPr>
-<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
+<sheetViews><sheetView rightToLeft="0" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${cols2}</cols>
 <sheetData>${sorted}</sheetData>
@@ -7426,6 +7433,93 @@ var KIND_SHEETS = [
   ["Customer requests", "crequest", "00B0F0"],
   ["Events", "event", "FFC000"]
 ];
+var nameOfRep = (id) => (state.reps.get(String(id || "")) || {}).name || "";
+var nameOfDoctor = (id) => (state.doctors.get(String(id || "")) || {}).name || "";
+var nameOfEmployee = (id) => ((ff.employees || []).find((e) => String(e.id) === String(id || "")) || {}).name || "";
+var titleCase = (v) => String(v == null ? "" : v).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+var dayText = (v) => {
+  if (!v) return "";
+  if (isTs(v)) return tsText(v).split(",")[0];
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(v);
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+var dateObjOf = (v) => {
+  if (!v) return null;
+  if (isTs(v)) {
+    const d = typeof v.toDate === "function" ? v.toDate() : new Date((v.seconds || 0) * 1e3);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
+var dateOf = (v) => {
+  const d = dateObjOf(v);
+  return d ? d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : dayText(v);
+};
+var timeOf = (v) => {
+  const d = dateObjOf(v);
+  return d ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+};
+var whenText = (v) => {
+  const d = dateObjOf(v);
+  return d ? `${dateOf(v)}, ${timeOf(v)}` : dayText(v);
+};
+var listText = (v) => {
+  if (!v) return "";
+  try {
+    if (Array.isArray(v)) return v.map((x3) => x3 && typeof x3 === "object" ? x3.name || x3.productName || x3.title || "" : String(x3)).filter(Boolean).join(" \xB7 ");
+    if (typeof v === "object") return Object.entries(v).map(([k, x3]) => `${k}: ${typeof x3 === "object" ? listText(x3) : x3}`).join(" \xB7 ");
+    return String(v);
+  } catch (e) {
+    return "";
+  }
+};
+function mapped(name, records, color, headers, rowFn) {
+  const recs = (records || []).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
+  const rows2 = recs.map((r) => {
+    try {
+      return (rowFn(r) || []).map(cellOf);
+    } catch (e) {
+      return headers.map(() => "");
+    }
+  });
+  return { name, headers, rows: rows2, color };
+}
+var planVisits = (p) => Object.values(p.days || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+var whoOf = (r) => r.employeeName || nameOfRep(r.repId) || nameOfEmployee(r.repId) || "";
+var REQ_SPEC = {
+  leave: {
+    h: ["Employee", "Code", "Type", "From", "To", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from), dayText(r.to), titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  timeoff: {
+    h: ["Employee", "Code", "Type", "From", "To", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from), dayText(r.to), titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  expense: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date), r.amount != null ? r.amount : "", titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  carexpense: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date), r.amount != null ? r.amount : "", titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  crequest: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), r.amount != null ? r.amount : "", titleCase(r.status), r.description || ""]
+  },
+  event: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), r.amount != null ? r.amount : "", titleCase(r.status), r.description || ""]
+  }
+};
+var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
 async function fullSystemWorkbook() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
@@ -7435,15 +7529,80 @@ async function fullSystemWorkbook() {
     ...KIND_SHEETS.map(([, kind]) => load2(kind))
   ]);
   const sheets = [
-    sheetOf("Doctors", [...state.doctors.values()], "1F4E79", ["name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
-    sheetOf("Reps", [...state.reps.values()], "2E75B6", ["name", "code", "area", "phone", "email", "status", "managerName"]),
-    sheetOf("Employees", ff.employees || [], "548235", ["name", "code", "title", "manager", "area", "phone"]),
-    sheetOf("Managers", ff.managers || [], "375623", ["name", "code", "area", "phone"]),
-    sheetOf("Teams", ff.teams || [], "7F6000", ["name", "code", "products", "specialties"]),
-    sheetOf("Products", [...state.products.values()], "BF8F00", ["name", "code", "notes"]),
-    sheetOf("Visits", visits, "C55A11", ["dayKey", "deviceTime", "repName", "doctorName", "area", "kind", "visitType", "withManager", "locationStatus", "refDistance", "products", "notes"]),
-    sheetOf("Plans", plans2, "843C0C", ["weekStart", "repName", "status", "days", "approvedCount"]),
-    ...KIND_SHEETS.map(([name, , color], i) => sheetOf(name, reqs[i] || [], color, ["code", "employeeName", "type", "from", "to", "status", "amount", "description"]))
+    mapped(
+      "Doctors",
+      [...state.doctors.values()],
+      "1F4E79",
+      ["Doctor", "Specialty", "Area", "Governorate", "Brick", "Address", "Phone", "Rep", "Frequency"],
+      (r) => [r.name, r.specialty, r.area, r.governorate, r.brick, r.address, r.phone, r.repName || nameOfRep(r.repId), r.frequency]
+    ),
+    mapped(
+      "Reps",
+      [...state.reps.values()],
+      "2E75B6",
+      ["Rep", "Code", "Area", "Phone", "Email", "Status", "Manager"],
+      (r) => [r.name, r.code, r.area, r.phone, r.email, titleCase(r.status), r.managerName || nameOfEmployee(r.managerId)]
+    ),
+    mapped(
+      "Employees",
+      ff.employees || [],
+      "548235",
+      ["Employee", "Code", "Job title", "Manager", "Area", "Phone"],
+      (r) => [r.name, r.code, r.title, r.manager, r.area, r.phone]
+    ),
+    mapped(
+      "Managers",
+      ff.managers || [],
+      "375623",
+      ["Manager", "Code", "Area", "Phone"],
+      (r) => [r.name, r.code, r.area, r.phone]
+    ),
+    mapped(
+      "Teams",
+      ff.teams || [],
+      "7F6000",
+      ["Team", "Code", "Products", "Specialties"],
+      (r) => [r.name, r.code, listText(r.products), listText(r.specialties)]
+    ),
+    mapped(
+      "Products",
+      [...state.products.values()],
+      "BF8F00",
+      ["Product", "Code", "Notes"],
+      (r) => [r.name, r.code, r.notes]
+    ),
+    mapped(
+      "Visits",
+      visits,
+      "C55A11",
+      ["Date", "Time", "Rep", "Doctor", "Area", "Kind", "Visit type", "With manager", "Location status", "Distance to doctor (m)", "Accuracy (m)", "Products", "Notes"],
+      (r) => [
+        r.deviceTime ? dateOf(r.deviceTime) : dayText(r.dayKey),
+        r.deviceTime ? timeOf(r.deviceTime) : "",
+        r.repName || nameOfRep(r.repId),
+        r.doctorName || nameOfDoctor(r.doctorId),
+        r.area,
+        titleCase(r.kind),
+        titleCase(r.visitType),
+        r.withManager ? "Yes" : "No",
+        titleCase(r.locationStatus),
+        r.refDistance != null ? Math.round(Number(r.refDistance)) : "",
+        r.accuracy != null ? Math.round(Number(r.accuracy)) : "",
+        listText(r.products),
+        r.notes
+      ]
+    ),
+    mapped(
+      "Plans",
+      plans2,
+      "843C0C",
+      ["Week start", "Rep", "Status", "Visits", "Approved", "Submitted at"],
+      (r) => [dayText(r.weekStart), r.repName || nameOfRep(r.repId), titleCase(r.status), planVisits(r), r.approvedCount != null ? r.approvedCount : "", whenText(r.submittedAt)]
+    ),
+    ...KIND_SHEETS.map(([name, kind, color], i) => {
+      const spec = reqSpec(kind);
+      return mapped(name, reqs[i] || [], color, spec.h, spec.f);
+    })
   ].filter((s) => s.headers.length);
   if (!sheets.length) return "empty";
   const n = (x3) => Array.isArray(x3) ? x3.length : x3 && x3.size || 0;
@@ -7478,7 +7637,7 @@ async function fullSystemWorkbook() {
     Events: "Events with venue, invitees and amount"
   };
   const dash = {
-    title: `${state.branding?.name || "Sernova Track"} \u2014 Sernova Track system dashboard`,
+    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
     subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${(/* @__PURE__ */ new Date()).toLocaleString("en-GB")}`,
     kpis,
     sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
@@ -7720,6 +7879,12 @@ var dash_page_settings_default = {
       const v = state.branding?.roleSettings?.[role]?.[field];
       return v === void 0 || v === null || Number(v) <= 0 ? "" : String(v);
     };
+    const lbv = (role) => {
+      const key = role === "rep" ? "repDays" : "managerDays";
+      const v = state.leavePolicy ? state.leavePolicy[key] : null;
+      if (v !== void 0 && v !== null && Number(v) > 0) return String(v);
+      return rv(role, "leaveBalance");
+    };
     host.dataset.built = "1";
     host.innerHTML = `<div class="row g-3">
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -7738,7 +7903,7 @@ var dash_page_settings_default = {
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Enabled sections</h6>
         <p class="small text-secondary mb-2">Applies to the dashboard and the matching sections in the rep app. Turning one off does not delete records.</p>
-        <div class="row g-2">${SECTION_FLAGS.map(([key, label2]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label2}</span></label></div>`).join("")}</div>
+        <div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div>
         <button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button>
       </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -7764,15 +7929,15 @@ var dash_page_settings_default = {
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
           <div><h6 class="mb-1">Leave balance and daily visits target</h6>
-            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it.</p></div>
+            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it. The leave balance is stored in a separate settings document that only signed-in users can read.</p></div>
           <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button>
         </div>
         <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Daily visits target</th></tr></thead><tbody>
           <tr><td><b>Reps</b> <span class="text-secondary small">(all field employees)</span></td>
-            <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("rep", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("rep")}"></td>
             <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 10" value="${rv("rep", "visitsTarget")}"></td></tr>
           <tr><td><b>Managers</b> <span class="text-secondary small">(all managers)</span></td>
-            <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${rv("manager", "leaveBalance")}"></td>
+            <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("manager")}"></td>
             <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
         </tbody></table></div>
       </div></div>
@@ -7824,13 +7989,13 @@ var dash_page_settings_default = {
     const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
     const allowedTypes2 = () => LEAVE_TYPE_CHOICES;
     let ltRows = (state.branding?.leaveTypes || []).map((t3) => ({ name: String(t3.name || "").trim(), days: Number(t3.days) || 0, who: t3.who === "rep" || t3.who === "manager" ? t3.who : "all" })).filter((t3) => t3.name && allowedTypes2().includes(t3.name));
-    const balanceOf2 = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
+    const balanceOf = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
     const typesSum = (role) => ltRows.filter((t3) => !t3.who || t3.who === "all" || t3.who === role).reduce((n, t3) => n + (Number(t3.days) || 0), 0);
     const fmtDays = (n) => (Math.round(Number(n) * 10) / 10).toString();
     const balanceState = () => {
       const out = {};
       for (const role of ["rep", "manager"]) {
-        const bal = balanceOf2(role), sum = typesSum(role);
+        const bal = balanceOf(role), sum = typesSum(role);
         out[role] = { bal, sum, diff: Math.round((bal - sum) * 10) / 10, ok: bal <= 0 ? true : Math.abs(bal - sum) < 1e-3 };
       }
       return out;
@@ -7839,12 +8004,12 @@ var dash_page_settings_default = {
       const box = $("#lt-sum", host);
       if (!box || !box.isConnected) return;
       const st4 = balanceState();
-      const line = (label2, role) => {
+      const line = (label, role) => {
         const x3 = st4[role];
-        if (x3.bal <= 0 && x3.sum <= 0) return `<div class="text-secondary">${label2}: no balance set yet.</div>`;
-        if (x3.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label2}: ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} days \u2014 the distribution matches the balance.</div>`;
-        if (x3.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} \u2014 ${fmtDays(x3.diff)} day(s) still not distributed.</div>`;
-        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x3.sum)} but the balance is ${fmtDays(x3.bal)} \u2014 ${fmtDays(-x3.diff)} day(s) over.</div>`;
+        if (x3.bal <= 0 && x3.sum <= 0) return `<div class="text-secondary">${label}: no balance set yet.</div>`;
+        if (x3.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label}: ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} days \u2014 the distribution matches the balance.</div>`;
+        if (x3.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} \u2014 ${fmtDays(x3.diff)} day(s) still not distributed.</div>`;
+        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x3.sum)} but the balance is ${fmtDays(x3.bal)} \u2014 ${fmtDays(-x3.diff)} day(s) over.</div>`;
       };
       box.innerHTML = `<div class="mb-1"><b>Days per role</b></div>${line("Reps", "rep")}${line("Managers", "manager")}`;
     };
@@ -7922,12 +8087,24 @@ var dash_page_settings_default = {
       roleSave.disabled = true;
       try {
         const num5 = (sel) => Number(String($(sel, host).value || "").trim() || 0) || 0;
+        const repDays = num5("#role-rep-lb"), managerDays = num5("#role-mgr-lb");
+        await saveLeavePolicy({ repDays, managerDays });
         const roleSettings = {
-          rep: { leaveBalance: num5("#role-rep-lb"), visitsTarget: num5("#role-rep-vt") },
-          manager: { leaveBalance: num5("#role-mgr-lb"), visitsTarget: num5("#role-mgr-vt") }
+          rep: { visitsTarget: num5("#role-rep-vt") },
+          manager: { visitsTarget: num5("#role-mgr-vt") }
         };
         await saveOpsSettings({ roleSettings });
-        state.branding = { ...state.branding, roleSettings };
+        try {
+          const legacy = state.branding?.leaveBalances || {};
+          const keys2 = Object.keys(legacy);
+          if (keys2.length) {
+            await saveOpsSettings({ leaveBalances: Object.fromEntries(keys2.map((k) => [k, ""])) });
+            state.branding = { ...state.branding, leaveBalances: {} };
+          }
+        } catch (e) {
+        }
+        state.leavePolicy = { ...state.leavePolicy || {}, repDays, managerDays };
+        state.branding = { ...state.branding, roleSettings: { rep: { ...state.branding?.roleSettings?.rep || {}, ...roleSettings.rep }, manager: { ...state.branding?.roleSettings?.manager || {}, ...roleSettings.manager } } };
         toast2("Leave balance and visits target saved for the roles", "ok");
       } catch (err) {
         toast2(`NOT saved: ${errText(err) || err.message || "unknown error"}`, "err", 9e3);
@@ -8151,6 +8328,15 @@ function approvePatch(plan, { days = [], visits = [] } = {}) {
     else delete map2[d.key];
   });
   const total = planVisitKeys(plan).length, all = total > 0 && approved >= total;
+  const ds = { ...plan.dayStatus || {} }, reopened = { ...plan.reopenedDays || {} };
+  const acted = new Set(days);
+  visits.forEach((k) => acted.add(String(k).split("|")[0]));
+  const rj = new Set(plan.rejectedDays || []);
+  acted.forEach((k) => {
+    ds[k] = "draft";
+    reopened[k] = (0, shared_fb_exports.serverTimestamp)();
+    rj.delete(k);
+  });
   return {
     patch: {
       approvedDays: [...ad],
@@ -8160,34 +8346,14 @@ function approvePatch(plan, { days = [], visits = [] } = {}) {
       partiallyApproved: !all && approved > 0,
       approvedCount: approved,
       approvedAt: (0, shared_fb_exports.serverTimestamp)(),
-      approvedBy: state.uid || ""
+      approvedBy: state.uid || "",
+      dayStatus: Object.keys(ds).length ? ds : null,
+      reopenedDays: Object.keys(reopened).length ? reopened : null,
+      rejectedDays: rj.size ? [...rj] : null
     },
     approved,
     total,
     all
-  };
-}
-function unlockPatch(plan, dayKey) {
-  const ad = (plan.approvedDays || []).filter((k) => k !== dayKey);
-  const av = (plan.approvedVisitIds || []).filter((k) => !String(k).startsWith(dayKey + "|"));
-  const map2 = { ...plan.approvedVisits || {} };
-  delete map2[dayKey];
-  const ds = { ...plan.dayStatus || {} };
-  ds[dayKey] = "draft";
-  const reopened = { ...plan.reopenedDays || {} };
-  reopened[dayKey] = (0, shared_fb_exports.serverTimestamp)();
-  const rj = new Set((plan.rejectedDays || []).filter((k) => k !== dayKey));
-  return {
-    approvedDays: ad.length ? ad : null,
-    approvedVisitIds: av.length ? av : null,
-    approvedVisits: Object.keys(map2).length ? map2 : null,
-    dayStatus: ds,
-    reopenedDays: reopened,
-    rejectedDays: rj.size ? [...rj] : null,
-    // الخطة كلها لو كانت معتمدة بترجع "مستنية اعتماد" عشان المندوب يقدر يعدّل اليوم المفتوح
-    status: S4(plan.status) === "approved" ? "submitted" : S4(plan.status),
-    reopenedAt: (0, shared_fb_exports.serverTimestamp)(),
-    reopenedBy: state.uid || ""
   };
 }
 function rejectPatch(plan, { days = [], visits = [] } = {}) {
@@ -8212,6 +8378,13 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     if (!Array.isArray(list3)) return;
     approved += list3.filter((x3) => ad.has(d.key) || av.has(`${d.key}|${S4(x3.doctorId)}`)).length;
   });
+  const ds = { ...plan.dayStatus || {} }, reopened = { ...plan.reopenedDays || {} };
+  const acted = new Set(days);
+  visits.forEach((k) => acted.add(String(k).split("|")[0]));
+  acted.forEach((k) => {
+    ds[k] = "draft";
+    reopened[k] = (0, shared_fb_exports.serverTimestamp)();
+  });
   return {
     rejectedDays: [...rd],
     rejectedVisitIds: [...rv],
@@ -8219,12 +8392,30 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     approvedVisitIds: [...av],
     approvedVisits: Object.keys(map2).length ? map2 : null,
     status: "draft",
+    dayStatus: Object.keys(ds).length ? ds : null,
+    reopenedDays: Object.keys(reopened).length ? reopened : null,
     partiallyApproved: approved > 0,
     approvedCount: approved,
     reopenedAt: (0, shared_fb_exports.serverTimestamp)(),
     reopenedBy: state.uid || ""
   };
 }
+var shiftOf = (p, dateKey, dayKey) => {
+  const sh = p && p.shifts || {};
+  const by = sh[dateKey] || sh[dayKey] || {};
+  return { AM: by.AM || {}, PM: by.PM || {} };
+};
+var startPointOf = (p, dateKey, dayKey, shift) => {
+  const cur2 = shiftOf(p, dateKey, dayKey)[shift] || {};
+  if (cur2.startPoint) return S4(cur2.startPoint);
+  const map2 = shift === "AM" ? p && p.startDoctor : p && p.startDoctorPM;
+  const id = map2 && (map2[dayKey] || map2[dateKey]);
+  if (!id) return "";
+  const d = state.doctors?.get(S4(id));
+  if (d && d.name) return S4(d.name);
+  const e = (ff.employees || []).find((x3) => S4(x3.id) === S4(id));
+  return e ? S4(e.name) : "";
+};
 var ws2 = weekStartOf();
 var plans = /* @__PURE__ */ new Map();
 var loaded = false;
@@ -8335,76 +8526,82 @@ function drawList(host, arg) {
     { t: "Employee", render: (x3) => `<b>${esc(x3.e.name || "\u2014")}</b><div class="hint">${esc(x3.e.code || "")}</div>`, val: (x3) => S4(x3.e.name) },
     { t: "Job title", render: (x3) => esc(x3.e.title || "\u2014"), val: (x3) => S4(x3.e.title) },
     { t: "Manager", render: (x3) => esc(x3.e.manager || "\u2014"), val: (x3) => S4(x3.e.manager) },
-    // عمود لكل يوم فيه تشيك بوكس: اعتماد أيام محددة من الجدول نفسه
-    ...DAYS.map((d, i) => {
-      const dk = planDayKey(ws2, i);
-      return {
-        t: `${(DAY_EN[d.key] || d.key).slice(0, 3)} <span class="hint">${esc(dk.slice(8))}</span>`,
-        cls: "plan-day-col",
-        render: (x3) => {
-          const list22 = dayOf(x3.plan, d.key);
-          const n = Array.isArray(list22) ? list22.length : 0;
-          if (!x3.plan || !n) return '<span class="text-secondary">\u2014</span>';
-          const apprIds = x3.plan.approvedVisits?.[d.key] || [];
-          const all = (x3.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
-          const can3 = ["submitted", "approved"].includes(S4(x3.plan.status));
-          const back = (x3.plan.rejectedDays || []).includes(d.key);
-          const title = `${n} visit${n === 1 ? "" : "s"}${all ? " \xB7 approved" : ""}${back ? " \xB7 returned for editing" : ""}`;
-          return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""} ${can3 ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${esc(DAY_EN[d.key] || d.key)}">`;
-        }
-      };
-    }),
+    // v6.87: أعمدة الأيام (Sat..Fri) اتشالت من جدول Visits Plans — الأيام بتتشاف من View،
+    // والاعتماد بيتم من زر «Approve selected days» اللي بيفتح نافذة فيها أيام كل خطة.
     { t: "Status", render: (x3) => badge(x3.plan), val: (x3) => S4(x3.plan?.status || "none") },
     { t: "Visits count", render: (x3) => hasPlan(x3.plan) ? `<b>${visitsOf(x3.plan)}</b>` : "\u2014", val: (x3) => visitsOf(x3.plan) },
     { t: "Submitted at", render: (x3) => esc(fmtDT(x3.plan?.submittedAt)), val: (x3) => toDate(x3.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
   dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50 });
-  const dayCks = () => $$(".plan-day-ck", host);
   const bulk = $("#bp-approve-days", host);
-  const syncBulk = () => {
-    if (!bulk) return;
-    const n = dayCks().filter((c) => c.checked).length;
-    bulk.disabled = !n;
-    bulk.textContent = n ? `Approve ${n} selected day${n === 1 ? "" : "s"}` : "Approve selected days";
-  };
-  $("#bp-tbl", host).addEventListener("change", (e) => {
-    if (e.target.closest(".plan-day-ck")) syncBulk();
-  });
-  if (bulk) bulk.onclick = async () => {
-    const picked = dayCks().filter((c) => c.checked);
-    if (!picked.length) return;
-    const byPlan = /* @__PURE__ */ new Map();
-    picked.forEach((c) => {
-      if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
-      byPlan.get(c.dataset.plan).days.add(c.dataset.day);
-    });
-    const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-    if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
-    let done = 0;
-    for (const [pid, info] of byPlan) {
-      const row2 = list3.find((x3) => S4(x3.plan?.id) === S4(pid));
-      if (!row2) continue;
-      const res = approvePatch(row2.plan, { days: [...info.days] });
-      try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
-        if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
-        if (info.rep) {
-          const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
-          await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws2}.`, "plan").catch(() => {
-          });
-        }
-        done++;
-      } catch (e) {
-        toast2(e.message || String(e), "err");
+  if (bulk) {
+    bulk.disabled = false;
+    bulk.onclick = () => {
+      const pickable = list3.filter((x3) => hasPlan(x3.plan) && ["submitted", "approved"].includes(S4(x3.plan.status)));
+      if (!pickable.length) {
+        toast2("No submitted plan in this week", "err");
+        return;
       }
-    }
-    if (done) {
-      toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
-      draw();
-    }
-    await reload(host);
-  };
+      const body = `<div class="small text-secondary mb-3">Tick the days you want to approve, then press Approve selected days.</div>` + pickable.map((x3) => {
+        const chips = DAYS.map((d, i) => {
+          const dk = planDayKey(ws2, i);
+          const arr = dayOf(x3.plan, d.key);
+          const n = Array.isArray(arr) ? arr.length : 0;
+          const lab = `${(DAY_EN[d.key] || d.key).slice(0, 3)} ${esc(dk.slice(8))}`;
+          if (!n) return `<span class="badge-soft b-secondary">${lab} \xB7 0</span>`;
+          const apprIds = x3.plan.approvedVisits?.[d.key] || [];
+          const all = (x3.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
+          return `<label class="badge-soft ${all ? "b-success" : "b-gold"} d-inline-flex align-items-center gap-1 mb-0"><input type="checkbox" class="bp-pick-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""}> ${lab} \xB7 ${n}</label>`;
+        }).join("");
+        return `<div class="mb-3"><div class="d-flex align-items-center gap-2 mb-1"><b>${esc(x3.e.name || "\u2014")}</b>${badge(x3.plan)}</div><div class="d-flex flex-wrap gap-2">${chips}</div></div>`;
+      }).join("");
+      modal("Approve selected days", body, {
+        size: "modal-lg",
+        footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button><button class="btn btn-gold px-3" id="bp-pk-go">Approve selected days</button>`,
+        onMount: (w, api) => {
+          $("#bp-pk-go", w).onclick = async () => {
+            const picked = [...w.querySelectorAll(".bp-pick-ck")].filter((c) => c.checked);
+            if (!picked.length) {
+              toast2("Tick at least one day", "err");
+              return;
+            }
+            const byPlan = /* @__PURE__ */ new Map();
+            picked.forEach((c) => {
+              if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
+              byPlan.get(c.dataset.plan).days.add(c.dataset.day);
+            });
+            const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+            if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+            let done = 0;
+            for (const [pid, info] of byPlan) {
+              const row2 = list3.find((x3) => S4(x3.plan?.id) === S4(pid));
+              if (!row2) continue;
+              const res = approvePatch(row2.plan, { days: [...info.days] });
+              try {
+                await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
+                if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
+                if (info.rep) {
+                  const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
+                  await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws2}.`, "plan").catch(() => {
+                  });
+                }
+                done++;
+              } catch (e) {
+                toast2(e.message || String(e), "err");
+              }
+            }
+            try {
+              api.close();
+            } catch (e) {
+            }
+            if (done) toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
+            await reload(host);
+          };
+        }
+      });
+    };
+  }
   $$("[data-view]", host).forEach((b) => {
     b.onclick = () => {
       location.hash = `#/b-plans/${b.dataset.view}`;
@@ -8424,40 +8621,8 @@ function drawList(host, arg) {
     };
   });
 }
-function arrSlotHtml(list3, dayKey) {
-  const n = list3.length;
-  const names = list3.slice(0, 5).map((x3) => S4(x3.doctorName || x3.name || "")).filter(Boolean);
-  const st4 = n ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Planned</div>` : `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`;
-  return `<div class="wslot${n ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">DAY</span></div>
-    ${n ? `<div class="ws-cnt">${n} <small>${n === 1 ? "visit" : "visits"}</small></div>` : ""}
-    ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${list3.slice(0, 5).map((x3) => `<span class="plan-doc"><span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x3.doctorName || x3.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x3.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
-    ${st4}</div>`;
-}
-var dayCell = (d, shifts, dayKey) => {
-  const visits = Array.isArray(d) ? d : [];
-  if (!visits.length && !Object.values(shifts || {}).some((f4) => f4 && (f4.startTime || f4.startPoint))) {
-    return `<div class="wslot empty"><div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan for this day</div></div>`;
-  }
-  const unassigned = visits.filter((x3) => x3.shift !== "AM" && x3.shift !== "PM");
-  return ["AM", "PM"].map((label2) => {
-    const prefix = label2.toLowerCase();
-    const legacy = Array.isArray(d) ? {} : { startTime: d?.[prefix + "Start"], startPoint: d?.[prefix + "StartPoint"] };
-    const fields = shifts?.[label2] || legacy;
-    const list3 = visits.filter((x3) => x3.shift === label2);
-    return slotHtml(label2, fields, list3, num2(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]), dayKey);
-  }).join("") + (unassigned.length ? arrSlotHtml(unassigned, dayKey) : "");
-};
-function slotHtml(label2, fields, visits, legacyCount, dayKey) {
-  const n = visits.length || legacyCount;
-  const planned = n || Object.values(fields).some(Boolean);
-  return `<div class="wslot${planned ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">${label2}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
-    <div class="ws-se" style="flex-direction:column;align-items:flex-start;gap:.28rem">
-      ${[["Start time", "startTime"], ["Start point", "startPoint"]].map(([name, key]) => `<span>${name}: <b>${esc(fields[key] || "\u2014")}</b></span>`).join("")}
-      ${visits.map((x3) => `<span class="plan-doc"><span>${esc(x3.doctorName || x3.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x3.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}
-    </div></div>`;
-}
+var selDay = null;
+var selEmp = null;
 async function drawPlan(host, empId) {
   const e = empById(empId);
   if (!e) {
@@ -8469,27 +8634,31 @@ async function drawPlan(host, empId) {
   const ini5 = S4(e.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
   const rejectedDays = new Set(plan?.rejectedDays || []);
   const rejectedVisits = new Set(plan?.rejectedVisitIds || []);
+  if (selEmp !== empId) {
+    selEmp = empId;
+    selDay = null;
+  }
+  if (!selDay) {
+    const fw = DAYS.find((d) => (dayOf(plan, d.key) || []).length);
+    selDay = fw ? fw.key : "sat";
+  }
+  const selIdx = Math.max(0, DAYS.findIndex((d) => d.key === selDay));
+  const selKey = DAYS[selIdx].key, selDate = planDayKey(ws2, selIdx);
+  const selList = (dayOf(plan, selKey) || []).slice();
+  const specOf = (x3) => S4(x3.specialty || state.doctors?.get(S4(x3.doctorId))?.specialty || "");
   const dayStatus = (key) => {
     const list3 = dayOf(plan, key);
     const arr = Array.isArray(list3) ? list3 : [];
     if (!arr.length) return null;
     const appr = arr.filter((x3) => (plan.approvedDays || []).includes(key) || (plan.approvedVisits?.[key] || []).includes(S4(x3.doctorId))).length;
     if (rejectedDays.has(key)) return { t: "Returned for editing", c: "b-danger" };
-    if ((plan?.reopenedDays || {})[key] && !(plan.approvedDays || []).includes(key) && !(plan.approvedVisits?.[key] || []).length) return { t: "Unlocked \xB7 waiting on the rep", c: "b-navy" };
+    if ((plan?.reopenedDays || {})[key] && !(plan.approvedDays || []).includes(key) && !(plan.approvedVisits?.[key] || []).length) return { t: "Open for the rep to edit", c: "b-navy" };
     if (appr === arr.length) return { t: "Approved", c: "b-success" };
     if (appr > 0) return { t: `${appr} of ${arr.length} approved`, c: "b-navy" };
     if (S4(plan?.status) === "draft") return { t: "Draft at rep", c: "b-secondary" };
     return { t: "Awaiting approval", c: "b-secondary" };
   };
   const canDecide = ["submitted", "approved"].includes(S4(plan?.status));
-  const dayTbl = `<table class="table table-sm plan-days-tbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>${DAYS.map((d, i) => {
-    const st22 = dayStatus(d.key);
-    if (!st22) return "";
-    const n = (dayOf(plan, d.key) || []).length;
-    return `<tr><td><b>${esc(DAY_EN[d.key] || d.key)}</b> <small class="text-secondary">${esc(fmtShortDate(planDayKey(ws2, i)))}</small></td>
-      <td><span class="badge-soft ${st22.c}">${st22.t}</span></td><td>${n}</td><td>${esc(fmtDT(plan?.submittedAt))}</td>
-      ${canDecide ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${d.key}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${d.key}"><i class="bi bi-x"></i> Reject</button>${((plan.approvedDays || []).includes(d.key) || (plan.approvedVisits?.[d.key] || []).length) && !(plan.reopenedDays || {})[d.key] ? `<button class="btn btn-soft btn-sm" data-dayunlock="${d.key}" title="Let the rep edit this day again"><i class="bi bi-unlock"></i> Unlock</button>` : ""}</div></td>` : ""}</tr>`;
-  }).join("")}</tbody></table>`;
   const confirmed = confirmedDays(plan);
   const pending2 = pendingDays(plan);
   const total = visitsOf(plan);
@@ -8532,20 +8701,74 @@ async function drawPlan(host, empId) {
 
   <div class="card-x">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-      <h6 class="mb-0">Week grid \xB7 Saturday to Thursday</h6>
-      <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Planned</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
+      <div class="d-flex align-items-center gap-2">
+        <button class="btn btn-soft btn-sm" data-bpwk="-1" title="Previous week" aria-label="Previous week"><i class="bi bi-chevron-left"></i></button>
+        <b class="plan-wk">${esc(fmtShortDate(ws2))} \u2013 ${esc(fmtShortDate(addDays(ws2, 6)))}</b>
+        <button class="btn btn-soft btn-sm" data-bpwk="1" title="Next week" aria-label="Next week"><i class="bi bi-chevron-right"></i></button>
+        <button class="btn btn-soft btn-sm" data-bpwk="0">This week</button>
+      </div>
+      <span class="hint">${plan ? "Week plan" : "No plan sent for this week"}</span>
     </div>
-    ${dayTbl}
-    <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws2, i)))}</span>${plan && isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-editshift="${esc(d.key)}" title="Edit the AM/PM start time and start point"><i class="bi bi-pencil"></i></button>` : ""}</div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[planDayKey(ws2, i)], d.key)}${approvalFields(d.key)}</div>`).join("")}
+    <div class="bp-strip">${DAYS.map((d, i) => {
+    const dk = planDayKey(ws2, i), st22 = dayStatus(d.key), n = (dayOf(plan, d.key) || []).length;
+    return `<button type="button" class="bp-day${d.key === selKey ? " on" : ""}" data-selday="${esc(d.key)}">
+        <span class="bp-dn">${esc((DAY_EN[d.key] || d.key).slice(0, 3).toUpperCase())}</span>
+        <span class="bp-dd">${esc(dk.slice(8))}</span>
+        <span class="bp-dot ${st22 ? st22.c : "b-secondary"}${n ? "" : " off"}"></span></button>`;
+  }).join("")}</div>
+    ${(() => {
+    const st22 = dayStatus(selKey);
+    if (!st22) return "";
+    return `<table class="table table-sm plan-days-tbl bp-dtbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>
+        <tr><td data-l="Day"><b>${esc(DAY_EN[selKey] || selKey)}</b> <small class="text-secondary">${esc(fmtShortDate(selDate))}</small></td>
+        <td data-l="Status"><span class="badge-soft ${st22.c}">${st22.t}</span></td><td data-l="Visits count">${selList.length}</td><td data-l="Submitted at">${esc(fmtDT(plan?.submittedAt))}</td>
+        ${canDecide ? `<td class="text-end bp-act"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(selKey)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(selKey)}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>
+      </tbody></table>`;
+  })()}
+    <div data-review-day="${esc(selKey)}">
+      <div class="bp-dayh">
+        <h6 class="mb-0">Visits ${esc(DAY_EN[selKey] || selKey)}</h6>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          ${dayStatus(selKey) ? `<span class="badge-soft ${dayStatus(selKey).c}">${dayStatus(selKey).t}</span>` : `<span class="badge-soft b-secondary">No visits</span>`}
+        </div>
+      </div>
+      <div class="bp-visits">
+        ${selList.length ? selList.map((x3, n) => {
+    const appr = (plan?.approvedDays || []).includes(selKey) || (plan?.approvedVisits?.[selKey] || []).includes(S4(x3.doctorId));
+    const meta = [specOf(x3), S4(x3.area)].filter(Boolean).join(" \xB7 ");
+    return `<div class="bp-v">
+            <span class="bp-n">${n + 1}</span>
+            <div class="bp-vb"><b>${esc(x3.doctorName || x3.name || "")}</b><div class="bp-vm">${esc(meta || "\u2014")}</div></div>
+            ${appr ? `<span class="bp-vok" title="Approved"><i class="bi bi-check2"></i></span>` : ""}
+            <span class="bp-sh">${esc(x3.shift || "")}</span>
+          </div>`;
+  }).join("") : `<div class="bp-empty">No visits planned for this day</div>`}
+      </div>
     </div>
-    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
-      <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
-      <div class="hint">${plan?.approvedAt ? `Approved ${esc(fmtDT(plan.approvedAt))}` : hasPlan(plan) ? "Not approved yet" : "The rep has not submitted a plan for this week"}</div>
-    </div>
+    <div class="bp-starts">${["AM", "PM"].map((sh) => {
+    const stTime = (shiftOf(plan, selDate, selKey)[sh] || {}).startTime || "";
+    const stPoint = startPointOf(plan, selDate, selKey, sh);
+    return `<div class="bp-start"><div class="bp-start-h"><b>${sh} day start</b></div>
+        <div class="bp-lb">Start time</div><div class="bp-val">${esc(stTime || "\u2014")}</div>
+        <div class="bp-lb">Start point</div><div class="bp-val">${esc(stPoint || "\u2014")}</div></div>`;
+  }).join("")}</div>
   </div>`;
   $("[data-back]", host)?.addEventListener("click", () => {
     location.hash = "#/b-plans";
+  });
+  $$("[data-selday]", host).forEach((b) => {
+    b.onclick = () => {
+      selDay = b.dataset.selday;
+      drawPlan(host, empId);
+    };
+  });
+  $$("[data-bpwk]", host).forEach((b) => {
+    b.onclick = async () => {
+      const n = Number(b.dataset.bpwk);
+      ws2 = n === 0 ? weekStartOf() : addDays(ws2, n * 7);
+      selDay = null;
+      await reload(host);
+    };
   });
   $$("[data-review-day]", host).forEach((box) => {
     const all = $("[data-review-all]", box), parts = $$("[data-review-visit]", box);
@@ -8558,10 +8781,10 @@ async function drawPlan(host, empId) {
       all.indeterminate = !all.checked && parts.some((x3) => x3.checked);
     });
   });
-  const doApprove = async (days = [], visits = [], label2 = "Approve") => {
+  const doApprove = async (days = [], visits = [], label = "Approve") => {
     if (!plan) return toast2("No plan to approve yet", "err");
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
+    if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
     const res = approvePatch(plan, { days, visits });
     busy2 = true;
     try {
@@ -8577,10 +8800,10 @@ async function drawPlan(host, empId) {
     busy2 = false;
     await reload(host);
   };
-  const doReject = async (days = [], visits = [], label2 = "Reject") => {
+  const doReject = async (days = [], visits = [], label = "Reject") => {
     if (!plan) return;
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
+    if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
     busy2 = true;
     try {
       const rp = rejectPatch(plan, { days, visits });
@@ -8596,20 +8819,54 @@ async function drawPlan(host, empId) {
     busy2 = false;
     await reload(host);
   };
-  wireReport(host, "bpd", {
-    title: "Plan review",
-    name: `Plan ${e.name || ""}`.trim(),
-    filename: `plan-${e.code || e.id}-${ws2}.xlsx`,
-    sub: () => `${e.name || ""} \xB7 week ${ws2}`,
-    meta: () => [`${visitsOf(plan)} planned visits`, planStatusBadge(plan).t],
-    getPart: () => ({
-      name: "Plan review",
-      headers: ["Day", "Date", "Status", "Visits", "Submitted at"],
+  const reportParts = () => {
+    const head = {
+      name: "Week summary",
+      headers: ["Day", "Date", "Status", "Visits count", "Submitted at"],
       rows: DAYS.map((d, i) => {
+        const list3 = dayOf(plan, d.key) || [];
         const st22 = dayStatus(d.key);
-        return st22 ? [DAY_EN[d.key] || d.key, planDayKey(ws2, i), st22.t, (dayOf(plan, d.key) || []).length, fmtDT(plan?.submittedAt)] : null;
-      }).filter(Boolean)
-    })
+        return [DAY_EN[d.key] || d.key, planDayKey(ws2, i), st22 ? st22.t : "No plan", list3.length, list3.length ? fmtDT(plan?.submittedAt) : "\u2014"];
+      })
+    };
+    const dayParts = DAYS.map((d, i) => {
+      const list3 = dayOf(plan, d.key) || [];
+      if (!list3.length) return null;
+      const dk = planDayKey(ws2, i);
+      const st22 = dayStatus(d.key);
+      const rows2 = list3.map((x3, n) => [n + 1, x3.doctorName || x3.name || "", specOf(x3), S4(x3.area), x3.shift || ""]);
+      ["AM", "PM"].forEach((shf) => rows2.push(["", `${shf} day start`, `Time: ${(shiftOf(plan, dk, d.key)[shf] || {}).startTime || "\u2014"}`, `Start point: ${startPointOf(plan, dk, d.key, shf) || "\u2014"}`, ""]));
+      return {
+        name: `${DAY_EN[d.key] || d.key} ${fmtShortDate(dk)}${st22 ? " \u2014 " + st22.t : ""}`,
+        headers: ["#", "Doctor", "Specialty", "Area", "Shift"],
+        rows: rows2
+      };
+    }).filter(Boolean);
+    const totals = {
+      name: "Totals",
+      headers: ["Item", "Value"],
+      rows: [
+        ["Expected visits", String(total)],
+        ["Days confirmed", String(confirmed)],
+        ["Days pending", String(pendingDays(plan))],
+        ["Plan status", planStatusBadge(plan).t],
+        ["Submitted at", plan?.submittedAt ? fmtDT(plan.submittedAt) : "\u2014"],
+        ["Approved at", plan?.approvedAt ? fmtDT(plan.approvedAt) : "\u2014"]
+      ]
+    };
+    return [head, ...dayParts, totals];
+  };
+  wireReport(host, "bpd", {
+    title: `Visits plan \u2014 ${e.name || ""}`.trim(),
+    sub: `${e.code || "\u2014"} \xB7 ${e.title || "\u2014"} \xB7 Manager: ${e.manager || "\u2014"} \xB7 Week ${fmtShortDate(ws2)} \u2013 ${fmtShortDate(addDays(ws2, 6))}`,
+    meta: () => [
+      `Expected visits: ${total}`,
+      `Days confirmed: ${confirmed}`,
+      `Days pending: ${pendingDays(plan)}`,
+      `Submitted at: ${plan?.submittedAt ? fmtDT(plan.submittedAt) : "\u2014"}`
+    ],
+    filename: `visits-plan-${e.code || e.id}-${ws2}.xlsx`,
+    getPart: reportParts
   });
   $("[data-approve]", host)?.addEventListener("click", async () => {
     if (busy2) return;
@@ -8620,7 +8877,11 @@ async function drawPlan(host, empId) {
       if ($("[data-review-all]", box)?.checked || parts.every((p) => p.checked)) days.push(box.dataset.reviewDay);
       else parts.filter((p) => p.checked).forEach((p) => visits.push(`${box.dataset.reviewDay}|${p.value}`));
     });
-    if (!days.length && !visits.length) return toast2("Select a day or at least one visit to approve.", "err");
+    if (!days.length && !visits.length) {
+      const allDays = DAYS.filter((d) => (dayOf(plan, d.key) || []).length).map((d) => d.key);
+      if (!allDays.length) return toast2("This plan has no visits yet.", "err");
+      return doApprove(allDays, [], "Approve plan");
+    }
     await doApprove(days, visits, "Approve selected");
   });
   $$("[data-rmdoc]", host).forEach((b) => {
@@ -8639,63 +8900,11 @@ async function drawPlan(host, empId) {
       }
     };
   });
-  $$("[data-editshift]", host).forEach((b) => {
-    b.onclick = () => {
-      if (!plan) return;
-      const dk = b.dataset.editshift;
-      const dkDate = planDayKey(ws2, DAYS.findIndex((d) => d.key === dk));
-      const cur2 = plan.shifts?.[dkDate] || {};
-      const row2 = (sh) => `<div class="row g-2 mb-2"><div class="col-12"><div class="form-sec">${sh}</div></div>
-        <div class="col-6"><label class="form-label small">Start time</label><input class="form-control" id="sh-${sh}-time" placeholder="09:00" maxlength="10" value="${esc(cur2?.[sh]?.startTime || "")}"></div>
-        <div class="col-6"><label class="form-label small">Start point</label><input class="form-control" id="sh-${sh}-point" maxlength="160" value="${esc(cur2?.[sh]?.startPoint || "")}"></div></div>`;
-      modal(`Edit ${esc(DAY_EN[dk] || dk)} start`, `${row2("AM")}${row2("PM")}`, {
-        footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="sh-save">Save</button>`,
-        onMount: (w, api) => {
-          $("#sh-save", w).onclick = async () => {
-            const val3 = (sh, k) => ($(`#sh-${sh}-${k}`, w).value || "").trim();
-            const shifts = { ...plan.shifts || {} };
-            shifts[dkDate] = { AM: { startTime: val3("AM", "time"), startPoint: val3("AM", "point") }, PM: { startTime: val3("PM", "time"), startPoint: val3("PM", "point") } };
-            const btn = $("#sh-save", w);
-            btn.disabled = true;
-            try {
-              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { shifts, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
-              api.close();
-              toast2("Start time saved", "ok");
-              await reload(host);
-            } catch (x3) {
-              btn.disabled = false;
-              toast2(x3.message || String(x3), "err");
-            }
-          };
-        }
-      });
-    };
-  });
   $$("[data-dayok]", host).forEach((b) => {
     b.onclick = () => doApprove([b.dataset.dayok], [], "Approve this day");
   });
   $$("[data-dayno]", host).forEach((b) => {
     b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day");
-  });
-  $$("[data-dayunlock]", host).forEach((b) => {
-    b.onclick = async () => {
-      if (!plan || busy2) return;
-      const dk = b.dataset.dayunlock, dayName = DAY_EN[dk] || dk;
-      if (!await confirmBox(`Unlock ${dayName} so the rep can edit it again? The approval of that day is removed and the rep is notified; he can change it and send it again for approval.`, "Unlock", true)) return;
-      busy2 = true;
-      try {
-        const up = unlockPatch(plan, dk);
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), up);
-        plans.set(S4(rep?.id || plan.repId), { ...plan, ...up, approvedAt: plan.approvedAt });
-        if (rep) await notifyRep(S4(rep.id), `The manager unlocked ${dayName} in your plan for week ${ws2}. You can edit that day and send it again for approval.`, "plan").catch(() => {
-        });
-        toast2(`${dayName} unlocked \u2014 waiting on the rep`, "ok");
-      } catch (x3) {
-        toast2(x3.message || String(x3), "err");
-      }
-      busy2 = false;
-      await reload(host);
-    };
   });
   $$("[data-vno]", host).forEach((b) => {
     b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit");
@@ -8810,11 +9019,11 @@ async function loadAll(kind) {
   });
 }
 var usedAnnual = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
-var balanceOf = (rows2, row2) => {
-  if (row2.kind !== "leave" || S5(row2.type) !== "Annual") return null;
-  const y = yearOf(row2.from);
-  return ALLOWANCE - usedAnnual(rows2.filter((r) => (r.rowKey || r.id) !== (row2.rowKey || row2.id)), row2.code, y);
+var allowanceFor = () => {
+  const n = Number(state.leavePolicy?.repDays);
+  return Number.isFinite(n) && n > 0 ? n : null;
 };
+var takenOf = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
 var empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("");
 function filesHtml() {
   return `<input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
@@ -9077,12 +9286,21 @@ function makePage(kind) {
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
         { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(r.startTime)}` : ""}`, val: (r) => S5(r.from) },
         { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S5(r.to || r.from) },
-        { t: "Balance", render: (r) => {
-          const b = balanceOf(rows2, r);
-          return b == null ? isLeave ? "\u2014" : "\u2014" : `<b>${b}</b> <span class="hint">days</span>`;
+        { t: "Balance", render: () => {
+          if (!isLeave) return "\u2014";
+          const a = allowanceFor();
+          return a == null ? `<span class="hint">not set</span>` : `<b>${a}</b> <span class="hint">days</span>`;
+        }, val: () => isLeave ? allowanceFor() == null ? -1 : allowanceFor() : -1 },
+        { t: "Taken", render: (r) => isLeave ? `<b>${takenOf(rows2, r.code, yearOf(r.from))}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? takenOf(rows2, r.code, yearOf(r.from)) : -1 },
+        { t: "Remaining", render: (r) => {
+          if (!isLeave) return "\u2014";
+          const a = allowanceFor();
+          if (a == null) return `<span class="hint">not set</span>`;
+          const left = Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from)));
+          return `<b style="color:${left > 0 ? "#1E8E5A" : "#C62F3E"}">${left}</b> <span class="hint">days</span>`;
         }, val: (r) => {
-          const b = balanceOf(rows2, r);
-          return b == null ? -1 : b;
+          const a = allowanceFor();
+          return isLeave && a != null ? Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from))) : -1;
         } },
         { t: "Status", render: (r) => {
           const s22 = st2(r);
@@ -9176,8 +9394,8 @@ var timeOffPage = makePage("timeoff");
 init_shared_fb();
 
 // shared-doctor-picker.js
-var doctorPickerHtml = (key, label2 = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
-  <legend>${label2}</legend>
+var doctorPickerHtml = (key, label = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
+  <legend>${label}</legend>
   <label class="visually-hidden" for="${key}-search">Search doctors, pharmacies or areas</label>
   <input class="form-control" id="${key}-search" type="search" autocomplete="off" placeholder="Search name, pharmacy or area\u2026" data-doc-search>
   <div class="doctor-picker-results" data-doc-results></div>
@@ -9351,13 +9569,14 @@ async function loadKind(kind) {
   return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
 var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
+var decideWhat = (kind) => kind === "carexpense" ? "car expense" : kind === "crequest" ? "customer request" : kind === "event" ? "event" : kind === "leave" ? "leave request" : kind === "timeoff" ? "time off request" : "expense";
 async function decide2(row2, status) {
   let reason = "";
   if (status === "approved") {
-    const ok = await confirmBox(`Approve this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row2.employeeName)}?`, "Approve", false);
+    const ok = await confirmBox(`Approve this ${decideWhat(row2.kind)} for ${esc(row2.employeeName || row2.customerName || "")}?`, "Approve", false);
     if (!ok) return false;
   } else {
-    reason = await askReason(`Reject this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${row2.employeeName}`, "The employee sees this reason in the History tab.");
+    reason = await askReason(`Reject this ${decideWhat(row2.kind)} for ${row2.employeeName || row2.customerName || ""}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
   await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
@@ -9376,7 +9595,7 @@ var statusBadge = (r) => {
 };
 var stMatch = (r, f4) => !f4 || (f4 === "pending" ? !r.status || r.status === "pending" : r.status === f4);
 var stSelect = (id) => `<select class="form-select form-select-sm" id="${id}" style="max-width:150px" title="Filter by status"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>`;
-var filesHtml2 = (label2 = "Attachments") => `<label class="form-label small">${label2}</label>
+var filesHtml2 = (label = "Attachments") => `<label class="form-label small">${label}</label>
   <input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
   <div class="ff-hint">Up to ${MAX_FILES2} files, ${Math.round(MAX_FILE2 / 1024)} KB each.</div>`;
 function readFiles2(input) {
@@ -10295,6 +10514,21 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
+      $("#k-tbl", host).onclick = async (event) => {
+        const b = event.target.closest("[data-ok],[data-no]");
+        if (!b || b.disabled) return;
+        const key = b.dataset.ok || b.dataset.no;
+        const row2 = rows2.find((r) => (r.rowKey || r.id) === key);
+        if (!row2) return;
+        b.disabled = true;
+        try {
+          if (await decide2(row2, b.dataset.ok ? "approved" : "rejected")) reload2();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        } finally {
+          b.disabled = false;
+        }
+      };
       bindTools();
     };
     paint2();
@@ -10489,7 +10723,8 @@ var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add reques
   { t: "Date", render: (r) => esc(fmtDay2(r.date)), val: (r) => S6(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay2(r.targetDate)), val: (r) => S6(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  decisionCol,
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => requestForm(onDone, row2));
 var teamOf = (r) => r.team || ff.employees.find((e) => nc3(e.code) === nc3(r.code))?.team || "";
 var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
@@ -10501,7 +10736,8 @@ var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num4(r.inviteeCount)}</b>`, val: (r) => num4(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num4(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  decisionCol,
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => eventForm(onDone, row2));
 onFF(() => {
 });
@@ -10534,11 +10770,11 @@ var dash_page_rep_default = {
     const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
     const myDocs = [...state.doctors.values()].filter((d) => d.repId === id);
-    const planHtml = (ws3, label2) => {
+    const planHtml = (ws3, label) => {
       const p = state.plans.get(`${id}_${ws3}`);
       const st4 = !p ? "" : p.status === "approved" ? '<span class="badge-soft b-success">Approved</span>' : p.status === "submitted" ? '<span class="badge-soft b-gold">Pending approval</span>' : '<span class="badge-soft b-secondary">Draft</span>';
       const days = p ? DAYS.map((d) => (p.days?.[d.key] || []).length ? `<div class="plan-day"><b>${d.name}</b><span>${p.days[d.key].map((x3) => esc(x3.doctorName)).join(", ")}</span></div>` : "").join("") : "";
-      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label2}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
+      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
     };
     host.innerHTML = `<a href="#/reps" class="back-link"><i class="bi bi-arrow-right"></i> All reps</a>
       <div class="rep-hero"><div class="rh-av">${repAvatar(r, 84)}</div>
@@ -11547,16 +11783,16 @@ async function uidOf(code) {
 }
 function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
-  const label2 = isMgr ? "Managers" : "Employees";
+  const label = isMgr ? "Managers" : "Employees";
   const one = isMgr ? "manager" : "employee";
   const titles = TITLES[kind];
   return {
-    title: label2,
+    title: label,
     render(host) {
       startFF();
       const draw3 = async () => {
         if (!ffReady(kind)) {
-          host.innerHTML = pageHead(label2, "") + skeleton(3);
+          host.innerHTML = pageHead(label, "") + skeleton(3);
           return;
         }
         const err = ffError(kind);
@@ -11585,7 +11821,7 @@ function ffPeoplePage(kind) {
         };
         const isAdmin3 = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
-          label2,
+          label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
           `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
@@ -11625,7 +11861,7 @@ function ffPeoplePage(kind) {
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
-        wireReport(host, "ffl", { title: label2, name: label2, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
+        wireReport(host, "ffl", { title: label, name: label, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
         const q2 = host.querySelector(".ff-q");
         if (q2) q2.oninput = () => {
           const v = norm5(q2.value);
@@ -11885,6 +12121,26 @@ var dash_page_ffpeople_default = ffPeoplePage("employees");
 
 // dash-page-applog.js
 init_shared_fb();
+var delMany = async (ids) => {
+  const list3 = ids.filter(Boolean);
+  for (let i = 0; i < list3.length; i += 400) {
+    const b = (0, shared_fb_exports.writeBatch)(db);
+    list3.slice(i, i + 400).forEach((id) => b.delete((0, shared_fb_exports.doc)(db, "appSessions", id)));
+    await b.commit();
+  }
+};
+var clearAllLog = async () => {
+  let gone = 0;
+  for (let round = 0; round < 40; round++) {
+    const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(400)));
+    const ids = s.docs.map((d) => d.id);
+    if (!ids.length) break;
+    await delMany(ids);
+    gone += ids.length;
+    if (ids.length < 400) break;
+  }
+  return gone;
+};
 var ROLE = { manager: "General manager", supervisor: "Team manager", rep: "Rep" };
 var ROLE_CLS = { manager: "b-gold", supervisor: "b-navy", rep: "b-secondary" };
 var x2 = { q: "", period: "all", role: "" };
@@ -11899,7 +12155,7 @@ var tsOf2 = (r) => {
   }
 };
 var dayOf2 = (ms2) => new Date(ms2).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-var timeOf = (ms2) => new Date(ms2).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+var timeOf2 = (ms2) => new Date(ms2).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 var cols = [
   {
     t: "Name",
@@ -11909,7 +12165,7 @@ var cols = [
   {
     t: "When",
     descFirst: true,
-    render: (r) => r._ts ? `<div dir="ltr" class="fw-semibold">${esc(timeOf(r._ts))}</div><div class="small text-secondary">${esc(dayOf2(r._ts))}</div>` : `<span class="text-secondary">\u2014</span>`,
+    render: (r) => r._ts ? `<div dir="ltr" class="fw-semibold">${esc(timeOf2(r._ts))}</div><div class="small text-secondary">${esc(dayOf2(r._ts))}</div>` : `<span class="text-secondary">\u2014</span>`,
     val: (r) => r._ts || 0
   },
   {
@@ -11973,11 +12229,11 @@ var dash_page_applog_default = {
     host.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div><h6 class="mb-1">App sign-ins</h6>
         <p class="small text-secondary mb-0">Every sign-in is recorded here by the app itself: who, when, from which phone, the Android version and the app version. Last 500 sign-ins.</p>
-        ${last2 && last2._ts ? `<div class="small text-secondary mt-1">Last sign-in: <b><bdi>${esc(last2.name || "\u2014")}</bdi></b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf(last2._ts))}</div>` : ""}</div>
+        ${last2 && last2._ts ? `<div class="small text-secondary mt-1">Last sign-in: <b><bdi>${esc(last2.name || "\u2014")}</bdi></b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}</div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
-          <span class="badge-soft b-gold">${rows2.length} sign-ins</span>
-          <span class="badge-soft b-navy">${today2} today</span>
-          <span class="badge-soft b-secondary">${people} people</span>
+          <span class="badge-soft b-gold" id="al-n">${rows2.length} sign-ins</span>
+          <span class="badge-soft b-navy" id="al-today">${today2} today</span>
+          <span class="badge-soft b-secondary" id="al-people">${people} people</span>
           ${reportButtons("apl")}</div></div></div>
 
       <div class="card-x mt-3"><div class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print">
@@ -11992,6 +12248,7 @@ var dash_page_applog_default = {
           <option value="rep" ${x2.role === "rep" ? "selected" : ""}>Reps</option>
           <option value="manager" ${x2.role === "manager" ? "selected" : ""}>General manager</option>
           <option value="supervisor" ${x2.role === "supervisor" ? "selected" : ""}>Team managers</option></select></div>
+        <div class="ms-auto"><label class="small text-secondary d-block">&nbsp;</label><button type="button" class="btn btn-soft btn-sm text-danger" id="al-clear"><i class="bi bi-trash ms-1"></i> Clear the whole log</button></div>
       </div>
       <div id="al-tbl"></div></div>`;
     const tbl = host.querySelector("#al-tbl");
@@ -12011,9 +12268,54 @@ var dash_page_applog_default = {
         tbl.innerHTML = `<div class="text-secondary small py-4">${rows2.length ? "No sign-in matches this filter." : "No sign-ins recorded yet. The record starts from the next sign-in after this build and the rules file are uploaded."}</div>`;
         return;
       }
-      dataTable(tbl, cols, list3, { pageSize: 25, sortIdx: 1, sortDir: -1, search: false });
+      dataTable(tbl, cols, list3, {
+        pageSize: 25,
+        sortIdx: 1,
+        sortDir: -1,
+        search: false,
+        bulk: {
+          noun: "sign-ins",
+          one: "1 sign-in",
+          confirmNoun: "sign-ins",
+          warn: "Only the sign-in records are removed; the accounts themselves are not touched.",
+          onDelete: async (picked) => {
+            await delMany(picked.map((r) => r.id));
+            const gone = new Set(picked.map((r) => r.id));
+            rows2 = rows2.filter((r) => !gone.has(r.id));
+            syncCounts();
+          },
+          reload: () => draw3()
+        }
+      });
     };
     draw3();
+    const syncCounts = () => {
+      const dayFrom = (/* @__PURE__ */ new Date()).setHours(0, 0, 0, 0);
+      const n = host.querySelector("#al-n"), td = host.querySelector("#al-today"), pp = host.querySelector("#al-people");
+      if (n) n.textContent = `${rows2.length} sign-ins`;
+      if (td) td.textContent = `${rows2.filter((r) => r._ts >= dayFrom).length} today`;
+      if (pp) pp.textContent = `${new Set(rows2.map((r) => String(r.uid || r.name || ""))).size} people`;
+    };
+    host.querySelector("#al-clear").onclick = async () => {
+      const ok = await confirmBox(`Clear the whole sign-in log?<br><span class="small">Every sign-in record will be deleted (the ${rows2.length} shown and any older ones). Accounts and passwords are not touched. This cannot be undone.</span>`, "Clear all", true);
+      if (!ok) return;
+      const btn = host.querySelector("#al-clear");
+      const old = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = "Clearing\u2026";
+      try {
+        await clearAllLog();
+        rows2 = [];
+        syncCounts();
+        draw3();
+        toast2("The sign-in log is cleared", "ok");
+      } catch (e) {
+        toast2(errText(e), "err");
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = old;
+      }
+    };
     host.querySelector("#al-q").oninput = (e) => {
       x2.q = e.target.value;
       draw3();
@@ -12123,7 +12425,8 @@ var dash_page_customers_default = {
         `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>
          <button class="btn btn-soft" id="cu-exp"><i class="bi bi-file-earmark-arrow-up ms-1"></i> Export Excel</button>
          <button class="btn btn-soft" id="cu-tpl"><i class="bi bi-download ms-1"></i> Ready Excel template</button>
-         <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`
+         <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
+         <button class="btn btn-soft" id="cu-clean" title="Optional maintenance: remove a stored Dr. / \u062F. prefix from the doctor documents"><i class="bi bi-eraser ms-1"></i> \u062A\u0646\u0638\u064A\u0641 \u0623\u0633\u0645\u0627\u0621 \u0627\u0644\u062F\u0643\u0627\u062A\u0631\u0629</button>`
       ) + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" id="cu-q" type="search" placeholder="Search name, type, specialty, area, governorate, brick, address" style="max-width:430px" value="${esc(q.text)}">
@@ -12235,6 +12538,24 @@ var dash_page_customers_default = {
         toast2(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}${hint}`, bits.length ? "inf" : "ok", bits.length ? 8e3 : 1900);
         draw3();
       });
+      const cuClean = $("#cu-clean", host);
+      if (cuClean) cuClean.onclick = async () => {
+        const list3 = [...state.doctors.values()].filter((d) => d && String(d.name || "").trim() && stripDr(d.name) !== String(d.name).trim());
+        if (!list3.length) return toast2("\u0645\u0641\u064A\u0634 \u0623\u0633\u0645\u0627\u0621 \u0641\u064A\u0647\u0627 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.", "ok");
+        if (!await confirmBox(`\u062A\u0646\u0638\u064A\u0641 ${list3.length} \u0627\u0633\u0645 \u062F\u0643\u062A\u0648\u0631 \u0645\u0646 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.\u061F \u0627\u0644\u062A\u063A\u064A\u064A\u0631 \u0628\u064A\u062A\u062D\u0641\u0638 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A.`, "\u062A\u0646\u0638\u064A\u0641", false)) return;
+        cuClean.disabled = true;
+        let ok = 0, fail = 0;
+        for (const d of list3) {
+          try {
+            await cleanDoctorName(d.id, stripDr(d.name));
+            ok++;
+          } catch (e) {
+            fail++;
+          }
+        }
+        cuClean.disabled = false;
+        toast2(`\u0627\u062A\u0638\u0628\u0637 ${ok} \u0627\u0633\u0645${fail ? ` \xB7 \u0641\u0634\u0644 ${fail}` : ""}`, fail ? "err" : "ok");
+      };
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
         printReport({ title: "Doctors", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
@@ -12810,8 +13131,8 @@ var titleIndex = (heads) => {
 };
 function labelRow(tr, heads, first) {
   [...tr.children].forEach((td, i) => {
-    const label2 = heads[i] || "";
-    if (label2) td.setAttribute("data-l", label2);
+    const label = heads[i] || "";
+    if (label) td.setAttribute("data-l", label);
     const isBulk = td.classList.contains("dt-ck") || td.classList.contains("bulk-td");
     const field = td.querySelector("button, a.btn, input, select");
     const text = (td.textContent || "").replace(/\s+/g, " ").trim();
@@ -12991,7 +13312,7 @@ function renderLogin(err = "", notice = "") {
   $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
     <button type="button" class="lp-lamp" id="lp-lamp" title="\u{1F4A1}">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Track Dashboard</p>
+    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Dashboard</p>
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
@@ -13049,7 +13370,7 @@ function renderShell() {
   })();
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
-    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
+    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Dashboard</span></div>
     <nav>${navHtml}</nav>
     </aside>
     <div class="backdrop" id="bd"></div>

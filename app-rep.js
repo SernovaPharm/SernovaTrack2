@@ -108,10 +108,9 @@ var GPS_ATTEMPTS = 3;
 var GPS_WATCH_MS = 8e3;
 var LOGIN_DOMAIN = "pharmatrack.local";
 var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" + encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";
-var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova Track";
-var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova Track \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
-var APP_ONLY_EN = "Visits can only be logged from the Sernova Track Android app.";
-var APP_BROWSER_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0647\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D\u060C \u0641\u0647\u062A\u062A\u062D\u0641\u0638 \u0628\u0639\u0644\u0627\u0645\u0629 \xAB\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642\xBB \u0648\u064A\u062F\u062E\u0644\u0647\u0627 \u0627\u0644\u0645\u062F\u064A\u0631 \u0641\u064A \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629.";
+var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova";
+var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
+var APP_ONLY_EN = "Visits can only be logged from the Sernova Android app.";
 var DAYS = [
   { key: "sat", name: "Saturday" },
   { key: "sun", name: "Sunday" },
@@ -261,10 +260,12 @@ function planItems(plan) {
   });
   return out;
 }
-var DR_RE = /^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])/i;
 function drName(n) {
+  return (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
+}
+function stripDr(n) {
   const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
-  return !s || DR_RE.test(s) ? s : "Dr. " + s;
+  return s.replace(/^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])\s*/i, "");
 }
 function drDays(days) {
   const o = {};
@@ -272,6 +273,32 @@ function drDays(days) {
     o[k] = Array.isArray(a) ? a.map((it) => it && typeof it === "object" ? { ...it, doctorName: drName(it.doctorName) } : it) : a;
   });
   return o;
+}
+var DOCTOR_WEEK_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0639\u0646\u062F\u0643 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u062F\u0647 \u062E\u0644\u0627\u0635";
+function visitDoneInWeek(doctorIdValue, weekStart, visits) {
+  const id = String(doctorIdValue || "");
+  if (!id || !weekStart) return false;
+  return (visits || []).some((v) => String(v && v.doctorId || "") === id && String(weekStartOf(String(v && v.dayKey || ""))) === String(weekStart));
+}
+function duplicateDoctorInWeek(items) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const x of items || []) {
+    const id = String(x && x.doctorId || "");
+    if (!id) continue;
+    if (seen.has(id)) {
+      const nm = String(x && x.doctorName || "").trim();
+      return DOCTOR_WEEK_MSG + (nm ? " (" + nm + ")" : "");
+    }
+    seen.add(id);
+  }
+  return "";
+}
+var DOCTOR_TODAY_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0629 \u062E\u0644\u0627\u0635";
+function visitDoneOn(doctorIdValue, dayKey, visits) {
+  const id = String(doctorIdValue || "");
+  if (!id) return false;
+  const k = String(dayKey || "");
+  return (visits || []).some((v) => String(v && v.doctorId || "") === id && String(v && v.dayKey || "") === k);
 }
 function duplicateDoctorInDay(list) {
   const seen = /* @__PURE__ */ new Set();
@@ -426,7 +453,7 @@ function watchBranding(onData) {
     };
   }
 }
-var BRAND_ICON = "./icon-192-v2.png";
+var BRAND_ICON = "./icon-mark-v8.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -719,7 +746,7 @@ var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting")
 var TOTAL_MS = 4e4;
 var ERR = {
   denied: "Location permission was denied. Allow location for the browser in the phone settings, then tap Locate again..",
-  deniedApp: "Location permission is off for the app. Open: phone settings \u2190 apps \u2190 Sernova Track \u2190 Permissions \u2190 Location \u2190 Allow, then tap Locate again..",
+  deniedApp: "Location permission is off for the app. Open: phone settings \u2190 apps \u2190 Sernova \u2190 Permissions \u2190 Location \u2190 Allow, then tap Locate again..",
   disabled: "Location services (GPS) are off on this phone. Turn on Location in the phone settings, then tap Locate again..",
   unavailable: "Could not get your location. Make sure GPS is on, step outside, then tap Locate again..",
   timeout: "Locating took too long. Tap Locate again and try from an open area..",
@@ -1058,16 +1085,13 @@ var lbNum = (n) => {
 function leaveBalanceCard(branding, balance, requests, year, opts = {}) {
   const info = leaveBalanceInfo(balance, requests, year);
   const idAttr = opts.id ? ` id="${lbEsc(opts.id)}"` : "";
-  if (!info.set) {
-    return `<div class="lb-line lb-line-empty"${idAttr}><i class="bi bi-calendar-x" aria-hidden="true"></i><span>No leave balance is set for you yet. Ask the admin.</span></div>`;
-  }
-  return `<div class="lb-line"${idAttr}>
-    <span class="lb-i"><span class="lb-k">Total</span> <b>${lbNum(info.allowed)}</b></span>
-    <span class="lb-sep">\xB7</span>
-    <span class="lb-i"><span class="lb-k">Used</span> <b>${lbNum(info.used)}</b></span>
-    <span class="lb-sep">\xB7</span>
-    <span class="lb-i lb-rem"><span class="lb-k">Remaining</span> <b>${lbNum(info.remaining)}</b></span>
-  </div>`;
+  const recorded = info.set;
+  const rem = recorded ? info.remaining == null ? lbNum(Math.max(0, info.allowed - info.used)) : lbNum(info.remaining) : "\u2014";
+  return `<div class="lb-cards"${idAttr}>
+    <div class="lb-card lb-total"><span>Balance</span><b>${recorded ? lbNum(info.allowed) : "\u2014"}</b><small>days</small></div>
+    <div class="lb-card lb-used"><span>Taken</span><b>${lbNum(info.used)}</b><small>days</small></div>
+    <div class="lb-card lb-left"><span>Remaining</span><b>${rem}</b><small>days</small></div>
+  </div>${recorded ? "" : `<div class="hint lb-note">Your leave balance is not recorded yet \u2014 ask the admin to set it.</div>`}`;
 }
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 function pointOf(value) {
@@ -1137,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.61";
+var APP_BUILD = "6.102";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1358,6 +1382,15 @@ async function apkCheck() {
   }
   if (!b || !isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
+  if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
+    if (!deferFrom) deferFrom = Date.now();
+    if (!deferTimer) deferTimer = setTimeout(() => {
+      deferTimer = null;
+      apkCheck();
+    }, 5e3);
+    return true;
+  }
+  deferFrom = 0;
   writeSS(APK_TRY, b);
   busy = true;
   try {
@@ -1457,6 +1490,20 @@ function initUpdate() {
         });
       }, 800);
     });
+    window.addEventListener("focus", () => setTimeout(() => {
+      apkCheck().catch(() => {
+      });
+    }, 600));
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted) setTimeout(() => {
+        apkCheck().catch(() => {
+        });
+      }, 600);
+    });
+    setInterval(() => {
+      if (!document.hidden) apkCheck().catch(() => {
+      });
+    }, 60 * 1e3);
     window.__ptApkCheck = apkCheck;
     window.__ptForceRefresh = forceRefresh;
     bindForceRefresh();
@@ -1469,6 +1516,9 @@ function initUpdate() {
     if (!document.hidden) checkNow();
   });
   window.addEventListener("focus", () => checkNow());
+  window.addEventListener("pageshow", (e) => {
+    if (e.persisted) checkNow(true);
+  });
   window.addEventListener("online", () => checkNow(true));
   window.__ptUpdater = { checkNow, APP_BUILD, isNewer, forceRefresh };
   bindForceRefresh();
@@ -1776,7 +1826,7 @@ async function passwordWorks(email, pw) {
 }
 
 // rep-data.js
-var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "PharmaTrack", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
+var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 var subs = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs.add(fn);
@@ -2300,6 +2350,11 @@ function startListeners() {
     onKicked(kickMsg);
   };
   state.kick = kick;
+  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+    state.leavePolicy = s.exists() ? s.data() || {} : null;
+    notify();
+  }, () => {
+  }));
   state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "users", rid), (s) => {
     if (s.metadata && s.metadata.fromCache) return;
     if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out.");
@@ -2396,11 +2451,28 @@ function repVisit(x) {
   }
   return o;
 }
+function syncDoctorNames() {
+  if (!state.doctors || !state.doctors.size) return;
+  const nm = (id, fallback) => {
+    const d = state.doctors.get(String(id || ""));
+    return d && d.name ? d.name : fallback;
+  };
+  state.visits = state.visits.map((v) => v && v.doctorId ? { ...v, doctorName: nm(v.doctorId, v.doctorName) } : v);
+  if (state.plans) state.plans.forEach((pl) => {
+    if (!pl || !pl.days) return;
+    Object.keys(pl.days).forEach((k) => {
+      const arr = pl.days[k];
+      if (Array.isArray(arr)) arr.forEach((it) => {
+        if (it && it.doctorId) it.doctorName = nm(it.doctorId, it.doctorName);
+      });
+    });
+  });
+}
 function acceptData(key, snap) {
   const docs = snap.docs;
   if (key === "d") state.doctors = new Map(docs.map((d) => {
     const x = d.data();
-    return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }];
+    return [d.id, { ...x, id: d.id, name: stripDr(drName(S(x.name))), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }];
   }));
   if (key === "p") state.plans = new Map(docs.map((d) => {
     const x = d.data();
@@ -2414,6 +2486,7 @@ function acceptData(key, snap) {
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
   if (Object.keys(DATA_COLLECTIONS).every((k) => state.sources[k] === "server")) state.lastSynced = Date.now();
+  syncDoctorNames();
   notify();
 }
 function reportDataError(key, error) {
@@ -2526,11 +2599,11 @@ function roleValue(field) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 function leaveBalanceValue() {
+  const n = Number(state.leavePolicy && state.leavePolicy.repDays);
+  if (Number.isFinite(n) && n > 0) return n;
   const byRole = roleValue("leaveBalance");
   if (byRole) return byRole;
-  const v = pickByCode(state.branding && state.branding.leaveBalances);
-  const n = Number(v);
-  return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
+  return null;
 }
 function visitsTargetValue() {
   const byRole = roleValue("visitsTarget");
@@ -2583,7 +2656,8 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   const idx = DAYS.findIndex((d) => d.key === dayKey);
   const dk = planDayKey(weekStart, Math.max(0, idx));
   const approvedDays = old && old.approvedDays || [];
-  if (approvedDays.includes(dk)) throw new Error("The manager already approved this day. Ask them to reopen it first.");
+  const wasReopened = !!(old && old.reopenedDays && (old.reopenedDays[dk] || old.reopenedDays[dayKey]));
+  if (approvedDays.includes(dk) && !wasReopened) throw new Error("The manager already approved this day. Ask them to reopen it first.");
   if (old && old.status !== "draft" && old.dayStatus && old.dayStatus[dayKey] && old.dayStatus[dayKey] !== "draft") throw new Error("This day is already sent and locked until the manager reviews it.");
   if (!old && !submit) throw new Error("Send the day to the manager.");
   const clean2 = (dayList || []).map((x) => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {} }));
@@ -2592,6 +2666,12 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     if (dup) throw new Error(dup);
   }
   const days = { ...old && old.days || {}, [dayKey]: clean2 };
+  {
+    const weekItems = [];
+    Object.entries(days).forEach(([k, arr]) => (arr || []).forEach((x) => weekItems.push({ ...x, dayKey: k })));
+    const dupW = duplicateDoctorInWeek(weekItems);
+    if (dupW) throw new Error(dupW);
+  }
   const sh = { ...old && old.shifts || {} };
   sh[dayKey] = shifts[dayKey] || {};
   const startDoctor = { ...old && old.startDoctor || {}, [dayKey]: startDoctorId || "" };
@@ -2625,7 +2705,24 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     rejectedDays: old && old.rejectedDays ? old.rejectedDays.filter((k) => k !== dayKey) : null,
     rejectedVisitIds: old && old.rejectedVisitIds ? old.rejectedVisitIds.filter((v) => !String(v).startsWith(dayKey + "|")) : null,
     openedAt: old && old.openedAt || (0, shared_fb_exports.serverTimestamp)(),
-    closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null
+    closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null,
+    // v6.89: اليوم اللي رجع للتعديل واتسلّم تاني بيفقد اعتماده القديم — المدير يراجعه من جديد
+    ...submit ? {
+      approvedDays: (() => {
+        const a = (old && old.approvedDays || []).filter((k) => k !== dk);
+        return a.length ? a : null;
+      })(),
+      approvedVisitIds: (() => {
+        const a = (old && old.approvedVisitIds || []).filter((k) => !String(k).startsWith(dk + "|"));
+        return a.length ? a : null;
+      })(),
+      approvedVisits: (() => {
+        const m = { ...old && old.approvedVisits || {} };
+        delete m[dayKey];
+        delete m[dk];
+        return Object.keys(m).length ? m : null;
+      })()
+    } : {}
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
   await confirmPlanWrite(id, submit ? { dayKey, dayStatus: "submitted", status: "submitted" } : {});
@@ -2654,6 +2751,21 @@ function overdueItems(today2 = dayKeyOf()) {
   });
   return out.sort((a, b) => a.dayKey.localeCompare(b.dayKey));
 }
+function visitDoneToday(id, dayKey = dayKeyOf()) {
+  return visitDoneOn(id, dayKey, state.visits);
+}
+function weekTakenIds(dayKey = dayKeyOf()) {
+  const ws = weekStartOf(dayKey), s = /* @__PURE__ */ new Set();
+  state.visits.forEach((v) => {
+    if (v && v.doctorId && String(weekStartOf(String(v.dayKey || ""))) === String(ws)) s.add(String(v.doctorId));
+  });
+  state.plans.forEach((pl) => {
+    if (pl && pl.status !== "rejected") planItems(pl).forEach((it) => {
+      if (it && it.doctorId && String(weekStartOf(String(it.dayKey || ""))) === String(ws)) s.add(String(it.doctorId));
+    });
+  });
+  return s;
+}
 function todayItems(today2 = dayKeyOf()) {
   const out = [];
   state.plans.forEach((pl) => {
@@ -2663,8 +2775,15 @@ function todayItems(today2 = dayKeyOf()) {
   });
   return out.sort((a, b) => a.order - b.order);
 }
+function missedTodayItems(today2 = dayKeyOf()) {
+  const done = visitedSet();
+  return todayItems(today2).filter((it) => !done.has(it.dayKey + "|" + it.doctorId));
+}
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
+  if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
+  if (visitDoneInWeek(doctor && doctor.id, weekStartOf(dayKeyOf()), state.visits)) throw new Error(DOCTOR_WEEK_MSG);
+  if (planDate && String(planDate) < dayKeyOf()) throw new Error("\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0645\u0646 \u064A\u0648\u0645 \u0641\u0627\u062A\u060C \u0645\u064A\u0646\u0641\u0639\u0634 \u062A\u062A\u0633\u062C\u0644 \u0628\u0639\u062F \u0645\u0627 \u0627\u0644\u064A\u0648\u0645 \u062E\u0644\u0635. \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0641\u064A \u064A\u0648\u0645\u0647\u0627 \u0628\u0633.");
   await guardAction();
   const manager = visitType === "double" && state.managers.find((m) => managerValue(m) === withManagerKey);
   if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
@@ -2820,8 +2939,10 @@ async function syncDeviceToken() {
 }
 async function initBranding() {
   try {
-    state.branding = await loadBranding();
+    const b = await loadBranding();
+    state.branding = { ...b || {}, name: "Sernova" };
   } catch (e) {
+    state.branding = { ...state.branding || {}, name: "Sernova" };
   }
 }
 
@@ -3069,6 +3190,14 @@ function openSheet(html, onMount) {
   bg.className = "sheet-bg";
   bg.innerHTML = `<section class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</section>`;
   const panel = $(".sheet", bg), heading = panel.querySelector("h5, h4");
+  const xb = document.createElement("button");
+  xb.type = "button";
+  xb.className = "sheet-close";
+  xb.setAttribute("data-close", "");
+  xb.setAttribute("aria-label", "Close");
+  xb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  panel.classList.add("has-x");
+  panel.insertBefore(xb, panel.firstChild);
   if (heading) {
     heading.id ||= `rep-sheet-${Math.random().toString(36).slice(2)}`;
     panel.setAttribute("aria-labelledby", heading.id);
@@ -3310,7 +3439,7 @@ function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer 
 function compatRequestDoc(rec) {
   const out = { ...rec };
   let changed = false;
-  for (const k of ["managerId", "fromLat", "fromLng", "toLat", "toLng"]) if (k in out) {
+  for (const k of ["managerId", "fromLat", "fromLng", "toLat", "toLng", "fromName", "toName"]) if (k in out) {
     delete out[k];
     changed = true;
   }
@@ -3349,8 +3478,24 @@ async function submitRequest(rec, attempt = {}) {
     }
   });
 }
+var BASE_KEYS = ["kind", "repId", "code", "employeeName", "createdBy", "createdAt", "description", "attachments", "managerId"];
+var KIND_KEYS = {
+  leave: ["status", "type", "from", "to", "startShift", "endShift"],
+  timeoff: ["status", "type", "from", "to", "startShift", "endShift"],
+  expense: ["status", "date", "type", "amount"],
+  carexpense: ["date", "from", "to", "km", "amount", "fromLat", "fromLng", "toLat", "toLng", "fromName", "toName"],
+  crequest: ["date", "type", "customerId", "customerName", "mobile", "targetDate", "amount"],
+  event: ["date", "title", "type", "eventDate", "timeFrom", "venue", "invitees", "inviteeCount", "costPerDoctor", "amount"]
+};
+function extraKeys(rec) {
+  if (!rec) return [];
+  const allowed = new Set(BASE_KEYS.concat(KIND_KEYS[String(rec.kind || "")] || []));
+  return Object.keys(rec).filter((k) => !allowed.has(k));
+}
 async function requestProblems(rec) {
   const problems = [];
+  const extra = extraKeys(rec);
+  if (extra.length) problems.push("The server does not accept these fields in this request: " + extra.join(", ") + ".");
   try {
     if (!state.uid) return ["This login is not ready yet. Sign in again."];
     const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", state.uid));
@@ -4647,7 +4792,7 @@ async function bioEnroll(uid, name) {
     cred = await navigator.credentials.create({
       publicKey: {
         challenge: rand(),
-        rp: { name: "Sernova Track", ...rpId() ? { id: rpId() } : {} },
+        rp: { name: "Sernova", ...rpId() ? { id: rpId() } : {} },
         user: { id: new TextEncoder().encode(String(uid)), name: String(name || uid), displayName: String(name || uid) },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
         authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred", requireResidentKey: false },
@@ -4662,7 +4807,7 @@ async function bioEnroll(uid, name) {
   localStorage.setItem(KEY4, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
   return true;
 }
-async function bioVerify(reason = "Unlock Sernova Track") {
+async function bioVerify(reason = "Unlock Sernova") {
   const rec = bioRecord();
   if (!rec) return false;
   if (rec.k === "native" || nativeBiometricReady()) {
@@ -4674,21 +4819,30 @@ async function bioVerify(reason = "Unlock Sernova Track") {
     }
   }
   if (!await webAuthnOk()) return false;
-  let res = null;
-  try {
-    res = await navigator.credentials.get({
-      publicKey: {
-        challenge: rand(),
-        ...rpId() ? { rpId: rpId() } : {},
-        allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
-        userVerification: "required",
-        timeout: 6e4
-      }
-    });
-  } catch (e) {
-    throw friendlyError(e);
+  const once3 = () => navigator.credentials.get({
+    publicKey: {
+      challenge: rand(),
+      ...rpId() ? { rpId: rpId() } : {},
+      allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
+      userVerification: "required",
+      timeout: 6e4
+    }
+  });
+  let last2 = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await once3();
+      if (res) return true;
+      last2 = last2 || new Error("empty");
+    } catch (e) {
+      last2 = e;
+      const name = String(e && (e.name || e.code) || "");
+      const retryable = /NotAllowed|AbortError|TimeoutError|UnknownError|NetworkError/i.test(name);
+      if (!retryable || i === 1) break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
   }
-  return !!res;
+  throw friendlyError(last2 || new Error("bio-failed"));
 }
 
 // rep-views.js
@@ -4756,6 +4910,33 @@ function mountDiag(el) {
 function dailyTarget() {
   return visitsTargetValue() || 0;
 }
+var DP_SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FC0FF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v3M5 8l2 2M19 8l-2 2M3 16h18M6 16a6 6 0 0 1 12 0"/></svg>';
+var DP_SUNSET = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFC45A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 17h18M5 17a7 7 0 0 1 14 0M12 6v2M4.5 10l1.6 1.4M19.5 10l-1.6 1.4"/></svg>';
+var DP_PIN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg>';
+function dayPlanCard(cur, today2, wk) {
+  const idx = DAYS.findIndex((d, n) => planDayKey(wk, n) === today2);
+  const dkey = idx >= 0 ? DAYS[idx].key : "";
+  const sh = cur && cur.shifts && cur.shifts[dkey] || {};
+  const amT = sh.AM && sh.AM.startTime || "";
+  const pmT = sh.PM && sh.PM.startTime || "";
+  const amD = cur && cur.startDoctor && cur.startDoctor[dkey] ? (state.doctors.get(cur.startDoctor[dkey]) || {}).name : "";
+  const pmD = cur && cur.startDoctorPM && cur.startDoctorPM[dkey] ? (state.doctors.get(cur.startDoctorPM[dkey]) || {}).name : "";
+  return `<div class="dp-card">
+    <div class="dp-head"><b>Day plan</b><span>${esc(fmtDate(today2))}</span></div>
+    <div class="dp-grid">
+      <div class="dp-col am">
+        <div class="dp-top">${DP_SUN}<b>AM start</b></div>
+        <div class="dp-time-row"><span class="dp-time">${amT ? esc(amT) : "\u2014"}</span></div>
+        <div class="dp-point">${DP_PIN}<span>${amD ? esc(amD) : "Not set"}</span></div>
+      </div>
+      <div class="dp-col pm">
+        <div class="dp-top">${DP_SUNSET}<b>PM start</b></div>
+        <div class="dp-time-row"><span class="dp-time">${pmT ? esc(pmT) : "\u2014"}</span></div>
+        <div class="dp-point">${DP_PIN}<span>${pmD ? esc(pmD) : "Not set"}</span></div>
+      </div>
+    </div>
+  </div>`;
+}
 function viewToday(el) {
   const today2 = dayKeyOf();
   if (!state.ready.p || !state.ready.v || !state.ready.d) {
@@ -4763,7 +4944,8 @@ function viewToday(el) {
     mountDiag(el);
     return;
   }
-  const items = todayItems(today2), done = visitedSet(), late = overdueItems(today2);
+  const items = todayItems(today2), done = visitedSet(), lateOld = overdueItems(today2);
+  const missedToday = missedTodayItems(today2);
   const visitsToday = state.visits.filter((v) => v.dayKey === today2);
   const unplannedToday = visitsToday.filter((v) => v.kind === "unplanned");
   const lateToday = visitsToday.filter((v) => v.kind === "late");
@@ -4801,19 +4983,28 @@ function viewToday(el) {
       <div class="stat stat-2 stat-3">
         <div><b>${plannedCard}</b><span>Planned</span></div>
         <div><b>${unplannedCard}</b><span>Unplanned</span></div>
-        <div><b>${late.length}</b><span>Missed</span></div>
+        <div><b>${missedToday.length}</b><span>Missed</span></div>
       </div>
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${late.length ? `<a class="pcard late-note" href="#history"><i class="bi bi-exclamation-octagon text-danger me-1"></i>${late.length} missed visit${late.length === 1 ? "" : "s"} from earlier days \u2014 open History</a>` : ""}
+    ${dayPlanCard(cur, today2, wk)}
     <div class="pcard"><h6>Today's visits</h6>
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
     ${unplannedToday.length + lateToday.length ? `<div class="pcard"><h6>Other visits you logged today (${unplannedToday.length + lateToday.length})</h6>
       ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av done-mark"><i class="bi bi-check-lg"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
   const ub = $("#btn-unplanned", el);
-  if (ub) ub.onclick = () => pickDoctorSheet((d) => openVisitSheet(d, "unplanned", null));
+  if (ub) ub.onclick = () => {
+    const taken = weekTakenIds();
+    pickDoctorSheet((d) => {
+      if (taken.has(String(d.id)) || visitDoneToday(d.id)) {
+        toast2(DOCTOR_TODAY_MSG, "err", 4500);
+        return;
+      }
+      openVisitSheet(d, "unplanned", null);
+    }, { title: "Pick a doctor", exclude: taken });
+  };
   const todayParts = () => {
     const rec = state.visits.filter((v) => v.dayKey === today2).sort((a, b) => (a.deviceTime || "").localeCompare(b.deviceTime || ""));
     return [
@@ -4887,7 +5078,7 @@ function openVisitSheet(doctor, kind, planDate) {
       <span class="badge-soft b-navy ms-auto me-0" style="margin-right:auto">${VISIT_KIND[kind]}</span></div>
     <div class="mb-2 small"><i class="bi bi-geo-alt text-warning"></i> ${esc(doctor.area)}${doctor.address ? " - " + esc(doctor.address) : ""}</div>
     ${doctor.refLocation ? "" : `<div class="small text-secondary mb-2"><i class="bi bi-info-circle"></i> This is the first logged visit: your current location becomes the clinic reference location.</div>`}
-    ${hybridNative ? "" : state.rep && state.rep.allowBrowserVisits ? `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642</b><br>${esc(APP_BROWSER_MSG)}</div>` : `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}<div class="mt-1"><a class="fw-bold" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642</a></div></div>`}
+    ${""}
     <div class="loc-card mt-2" id="f-loc"><div class="loc-ic"><i class="bi bi-geo-alt"></i></div>
       <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment.</small></div>
       <button type="button" class="btn btn-navy btn-sm" id="loc-go"><i class="bi bi-crosshair ms-1"></i> Locate me</button></div>
@@ -4963,11 +5154,11 @@ function openVisitSheet(doctor, kind, planDate) {
           });
           fix = p;
           fixAt = Date.now();
-          const mockWarn = !!(p.mockWarn || p.nativeFacts?.mock || p.nativeFacts?.selected);
-          card.className = mockWarn ? "loc-card warn" : "loc-card ok";
-          lh.textContent = mockWarn ? "Location captured (mock location is on)" : "Location captured";
-          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : "";
-          ls.style.display = mockWarn ? "" : "none";
+          const mockWarn = false;
+          card.className = "loc-card ok";
+          lh.textContent = "Location captured";
+          ls.textContent = "";
+          ls.style.display = "none";
           lgo.innerHTML = '<i class="bi bi-arrow-repeat ms-1"></i> Refresh';
         } catch (e) {
           fix = null;
@@ -5001,14 +5192,14 @@ function openVisitSheet(doctor, kind, planDate) {
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           close();
-          const txt = r.mock ? "Visit saved. Mock location was on, so the visit is flagged for review." : r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.mock || r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
+          const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
+          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
         } catch (e) {
           if (e && e.code === "visit-app-only") {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
               <b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}
               <div class="mt-2" dir="ltr" style="font-size:.85em;opacity:.85;text-align:left">${esc(APP_ONLY_EN)}</div>
-              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova Track</a></div>`;
+              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova</a></div>`;
           } else {
             msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           }
@@ -5039,6 +5230,8 @@ function absenceMap() {
 }
 function dayStatusOf(saved, dayKey, dk) {
   if (!saved) return "draft";
+  const reOpened = !!(saved.reopenedDays && (saved.reopenedDays[dk] || saved.reopenedDays[dayKey]));
+  if (reOpened && (saved.dayStatus || {})[dayKey] === "draft") return "draft";
   if (saved.status === "approved" || (saved.approvedDays || []).includes(dk)) return "approved";
   if (saved.status === "draft") return "draft";
   const ds = saved.dayStatus || {};
@@ -5271,6 +5464,10 @@ function viewPlan(el) {
     pickDoctorSheet((d) => {
       if (usedDay.has(String(d.id))) {
         toast2("This doctor is already in this day.", "err");
+        return;
+      }
+      if (visitDoneToday(d.id, dk)) {
+        toast2(DOCTOR_TODAY_MSG, "err", 4500);
         return;
       }
       usedDay.add(String(d.id));
@@ -5971,7 +6168,7 @@ function mgrViewMore(el) {
 var MGR_TABS = [["m-team", "Team", "bi-people", mgrViewTeam], ["m-visits", "Visits", "bi-geo-alt", mgrViewVisits], ["more", "More", "bi-three-dots", mgrViewMore]];
 
 // shared-title.js
-var APP_TITLE = "Sernova Track Dashboard";
+var APP_TITLE = "Sernova Dashboard";
 function initTitleAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.title = APP_TITLE;
@@ -6423,14 +6620,14 @@ function renderLock() {
   $("#app").innerHTML = `<div class="lock">
     <div class="lock-in">
       <span id="lock-mark">${mark}</span>
-      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <h1>${esc(state.branding?.name || "Sernova")}</h1>
       <div class="lock-name">${esc(me.name || "")}</div>
       <button class="btn btn-gold w-100 lock-btn" id="lock-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
       <div id="lock-msg" class="lock-msg"></div>
       <button class="btn btn-link lock-alt" id="lock-pw">Use the password instead</button>
     </div>
   </div>`;
-  const go = async (auto2 = false) => {
+  const go = async (auto = false) => {
     if (lockBusy) return;
     lockBusy = true;
     const b = $("#lock-bio"), m = $("#lock-msg");
@@ -6438,15 +6635,15 @@ function renderLock() {
       b.disabled = true;
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
-    if (m && !auto2) m.textContent = "";
+    if (m && !auto) m.textContent = "";
     try {
-      const ok = await bioVerify("Unlock Sernova Track");
+      const ok = await bioVerify("Unlock Sernova");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
       await openSignedIn();
       return;
     } catch (e) {
-      if (m && !auto2) m.textContent = bioFriendly(e);
+      if (m && !auto) m.textContent = bioFriendly(e);
     } finally {
       lockBusy = false;
       const bb = $("#lock-bio");
@@ -6466,16 +6663,7 @@ function renderLock() {
     signedIn = false;
     renderLogin();
   };
-  let autoTries = 0;
-  const auto = async () => {
-    await go(true);
-    const m = $("#lock-msg");
-    if (m && /could not start|did not work/i.test(m.textContent || "") && autoTries < 1) {
-      autoTries++;
-      setTimeout(auto, 1e3);
-    }
-  };
-  setTimeout(auto, 600);
+  if (hybridNative()) setTimeout(() => go(true), 600);
 }
 function lockOverlay() {
   if (!state.uid || !bioEnabledFor(state.uid)) return;
@@ -6487,7 +6675,7 @@ function lockOverlay() {
   el.className = "lock lock-overlay";
   el.innerHTML = `<div class="lock-in">
       ${mark}
-      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <h1>${esc(state.branding?.name || "Sernova")}</h1>
       <div class="lock-name">${esc(me.name || "")}</div>
       <button class="btn btn-gold w-100 lock-btn" id="ov-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
       <div id="ov-msg" class="lock-msg"></div>
@@ -6510,7 +6698,7 @@ function lockOverlay() {
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
     try {
-      const ok = await bioVerify("Unlock Sernova Track");
+      const ok = await bioVerify("Unlock Sernova");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
       close();
@@ -6611,7 +6799,7 @@ async function enterShell() {
   }
   setTimeout(() => {
     if (signedIn && state.sources.p === "server" && state.sources.v === "server") {
-      const n = overdueItems().length;
+      const n = missedTodayItems().length;
       if (n) toast2("Alert: you have a missed visit", "err", 7e3);
     }
   }, 2500);

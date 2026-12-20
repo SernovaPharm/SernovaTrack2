@@ -594,3 +594,51 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 
 /* v6.60: رقم النسخة على شاشة الدخول — يبان أي نسخة شغالة على الموبايل */
 .login-ver{margin-top:14px;font-size:.72rem;color:var(--mut);letter-spacing:.04em}
+
+/* v6.69: ✕ إغلاق واضح في كل الشيتات/القوايم (فوق على الشمال) */
+.sheet.has-x{padding-top:52px}
+.sheet .sheet-close{position:absolute;top:10px;left:10px;z-index:9;width:40px;height:40px;min-height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:var(--title,#fff);cursor:pointer;line-height:1;-webkit-tap-highlight-color:transparent}
+.sheet .sheet-close:active{transform:scale(.94)}
+.sheet .sheet-close svg{display:block}
+[data-theme=light] .sheet .sheet-close{border-color:#dde3ec;background:#eef2f7;color:#172136}
+.sheet{position:relative}
+
+/* v6.77: كروت رصيد الإجازات (الرصيد / المستخدم / المتبقي) */
+.lb-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+.lb-card{position:relative;border-radius:14px;padding:9px 8px 8px;text-align:center;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);overflow:hidden}
+.lb-card span{display:block;font-size:.62rem;letter-spacing:.04em;text-transform:uppercase;opacity:.75;margin-bottom:4px;font-weight:600}
+.lb-card b{display:block;font-size:1.08rem;line-height:1.2;font-weight:700;color:#fff;letter-spacing:.01em}
+.lb-card small{display:block;font-size:.6rem;opacity:.55;margin-top:2px}
+.lb-card.lb-total{background:linear-gradient(160deg,rgba(99,91,255,.38),rgba(99,91,255,.14));border-color:rgba(140,130,255,.55)}
+.lb-card.lb-used{background:linear-gradient(160deg,rgba(255,176,32,.34),rgba(255,176,32,.12));border-color:rgba(255,196,90,.55)}
+.lb-card.lb-left{background:linear-gradient(160deg,rgba(30,142,90,.38),rgba(30,142,90,.14));border-color:rgba(80,210,150,.55)}
+[data-theme=light] .lb-card{background:#f5f7fb;border-color:#dde3ec}
+[data-theme=light] .lb-card b{color:#172136}
+[data-theme=light] .lb-card.lb-total{background:linear-gradient(160deg,#e7e5ff,#f4f3ff);border-color:#c9c3ff}
+[data-theme=light] .lb-card.lb-used{background:linear-gradient(160deg,#fff0d6,#fff8ec);border-color:#f3d49a}
+[data-theme=light] .lb-card.lb-left{background:linear-gradient(160deg,#dcf5e8,#eefaf3);border-color:#a8e0c2}
+@media(max-width:360px){.lb-cards{gap:6px}.lb-card b{font-size:1rem}}
+
+/* v6.82: كارت خطة اليوم (AM/PM day start) في شاشة Today */
+.dp-card{background:linear-gradient(160deg,rgba(99,91,255,.20),rgba(99,91,255,.06));border:1px solid rgba(140,130,255,.42);border-radius:18px;padding:14px;margin:0 0 12px}
+.dp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.dp-head b{font-size:.95rem;color:#fff;font-weight:800}
+.dp-head span{font-size:.72rem;opacity:.65}
+.dp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dp-col{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:11px 10px;min-width:0}
+.dp-col.am{border-color:rgba(140,190,255,.42)}
+.dp-col.pm{border-color:rgba(255,196,90,.42)}
+.dp-top{display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.dp-top svg{flex:0 0 auto}
+.dp-top b{font-size:.74rem;letter-spacing:.02em;text-transform:uppercase;opacity:.92;color:#fff;white-space:nowrap}
+.dp-time-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.dp-time{font-size:1.12rem;font-weight:800;color:#fff;line-height:1.15}
+.dp-badge{font-size:.6rem;font-weight:700;padding:2px 7px;border-radius:99px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+.dp-badge.opt{background:rgba(255,255,255,.14);color:#dfe4ff}
+.dp-badge.req{background:rgba(255,196,90,.22);color:#ffd88a}
+.dp-point{display:flex;align-items:center;gap:5px;font-size:.74rem;opacity:.8;margin-top:5px;min-width:0}
+.dp-point span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-theme=light] .dp-card{background:linear-gradient(160deg,#efedff,#f7f6ff);border-color:#cfc8ff}
+[data-theme=light] .dp-head b,[data-theme=light] .dp-top b,[data-theme=light] .dp-time{color:#172136}
+[data-theme=light] .dp-col{background:#fff;border-color:#e2e6ef}
+@media(max-width:340px){.dp-grid{grid-template-columns:1fr}}
