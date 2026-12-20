@@ -594,3 +594,11 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 
 /* v6.60: رقم النسخة على شاشة الدخول — يبان أي نسخة شغالة على الموبايل */
 .login-ver{margin-top:14px;font-size:.72rem;color:var(--mut);letter-spacing:.04em}
+
+/* v6.69: ✕ إغلاق واضح في كل الشيتات/القوايم (فوق على الشمال) */
+.sheet.has-x{padding-top:52px}
+.sheet .sheet-close{position:absolute;top:10px;left:10px;z-index:9;width:40px;height:40px;min-height:40px;display:grid;place-items:center;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.12);color:var(--title,#fff);cursor:pointer;line-height:1;-webkit-tap-highlight-color:transparent}
+.sheet .sheet-close:active{transform:scale(.94)}
+.sheet .sheet-close svg{display:block}
+[data-theme=light] .sheet .sheet-close{border-color:#dde3ec;background:#eef2f7;color:#172136}
+.sheet{position:relative}

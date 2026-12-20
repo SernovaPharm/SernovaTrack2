@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.66";
+var APP_BUILD = "6.70";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5272,23 +5272,50 @@ function setupMapStyle(L2, map2, host, { onError = () => {
 }
 var viewKey = (id) => `sernova-session-map-${id}`;
 function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.8116]) {
-  try {
-    const remembered = JSON.parse(sessionStorage.getItem(viewKey(id)));
-    if (remembered && remembered.latLng?.length === 2 && Number.isFinite(remembered.zoom)) map2.setView(remembered.latLng, remembered.zoom);
-  } catch {
-  }
-  if (!map2._loaded) {
-    if (pins.length >= 2) map2.fitBounds(pins, { padding: [42, 75], maxZoom: 13 });
-    else map2.setView(pins[0] || lastPoint || fallback, 13);
-  }
-  const write = () => {
+  const sig = pins.map((p) => `${(+p[0]).toFixed(4)},${(+p[1]).toFixed(4)}`).join("|");
+  let busy3 = false, moved = false;
+  const fit = () => {
+    busy3 = true;
     try {
-      const c = map2.getCenter();
-      sessionStorage.setItem(viewKey(id), JSON.stringify({ latLng: [c.lat, c.lng], zoom: map2.getZoom() }));
+      map2.invalidateSize();
     } catch {
     }
+    try {
+      if (pins.length >= 2) map2.fitBounds(pins, { padding: [34, 34], maxZoom: 16 });
+      else map2.setView(pins[0] || lastPoint || fallback, 15);
+    } catch {
+    }
+    setTimeout(() => {
+      busy3 = false;
+    }, 450);
   };
-  map2.on("moveend", write);
+  let saved = null;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(viewKey(id)));
+  } catch {
+  }
+  const usable = saved && saved.sig === sig && Array.isArray(saved.latLng) && saved.latLng.length === 2 && Number.isFinite(saved.zoom);
+  if (usable) {
+    try {
+      map2.setView(saved.latLng, saved.zoom);
+    } catch {
+      fit();
+    }
+  } else fit();
+  map2.on("zoomend dragend", () => {
+    if (!busy3) moved = true;
+  });
+  if (!usable) setTimeout(() => {
+    if (!moved) fit();
+  }, 300);
+  map2.on("moveend", () => {
+    if (!moved) return;
+    try {
+      const c = map2.getCenter();
+      sessionStorage.setItem(viewKey(id), JSON.stringify({ sig, latLng: [c.lat, c.lng], zoom: map2.getZoom() }));
+    } catch {
+    }
+  });
 }
 
 // shared-visit-tracking.js

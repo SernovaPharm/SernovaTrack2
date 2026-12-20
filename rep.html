@@ -16,48 +16,48 @@
 <link rel="icon" href="./chroma/icon-192-v2.png">
 <link rel="manifest" href="./chroma/rep.webmanifest">
 <style>
-html,body{margin:0;height:100%;background:#0C0D23;color:#EDEBFF;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-.w{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:26px 22px}
+html,body{margin:0;min-height:100%;background:#0C0D23;color:#EDEBFF;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+body{background:radial-gradient(120% 80% at 50% 0%,#191A44 0%,#0C0D23 55%)}
+.w{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:34px 22px calc(28px + env(safe-area-inset-bottom))}
 .s{width:96px;height:96px;border-radius:26px;overflow:hidden;box-shadow:0 10px 40px rgba(139,123,255,.35)}
 .s img{width:100%;height:100%;display:block}
-h1{font-size:22px;margin:6px 0 0;font-weight:800}
-p{margin:0;opacity:.8;font-size:14px;line-height:1.6;max-width:340px}
-.btn{display:block;width:100%;max-width:330px;padding:15px 18px;border-radius:16px;font-weight:800;font-size:16px;text-decoration:none;text-align:center}
+h1{font-size:23px;margin:4px 0 0;font-weight:800}
+.sub{margin:0;opacity:.78;font-size:14px;line-height:1.65;max-width:330px}
+.btns{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;margin-top:6px}
+.btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;padding:16px 18px;border-radius:16px;font-weight:800;font-size:16px;text-decoration:none;text-align:center;box-sizing:border-box;border:0}
+.btn svg{flex:0 0 auto}
 .dl{background:linear-gradient(135deg,#8B7BFF,#C9BFFF);color:#141033;box-shadow:0 8px 26px rgba(139,123,255,.35)}
+.btn small{display:block;font-weight:600;font-size:11px;opacity:.72;margin-top:2px;line-height:1.2}
 .open{background:transparent;color:#C9BFFF;border:1.5px solid #4a4390}
-small{opacity:.55;font-size:12px;max-width:330px;line-height:1.7}
-.note{font-size:12px;opacity:.6}
-#androidOnly{display:none}
-html.android #androidOnly{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
-html.android #auto{display:none}
+.open small{opacity:.62}
+.mini{display:inline-block;margin-top:2px;color:#9C93D8;font-size:13px;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:10px 6px}
+.note{font-size:12px;opacity:.5;max-width:330px;line-height:1.7;margin-top:4px}
 </style>
 </head>
 <body>
 <div class="w">
   <div class="s"><img src="./chroma/icon-192-v2.png" alt="سيرنوفا"></div>
   <h1>سيرنوفا</h1>
-  <div id="auto"><p>جارٍ فتح التطبيق… لو ما فتحش لوحده <a href="./chroma/rep.html" style="color:#C9BFFF">اضغط هنا</a>.</p></div>
-  <div id="androidOnly">
-    <p>تطبيق سيرنوفا للأندرويد — نزّله مرة واحدة وبيقوم بتحديث نفسه بعد كده.</p>
-    <a class="btn dl" href="./downloads/SernovaChroma-6.60.apk" download>تحميل التطبيق (APK)</a>
-    <a class="btn open" href="./chroma/rep.html">افتح التطبيق في المتصفح</a>
-    <div class="note">لو التطبيق متسطب عندك خلاص، افتحه من الشاشة الرئيسية.</div>
+
+  <div class="btns">
+    <a class="btn dl" href="./downloads/SernovaChroma-6.62.apk" download rel="noopener">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>تحميل التطبيق (APK)<small>أندرويد</small></span>
+    </a>
+
+    <a class="btn open" href="./chroma/rep.html" rel="noopener">
+      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>افتح التطبيق في المتصفح<small>آيفون</small></span>
+    </a>
   </div>
 </div>
 <script>
-/* v6.66: اللينك الواحد بيوصّل كل واحد صح:
-   - الآيفون (سفاري أو الشاشة الرئيسية) → التصميم الجديد
-   - جوه تطبيق الأندرويد → التصميم الجديد (مفيش صفحة تحميل جوه التطبيق)
-   - متصفح أندرويد → زرار تحميل الـAPK + لينك يفتح التطبيق في المتصفح
-   - أي حاجة تانية (لابتوب/ديسكتوب) → التصميم الجديد */
+/* v6.69: الصفحة بقت صفحة بداية بزرارين واضحين (APK / فتح في المتصفح) + لينك صغير لأندرويد.
+   الاستثناء الوحيد: جوه تطبيق الأندرويد نفسه بنروح على طول للتطبيق (مفيش صفحة تحميل جوه التطبيق). */
 (function () {
   var ua = navigator.userAgent || "";
-  var to = "./chroma/rep.html";
   var inApp = /;\s*wv\)/i.test(ua) || /SernovaTrack/i.test(ua);
-  var ios = /iPad|iPhone|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  var android = /Android/i.test(ua);
-  if (inApp || ios || !android) { location.replace(to); return; }
-  document.documentElement.className += " android";
+  if (inApp) location.replace("./chroma/rep.html");
 })();
 </script>
 </body>

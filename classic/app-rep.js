@@ -1142,7 +1142,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.66";
+var APP_BUILD = "6.70";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2725,6 +2725,10 @@ function todayItems(today2 = dayKeyOf()) {
   });
   return out.sort((a, b) => a.order - b.order);
 }
+function missedTodayItems(today2 = dayKeyOf()) {
+  const done = visitedSet();
+  return todayItems(today2).filter((it) => !done.has(it.dayKey + "|" + it.doctorId));
+}
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
@@ -3133,6 +3137,14 @@ function openSheet(html, onMount) {
   bg.className = "sheet-bg";
   bg.innerHTML = `<section class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</section>`;
   const panel = $(".sheet", bg), heading = panel.querySelector("h5, h4");
+  const xb = document.createElement("button");
+  xb.type = "button";
+  xb.className = "sheet-close";
+  xb.setAttribute("data-close", "");
+  xb.setAttribute("aria-label", "Close");
+  xb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  panel.classList.add("has-x");
+  panel.insertBefore(xb, panel.firstChild);
   if (heading) {
     heading.id ||= `rep-sheet-${Math.random().toString(36).slice(2)}`;
     panel.setAttribute("aria-labelledby", heading.id);
@@ -4843,7 +4855,8 @@ function viewToday(el) {
     mountDiag(el);
     return;
   }
-  const items = todayItems(today2), done = visitedSet(), late = overdueItems(today2);
+  const items = todayItems(today2), done = visitedSet(), lateOld = overdueItems(today2);
+  const missedToday = missedTodayItems(today2);
   const visitsToday = state.visits.filter((v) => v.dayKey === today2);
   const unplannedToday = visitsToday.filter((v) => v.kind === "unplanned");
   const lateToday = visitsToday.filter((v) => v.kind === "late");
@@ -4881,12 +4894,12 @@ function viewToday(el) {
       <div class="stat stat-2 stat-3">
         <div><b>${plannedCard}</b><span>Planned</span></div>
         <div><b>${unplannedCard}</b><span>Unplanned</span></div>
-        <div><b>${late.length}</b><span>Missed</span></div>
+        <div><b>${missedToday.length}</b><span>Missed</span></div>
       </div>
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${late.length ? `<a class="pcard late-note" href="#history"><i class="bi bi-exclamation-octagon text-danger me-1"></i>${late.length} missed visit${late.length === 1 ? "" : "s"} from earlier days \u2014 open History</a>` : ""}
+    ${late.length ? `<a class="pcard late-note" href="#history"><i class="bi bi-exclamation-octagon text-danger me-1"></i>${lateOld.length} missed visit${lateOld.length === 1 ? "" : "s"} from earlier days \u2014 open History</a>` : ""}
     <div class="pcard"><h6>Today's visits</h6>
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
@@ -4932,12 +4945,12 @@ function viewToday(el) {
     openVisitSheet(doc7, b.dataset.kind, b.dataset.date);
   };
 }
-function itemRow(it, isDone, late) {
+function itemRow(it, isDone, late2) {
   const v = state.visits.find((x) => x.planDate === it.dayKey && x.doctorId === it.doctorId);
-  return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late ? "late" : "planned"}"`}>
+  return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late2 ? "late" : "planned"}"`}>
     <div class="av ${isDone ? "done-mark" : ""}"><i class="bi ${isDone ? "bi-check-lg" : "bi-person-badge"}"></i></div>
-    <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
-    ${late ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
+    <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late2 ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
+    ${late2 ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
 }
 function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = /* @__PURE__ */ new Set(), marks = {}, filters = false } = {}) {
   const docs = [...state.doctors.values()].filter((d) => areaAllowed(S(d.area)));
@@ -5929,7 +5942,7 @@ function mgrViewTeam(el) {
     return;
   }
   const d = today(), vs = m.visits;
-  const late = vs.filter((v) => S(v.kind) === "late").length;
+  const late2 = vs.filter((v) => S(v.kind) === "late").length;
   const unplanned = vs.filter((v) => S(v.kind) === "unplanned").length;
   const active = new Set(vs.map((v) => S(v.repId))).size;
   el.innerHTML = `<div class="pcard">
@@ -5937,7 +5950,7 @@ function mgrViewTeam(el) {
         <div><div class="fw-bold">Today</div><small class="text-secondary">${esc(state.me?.name || "")} \xB7 ${isFull() ? "General manager" : "Team manager"}</small></div>
         <span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${m.reps.length} reps</span>
       </div>
-      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${active}</b><span>active</span></div><div><b>${late}</b><span>late</span></div></div>
+      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${active}</b><span>active</span></div><div><b>${late2}</b><span>late</span></div></div>
       <div class="small text-secondary mt-2">${unplanned} unplanned visit${unplanned === 1 ? "" : "s"} logged today</div>
     </div>
     <div class="pcard"><h6>Plans</h6>
@@ -6704,7 +6717,7 @@ async function enterShell() {
   }
   setTimeout(() => {
     if (signedIn && state.sources.p === "server" && state.sources.v === "server") {
-      const n = overdueItems().length;
+      const n = missedTodayItems().length;
       if (n) toast2("Alert: you have a missed visit", "err", 7e3);
     }
   }, 2500);

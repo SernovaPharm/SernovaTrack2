@@ -408,7 +408,8 @@ function planItems(plan) {
 }
 var DR_RE = /^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])/i;
 function drName(n) {
-  return (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
+  const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
+  return !s || DR_RE.test(s) ? s : "Dr. " + s;
 }
 function drDays(days) {
   const o = {};
@@ -460,7 +461,7 @@ function currentProducts(rows) {
 
 // shared-branding.js
 var APP_DISPLAY_NAME = "\u0633\u064A\u0631\u0646\u0648\u0641\u0627";
-var displayBrand = (b) => ({ ...b || {}, name: APP_DISPLAY_NAME });
+var displayBrand = (b) => ({ ...b || {}, name: APP_DISPLAY_NAME, logo: "" });
 var DEFAULT_BRAND = { name: APP_DISPLAY_NAME, logo: "" };
 var BK = "pt-brand";
 function brandNow() {
@@ -1257,7 +1258,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.59";
+var APP_BUILD = "6.62";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1277,6 +1278,10 @@ var lastSw = 0;
 var deferFrom = 0;
 var deferTimer = null;
 var inApk = () => {
+  try {
+    if (location.protocol === "https:") return false;
+  } catch (e) {
+  }
   try {
     if (window.SernovaTransport || window.AndroidNative) return true;
     const ua = String(navigator.userAgent || "");
@@ -2678,15 +2683,6 @@ function visitedSet() {
   });
   return s;
 }
-function overdueItems(today2 = dayKeyOf()) {
-  const done = visitedSet(), out = [];
-  state.plans.forEach((pl) => {
-    if (pl.status !== "rejected") planItems(pl).forEach((it) => {
-      if (it.dayKey < today2 && !done.has(it.dayKey + "|" + it.doctorId)) out.push(it);
-    });
-  });
-  return out.sort((a, b) => a.dayKey.localeCompare(b.dayKey));
-}
 function todayItems(today2 = dayKeyOf()) {
   const out = [];
   state.plans.forEach((pl) => {
@@ -2695,6 +2691,10 @@ function todayItems(today2 = dayKeyOf()) {
     });
   });
   return out.sort((a, b) => a.order - b.order);
+}
+function missedTodayItems(today2 = dayKeyOf()) {
+  const done = visitedSet();
+  return todayItems(today2).filter((it) => !done.has(it.dayKey + "|" + it.doctorId));
 }
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
@@ -3094,6 +3094,14 @@ function openSheet(html, onMount) {
   bg.className = "sheet-bg";
   bg.innerHTML = `<section class="sheet" role="dialog" aria-modal="true"><div class="grab" aria-hidden="true"></div>${html}</section>`;
   const panel = $(".sheet", bg), heading = panel.querySelector("h5, h4");
+  const xb = document.createElement("button");
+  xb.type = "button";
+  xb.className = "sheet-close";
+  xb.setAttribute("data-close", "");
+  xb.setAttribute("aria-label", "Close");
+  xb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
+  panel.classList.add("has-x");
+  panel.insertBefore(xb, panel.firstChild);
   if (heading) {
     heading.id ||= `rep-sheet-${Math.random().toString(36).slice(2)}`;
     panel.setAttribute("aria-labelledby", heading.id);
@@ -4082,7 +4090,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
-    <div class="pr-head">${br.logo ? `<img src="${esc(br.logo)}" alt="">` : ""}
+    <div class="pr-head">${`<img src="./icon-192-v2.png" alt="">`}
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
@@ -4778,7 +4786,8 @@ function viewToday(el) {
     mountDiag(el);
     return;
   }
-  const items = todayItems(today2), done = visitedSet(), late = overdueItems(today2);
+  const items = todayItems(today2), done = visitedSet();
+  const missedToday = missedTodayItems(today2);
   const visitsToday = state.visits.filter((v) => v.dayKey === today2);
   const unplannedToday = visitsToday.filter((v) => v.kind === "unplanned");
   const lateToday = visitsToday.filter((v) => v.kind === "late");
@@ -4822,8 +4831,8 @@ function viewToday(el) {
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${late.length ? `<div class="pcard late-box"><h6><i class="bi bi-exclamation-octagon text-danger me-1"></i>Missed visits (${late.length})</h6>
-      ${late.map((it) => itemRow(it, false, true)).join("")}</div>` : ""}
+    ${missedToday.length ? `<div class="pcard late-box"><h6><i class="bi bi-exclamation-octagon text-danger me-1"></i>Missed visits (${missedToday.length})</h6>
+      ${missedToday.map((it) => itemRow(it, false, false)).join("")}</div>` : ""}
     <div class="pcard"><h6>Today's visits</h6>
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
@@ -4905,7 +4914,7 @@ function openVisitSheet(doctor, kind, planDate) {
       <span class="badge-soft b-navy ms-auto me-0" style="margin-right:auto">${VISIT_KIND[kind]}</span></div>
     <div class="mb-2 small"><i class="bi bi-geo-alt text-warning"></i> ${esc(doctor.area)}${doctor.address ? " - " + esc(doctor.address) : ""}</div>
     ${doctor.refLocation ? "" : `<div class="small text-secondary mb-2"><i class="bi bi-info-circle"></i> This is the first logged visit: your current location becomes the clinic reference location.</div>`}
-    ${hybridNative || !/Android/i.test(navigator.userAgent) ? "" : state.rep && state.rep.allowBrowserVisits ? `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642</b><br>${esc(APP_BROWSER_MSG)}</div>` : `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}<div class="mt-1"><a class="fw-bold" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642</a></div></div>`}
+    ${hybridNative ? "" : state.rep && state.rep.allowBrowserVisits ? `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642</b><br>${esc(APP_BROWSER_MSG)}</div>` : `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}<div class="mt-1"><a class="fw-bold" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642</a></div></div>`}
     <div class="loc-card mt-2" id="f-loc"><div class="loc-ic"><i class="bi bi-geo-alt"></i></div>
       <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment.</small></div>
       <button type="button" class="btn btn-navy btn-sm" id="loc-go"><i class="bi bi-crosshair ms-1"></i> Locate me</button></div>
@@ -4981,12 +4990,11 @@ function openVisitSheet(doctor, kind, planDate) {
           });
           fix = p;
           fixAt = Date.now();
-          // v6.66: المندوب ميشوفش أي حاجة عن الفيك GPS — التسجيل والعلامة للأدمن بس
-          const mockWarn = false;
-          card.className = "loc-card ok";
-          lh.textContent = "Location captured";
-          ls.textContent = "";
-          ls.style.display = "none";
+          const mockWarn = !!(p.mockWarn || p.nativeFacts?.mock || p.nativeFacts?.selected);
+          card.className = mockWarn ? "loc-card warn" : "loc-card ok";
+          lh.textContent = mockWarn ? "Location captured (mock location is on)" : "Location captured";
+          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : "";
+          ls.style.display = mockWarn ? "" : "none";
           lgo.innerHTML = '<i class="bi bi-arrow-repeat ms-1"></i> Refresh';
         } catch (e) {
           fix = null;
@@ -5020,8 +5028,8 @@ function openVisitSheet(doctor, kind, planDate) {
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           close();
-          const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
+          const txt = r.mock ? "Visit saved. Mock location was on, so the visit is flagged for review." : r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
+          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.mock || r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
         } catch (e) {
           if (e && e.code === "visit-app-only") {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
@@ -6514,7 +6522,7 @@ async function openSignedIn() {
   }
   setTimeout(() => {
     if (signedIn && state.sources.p === "server" && state.sources.v === "server") {
-      const n = overdueItems().length;
+      const n = missedTodayItems().length;
       if (n) toast2("Alert: you have a missed visit", "err", 7e3);
     }
   }, 2500);
