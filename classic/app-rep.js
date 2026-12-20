@@ -1162,7 +1162,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.81";
+var APP_BUILD = "6.83";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4882,6 +4882,33 @@ function mountDiag(el) {
 function dailyTarget() {
   return visitsTargetValue() || 0;
 }
+var DP_SUN = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8FC0FF" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v3M5 8l2 2M19 8l-2 2M3 16h18M6 16a6 6 0 0 1 12 0"/></svg>';
+var DP_SUNSET = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFC45A" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 17h18M5 17a7 7 0 0 1 14 0M12 6v2M4.5 10l1.6 1.4M19.5 10l-1.6 1.4"/></svg>';
+var DP_PIN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.4"/></svg>';
+function dayPlanCard(cur, today2, wk) {
+  const idx = DAYS.findIndex((d, n) => planDayKey(wk, n) === today2);
+  const dkey = idx >= 0 ? DAYS[idx].key : "";
+  const sh = cur && cur.shifts && cur.shifts[dkey] || {};
+  const amT = sh.AM && sh.AM.startTime || "";
+  const pmT = sh.PM && sh.PM.startTime || "";
+  const amD = cur && cur.startDoctor && cur.startDoctor[dkey] ? (state.doctors.get(cur.startDoctor[dkey]) || {}).name : "";
+  const pmD = cur && cur.startDoctorPM && cur.startDoctorPM[dkey] ? (state.doctors.get(cur.startDoctorPM[dkey]) || {}).name : "";
+  return `<div class="dp-card">
+    <div class="dp-head"><b>Day plan</b><span>${esc(fmtDate(today2))}</span></div>
+    <div class="dp-grid">
+      <div class="dp-col am">
+        <div class="dp-top">${DP_SUN}<b>AM start</b></div>
+        <div class="dp-time-row"><span class="dp-time">${amT ? esc(amT) : "\u2014"}</span></div>
+        <div class="dp-point">${DP_PIN}<span>${amD ? esc(amD) : "Not set"}</span></div>
+      </div>
+      <div class="dp-col pm">
+        <div class="dp-top">${DP_SUNSET}<b>PM start</b></div>
+        <div class="dp-time-row"><span class="dp-time">${pmT ? esc(pmT) : "\u2014"}</span></div>
+        <div class="dp-point">${DP_PIN}<span>${pmD ? esc(pmD) : "Not set"}</span></div>
+      </div>
+    </div>
+  </div>`;
+}
 function viewToday(el) {
   const today2 = dayKeyOf();
   if (!state.ready.p || !state.ready.v || !state.ready.d) {
@@ -4933,7 +4960,7 @@ function viewToday(el) {
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${late.length ? `<a class="pcard late-note" href="#history"><i class="bi bi-exclamation-octagon text-danger me-1"></i>${lateOld.length} missed visit${lateOld.length === 1 ? "" : "s"} from earlier days \u2014 open History</a>` : ""}
+    ${dayPlanCard(cur, today2, wk)}
     <div class="pcard"><h6>Today's visits</h6>
       ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
     </div>
@@ -4979,12 +5006,12 @@ function viewToday(el) {
     openVisitSheet(doc7, b.dataset.kind, b.dataset.date);
   };
 }
-function itemRow(it, isDone, late2) {
+function itemRow(it, isDone, late) {
   const v = state.visits.find((x) => x.planDate === it.dayKey && x.doctorId === it.doctorId);
-  return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late2 ? "late" : "planned"}"`}>
+  return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late ? "late" : "planned"}"`}>
     <div class="av ${isDone ? "done-mark" : ""}"><i class="bi ${isDone ? "bi-check-lg" : "bi-person-badge"}"></i></div>
-    <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late2 ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
-    ${late2 ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
+    <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
+    ${late ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
 }
 function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = /* @__PURE__ */ new Set(), marks = {}, filters = false } = {}) {
   const docs = [...state.doctors.values()].filter((d) => areaAllowed(S(d.area)));
@@ -5976,7 +6003,7 @@ function mgrViewTeam(el) {
     return;
   }
   const d = today(), vs = m.visits;
-  const late2 = vs.filter((v) => S(v.kind) === "late").length;
+  const late = vs.filter((v) => S(v.kind) === "late").length;
   const unplanned = vs.filter((v) => S(v.kind) === "unplanned").length;
   const active = new Set(vs.map((v) => S(v.repId))).size;
   el.innerHTML = `<div class="pcard">
@@ -5984,7 +6011,7 @@ function mgrViewTeam(el) {
         <div><div class="fw-bold">Today</div><small class="text-secondary">${esc(state.me?.name || "")} \xB7 ${isFull() ? "General manager" : "Team manager"}</small></div>
         <span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${m.reps.length} reps</span>
       </div>
-      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${active}</b><span>active</span></div><div><b>${late2}</b><span>late</span></div></div>
+      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${active}</b><span>active</span></div><div><b>${late}</b><span>late</span></div></div>
       <div class="small text-secondary mt-2">${unplanned} unplanned visit${unplanned === 1 ? "" : "s"} logged today</div>
     </div>
     <div class="pcard"><h6>Plans</h6>

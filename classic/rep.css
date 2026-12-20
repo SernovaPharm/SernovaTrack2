@@ -618,3 +618,27 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 [data-theme=light] .lb-card.lb-used{background:linear-gradient(160deg,#fff0d6,#fff8ec);border-color:#f3d49a}
 [data-theme=light] .lb-card.lb-left{background:linear-gradient(160deg,#dcf5e8,#eefaf3);border-color:#a8e0c2}
 @media(max-width:360px){.lb-cards{gap:6px}.lb-card b{font-size:1rem}}
+
+/* v6.82: كارت خطة اليوم (AM/PM day start) في شاشة Today */
+.dp-card{background:linear-gradient(160deg,rgba(99,91,255,.20),rgba(99,91,255,.06));border:1px solid rgba(140,130,255,.42);border-radius:18px;padding:14px;margin:0 0 12px}
+.dp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.dp-head b{font-size:.95rem;color:#fff;font-weight:800}
+.dp-head span{font-size:.72rem;opacity:.65}
+.dp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.dp-col{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:11px 10px;min-width:0}
+.dp-col.am{border-color:rgba(140,190,255,.42)}
+.dp-col.pm{border-color:rgba(255,196,90,.42)}
+.dp-top{display:flex;align-items:center;gap:6px;margin-bottom:7px}
+.dp-top svg{flex:0 0 auto}
+.dp-top b{font-size:.74rem;letter-spacing:.02em;text-transform:uppercase;opacity:.92;color:#fff;white-space:nowrap}
+.dp-time-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.dp-time{font-size:1.12rem;font-weight:800;color:#fff;line-height:1.15}
+.dp-badge{font-size:.6rem;font-weight:700;padding:2px 7px;border-radius:99px;text-transform:uppercase;letter-spacing:.03em;white-space:nowrap}
+.dp-badge.opt{background:rgba(255,255,255,.14);color:#dfe4ff}
+.dp-badge.req{background:rgba(255,196,90,.22);color:#ffd88a}
+.dp-point{display:flex;align-items:center;gap:5px;font-size:.74rem;opacity:.8;margin-top:5px;min-width:0}
+.dp-point span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-theme=light] .dp-card{background:linear-gradient(160deg,#efedff,#f7f6ff);border-color:#cfc8ff}
+[data-theme=light] .dp-head b,[data-theme=light] .dp-top b,[data-theme=light] .dp-time{color:#172136}
+[data-theme=light] .dp-col{background:#fff;border-color:#e2e6ef}
+@media(max-width:340px){.dp-grid{grid-template-columns:1fr}}
