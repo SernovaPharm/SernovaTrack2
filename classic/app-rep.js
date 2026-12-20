@@ -111,7 +111,6 @@ var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.
 var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova Track";
 var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova Track \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
 var APP_ONLY_EN = "Visits can only be logged from the Sernova Track Android app.";
-var APP_BROWSER_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0647\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D\u060C \u0641\u0647\u062A\u062A\u062D\u0641\u0638 \u0628\u0639\u0644\u0627\u0645\u0629 \xAB\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642\xBB \u0648\u064A\u062F\u062E\u0644\u0647\u0627 \u0627\u0644\u0645\u062F\u064A\u0631 \u0641\u064A \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629.";
 var DAYS = [
   { key: "sat", name: "Saturday" },
   { key: "sun", name: "Sunday" },
@@ -1162,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.83";
+var APP_BUILD = "6.85";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1827,7 +1826,7 @@ async function passwordWorks(email, pw) {
 }
 
 // rep-data.js
-var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "PharmaTrack", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
+var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova Track", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 var subs = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs.add(fn);
@@ -2922,8 +2921,10 @@ async function syncDeviceToken() {
 }
 async function initBranding() {
   try {
-    state.branding = await loadBranding();
+    const b = await loadBranding();
+    state.branding = { ...b || {}, name: "Sernova Track" };
   } catch (e) {
+    state.branding = { ...state.branding || {}, name: "Sernova Track" };
   }
 }
 
@@ -4800,21 +4801,30 @@ async function bioVerify(reason = "Unlock Sernova Track") {
     }
   }
   if (!await webAuthnOk()) return false;
-  let res = null;
-  try {
-    res = await navigator.credentials.get({
-      publicKey: {
-        challenge: rand(),
-        ...rpId() ? { rpId: rpId() } : {},
-        allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
-        userVerification: "required",
-        timeout: 6e4
-      }
-    });
-  } catch (e) {
-    throw friendlyError(e);
+  const once3 = () => navigator.credentials.get({
+    publicKey: {
+      challenge: rand(),
+      ...rpId() ? { rpId: rpId() } : {},
+      allowCredentials: rec.id ? [{ type: "public-key", id: unb64(rec.id) }] : [],
+      userVerification: "required",
+      timeout: 6e4
+    }
+  });
+  let last2 = null;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const res = await once3();
+      if (res) return true;
+      last2 = last2 || new Error("empty");
+    } catch (e) {
+      last2 = e;
+      const name = String(e && (e.name || e.code) || "");
+      const retryable = /NotAllowed|AbortError|TimeoutError|UnknownError|NetworkError/i.test(name);
+      if (!retryable || i === 1) break;
+      await new Promise((r) => setTimeout(r, 700));
+    }
   }
-  return !!res;
+  throw friendlyError(last2 || new Error("bio-failed"));
 }
 
 // rep-views.js
@@ -5050,7 +5060,7 @@ function openVisitSheet(doctor, kind, planDate) {
       <span class="badge-soft b-navy ms-auto me-0" style="margin-right:auto">${VISIT_KIND[kind]}</span></div>
     <div class="mb-2 small"><i class="bi bi-geo-alt text-warning"></i> ${esc(doctor.area)}${doctor.address ? " - " + esc(doctor.address) : ""}</div>
     ${doctor.refLocation ? "" : `<div class="small text-secondary mb-2"><i class="bi bi-info-circle"></i> This is the first logged visit: your current location becomes the clinic reference location.</div>`}
-    ${hybridNative || !/Android/i.test(navigator.userAgent) ? "" : state.rep && state.rep.allowBrowserVisits ? `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642</b><br>${esc(APP_BROWSER_MSG)}</div>` : `<div class="alert alert-warning py-2 small" dir="rtl" style="text-align:right"><b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}<div class="mt-1"><a class="fw-bold" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u0627\u0644\u062A\u0637\u0628\u064A\u0642</a></div></div>`}
+    ${""}
     <div class="loc-card mt-2" id="f-loc"><div class="loc-ic"><i class="bi bi-geo-alt"></i></div>
       <div class="loc-t"><b id="loc-h">Your current location</b><small id="loc-s">Tap the button to capture your location. It is captured only at that moment.</small></div>
       <button type="button" class="btn btn-navy btn-sm" id="loc-go"><i class="bi bi-crosshair ms-1"></i> Locate me</button></div>
@@ -6597,7 +6607,7 @@ function renderLock() {
       <button class="btn btn-link lock-alt" id="lock-pw">Use the password instead</button>
     </div>
   </div>`;
-  const go = async (auto2 = false) => {
+  const go = async (auto = false) => {
     if (lockBusy) return;
     lockBusy = true;
     const b = $("#lock-bio"), m = $("#lock-msg");
@@ -6605,7 +6615,7 @@ function renderLock() {
       b.disabled = true;
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
-    if (m && !auto2) m.textContent = "";
+    if (m && !auto) m.textContent = "";
     try {
       const ok = await bioVerify("Unlock Sernova Track");
       if (!ok) throw new Error("not-verified");
@@ -6613,7 +6623,7 @@ function renderLock() {
       await openSignedIn();
       return;
     } catch (e) {
-      if (m && !auto2) m.textContent = bioFriendly(e);
+      if (m && !auto) m.textContent = bioFriendly(e);
     } finally {
       lockBusy = false;
       const bb = $("#lock-bio");
@@ -6633,16 +6643,7 @@ function renderLock() {
     signedIn = false;
     renderLogin();
   };
-  let autoTries = 0;
-  const auto = async () => {
-    await go(true);
-    const m = $("#lock-msg");
-    if (m && /could not start|did not work/i.test(m.textContent || "") && autoTries < 1) {
-      autoTries++;
-      setTimeout(auto, 1e3);
-    }
-  };
-  setTimeout(auto, 600);
+  if (hybridNative()) setTimeout(() => go(true), 600);
 }
 function lockOverlay() {
   if (!state.uid || !bioEnabledFor(state.uid)) return;
