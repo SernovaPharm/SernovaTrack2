@@ -600,7 +600,7 @@ function watchBranding(onData) {
     };
   }
 }
-var BRAND_ICON = "./icon-mark-v5.png";
+var BRAND_ICON = "./icon-mark-v8.png";
 function brandMark(br, cls = "logo") {
   const src = BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -4157,7 +4157,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
-    <div class="pr-head">${`<img src="./icon-192-v5.png" alt="">`}
+    <div class="pr-head">${`<img src="./icon-192-v8.png" alt="">`}
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
