@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.102";
+var APP_BUILD = "6.97";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -516,7 +516,7 @@ function registerNames() {
 }
 
 // shared-title.js
-var APP_TITLE = "Sernova Dashboard";
+var APP_TITLE = "Sernova Track Dashboard";
 function initTitleAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.title = APP_TITLE;
@@ -1090,7 +1090,7 @@ function compressLogo(file, size = 180) {
     img.src = URL.createObjectURL(file);
   });
 }
-var BRAND_ICON = "./icon-mark-v8.png";
+var BRAND_ICON = "./icon-192-v2.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -7637,7 +7637,7 @@ async function fullSystemWorkbook() {
     Events: "Events with venue, invitees and amount"
   };
   const dash = {
-    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
+    title: `${state.branding?.name || "Sernova Track"} \u2014 Sernova Track system dashboard`,
     subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${(/* @__PURE__ */ new Date()).toLocaleString("en-GB")}`,
     kpis,
     sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
@@ -13312,7 +13312,7 @@ function renderLogin(err = "", notice = "") {
   $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
     <button type="button" class="lp-lamp" id="lp-lamp" title="\u{1F4A1}">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Dashboard</p>
+    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Track Dashboard</p>
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
@@ -13370,7 +13370,7 @@ function renderShell() {
   })();
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
-    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Dashboard</span></div>
+    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
     <nav>${navHtml}</nav>
     </aside>
     <div class="backdrop" id="bd"></div>

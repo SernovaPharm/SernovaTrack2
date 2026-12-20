@@ -1,5 +1,5 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v6.102";
+const VERSION = "pt-sernova-v6.97";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 // v6.72: قايمة الملفات بقت ملفات فولدر chroma بس (كانت بتطلب ملفات مش موجودة → 404)
 const SHELL = [
@@ -7,7 +7,7 @@ const SHELL = [
   "./app-rep.js", "./rep.css", "./chroma.css", "./shared-theme.css",
   "./admin-a.html", "./admin-b.html", "./admin-d.html",
   "./version.json", "./push-sw.js", "./shared-push-sw.js",
-  "./icon-48-v8.png", "./icon-72-v8.png", "./icon-96-v8.png", "./icon-192-v8.png", "./icon-512-v8.png", "./icon-maskable-512-v8.png", "./apple-touch-icon-180-v8.png", "./favicon-32-v8.png", "./icon-mark-v8.png"
+  "./icon-192-v2.png", "./icon-512-v2.png", "./apple-touch-icon-180-v2.png"
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 
