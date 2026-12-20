@@ -6633,12 +6633,6 @@ async function openSignedIn() {
     syncDeviceToken().then(() => scheduleRender()).catch(() => {
     });
   }
-  setTimeout(() => {
-    if (signedIn && state.sources.p === "server" && state.sources.v === "server") {
-      const n = missedTodayItems().length;
-      if (n) toast2("Alert: you have a missed visit", "err", 7e3);
-    }
-  }, 2500);
 }
 watchAuth(
   openSignedIn,

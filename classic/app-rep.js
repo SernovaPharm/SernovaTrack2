@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.103";
+var APP_BUILD = "6.105";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6797,12 +6797,6 @@ async function enterShell() {
     syncDeviceToken().then(() => scheduleRender()).catch(() => {
     });
   }
-  setTimeout(() => {
-    if (signedIn && state.sources.p === "server" && state.sources.v === "server") {
-      const n = missedTodayItems().length;
-      if (n) toast2("Alert: you have a missed visit", "err", 7e3);
-    }
-  }, 2500);
 }
 async function openSignedIn() {
   let chk = { ok: true };
