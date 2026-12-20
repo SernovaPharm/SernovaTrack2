@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.95";
+var APP_BUILD = "6.99";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -516,7 +516,7 @@ function registerNames() {
 }
 
 // shared-title.js
-var APP_TITLE = "Sernova Track Dashboard";
+var APP_TITLE = "Sernova Dashboard";
 function initTitleAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.title = APP_TITLE;
@@ -993,9 +993,9 @@ function watchBranding(onData) {
 }
 async function saveLeavePolicy({ repDays, managerDays } = {}) {
   const patch = { updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: auth.currentUser && auth.currentUser.uid || "" };
-  const set = (key, v, label2) => {
+  const set = (key, v, label) => {
     const n = Number(v);
-    if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error(`${label2} must be between 0 and 365 days.`);
+    if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error(`${label} must be between 0 and 365 days.`);
     patch[key] = Math.round(n * 10) / 10;
   };
   if (repDays != null) set("repDays", repDays, "Rep balance");
@@ -1090,7 +1090,7 @@ function compressLogo(file, size = 180) {
     img.src = URL.createObjectURL(file);
   });
 }
-var BRAND_ICON = "./icon-192-v2.png";
+var BRAND_ICON = "./icon-mark-v5.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -4651,8 +4651,8 @@ function locBadge(v) {
   const chip3 = s.label ? `<span class="badge-soft b-${s.cls}">${s.label}</span>` : "";
   return chip3 + (v.lowAccuracy ? ` <span class="badge-soft b-gold" title="Weak GPS accuracy">${t("Low accuracy")}</span>` : "");
 }
-function kpi(icon, val3, label2, cls = "", kind = "") {
-  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label2}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label2}</span></div></div></div>`;
+function kpi(icon, val3, label, cls = "", kind = "") {
+  return `<div class="col-6 col-xl-3"><div class="kpi ${cls} ${kind ? "kpi-click" : ""}" ${kind ? `data-kpi="${kind}" title="${label}"` : ""}><div class="ic"><i class="bi ${icon}"></i></div><div><b>${val3}</b><span>${label}</span></div></div></div>`;
 }
 var SVG_SEARCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>';
 function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null, search = true, searchPlaceholder = "Search name or code" } = {}) {
@@ -4884,11 +4884,11 @@ function picker({ id, items, value = "", placeholder = "Type to search", allLabe
   placeholder = t(placeholder);
   allLabel = allLabel ? t(allLabel) : "";
   const cur2 = items.find((x3) => x3.v === value);
-  const label2 = cur2 ? cur2.label : !value ? allLabel : "";
+  const label = cur2 ? cur2.label : !value ? allLabel : "";
   return `<div class="pk ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
     <input type="hidden" id="${id}" value="${esc(value)}">
     <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false">
-      <span class="pk-cur${label2 ? "" : " ph"}">${esc(label2 || placeholder)}</span>
+      <span class="pk-cur${label ? "" : " ph"}">${esc(label || placeholder)}</span>
       <i class="bi bi-chevron-down pk-cv" aria-hidden="true"></i>
     </button>
     <div class="pk-pop" hidden>
@@ -5450,7 +5450,7 @@ function computeRisk(geo, ctx = {}) {
     return { score: 0, level: "unknown", flags: [], label: RISK_LABEL.unknown, v: 1 };
   }
   const flags2 = fromApp.slice();
-  const add = (code, label2, weight) => flags2.push({ code, label: label2, weight });
+  const add = (code, label, weight) => flags2.push({ code, label, weight });
   const acc = geo.accuracy;
   const hist = (ctx.history || []).filter((h) => h && h.geo && num(h.geo.accuracy) != null);
   if (num(acc) != null && acc <= 0) add("zero_accuracy", t("Impossible accuracy: 0 m"), 40);
@@ -6378,8 +6378,8 @@ var dash_page_plans_default = {
         if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, /* @__PURE__ */ new Set());
         byPlan.get(c.dataset.plan).add(c.dataset.day);
       });
-      const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-      if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+      const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+      if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
       let done = 0;
       for (const [pid, set] of byPlan) {
         try {
@@ -6434,12 +6434,12 @@ var dash_page_plans_default = {
 };
 function show(p, refresh) {
   const done = doneKeySet(state.visits), t3 = today();
-  const timeOf2 = (v) => {
+  const timeOf3 = (v) => {
     const d = toDate(v);
     return d ? fmtTime(d) : "\u2014";
   };
-  const opened = p.openedAt ? timeOf2(p.openedAt) : "\u2014";
-  const closed = p.closedAt ? timeOf2(p.closedAt) : p.submittedAt ? timeOf2(p.submittedAt) : "\u2014";
+  const opened = p.openedAt ? timeOf3(p.openedAt) : "\u2014";
+  const closed = p.closedAt ? timeOf3(p.closedAt) : p.submittedAt ? timeOf3(p.submittedAt) : "\u2014";
   const approvedDays = new Set(p.approvedDays || []);
   const approvedVisits = new Set(p.approvedVisitIds || []);
   const rejectedDays = new Set(p.rejectedDays || []);
@@ -6472,7 +6472,7 @@ function show(p, refresh) {
       return `<tr><td><b>${d.name}</b> <small class="text-secondary">${esc(fmtShortDate(dk))}</small></td>
           <td><span class="badge-soft ${st22.c}">${st22.t}</span></td>
           <td>${list3.length}</td>
-          <td>${esc(p.submittedAt ? timeOf2(p.submittedAt) : "\u2014")}</td>
+          <td>${esc(p.submittedAt ? timeOf3(p.submittedAt) : "\u2014")}</td>
           ${canApprove ? `<td class="text-end"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(d.key)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(d.key)}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>`;
     }).join("");
     return `<table class="table table-sm plan-days-tbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canApprove ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>${rows2}</tbody></table>`;
@@ -6487,7 +6487,7 @@ function show(p, refresh) {
       const m = haversine(a.lat, a.lng, b.lat, b.lng);
       return Number.isFinite(m) ? `${(m / 1e3).toFixed(1)} km from the previous visit` : "";
     };
-    const dayOpened = p.dayOpened && p.dayOpened[dk] ? timeOf2(p.dayOpened[dk]) : opened;
+    const dayOpened = p.dayOpened && p.dayOpened[dk] ? timeOf3(p.dayOpened[dk]) : opened;
     const dayAll = L2.length && L2.every((x3) => isVisitApproved(d.key, x3));
     return `<div class="col-md-6 col-xl-4"><div class="daycol" data-day-box="${esc(d.key)}">
         <div class="d-flex align-items-start justify-content-between gap-2">
@@ -6551,9 +6551,9 @@ function show(p, refresh) {
         update();
       });
       update();
-      const act = async (days, visits, label2) => {
+      const act = async (days, visits, label) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
+        if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
         try {
           const res = await approvePlanSelection(p.id, { days, visits });
           api.close();
@@ -6581,9 +6581,9 @@ function show(p, refresh) {
           toast2(e.message || errText(e), "err");
         }
       };
-      const rej = async (days, visits, label2) => {
+      const rej = async (days, visits, label) => {
         if (!days.length && !visits.length) return toast2("Pick at least one day or visit first", "err");
-        if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
+        if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
         try {
           await rejectPlanSelection(p.id, { days, visits });
           api.close();
@@ -6764,8 +6764,8 @@ var locations = { matched: "Matches reference", mismatch: "Outside reference are
 var val2 = (v) => v || "\u2014";
 var timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 var dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
-var chip2 = (cls, icon, label2) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label2)}</span>`;
-var item = ([label2, value]) => `<div><dt>${esc(label2)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
+var chip2 = (cls, icon, label) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label)}</span>`;
+var item = ([label, value]) => `<div><dt>${esc(label)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
 function openMapVisitDetails(visit, number, origin) {
   if (!visit || document.querySelector(".track-visit-detail-modal.show")) return;
   const doctor = state.doctors.get(visit.doctorId);
@@ -6787,7 +6787,7 @@ function openMapVisitDetails(visit, number, origin) {
   const detailType = double ? `Double \xB7 With manager: ${val2(companion)}` : "Single";
   const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} \xB7 ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
   const pairs = [["Visit number", Number.isFinite(number) ? String(number) : "\u2014"], ["Rep", repName], ["Doctor", doctorName], ["Area / street", val2(address)], ...summary, ...fields.map(([k, v]) => [k === "Visit type" ? "Single / double" : k, v])];
-  const book = { name: "Visit details", headers: pairs.map(([label2]) => label2), rows: [pairs.map(([, value]) => value)] };
+  const book = { name: "Visit details", headers: pairs.map(([label]) => label), rows: [pairs.map(([, value]) => value)] };
   const googleLink = mapsLink(visit.lat, visit.lng);
   const allowed = { print: can2("actions", "print"), export: can2("actions", "export") };
   const api = modal("Location details", `<article class="track-details" lang="en" dir="ltr">
@@ -6831,9 +6831,9 @@ function openMapVisitDetails(visit, number, origin) {
       w.classList.add("track-visit-detail-modal");
       w.dir = "ltr";
       w.lang = "en";
-      const label2 = `track-visit-title-${Math.random().toString(36).slice(2)}`;
-      w.querySelector(".modal-title").id = label2;
-      w.setAttribute("aria-labelledby", label2);
+      const label = `track-visit-title-${Math.random().toString(36).slice(2)}`;
+      w.querySelector(".modal-title").id = label;
+      w.setAttribute("aria-labelledby", label);
       const close = w.querySelector(".m-x");
       close.setAttribute("aria-label", "Close location details");
       close.title = "Close";
@@ -7096,15 +7096,15 @@ var dash_page_map_default = {
       const Lf = Leaflet();
       if (!Lf || !map) return;
       const layer = Lf.layerGroup().addTo(map);
-      const pin = (label2, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label2}</span>` });
+      const pin = (label, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label}</span>` });
       for (const t4 of list3) {
         const r = t4.r;
         const title = `${r.employeeName || "Rep"} \xB7 ${r.date || ""}${r.km ? ` \xB7 ${r.km} km` : ""}${r.amount ? ` \xB7 ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
         if (t4.from && t4.to) Lf.polyline([[t4.from.lat, t4.from.lng], [t4.to.lat, t4.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
-        const add = (pt, label2, color, place) => {
+        const add = (pt, label, color, place) => {
           if (!pt) return;
-          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label2, color), title: `${label2} \xB7 ${title}`, alt: `${label2} ${title}`, riseOnHover: true }).addTo(layer);
-          m.bindPopup(`<b>${esc(label2)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
+          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} \xB7 ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
+          m.bindPopup(`<b>${esc(label)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
         };
         add(t4.from, "A", "#7b3fa0", r.from);
         add(t4.to, "B", "#c62f3e", r.to);
@@ -7167,83 +7167,6 @@ var cellOf = (v) => {
     return "\u2026";
   }
 };
-var label = (k) => String(k).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
-var PREFERRED = [
-  "name",
-  "code",
-  "title",
-  "role",
-  "status",
-  "email",
-  "phone",
-  "area",
-  "governorate",
-  "brick",
-  "specialty",
-  "address",
-  "frequency",
-  "repName",
-  "managerName",
-  "teamName",
-  "productName",
-  "dayKey",
-  "planDate",
-  "deviceTime",
-  "doctorName",
-  "kind",
-  "visitType",
-  "withManager",
-  "locationStatus",
-  "refDistance",
-  "accuracy",
-  "products",
-  "samples",
-  "notes",
-  "weekStart",
-  "type",
-  "from",
-  "to",
-  "startShift",
-  "endShift",
-  "days",
-  "amount",
-  "description",
-  "customerName",
-  "eventDate",
-  "venue",
-  "inviteeCount",
-  "createdAt",
-  "updatedAt",
-  "id"
-];
-function sheetOf(name, records, color, defaults2 = []) {
-  try {
-    return sheetOfRaw(name, records, color, defaults2);
-  } catch (e) {
-    console.warn("sheet failed:", name, e);
-    return { name, headers: (defaults2 || []).map(label), rows: [], color };
-  }
-}
-function sheetOfRaw(name, records, color, defaults2 = []) {
-  const recs = (records || []).filter((r) => r && typeof r === "object");
-  if (!recs.length) return { name, headers: defaults2.map(label), rows: [], color };
-  const keys2 = [];
-  const seen = /* @__PURE__ */ new Set();
-  for (const k of PREFERRED) if (recs.some((r) => r[k] !== void 0)) {
-    keys2.push(k);
-    seen.add(k);
-  }
-  const extra = /* @__PURE__ */ new Set();
-  recs.forEach((r) => Object.keys(r).forEach((k) => {
-    if (!seen.has(k)) extra.add(k);
-  }));
-  [...extra].sort().forEach((k) => keys2.push(k));
-  const headers = keys2.map(label);
-  const cut = recs.slice(0, MAX_ROWS);
-  const rows2 = cut.map((r) => keys2.map((k) => cellOf(r[k])));
-  if (recs.length > MAX_ROWS) rows2.push([`\u2026 ${recs.length - MAX_ROWS} more rows are not included (Excel export limit)`]);
-  return { name, headers, rows: rows2, color };
-}
 var enc = new TextEncoder();
 var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
 var colName = (i) => {
@@ -7399,7 +7322,7 @@ function sheetXml(sheet) {
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><tabColor rgb="FF${sheet.color}"/><pageSetUpPr fitToPage="1"/></sheetPr>
 <dimension ref="A1:${last2}"/>
-<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetViews><sheetView rightToLeft="0" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${cols2}</cols>
 <sheetData><row r="1" ht="24" customHeight="1">${head}</row>${body}</sheetData>
@@ -7447,7 +7370,7 @@ function dashboardXml(d) {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><tabColor rgb="FF0F2440"/><pageSetUpPr fitToPage="1"/></sheetPr>
-<sheetViews><sheetView rightToLeft="1" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
+<sheetViews><sheetView rightToLeft="0" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${cols2}</cols>
 <sheetData>${sorted}</sheetData>
@@ -7510,6 +7433,93 @@ var KIND_SHEETS = [
   ["Customer requests", "crequest", "00B0F0"],
   ["Events", "event", "FFC000"]
 ];
+var nameOfRep = (id) => (state.reps.get(String(id || "")) || {}).name || "";
+var nameOfDoctor = (id) => (state.doctors.get(String(id || "")) || {}).name || "";
+var nameOfEmployee = (id) => ((ff.employees || []).find((e) => String(e.id) === String(id || "")) || {}).name || "";
+var titleCase = (v) => String(v == null ? "" : v).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
+var dayText = (v) => {
+  if (!v) return "";
+  if (isTs(v)) return tsText(v).split(",")[0];
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(v);
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+};
+var dateObjOf = (v) => {
+  if (!v) return null;
+  if (isTs(v)) {
+    const d = typeof v.toDate === "function" ? v.toDate() : new Date((v.seconds || 0) * 1e3);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  if (m) {
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] || 0), Number(m[5] || 0));
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+};
+var dateOf = (v) => {
+  const d = dateObjOf(v);
+  return d ? d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : dayText(v);
+};
+var timeOf = (v) => {
+  const d = dateObjOf(v);
+  return d ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+};
+var whenText = (v) => {
+  const d = dateObjOf(v);
+  return d ? `${dateOf(v)}, ${timeOf(v)}` : dayText(v);
+};
+var listText = (v) => {
+  if (!v) return "";
+  try {
+    if (Array.isArray(v)) return v.map((x3) => x3 && typeof x3 === "object" ? x3.name || x3.productName || x3.title || "" : String(x3)).filter(Boolean).join(" \xB7 ");
+    if (typeof v === "object") return Object.entries(v).map(([k, x3]) => `${k}: ${typeof x3 === "object" ? listText(x3) : x3}`).join(" \xB7 ");
+    return String(v);
+  } catch (e) {
+    return "";
+  }
+};
+function mapped(name, records, color, headers, rowFn) {
+  const recs = (records || []).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
+  const rows2 = recs.map((r) => {
+    try {
+      return (rowFn(r) || []).map(cellOf);
+    } catch (e) {
+      return headers.map(() => "");
+    }
+  });
+  return { name, headers, rows: rows2, color };
+}
+var planVisits = (p) => Object.values(p.days || {}).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+var whoOf = (r) => r.employeeName || nameOfRep(r.repId) || nameOfEmployee(r.repId) || "";
+var REQ_SPEC = {
+  leave: {
+    h: ["Employee", "Code", "Type", "From", "To", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from), dayText(r.to), titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  timeoff: {
+    h: ["Employee", "Code", "Type", "From", "To", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from), dayText(r.to), titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  expense: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date), r.amount != null ? r.amount : "", titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  carexpense: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Reason", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date), r.amount != null ? r.amount : "", titleCase(r.status), r.rejectReason || "", r.description || ""]
+  },
+  crequest: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), r.amount != null ? r.amount : "", titleCase(r.status), r.description || ""]
+  },
+  event: {
+    h: ["Employee", "Code", "Type", "Date", "Amount", "Status", "Notes"],
+    f: (r) => [whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), r.amount != null ? r.amount : "", titleCase(r.status), r.description || ""]
+  }
+};
+var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
 async function fullSystemWorkbook() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
@@ -7519,15 +7529,80 @@ async function fullSystemWorkbook() {
     ...KIND_SHEETS.map(([, kind]) => load2(kind))
   ]);
   const sheets = [
-    sheetOf("Doctors", [...state.doctors.values()], "1F4E79", ["name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
-    sheetOf("Reps", [...state.reps.values()], "2E75B6", ["name", "code", "area", "phone", "email", "status", "managerName"]),
-    sheetOf("Employees", ff.employees || [], "548235", ["name", "code", "title", "manager", "area", "phone"]),
-    sheetOf("Managers", ff.managers || [], "375623", ["name", "code", "area", "phone"]),
-    sheetOf("Teams", ff.teams || [], "7F6000", ["name", "code", "products", "specialties"]),
-    sheetOf("Products", [...state.products.values()], "BF8F00", ["name", "code", "notes"]),
-    sheetOf("Visits", visits, "C55A11", ["dayKey", "deviceTime", "repName", "doctorName", "area", "kind", "visitType", "withManager", "locationStatus", "refDistance", "products", "notes"]),
-    sheetOf("Plans", plans2, "843C0C", ["weekStart", "repName", "status", "days", "approvedCount"]),
-    ...KIND_SHEETS.map(([name, , color], i) => sheetOf(name, reqs[i] || [], color, ["code", "employeeName", "type", "from", "to", "status", "amount", "description"]))
+    mapped(
+      "Doctors",
+      [...state.doctors.values()],
+      "1F4E79",
+      ["Doctor", "Specialty", "Area", "Governorate", "Brick", "Address", "Phone", "Rep", "Frequency"],
+      (r) => [r.name, r.specialty, r.area, r.governorate, r.brick, r.address, r.phone, r.repName || nameOfRep(r.repId), r.frequency]
+    ),
+    mapped(
+      "Reps",
+      [...state.reps.values()],
+      "2E75B6",
+      ["Rep", "Code", "Area", "Phone", "Email", "Status", "Manager"],
+      (r) => [r.name, r.code, r.area, r.phone, r.email, titleCase(r.status), r.managerName || nameOfEmployee(r.managerId)]
+    ),
+    mapped(
+      "Employees",
+      ff.employees || [],
+      "548235",
+      ["Employee", "Code", "Job title", "Manager", "Area", "Phone"],
+      (r) => [r.name, r.code, r.title, r.manager, r.area, r.phone]
+    ),
+    mapped(
+      "Managers",
+      ff.managers || [],
+      "375623",
+      ["Manager", "Code", "Area", "Phone"],
+      (r) => [r.name, r.code, r.area, r.phone]
+    ),
+    mapped(
+      "Teams",
+      ff.teams || [],
+      "7F6000",
+      ["Team", "Code", "Products", "Specialties"],
+      (r) => [r.name, r.code, listText(r.products), listText(r.specialties)]
+    ),
+    mapped(
+      "Products",
+      [...state.products.values()],
+      "BF8F00",
+      ["Product", "Code", "Notes"],
+      (r) => [r.name, r.code, r.notes]
+    ),
+    mapped(
+      "Visits",
+      visits,
+      "C55A11",
+      ["Date", "Time", "Rep", "Doctor", "Area", "Kind", "Visit type", "With manager", "Location status", "Distance to doctor (m)", "Accuracy (m)", "Products", "Notes"],
+      (r) => [
+        r.deviceTime ? dateOf(r.deviceTime) : dayText(r.dayKey),
+        r.deviceTime ? timeOf(r.deviceTime) : "",
+        r.repName || nameOfRep(r.repId),
+        r.doctorName || nameOfDoctor(r.doctorId),
+        r.area,
+        titleCase(r.kind),
+        titleCase(r.visitType),
+        r.withManager ? "Yes" : "No",
+        titleCase(r.locationStatus),
+        r.refDistance != null ? Math.round(Number(r.refDistance)) : "",
+        r.accuracy != null ? Math.round(Number(r.accuracy)) : "",
+        listText(r.products),
+        r.notes
+      ]
+    ),
+    mapped(
+      "Plans",
+      plans2,
+      "843C0C",
+      ["Week start", "Rep", "Status", "Visits", "Approved", "Submitted at"],
+      (r) => [dayText(r.weekStart), r.repName || nameOfRep(r.repId), titleCase(r.status), planVisits(r), r.approvedCount != null ? r.approvedCount : "", whenText(r.submittedAt)]
+    ),
+    ...KIND_SHEETS.map(([name, kind, color], i) => {
+      const spec = reqSpec(kind);
+      return mapped(name, reqs[i] || [], color, spec.h, spec.f);
+    })
   ].filter((s) => s.headers.length);
   if (!sheets.length) return "empty";
   const n = (x3) => Array.isArray(x3) ? x3.length : x3 && x3.size || 0;
@@ -7562,7 +7637,7 @@ async function fullSystemWorkbook() {
     Events: "Events with venue, invitees and amount"
   };
   const dash = {
-    title: `${state.branding?.name || "Sernova Track"} \u2014 Sernova Track system dashboard`,
+    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
     subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${(/* @__PURE__ */ new Date()).toLocaleString("en-GB")}`,
     kpis,
     sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
@@ -7828,7 +7903,7 @@ var dash_page_settings_default = {
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Enabled sections</h6>
         <p class="small text-secondary mb-2">Applies to the dashboard and the matching sections in the rep app. Turning one off does not delete records.</p>
-        <div class="row g-2">${SECTION_FLAGS.map(([key, label2]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label2}</span></label></div>`).join("")}</div>
+        <div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div>
         <button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button>
       </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
@@ -7929,12 +8004,12 @@ var dash_page_settings_default = {
       const box = $("#lt-sum", host);
       if (!box || !box.isConnected) return;
       const st4 = balanceState();
-      const line = (label2, role) => {
+      const line = (label, role) => {
         const x3 = st4[role];
-        if (x3.bal <= 0 && x3.sum <= 0) return `<div class="text-secondary">${label2}: no balance set yet.</div>`;
-        if (x3.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label2}: ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} days \u2014 the distribution matches the balance.</div>`;
-        if (x3.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} \u2014 ${fmtDays(x3.diff)} day(s) still not distributed.</div>`;
-        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label2}: total ${fmtDays(x3.sum)} but the balance is ${fmtDays(x3.bal)} \u2014 ${fmtDays(-x3.diff)} day(s) over.</div>`;
+        if (x3.bal <= 0 && x3.sum <= 0) return `<div class="text-secondary">${label}: no balance set yet.</div>`;
+        if (x3.ok) return `<div style="color:var(--ok)"><i class="bi bi-check2-circle"></i> ${label}: ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} days \u2014 the distribution matches the balance.</div>`;
+        if (x3.diff > 0) return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x3.sum)} of ${fmtDays(x3.bal)} \u2014 ${fmtDays(x3.diff)} day(s) still not distributed.</div>`;
+        return `<div style="color:#b3261e"><i class="bi bi-exclamation-circle"></i> ${label}: total ${fmtDays(x3.sum)} but the balance is ${fmtDays(x3.bal)} \u2014 ${fmtDays(-x3.diff)} day(s) over.</div>`;
       };
       box.innerHTML = `<div class="mb-1"><b>Days per role</b></div>${line("Reps", "rep")}${line("Managers", "manager")}`;
     };
@@ -8496,8 +8571,8 @@ function drawList(host, arg) {
               if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
               byPlan.get(c.dataset.plan).days.add(c.dataset.day);
             });
-            const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-            if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+            const label = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+            if (!await confirmBox(`${label}? The reps get a notification with what was approved.`, "Approve selected days")) return;
             let done = 0;
             for (const [pid, info] of byPlan) {
               const row2 = list3.find((x3) => S4(x3.plan?.id) === S4(pid));
@@ -8706,10 +8781,10 @@ async function drawPlan(host, empId) {
       all.indeterminate = !all.checked && parts.some((x3) => x3.checked);
     });
   });
-  const doApprove = async (days = [], visits = [], label2 = "Approve") => {
+  const doApprove = async (days = [], visits = [], label = "Approve") => {
     if (!plan) return toast2("No plan to approve yet", "err");
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label2}? The rep gets a notification with what was approved.`, label2)) return;
+    if (!await confirmBox(`${label}? The rep gets a notification with what was approved.`, label)) return;
     const res = approvePatch(plan, { days, visits });
     busy2 = true;
     try {
@@ -8725,10 +8800,10 @@ async function drawPlan(host, empId) {
     busy2 = false;
     await reload(host);
   };
-  const doReject = async (days = [], visits = [], label2 = "Reject") => {
+  const doReject = async (days = [], visits = [], label = "Reject") => {
     if (!plan) return;
     if (!days.length && !visits.length) return toast2("Select a day or at least one visit first", "err");
-    if (!await confirmBox(`${label2}? It goes back to the rep for editing and they get a notification.`, label2, true)) return;
+    if (!await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true)) return;
     busy2 = true;
     try {
       const rp = rejectPatch(plan, { days, visits });
@@ -9319,8 +9394,8 @@ var timeOffPage = makePage("timeoff");
 init_shared_fb();
 
 // shared-doctor-picker.js
-var doctorPickerHtml = (key, label2 = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
-  <legend>${label2}</legend>
+var doctorPickerHtml = (key, label = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
+  <legend>${label}</legend>
   <label class="visually-hidden" for="${key}-search">Search doctors, pharmacies or areas</label>
   <input class="form-control" id="${key}-search" type="search" autocomplete="off" placeholder="Search name, pharmacy or area\u2026" data-doc-search>
   <div class="doctor-picker-results" data-doc-results></div>
@@ -9520,7 +9595,7 @@ var statusBadge = (r) => {
 };
 var stMatch = (r, f4) => !f4 || (f4 === "pending" ? !r.status || r.status === "pending" : r.status === f4);
 var stSelect = (id) => `<select class="form-select form-select-sm" id="${id}" style="max-width:150px" title="Filter by status"><option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>`;
-var filesHtml2 = (label2 = "Attachments") => `<label class="form-label small">${label2}</label>
+var filesHtml2 = (label = "Attachments") => `<label class="form-label small">${label}</label>
   <input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
   <div class="ff-hint">Up to ${MAX_FILES2} files, ${Math.round(MAX_FILE2 / 1024)} KB each.</div>`;
 function readFiles2(input) {
@@ -10695,11 +10770,11 @@ var dash_page_rep_default = {
     const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
     const myDocs = [...state.doctors.values()].filter((d) => d.repId === id);
-    const planHtml = (ws3, label2) => {
+    const planHtml = (ws3, label) => {
       const p = state.plans.get(`${id}_${ws3}`);
       const st4 = !p ? "" : p.status === "approved" ? '<span class="badge-soft b-success">Approved</span>' : p.status === "submitted" ? '<span class="badge-soft b-gold">Pending approval</span>' : '<span class="badge-soft b-secondary">Draft</span>';
       const days = p ? DAYS.map((d) => (p.days?.[d.key] || []).length ? `<div class="plan-day"><b>${d.name}</b><span>${p.days[d.key].map((x3) => esc(x3.doctorName)).join(", ")}</span></div>` : "").join("") : "";
-      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label2}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
+      return `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-2"><h6 class="mb-0">${label}</h6>${st4}</div>${p ? days || '<div class="text-secondary small">The plan is empty</div>' : '<div class="text-secondary small">No plan</div>'}</div>`;
     };
     host.innerHTML = `<a href="#/reps" class="back-link"><i class="bi bi-arrow-right"></i> All reps</a>
       <div class="rep-hero"><div class="rh-av">${repAvatar(r, 84)}</div>
@@ -11708,16 +11783,16 @@ async function uidOf(code) {
 }
 function ffPeoplePage(kind) {
   const isMgr = kind === "managers";
-  const label2 = isMgr ? "Managers" : "Employees";
+  const label = isMgr ? "Managers" : "Employees";
   const one = isMgr ? "manager" : "employee";
   const titles = TITLES[kind];
   return {
-    title: label2,
+    title: label,
     render(host) {
       startFF();
       const draw3 = async () => {
         if (!ffReady(kind)) {
-          host.innerHTML = pageHead(label2, "") + skeleton(3);
+          host.innerHTML = pageHead(label, "") + skeleton(3);
           return;
         }
         const err = ffError(kind);
@@ -11746,7 +11821,7 @@ function ffPeoplePage(kind) {
         };
         const isAdmin3 = state.me?.role !== "supervisor";
         host.innerHTML = pageHead(
-          label2,
+          label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
           `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
@@ -11786,7 +11861,7 @@ function ffPeoplePage(kind) {
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
-        wireReport(host, "ffl", { title: label2, name: label2, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
+        wireReport(host, "ffl", { title: label, name: label, filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} records`] });
         const q2 = host.querySelector(".ff-q");
         if (q2) q2.oninput = () => {
           const v = norm5(q2.value);
@@ -12080,7 +12155,7 @@ var tsOf2 = (r) => {
   }
 };
 var dayOf2 = (ms2) => new Date(ms2).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-var timeOf = (ms2) => new Date(ms2).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+var timeOf2 = (ms2) => new Date(ms2).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 var cols = [
   {
     t: "Name",
@@ -12090,7 +12165,7 @@ var cols = [
   {
     t: "When",
     descFirst: true,
-    render: (r) => r._ts ? `<div dir="ltr" class="fw-semibold">${esc(timeOf(r._ts))}</div><div class="small text-secondary">${esc(dayOf2(r._ts))}</div>` : `<span class="text-secondary">\u2014</span>`,
+    render: (r) => r._ts ? `<div dir="ltr" class="fw-semibold">${esc(timeOf2(r._ts))}</div><div class="small text-secondary">${esc(dayOf2(r._ts))}</div>` : `<span class="text-secondary">\u2014</span>`,
     val: (r) => r._ts || 0
   },
   {
@@ -12154,7 +12229,7 @@ var dash_page_applog_default = {
     host.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div><h6 class="mb-1">App sign-ins</h6>
         <p class="small text-secondary mb-0">Every sign-in is recorded here by the app itself: who, when, from which phone, the Android version and the app version. Last 500 sign-ins.</p>
-        ${last2 && last2._ts ? `<div class="small text-secondary mt-1">Last sign-in: <b><bdi>${esc(last2.name || "\u2014")}</bdi></b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf(last2._ts))}</div>` : ""}</div>
+        ${last2 && last2._ts ? `<div class="small text-secondary mt-1">Last sign-in: <b><bdi>${esc(last2.name || "\u2014")}</bdi></b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}</div>
         <div class="d-flex align-items-center gap-2 flex-wrap">
           <span class="badge-soft b-gold" id="al-n">${rows2.length} sign-ins</span>
           <span class="badge-soft b-navy" id="al-today">${today2} today</span>
@@ -13056,8 +13131,8 @@ var titleIndex = (heads) => {
 };
 function labelRow(tr, heads, first) {
   [...tr.children].forEach((td, i) => {
-    const label2 = heads[i] || "";
-    if (label2) td.setAttribute("data-l", label2);
+    const label = heads[i] || "";
+    if (label) td.setAttribute("data-l", label);
     const isBulk = td.classList.contains("dt-ck") || td.classList.contains("bulk-td");
     const field = td.querySelector("button, a.btn, input, select");
     const text = (td.textContent || "").replace(/\s+/g, " ").trim();
@@ -13237,7 +13312,7 @@ function renderLogin(err = "", notice = "") {
   $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
     <button type="button" class="lp-lamp" id="lp-lamp" title="\u{1F4A1}">${lamp}</button>
     <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Track Dashboard</p>
+    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Dashboard</p>
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
@@ -13295,7 +13370,7 @@ function renderShell() {
   })();
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
-    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Track Dashboard</span></div>
+    <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Dashboard</span></div>
     <nav>${navHtml}</nav>
     </aside>
     <div class="backdrop" id="bd"></div>

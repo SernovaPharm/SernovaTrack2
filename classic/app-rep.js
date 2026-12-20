@@ -108,9 +108,9 @@ var GPS_ATTEMPTS = 3;
 var GPS_WATCH_MS = 8e3;
 var LOGIN_DOMAIN = "pharmatrack.local";
 var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" + encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";
-var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova Track";
-var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova Track \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
-var APP_ONLY_EN = "Visits can only be logged from the Sernova Track Android app.";
+var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova";
+var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
+var APP_ONLY_EN = "Visits can only be logged from the Sernova Android app.";
 var DAYS = [
   { key: "sat", name: "Saturday" },
   { key: "sun", name: "Sunday" },
@@ -453,7 +453,7 @@ function watchBranding(onData) {
     };
   }
 }
-var BRAND_ICON = "./icon-192-v2.png";
+var BRAND_ICON = "./icon-mark-v5.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
@@ -746,7 +746,7 @@ var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting")
 var TOTAL_MS = 4e4;
 var ERR = {
   denied: "Location permission was denied. Allow location for the browser in the phone settings, then tap Locate again..",
-  deniedApp: "Location permission is off for the app. Open: phone settings \u2190 apps \u2190 Sernova Track \u2190 Permissions \u2190 Location \u2190 Allow, then tap Locate again..",
+  deniedApp: "Location permission is off for the app. Open: phone settings \u2190 apps \u2190 Sernova \u2190 Permissions \u2190 Location \u2190 Allow, then tap Locate again..",
   disabled: "Location services (GPS) are off on this phone. Turn on Location in the phone settings, then tap Locate again..",
   unavailable: "Could not get your location. Make sure GPS is on, step outside, then tap Locate again..",
   timeout: "Locating took too long. Tap Locate again and try from an open area..",
@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.95";
+var APP_BUILD = "6.99";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1826,7 +1826,7 @@ async function passwordWorks(email, pw) {
 }
 
 // rep-data.js
-var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova Track", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
+var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 var subs = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs.add(fn);
@@ -2940,9 +2940,9 @@ async function syncDeviceToken() {
 async function initBranding() {
   try {
     const b = await loadBranding();
-    state.branding = { ...b || {}, name: "Sernova Track" };
+    state.branding = { ...b || {}, name: "Sernova" };
   } catch (e) {
-    state.branding = { ...state.branding || {}, name: "Sernova Track" };
+    state.branding = { ...state.branding || {}, name: "Sernova" };
   }
 }
 
@@ -4792,7 +4792,7 @@ async function bioEnroll(uid, name) {
     cred = await navigator.credentials.create({
       publicKey: {
         challenge: rand(),
-        rp: { name: "Sernova Track", ...rpId() ? { id: rpId() } : {} },
+        rp: { name: "Sernova", ...rpId() ? { id: rpId() } : {} },
         user: { id: new TextEncoder().encode(String(uid)), name: String(name || uid), displayName: String(name || uid) },
         pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
         authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred", requireResidentKey: false },
@@ -4807,7 +4807,7 @@ async function bioEnroll(uid, name) {
   localStorage.setItem(KEY4, JSON.stringify({ k: "web", id: b64(cred.rawId), uid: String(uid), name: String(name || ""), at: Date.now() }));
   return true;
 }
-async function bioVerify(reason = "Unlock Sernova Track") {
+async function bioVerify(reason = "Unlock Sernova") {
   const rec = bioRecord();
   if (!rec) return false;
   if (rec.k === "native" || nativeBiometricReady()) {
@@ -5199,7 +5199,7 @@ function openVisitSheet(doctor, kind, planDate) {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
               <b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}
               <div class="mt-2" dir="ltr" style="font-size:.85em;opacity:.85;text-align:left">${esc(APP_ONLY_EN)}</div>
-              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova Track</a></div>`;
+              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova</a></div>`;
           } else {
             msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           }
@@ -6168,7 +6168,7 @@ function mgrViewMore(el) {
 var MGR_TABS = [["m-team", "Team", "bi-people", mgrViewTeam], ["m-visits", "Visits", "bi-geo-alt", mgrViewVisits], ["more", "More", "bi-three-dots", mgrViewMore]];
 
 // shared-title.js
-var APP_TITLE = "Sernova Track Dashboard";
+var APP_TITLE = "Sernova Dashboard";
 function initTitleAnim() {
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   document.title = APP_TITLE;
@@ -6620,7 +6620,7 @@ function renderLock() {
   $("#app").innerHTML = `<div class="lock">
     <div class="lock-in">
       <span id="lock-mark">${mark}</span>
-      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <h1>${esc(state.branding?.name || "Sernova")}</h1>
       <div class="lock-name">${esc(me.name || "")}</div>
       <button class="btn btn-gold w-100 lock-btn" id="lock-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
       <div id="lock-msg" class="lock-msg"></div>
@@ -6637,7 +6637,7 @@ function renderLock() {
     }
     if (m && !auto) m.textContent = "";
     try {
-      const ok = await bioVerify("Unlock Sernova Track");
+      const ok = await bioVerify("Unlock Sernova");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
       await openSignedIn();
@@ -6675,7 +6675,7 @@ function lockOverlay() {
   el.className = "lock lock-overlay";
   el.innerHTML = `<div class="lock-in">
       ${mark}
-      <h1>${esc(state.branding?.name || "Sernova Track")}</h1>
+      <h1>${esc(state.branding?.name || "Sernova")}</h1>
       <div class="lock-name">${esc(me.name || "")}</div>
       <button class="btn btn-gold w-100 lock-btn" id="ov-bio"><i class="bi bi-fingerprint ms-1" aria-hidden="true"></i> Unlock with ${esc(bioName())}</button>
       <div id="ov-msg" class="lock-msg"></div>
@@ -6698,7 +6698,7 @@ function lockOverlay() {
       b.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
     }
     try {
-      const ok = await bioVerify("Unlock Sernova Track");
+      const ok = await bioVerify("Unlock Sernova");
       if (!ok) throw new Error("not-verified");
       unlockedOnce = true;
       close();
