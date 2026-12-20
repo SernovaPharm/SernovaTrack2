@@ -1220,12 +1220,13 @@ var lbNum = (n) => {
 function leaveBalanceCard(branding, balance, requests, year, opts = {}) {
   const info = leaveBalanceInfo(balance, requests, year);
   const idAttr = opts.id ? ` id="${lbEsc(opts.id)}"` : "";
-  const rem = info.remaining == null ? lbNum(Math.max(0, info.allowed - info.used)) : lbNum(info.remaining);
+  const recorded = info.set;
+  const rem = recorded ? info.remaining == null ? lbNum(Math.max(0, info.allowed - info.used)) : lbNum(info.remaining) : "\u2014";
   return `<div class="lb-cards"${idAttr}>
-    <div class="lb-card lb-total"><span>Balance</span><b>${lbNum(info.allowed)}</b><small>days</small></div>
+    <div class="lb-card lb-total"><span>Balance</span><b>${recorded ? lbNum(info.allowed) : "\u2014"}</b><small>days</small></div>
     <div class="lb-card lb-used"><span>Taken</span><b>${lbNum(info.used)}</b><small>days</small></div>
     <div class="lb-card lb-left"><span>Remaining</span><b>${rem}</b><small>days</small></div>
-  </div>`;
+  </div>${recorded ? "" : `<div class="hint lb-note">Your leave balance is not recorded yet \u2014 ask the admin to set it.</div>`}`;
 }
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
 function pointOf(value) {
@@ -2400,6 +2401,11 @@ function startListeners() {
     onKicked(kickMsg);
   };
   state.kick = kick;
+  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "leaveBalances", rid), (s) => {
+    state.myLeaveBalance = s.exists() && Number.isFinite(Number(s.data().days)) ? Number(s.data().days) : null;
+    notify();
+  }, () => {
+  }));
   state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "users", rid), (s) => {
     if (s.metadata && s.metadata.fromCache) return;
     if (!s.exists()) return kick("Your account was deleted by the manager and you were signed out.");
@@ -2625,12 +2631,14 @@ function roleValue(field) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 function leaveBalanceValue() {
+  const mine = Number(state.myLeaveBalance);
+  if (Number.isFinite(mine) && mine > 0) return mine;
   const byRole = roleValue("leaveBalance");
   if (byRole) return byRole;
   const v = pickByCode(state.branding && state.branding.leaveBalances);
   const n = Number(v);
   if (v !== null && v !== void 0 && v !== "" && Number.isFinite(n) && n > 0) return n;
-  return 21;
+  return null;
 }
 function visitsTargetValue() {
   const byRole = roleValue("visitsTarget");

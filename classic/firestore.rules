@@ -130,6 +130,13 @@ service cloud.firestore {
       allow create, update, delete: if isFull();
     }
 
+    // v6.79: رصيد الإجازات لكل مندوب في مستند خاص بيه — يقراه المندوب نفسه والمدير بس.
+    // (settings/branding مقروء للجميع، فمينفعش أرصدة الموظفين تفضل جواه)
+    match /leaveBalances/{uid} {
+      allow read: if isFull() || isManager() || (signedIn() && request.auth.uid == uid);
+      allow write: if isFull() || isManager();
+    }
+
     // Directory entries expose only current manager display fields, not profiles or login details.
     match /managerDirectory/{id} {
       allow read: if isManager() || isRep();

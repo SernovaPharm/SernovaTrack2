@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.78";
+var APP_BUILD = "6.79";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -902,6 +902,19 @@ function managerOptions(roster, current2 = "") {
 // shared-branding.js
 init_shared_fb();
 var DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
+async function saveLeaveBalance(uid, days) {
+  const id = String(uid || "").trim();
+  if (!id) throw new Error("Pick the rep first.");
+  if (days === "" || days == null) {
+    await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "leaveBalances", id));
+    return null;
+  }
+  const n = Number(days);
+  if (!Number.isFinite(n) || n < 0 || n > 365) throw new Error("The balance must be between 0 and 365 days.");
+  const v = Math.round(n * 10) / 10;
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "leaveBalances", id), { days: v, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: auth.currentUser && auth.currentUser.uid || "" }, { merge: true });
+  return v;
+}
 var BK = "pt-brand";
 function brandCache(b) {
   try {
@@ -2401,6 +2414,11 @@ function start() {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "leaveBalances"), (s) => {
+    state.leaveBalances = new Map(s.docs.map((d) => [d.id, Number(d.data().days) || 0]));
+    notify2();
+  }, () => {
+  }));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
@@ -2441,6 +2459,7 @@ function start() {
 function stop() {
   state.unsubs.forEach((u) => u());
   state.unsubs = [];
+  state.leaveBalances = /* @__PURE__ */ new Map();
   state.perms = null;
   state.ready = {};
   state.errors = {};
@@ -8877,6 +8896,9 @@ async function loadAll(kind) {
 }
 var usedAnnual = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
 var allowanceFor = (code) => {
+  const rep = [...state.reps ? state.reps.values() : []].find((r) => nc2(r.code) === nc2(code));
+  const perUid = rep ? state.leaveBalances ? state.leaveBalances.get(rep.id) : null : null;
+  if (Number.isFinite(perUid) && perUid > 0) return perUid;
   const v = (state.branding?.leaveBalances || {})[nc2(code)];
   const n = Number(v);
   if (v !== void 0 && v !== null && v !== "" && Number.isFinite(n) && n > 0) return n;
@@ -9123,10 +9145,75 @@ function makePage(kind) {
             <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
             ${reportButtons("rq")}
             <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
+            ${isLeave ? `<button class="btn btn-soft btn-sm text-nowrap" id="rq-balances" title="Set each rep's leave balance"><i class="bi bi-calendar-check ms-1"></i> \u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0625\u062C\u0627\u0632\u0627\u062A</button>` : ""}
           </div>
         </div>
         <div id="rq-tbl"></div>
       </div>`;
+    const balBtn = $("#rq-balances", host);
+    if (balBtn) balBtn.onclick = () => {
+      const reps = [...state.reps ? state.reps.values() : []].filter((r) => r && r.id).sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), "ar"));
+      const rowsHtml = reps.map((r) => {
+        const cur2 = state.leaveBalances && state.leaveBalances.has(r.id) ? state.leaveBalances.get(r.id) : "";
+        return `<tr><td><b>${esc(r.name || "")}</b><div class="hint">${esc(r.code || "")}</div></td>
+          <td style="max-width:120px"><input class="form-control form-control-sm" type="number" min="0" max="365" step="0.5" data-bal="${esc(r.id)}" value="${cur2 === "" ? "" : esc(String(cur2))}" placeholder="not set"></td></tr>`;
+      }).join("");
+      modal(
+        "\u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0625\u062C\u0627\u0632\u0627\u062A",
+        `<div class="small text-secondary mb-2">\u0643\u0644 \u0631\u0642\u0645 \u0628\u064A\u062A\u062D\u0641\u0638 \u0641\u064A \u0645\u0633\u062A\u0646\u062F \u0627\u0644\u0645\u0646\u062F\u0648\u0628 \u0646\u0641\u0633\u0647 (\u0645\u0634 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0639\u0627\u0645\u0629). \u0633\u064A\u0628\u0647 \u0641\u0627\u0636\u064A \u0644\u0648 \u0645\u0634 \u0645\u062A\u0633\u062C\u0644.</div>
+        <div class="table-responsive" style="max-height:55vh;overflow:auto"><table class="table table-sm align-middle mb-0"><thead><tr><th>Rep</th><th>Balance (days)</th></tr></thead><tbody>${rowsHtml || '<tr><td colspan="2" class="text-secondary">No reps loaded.</td></tr>'}</tbody></table></div>`,
+        {
+          footer: `<button class="btn btn-soft" id="bal-mig" title="Copy the old balances from settings/branding into each rep document, then clear the old map">\u0646\u0642\u0644 \u0627\u0644\u0623\u0631\u0635\u062F\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629</button><button class="btn btn-soft" data-bs-dismiss="modal">Close</button><button class="btn btn-gold" id="bal-save">Save</button>`,
+          onMount: (w, api) => {
+            const save = async () => {
+              const inputs = [...w.querySelectorAll("[data-bal]")];
+              let ok = 0, fail = 0;
+              for (const el of inputs) {
+                const val3 = el.value;
+                const before = state.leaveBalances && state.leaveBalances.has(el.dataset.bal) ? String(state.leaveBalances.get(el.dataset.bal)) : "";
+                if (String(val3) === before) continue;
+                try {
+                  await saveLeaveBalance(el.dataset.bal, val3);
+                  ok++;
+                } catch (e) {
+                  fail++;
+                }
+              }
+              toast2(`\u0627\u062A\u062D\u0641\u0638 ${ok}${fail ? ` \xB7 \u0641\u0634\u0644 ${fail}` : ""}`, fail ? "err" : "ok");
+              api.close();
+            };
+            $("#bal-save", w).onclick = save;
+            $("#bal-mig", w).onclick = async () => {
+              const legacy = state.branding?.leaveBalances || {};
+              const entries = Object.entries(legacy);
+              if (!entries.length) return toast2("\u0645\u0641\u064A\u0634 \u0623\u0631\u0635\u062F\u0629 \u0642\u062F\u064A\u0645\u0629 \u0641\u064A \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A", "ok");
+              if (!await confirmBox(`\u0646\u0642\u0644 ${entries.length} \u0631\u0635\u064A\u062F \u0645\u0646 \u0627\u0644\u0625\u0639\u062F\u0627\u062F\u0627\u062A \u0627\u0644\u0642\u062F\u064A\u0645\u0629 \u0644\u0645\u0633\u062A\u0646\u062F\u0627\u062A \u0627\u0644\u0645\u0646\u0627\u062F\u064A\u0628\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0646\u0645\u0633\u062D \u0627\u0644\u062E\u0631\u064A\u0637\u0629 \u0627\u0644\u0642\u062F\u064A\u0645\u0629\u061F`, "\u0646\u0642\u0644", false)) return;
+              let ok = 0, fail = 0;
+              for (const [code, days] of entries) {
+                const rep = [...state.reps ? state.reps.values() : []].find((r) => String(r.code || "").trim().toUpperCase() === String(code || "").trim().toUpperCase());
+                if (!rep) {
+                  fail++;
+                  continue;
+                }
+                try {
+                  await saveLeaveBalance(rep.id, days);
+                  ok++;
+                } catch (e) {
+                  fail++;
+                }
+              }
+              try {
+                const clear = Object.fromEntries(entries.map(([code]) => [code, ""]));
+                await saveOpsSettings({ leaveBalances: clear });
+              } catch (e) {
+              }
+              toast2(`\u0627\u062A\u0646\u0642\u0644 ${ok}${fail ? ` \xB7 \u0645\u0634 \u0644\u0627\u0642\u064A \u0645\u0646\u062F\u0648\u0628 \u0644\u0640${fail}` : ""}`, fail ? "err" : "ok");
+              api.close();
+            };
+          }
+        }
+      );
+    };
     const refreshBtn = $("#rq-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => {
       refreshBtn.disabled = true;
