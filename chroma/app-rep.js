@@ -406,10 +406,51 @@ function planItems(plan) {
   });
   return out;
 }
-var DR_RE = /^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])/i;
 function drName(n) {
+  return (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
+}
+function stripDr(n) {
   const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
-  return !s || DR_RE.test(s) ? s : "Dr. " + s;
+  return s.replace(/^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])\s*/i, "");
+}
+var DOCTOR_WEEK_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0639\u0646\u062F\u0643 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u062F\u0647 \u062E\u0644\u0627\u0635";
+function visitDoneInWeek(doctorIdValue, weekStart, visits) {
+  const id = String(doctorIdValue || "");
+  if (!id || !weekStart) return false;
+  return (visits || []).some((v) => String(v && v.doctorId || "") === id && String(weekStartOf(String(v && v.dayKey || ""))) === String(weekStart));
+}
+function duplicateDoctorInWeek(items) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const x of items || []) {
+    const id = String(x && x.doctorId || "");
+    if (!id) continue;
+    if (seen.has(id)) {
+      const nm = String(x && x.doctorName || "").trim();
+      return DOCTOR_WEEK_MSG + (nm ? " (" + nm + ")" : "");
+    }
+    seen.add(id);
+  }
+  return "";
+}
+var DOCTOR_TODAY_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0629 \u062E\u0644\u0627\u0635";
+function visitDoneOn(doctorIdValue, dayKey, visits) {
+  const id = String(doctorIdValue || "");
+  if (!id) return false;
+  const k = String(dayKey || "");
+  return (visits || []).some((v) => String(v && v.doctorId || "") === id && String(v && v.dayKey || "") === k);
+}
+function duplicateDoctorInDay(list) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const x of list || []) {
+    const id = String(x && x.doctorId || "");
+    if (!id) continue;
+    if (seen.has(id)) {
+      const nm = String(x && x.doctorName || "").trim();
+      return (nm ? nm + " is" : "The same doctor is") + " added twice in this day. Remove the duplicate and send again.";
+    }
+    seen.add(id);
+  }
+  return "";
 }
 function drDays(days) {
   const o = {};
@@ -1258,7 +1299,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.62";
+var APP_BUILD = "6.73";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2462,7 +2503,7 @@ function acceptData(key, snap) {
   const docs = snap.docs;
   if (key === "d") state.doctors = new Map(docs.map((d) => {
     const x = d.data();
-    return [d.id, { ...x, id: d.id, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }];
+    return [d.id, { ...x, id: d.id, name: stripDr(drName(S(x.name))), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) }];
   }));
   if (key === "p") state.plans = new Map(docs.map((d) => {
     const x = d.data();
@@ -2618,7 +2659,17 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   if (old && old.status !== "draft" && old.dayStatus && old.dayStatus[dayKey] && old.dayStatus[dayKey] !== "draft") throw new Error("This day is already sent and locked until the manager reviews it.");
   if (!old && !submit) throw new Error("Send the day to the manager.");
   const clean2 = (dayList || []).map((x) => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {} }));
+  {
+    const dup = duplicateDoctorInDay(clean2);
+    if (dup) throw new Error(dup);
+  }
   const days = { ...old && old.days || {}, [dayKey]: clean2 };
+  {
+    const weekItems = [];
+    Object.entries(days).forEach(([k, arr]) => (arr || []).forEach((x) => weekItems.push({ ...x, dayKey: k })));
+    const dupW = duplicateDoctorInWeek(weekItems);
+    if (dupW) throw new Error(dupW);
+  }
   const sh = { ...old && old.shifts || {} };
   sh[dayKey] = shifts[dayKey] || {};
   const startDoctor = { ...old && old.startDoctor || {}, [dayKey]: startDoctorId || "" };
@@ -2683,6 +2734,18 @@ function visitedSet() {
   });
   return s;
 }
+function weekTakenIds(dayKey = dayKeyOf()) {
+  const ws = weekStartOf(dayKey), s = /* @__PURE__ */ new Set();
+  state.visits.forEach((v) => {
+    if (v && v.doctorId && String(weekStartOf(String(v.dayKey || ""))) === String(ws)) s.add(String(v.doctorId));
+  });
+  state.plans.forEach((pl) => {
+    if (pl && pl.status !== "rejected") planItems(pl).forEach((it) => {
+      if (it && it.doctorId && String(weekStartOf(String(it.dayKey || ""))) === String(ws)) s.add(String(it.doctorId));
+    });
+  });
+  return s;
+}
 function todayItems(today2 = dayKeyOf()) {
   const out = [];
   state.plans.forEach((pl) => {
@@ -2698,6 +2761,9 @@ function missedTodayItems(today2 = dayKeyOf()) {
 }
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
   if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
+  if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
+  if (visitDoneInWeek(doctor && doctor.id, weekStartOf(dayKeyOf()), state.visits)) throw new Error(DOCTOR_WEEK_MSG);
+  if (planDate && String(planDate) < dayKeyOf()) throw new Error("\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0645\u0646 \u064A\u0648\u0645 \u0641\u0627\u062A\u060C \u0645\u064A\u0646\u0641\u0639\u0634 \u062A\u062A\u0633\u062C\u0644 \u0628\u0639\u062F \u0645\u0627 \u0627\u0644\u064A\u0648\u0645 \u062E\u0644\u0635. \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0641\u064A \u064A\u0648\u0645\u0647\u0627 \u0628\u0633.");
   await guardAction();
   const manager = visitType === "double" && state.managers.find((m) => managerValue(m) === withManagerKey);
   if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
@@ -4840,7 +4906,10 @@ function viewToday(el) {
       ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av done-mark"><i class="bi bi-check-lg"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
   startClock($("#t-clock", el));
   const ub = $("#btn-unplanned", el);
-  if (ub) ub.onclick = () => pickDoctorSheet((d) => openVisitSheet(d, "unplanned", null));
+  if (ub) ub.onclick = () => {
+    const taken = weekTakenIds();
+    pickDoctorSheet((d) => openVisitSheet(d, "unplanned", null), { exclude: taken });
+  };
   const todayParts = () => {
     const rec = state.visits.filter((v) => v.dayKey === today2).sort((a, b) => (a.deviceTime || "").localeCompare(b.deviceTime || ""));
     return [
@@ -4990,11 +5059,10 @@ function openVisitSheet(doctor, kind, planDate) {
           });
           fix = p;
           fixAt = Date.now();
-          const mockWarn = !!(p.mockWarn || p.nativeFacts?.mock || p.nativeFacts?.selected);
-          card.className = mockWarn ? "loc-card warn" : "loc-card ok";
-          lh.textContent = mockWarn ? "Location captured (mock location is on)" : "Location captured";
-          ls.textContent = mockWarn ? "Mock location is switched on. Turn it off for an accurate location. You can still save this visit; it is saved and flagged for review." : "";
-          ls.style.display = mockWarn ? "" : "none";
+          card.className = "loc-card ok";
+          lh.textContent = "Location captured";
+          ls.textContent = "";
+          ls.style.display = "none";
           lgo.innerHTML = '<i class="bi bi-arrow-repeat ms-1"></i> Refresh';
         } catch (e) {
           fix = null;
@@ -5028,8 +5096,8 @@ function openVisitSheet(doctor, kind, planDate) {
           btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
           const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           close();
-          const txt = r.mock ? "Visit saved. Mock location was on, so the visit is flagged for review." : r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.mock || r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
+          const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
+          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
         } catch (e) {
           if (e && e.code === "visit-app-only") {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">

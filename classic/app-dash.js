@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.70";
+var APP_BUILD = "6.76";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2159,7 +2159,7 @@ async function nextManagerCode() {
 }
 var state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: "PharmaTrack", logo: "" }, reps: /* @__PURE__ */ new Map(), doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: /* @__PURE__ */ new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 var normRep = (id, x3) => ({ id, ...x3, name: S(x3.name), code: S(x3.code).toUpperCase(), area: S(x3.area), phone: S(x3.phone), email: S(x3.email), status: S(x3.status), allowBrowserVisits: x3.allowBrowserVisits === true });
-var normDoc = (id, x3) => ({ id, ...x3, name: drName(S(x3.name)), area: S(x3.area), specialty: S(x3.specialty), phone: S(x3.phone), address: S(x3.address), repId: S(x3.repId) });
+var normDoc = (id, x3) => ({ id, ...x3, name: stripDr(drName(S(x3.name))), area: S(x3.area), specialty: S(x3.specialty), phone: S(x3.phone), address: S(x3.address), repId: S(x3.repId) });
 var normPlan = (id, x3) => ({ id, ...x3, repId: S(x3.repId), repName: S(x3.repName), weekStart: validDayKey(x3.weekStart) ? x3.weekStart : "", status: S(x3.status), days: drDays(x3.days) });
 var applyRef = (v) => {
   const ref = (state.doctors.get(v.doctorId) || {}).refLocation || null;
@@ -9417,13 +9417,14 @@ async function loadKind(kind) {
   return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
 var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
+var decideWhat = (kind) => kind === "carexpense" ? "car expense" : kind === "crequest" ? "customer request" : kind === "event" ? "event" : kind === "leave" ? "leave request" : kind === "timeoff" ? "time off request" : "expense";
 async function decide2(row2, status) {
   let reason = "";
   if (status === "approved") {
-    const ok = await confirmBox(`Approve this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row2.employeeName)}?`, "Approve", false);
+    const ok = await confirmBox(`Approve this ${decideWhat(row2.kind)} for ${esc(row2.employeeName || row2.customerName || "")}?`, "Approve", false);
     if (!ok) return false;
   } else {
-    reason = await askReason(`Reject this ${row2.kind === "carexpense" ? "car expense" : "expense"} for ${row2.employeeName}`, "The employee sees this reason in the History tab.");
+    reason = await askReason(`Reject this ${decideWhat(row2.kind)} for ${row2.employeeName || row2.customerName || ""}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
   await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
@@ -10361,6 +10362,21 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
+      $("#k-tbl", host).onclick = async (event) => {
+        const b = event.target.closest("[data-ok],[data-no]");
+        if (!b || b.disabled) return;
+        const key = b.dataset.ok || b.dataset.no;
+        const row2 = rows2.find((r) => (r.rowKey || r.id) === key);
+        if (!row2) return;
+        b.disabled = true;
+        try {
+          if (await decide2(row2, b.dataset.ok ? "approved" : "rejected")) reload2();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        } finally {
+          b.disabled = false;
+        }
+      };
       bindTools();
     };
     paint2();
@@ -10555,7 +10571,8 @@ var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add reques
   { t: "Date", render: (r) => esc(fmtDay2(r.date)), val: (r) => S6(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay2(r.targetDate)), val: (r) => S6(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  decisionCol,
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => requestForm(onDone, row2));
 var teamOf = (r) => r.team || ff.employees.find((e) => nc3(e.code) === nc3(r.code))?.team || "";
 var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
@@ -10567,7 +10584,8 @@ var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Invitees", cls: "text-end", render: (r) => `<b>${num4(r.inviteeCount)}</b>`, val: (r) => num4(r.inviteeCount) },
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num4(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${attsBtn(r)}${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  decisionCol,
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => eventForm(onDone, row2));
 onFF(() => {
 });
@@ -12255,7 +12273,8 @@ var dash_page_customers_default = {
         `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>
          <button class="btn btn-soft" id="cu-exp"><i class="bi bi-file-earmark-arrow-up ms-1"></i> Export Excel</button>
          <button class="btn btn-soft" id="cu-tpl"><i class="bi bi-download ms-1"></i> Ready Excel template</button>
-         <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>`
+         <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
+         <button class="btn btn-soft" id="cu-clean" title="Optional maintenance: remove a stored Dr. / \u062F. prefix from the doctor documents"><i class="bi bi-eraser ms-1"></i> \u062A\u0646\u0638\u064A\u0641 \u0623\u0633\u0645\u0627\u0621 \u0627\u0644\u062F\u0643\u0627\u062A\u0631\u0629</button>`
       ) + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
               <input class="form-control ff-q" id="cu-q" type="search" placeholder="Search name, type, specialty, area, governorate, brick, address" style="max-width:430px" value="${esc(q.text)}">
@@ -12367,6 +12386,24 @@ var dash_page_customers_default = {
         toast2(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}${hint}`, bits.length ? "inf" : "ok", bits.length ? 8e3 : 1900);
         draw3();
       });
+      const cuClean = $("#cu-clean", host);
+      if (cuClean) cuClean.onclick = async () => {
+        const list3 = [...state.doctors.values()].filter((d) => d && String(d.name || "").trim() && stripDr(d.name) !== String(d.name).trim());
+        if (!list3.length) return toast2("\u0645\u0641\u064A\u0634 \u0623\u0633\u0645\u0627\u0621 \u0641\u064A\u0647\u0627 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.", "ok");
+        if (!await confirmBox(`\u062A\u0646\u0638\u064A\u0641 ${list3.length} \u0627\u0633\u0645 \u062F\u0643\u062A\u0648\u0631 \u0645\u0646 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.\u061F \u0627\u0644\u062A\u063A\u064A\u064A\u0631 \u0628\u064A\u062A\u062D\u0641\u0638 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A.`, "\u062A\u0646\u0638\u064A\u0641", false)) return;
+        cuClean.disabled = true;
+        let ok = 0, fail = 0;
+        for (const d of list3) {
+          try {
+            await cleanDoctorName(d.id, stripDr(d.name));
+            ok++;
+          } catch (e) {
+            fail++;
+          }
+        }
+        cuClean.disabled = false;
+        toast2(`\u0627\u062A\u0638\u0628\u0637 ${ok} \u0627\u0633\u0645${fail ? ` \xB7 \u0641\u0634\u0644 ${fail}` : ""}`, fail ? "err" : "ok");
+      };
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
         printReport({ title: "Doctors", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
