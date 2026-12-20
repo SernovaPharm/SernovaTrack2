@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.94";
+var APP_BUILD = "6.95";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8325,6 +8325,22 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     reopenedBy: state.uid || ""
   };
 }
+var shiftOf = (p, dateKey, dayKey) => {
+  const sh = p && p.shifts || {};
+  const by = sh[dateKey] || sh[dayKey] || {};
+  return { AM: by.AM || {}, PM: by.PM || {} };
+};
+var startPointOf = (p, dateKey, dayKey, shift) => {
+  const cur2 = shiftOf(p, dateKey, dayKey)[shift] || {};
+  if (cur2.startPoint) return S4(cur2.startPoint);
+  const map2 = shift === "AM" ? p && p.startDoctor : p && p.startDoctorPM;
+  const id = map2 && (map2[dayKey] || map2[dateKey]);
+  if (!id) return "";
+  const d = state.doctors?.get(S4(id));
+  if (d && d.name) return S4(d.name);
+  const e = (ff.employees || []).find((x3) => S4(x3.id) === S4(id));
+  return e ? S4(e.name) : "";
+};
 var ws2 = weekStartOf();
 var plans = /* @__PURE__ */ new Map();
 var loaded = false;
@@ -8655,17 +8671,12 @@ async function drawPlan(host, empId) {
       </div>
     </div>
     <div class="bp-starts">${["AM", "PM"].map((sh) => {
-    const f4 = plan?.shifts?.[selDate]?.[sh] || {}, req = sh === "PM";
+    const stTime = (shiftOf(plan, selDate, selKey)[sh] || {}).startTime || "";
+    const stPoint = startPointOf(plan, selDate, selKey, sh);
     return `<div class="bp-start"><div class="bp-start-h"><b>${sh} day start</b></div>
-        <div class="bp-lb">Start time</div><div class="bp-val">${esc(f4.startTime || "\u2014")}</div>
-        <div class="bp-lb">Start point</div><div class="bp-val">${esc(f4.startPoint || "\u2014")}</div></div>`;
+        <div class="bp-lb">Start time</div><div class="bp-val">${esc(stTime || "\u2014")}</div>
+        <div class="bp-lb">Start point</div><div class="bp-val">${esc(stPoint || "\u2014")}</div></div>`;
   }).join("")}</div>
-    <div class="bp-sum">
-      <div class="bp-sum-i"><span>Total</span><b>${total} visits</b></div>
-      <div class="bp-sum-i"><span>Confirmed days</span><b>${confirmed}</b></div>
-      <div class="bp-sum-i"><span>Pending days</span><b>${pendingDays(plan)}</b></div>
-      <div class="bp-sum-note">${plan?.approvedAt ? `Approved ${esc(fmtDT(plan.approvedAt))}` : hasPlan(plan) ? "Not approved yet" : "The rep has not submitted a plan for this week"}</div>
-    </div>
   </div>`;
   $("[data-back]", host)?.addEventListener("click", () => {
     location.hash = "#/b-plans";
@@ -8746,11 +8757,10 @@ async function drawPlan(host, empId) {
     const dayParts = DAYS.map((d, i) => {
       const list3 = dayOf(plan, d.key) || [];
       if (!list3.length) return null;
-      const dk = planDayKey(ws2, i), sh = plan?.shifts?.[dk] || {};
+      const dk = planDayKey(ws2, i);
       const st22 = dayStatus(d.key);
       const rows2 = list3.map((x3, n) => [n + 1, x3.doctorName || x3.name || "", specOf(x3), S4(x3.area), x3.shift || ""]);
-      rows2.push(["", "AM day start", `Time: ${sh.AM?.startTime || "\u2014"}`, `Start point: ${sh.AM?.startPoint || "\u2014"}`, ""]);
-      rows2.push(["", "PM day start", `Time: ${sh.PM?.startTime || "\u2014"}`, `Start point: ${sh.PM?.startPoint || "\u2014"}`, ""]);
+      ["AM", "PM"].forEach((shf) => rows2.push(["", `${shf} day start`, `Time: ${(shiftOf(plan, dk, d.key)[shf] || {}).startTime || "\u2014"}`, `Start point: ${startPointOf(plan, dk, d.key, shf) || "\u2014"}`, ""]));
       return {
         name: `${DAY_EN[d.key] || d.key} ${fmtShortDate(dk)}${st22 ? " \u2014 " + st22.t : ""}`,
         headers: ["#", "Doctor", "Specialty", "Area", "Shift"],
