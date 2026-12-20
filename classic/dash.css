@@ -1516,14 +1516,15 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
 @media (min-width:1600px){#map,#v-track-map{height:420px!important}}
 
 /* ===== v6.88: Visits Plans — شريط أيام + كروت الزيارات + كروت بداية اليوم ===== */
-.bp-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 0 8px;margin-bottom:14px}
-.bp-day{flex:0 0 auto;min-width:64px;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:14px;padding:8px 10px 9px;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;transition:transform .15s ease,background .15s ease,border-color .15s ease,box-shadow .15s ease}
-.bp-day:hover{border-color:var(--gold-line);transform:translateY(-1px)}
-.bp-day .bp-dn{font-size:.66rem;font-weight:800;letter-spacing:.6px;color:var(--mut)}
-.bp-day .bp-dd{font-size:1.06rem;font-weight:800;color:var(--title);line-height:1}
-.bp-day.on{background:linear-gradient(165deg,#3A5FA8,#22376B 55%,#16233F);border-color:var(--gold);box-shadow:0 10px 24px rgba(58,95,168,.35),0 0 0 3px rgba(201,162,75,.22)}
-.bp-day.on .bp-dn{color:var(--gold2)}
-.bp-day.on .bp-dd{color:#fff}
+.bp-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px;padding:2px 0 4px;margin-bottom:16px}
+.bp-day{width:100%;min-width:0;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:16px;padding:13px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;transition:transform .15s ease,background .15s ease,border-color .15s ease,box-shadow .15s ease}
+.bp-day:hover{border-color:var(--gold-line);transform:translateY(-2px);box-shadow:0 8px 18px rgba(6,16,32,.18)}
+.bp-day .bp-dn{font-size:.72rem;font-weight:800;letter-spacing:.9px;color:var(--mut)}
+.bp-day .bp-dd{font-size:1.42rem;font-weight:800;color:var(--title);line-height:1.05;letter-spacing:.5px}
+.bp-day.on{background:linear-gradient(168deg,#F4DCA4,#D9AE5A 55%,#B98F36);border-color:var(--gold2);box-shadow:0 12px 26px rgba(201,162,75,.38),0 0 0 3px rgba(201,162,75,.18)}
+.bp-day.on .bp-dn{color:#4A3812}
+.bp-day.on .bp-dd{color:#0F2440}
+.bp-day.on .bp-dot{background:#0F2440;opacity:.45}
 .bp-dot{width:6px;height:6px;border-radius:50%;background:var(--mut2);margin-top:2px}
 .bp-dot.off{opacity:.22}
 .bp-dot.b-success{background:var(--ok)}.bp-dot.b-gold{background:var(--gold)}.bp-dot.b-danger{background:var(--bad)}.bp-dot.b-navy{background:var(--navy2)}.bp-dot.b-secondary{background:var(--mut2)}
@@ -1558,4 +1559,14 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
   .bp-dtbl td.bp-act .plan-mini{display:flex;gap:8px;flex-wrap:wrap}
   .bp-dtbl td.bp-act .plan-mini .btn{flex:1 1 0}
 }
-@media(max-width:576px){.bp-strip{gap:6px}.bp-day{flex:1 1 0;min-width:0;padding:7px 4px}.bp-day .bp-dd{font-size:.98rem}.bp-v{gap:9px;padding:9px 10px}.bp-n{width:26px;height:26px;border-radius:8px;font-size:.82rem}.bp-starts{grid-template-columns:1fr}}
+@media(max-width:576px){.bp-strip{gap:5px;margin-bottom:12px}.bp-day{padding:9px 3px 8px;border-radius:12px;gap:3px}.bp-day .bp-dn{font-size:.56rem;letter-spacing:.4px}.bp-day .bp-dd{font-size:1.04rem}.bp-v{gap:9px;padding:9px 10px}.bp-n{width:26px;height:26px;border-radius:8px;font-size:.82rem}.bp-starts{grid-template-columns:1fr}}
+
+/* v6.92: حقول بداية اليوم قابلة للتعديل في مكانها + سطر الإجماليات الذهبي */
+.bp-val{font-size:1.06rem;font-weight:800;color:var(--title);letter-spacing:.2px;line-height:1.35;padding:1px 0 2px}
+.bp-start .bp-lb{margin:10px 0 1px}
+.bp-sum{display:flex;align-items:center;flex-wrap:wrap;gap:10px 26px;margin-top:16px;padding:14px 18px;border-radius:16px;border:1px solid var(--gold-line);background:linear-gradient(180deg,var(--t-gold),transparent 85%)}
+.bp-sum-i{display:flex;flex-direction:column;gap:1px;min-width:96px}
+.bp-sum-i span{font-size:.66rem;font-weight:800;letter-spacing:.55px;text-transform:uppercase;color:var(--mut)}
+.bp-sum-i b{font-size:1.2rem;font-weight:800;color:var(--gold-ink);letter-spacing:.2px}
+.bp-sum-note{margin-inline-start:auto;font-size:.92rem;font-weight:800;color:var(--gold-ink);background:var(--t-gold);border:1px solid var(--gold-line);border-radius:11px;padding:6px 12px}
+@media(max-width:576px){.bp-sum{padding:12px 13px;gap:10px 18px}.bp-sum-i{min-width:0;flex:1 1 40%}.bp-sum-i b{font-size:1.04rem}.bp-sum-note{margin:2px 0 0;width:100%;text-align:center}}
