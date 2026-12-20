@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.85";
+var APP_BUILD = "6.89";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8253,6 +8253,15 @@ function approvePatch(plan, { days = [], visits = [] } = {}) {
     else delete map2[d.key];
   });
   const total = planVisitKeys(plan).length, all = total > 0 && approved >= total;
+  const ds = { ...plan.dayStatus || {} }, reopened = { ...plan.reopenedDays || {} };
+  const acted = new Set(days);
+  visits.forEach((k) => acted.add(String(k).split("|")[0]));
+  const rj = new Set(plan.rejectedDays || []);
+  acted.forEach((k) => {
+    ds[k] = "draft";
+    reopened[k] = (0, shared_fb_exports.serverTimestamp)();
+    rj.delete(k);
+  });
   return {
     patch: {
       approvedDays: [...ad],
@@ -8262,7 +8271,10 @@ function approvePatch(plan, { days = [], visits = [] } = {}) {
       partiallyApproved: !all && approved > 0,
       approvedCount: approved,
       approvedAt: (0, shared_fb_exports.serverTimestamp)(),
-      approvedBy: state.uid || ""
+      approvedBy: state.uid || "",
+      dayStatus: Object.keys(ds).length ? ds : null,
+      reopenedDays: Object.keys(reopened).length ? reopened : null,
+      rejectedDays: rj.size ? [...rj] : null
     },
     approved,
     total,
@@ -8314,6 +8326,13 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     if (!Array.isArray(list3)) return;
     approved += list3.filter((x3) => ad.has(d.key) || av.has(`${d.key}|${S4(x3.doctorId)}`)).length;
   });
+  const ds = { ...plan.dayStatus || {} }, reopened = { ...plan.reopenedDays || {} };
+  const acted = new Set(days);
+  visits.forEach((k) => acted.add(String(k).split("|")[0]));
+  acted.forEach((k) => {
+    ds[k] = "draft";
+    reopened[k] = (0, shared_fb_exports.serverTimestamp)();
+  });
   return {
     rejectedDays: [...rd],
     rejectedVisitIds: [...rv],
@@ -8321,6 +8340,8 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     approvedVisitIds: [...av],
     approvedVisits: Object.keys(map2).length ? map2 : null,
     status: "draft",
+    dayStatus: Object.keys(ds).length ? ds : null,
+    reopenedDays: Object.keys(reopened).length ? reopened : null,
     partiallyApproved: approved > 0,
     approvedCount: approved,
     reopenedAt: (0, shared_fb_exports.serverTimestamp)(),
@@ -8437,76 +8458,82 @@ function drawList(host, arg) {
     { t: "Employee", render: (x3) => `<b>${esc(x3.e.name || "\u2014")}</b><div class="hint">${esc(x3.e.code || "")}</div>`, val: (x3) => S4(x3.e.name) },
     { t: "Job title", render: (x3) => esc(x3.e.title || "\u2014"), val: (x3) => S4(x3.e.title) },
     { t: "Manager", render: (x3) => esc(x3.e.manager || "\u2014"), val: (x3) => S4(x3.e.manager) },
-    // عمود لكل يوم فيه تشيك بوكس: اعتماد أيام محددة من الجدول نفسه
-    ...DAYS.map((d, i) => {
-      const dk = planDayKey(ws2, i);
-      return {
-        t: `${(DAY_EN[d.key] || d.key).slice(0, 3)} <span class="hint">${esc(dk.slice(8))}</span>`,
-        cls: "plan-day-col",
-        render: (x3) => {
-          const list22 = dayOf(x3.plan, d.key);
-          const n = Array.isArray(list22) ? list22.length : 0;
-          if (!x3.plan || !n) return '<span class="text-secondary">\u2014</span>';
-          const apprIds = x3.plan.approvedVisits?.[d.key] || [];
-          const all = (x3.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
-          const can3 = ["submitted", "approved"].includes(S4(x3.plan.status));
-          const back = (x3.plan.rejectedDays || []).includes(d.key);
-          const title = `${n} visit${n === 1 ? "" : "s"}${all ? " \xB7 approved" : ""}${back ? " \xB7 returned for editing" : ""}`;
-          return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""} ${can3 ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${esc(DAY_EN[d.key] || d.key)}">`;
-        }
-      };
-    }),
+    // v6.87: أعمدة الأيام (Sat..Fri) اتشالت من جدول Visits Plans — الأيام بتتشاف من View،
+    // والاعتماد بيتم من زر «Approve selected days» اللي بيفتح نافذة فيها أيام كل خطة.
     { t: "Status", render: (x3) => badge(x3.plan), val: (x3) => S4(x3.plan?.status || "none") },
     { t: "Visits count", render: (x3) => hasPlan(x3.plan) ? `<b>${visitsOf(x3.plan)}</b>` : "\u2014", val: (x3) => visitsOf(x3.plan) },
     { t: "Submitted at", render: (x3) => esc(fmtDT(x3.plan?.submittedAt)), val: (x3) => toDate(x3.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
   dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50 });
-  const dayCks = () => $$(".plan-day-ck", host);
   const bulk = $("#bp-approve-days", host);
-  const syncBulk = () => {
-    if (!bulk) return;
-    const n = dayCks().filter((c) => c.checked).length;
-    bulk.disabled = !n;
-    bulk.textContent = n ? `Approve ${n} selected day${n === 1 ? "" : "s"}` : "Approve selected days";
-  };
-  $("#bp-tbl", host).addEventListener("change", (e) => {
-    if (e.target.closest(".plan-day-ck")) syncBulk();
-  });
-  if (bulk) bulk.onclick = async () => {
-    const picked = dayCks().filter((c) => c.checked);
-    if (!picked.length) return;
-    const byPlan = /* @__PURE__ */ new Map();
-    picked.forEach((c) => {
-      if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
-      byPlan.get(c.dataset.plan).days.add(c.dataset.day);
-    });
-    const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
-    if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
-    let done = 0;
-    for (const [pid, info] of byPlan) {
-      const row2 = list3.find((x3) => S4(x3.plan?.id) === S4(pid));
-      if (!row2) continue;
-      const res = approvePatch(row2.plan, { days: [...info.days] });
-      try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
-        if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
-        if (info.rep) {
-          const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
-          await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws2}.`, "plan").catch(() => {
-          });
-        }
-        done++;
-      } catch (e) {
-        toast2(e.message || String(e), "err");
+  if (bulk) {
+    bulk.disabled = false;
+    bulk.onclick = () => {
+      const pickable = list3.filter((x3) => hasPlan(x3.plan) && ["submitted", "approved"].includes(S4(x3.plan.status)));
+      if (!pickable.length) {
+        toast2("No submitted plan in this week", "err");
+        return;
       }
-    }
-    if (done) {
-      toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
-      draw();
-    }
-    await reload(host);
-  };
+      const body = `<div class="small text-secondary mb-3">Tick the days you want to approve, then press Approve selected days.</div>` + pickable.map((x3) => {
+        const chips = DAYS.map((d, i) => {
+          const dk = planDayKey(ws2, i);
+          const arr = dayOf(x3.plan, d.key);
+          const n = Array.isArray(arr) ? arr.length : 0;
+          const lab = `${(DAY_EN[d.key] || d.key).slice(0, 3)} ${esc(dk.slice(8))}`;
+          if (!n) return `<span class="badge-soft b-secondary">${lab} \xB7 0</span>`;
+          const apprIds = x3.plan.approvedVisits?.[d.key] || [];
+          const all = (x3.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
+          return `<label class="badge-soft ${all ? "b-success" : "b-gold"} d-inline-flex align-items-center gap-1 mb-0"><input type="checkbox" class="bp-pick-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""}> ${lab} \xB7 ${n}</label>`;
+        }).join("");
+        return `<div class="mb-3"><div class="d-flex align-items-center gap-2 mb-1"><b>${esc(x3.e.name || "\u2014")}</b>${badge(x3.plan)}</div><div class="d-flex flex-wrap gap-2">${chips}</div></div>`;
+      }).join("");
+      modal("Approve selected days", body, {
+        size: "modal-lg",
+        footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button><button class="btn btn-gold px-3" id="bp-pk-go">Approve selected days</button>`,
+        onMount: (w, api) => {
+          $("#bp-pk-go", w).onclick = async () => {
+            const picked = [...w.querySelectorAll(".bp-pick-ck")].filter((c) => c.checked);
+            if (!picked.length) {
+              toast2("Tick at least one day", "err");
+              return;
+            }
+            const byPlan = /* @__PURE__ */ new Map();
+            picked.forEach((c) => {
+              if (!byPlan.has(c.dataset.plan)) byPlan.set(c.dataset.plan, { days: /* @__PURE__ */ new Set(), rep: c.dataset.rep });
+              byPlan.get(c.dataset.plan).days.add(c.dataset.day);
+            });
+            const label2 = `Approve ${picked.length} day${picked.length === 1 ? "" : "s"} in ${byPlan.size} plan${byPlan.size === 1 ? "" : "s"}`;
+            if (!await confirmBox(`${label2}? The reps get a notification with what was approved.`, "Approve selected days")) return;
+            let done = 0;
+            for (const [pid, info] of byPlan) {
+              const row2 = list3.find((x3) => S4(x3.plan?.id) === S4(pid));
+              if (!row2) continue;
+              const res = approvePatch(row2.plan, { days: [...info.days] });
+              try {
+                await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
+                if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
+                if (info.rep) {
+                  const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
+                  await notifyRep(info.rep, `The manager approved ${what} in your plan for week ${ws2}.`, "plan").catch(() => {
+                  });
+                }
+                done++;
+              } catch (e) {
+                toast2(e.message || String(e), "err");
+              }
+            }
+            try {
+              api.close();
+            } catch (e) {
+            }
+            if (done) toast2(`${done} plan${done === 1 ? "" : "s"} updated`, "ok");
+            await reload(host);
+          };
+        }
+      });
+    };
+  }
   $$("[data-view]", host).forEach((b) => {
     b.onclick = () => {
       location.hash = `#/b-plans/${b.dataset.view}`;
@@ -8526,40 +8553,8 @@ function drawList(host, arg) {
     };
   });
 }
-function arrSlotHtml(list3, dayKey) {
-  const n = list3.length;
-  const names = list3.slice(0, 5).map((x3) => S4(x3.doctorName || x3.name || "")).filter(Boolean);
-  const st4 = n ? `<div class="ws-st ok"><i class="bi bi-check-circle-fill"></i> Planned</div>` : `<div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan</div>`;
-  return `<div class="wslot${n ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">DAY</span></div>
-    ${n ? `<div class="ws-cnt">${n} <small>${n === 1 ? "visit" : "visits"}</small></div>` : ""}
-    ${names.length ? `<div class="ws-se" style="flex-direction:column;gap:2px;align-items:flex-start">${list3.slice(0, 5).map((x3) => `<span class="plan-doc"><span style="font-size:.72rem;color:var(--title);font-weight:700">${esc(x3.doctorName || x3.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x3.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}${n > 5 ? `<span>+${n - 5} more</span>` : ""}</div>` : ""}
-    ${st4}</div>`;
-}
-var dayCell = (d, shifts, dayKey) => {
-  const visits = Array.isArray(d) ? d : [];
-  if (!visits.length && !Object.values(shifts || {}).some((f4) => f4 && (f4.startTime || f4.startPoint))) {
-    return `<div class="wslot empty"><div class="ws-st none"><i class="bi bi-dash-circle"></i> No plan for this day</div></div>`;
-  }
-  const unassigned = visits.filter((x3) => x3.shift !== "AM" && x3.shift !== "PM");
-  return ["AM", "PM"].map((label2) => {
-    const prefix = label2.toLowerCase();
-    const legacy = Array.isArray(d) ? {} : { startTime: d?.[prefix + "Start"], startPoint: d?.[prefix + "StartPoint"] };
-    const fields = shifts?.[label2] || legacy;
-    const list3 = visits.filter((x3) => x3.shift === label2);
-    return slotHtml(label2, fields, list3, num2(Array.isArray(d) ? 0 : d?.[prefix + "Visits"]), dayKey);
-  }).join("") + (unassigned.length ? arrSlotHtml(unassigned, dayKey) : "");
-};
-function slotHtml(label2, fields, visits, legacyCount, dayKey) {
-  const n = visits.length || legacyCount;
-  const planned = n || Object.values(fields).some(Boolean);
-  return `<div class="wslot${planned ? "" : " empty"}">
-    <div class="ws-top"><span class="ws-p">${label2}</span><b>${n} <small>${n === 1 ? "visit" : "visits"}</small></b></div>
-    <div class="ws-se" style="flex-direction:column;align-items:flex-start;gap:.28rem">
-      ${[["Start time", "startTime"], ["Start point", "startPoint"]].map(([name, key]) => `<span>${name}: <b>${esc(fields[key] || "\u2014")}</b></span>`).join("")}
-      ${visits.map((x3) => `<span class="plan-doc"><span>${esc(x3.doctorName || x3.name || "")}</span>${isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-rmdoc="${esc(dayKey)}|${esc(x3.doctorId)}" title="Remove this doctor from the plan"><i class="bi bi-x"></i></button>` : ""}</span>`).join("")}
-    </div></div>`;
-}
+var selDay = null;
+var selEmp = null;
 async function drawPlan(host, empId) {
   const e = empById(empId);
   if (!e) {
@@ -8571,6 +8566,18 @@ async function drawPlan(host, empId) {
   const ini5 = S4(e.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
   const rejectedDays = new Set(plan?.rejectedDays || []);
   const rejectedVisits = new Set(plan?.rejectedVisitIds || []);
+  if (selEmp !== empId) {
+    selEmp = empId;
+    selDay = null;
+  }
+  if (!selDay) {
+    const fw = DAYS.find((d) => (dayOf(plan, d.key) || []).length);
+    selDay = fw ? fw.key : "sat";
+  }
+  const selIdx = Math.max(0, DAYS.findIndex((d) => d.key === selDay));
+  const selKey = DAYS[selIdx].key, selDate = planDayKey(ws2, selIdx);
+  const selList = (dayOf(plan, selKey) || []).slice();
+  const specOf = (x3) => S4(x3.specialty || state.doctors?.get(S4(x3.doctorId))?.specialty || "");
   const dayStatus = (key) => {
     const list3 = dayOf(plan, key);
     const arr = Array.isArray(list3) ? list3 : [];
@@ -8633,14 +8640,50 @@ async function drawPlan(host, empId) {
   </div>
 
   <div class="card-x">
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-      <h6 class="mb-0">Week grid \xB7 Saturday to Thursday</h6>
-      <div class="legend"><span><i class="bi bi-check-circle-fill" style="color:var(--ok)"></i>Planned</span><span><i class="bi bi-clock-history" style="color:var(--gold-ink)"></i>Pending</span><span><i class="bi bi-dash-circle" style="color:var(--mut2)"></i>Empty</span></div>
+    <div class="bp-strip">${DAYS.map((d, i) => {
+    const dk = planDayKey(ws2, i), st22 = dayStatus(d.key), n = (dayOf(plan, d.key) || []).length;
+    return `<button type="button" class="bp-day${d.key === selKey ? " on" : ""}" data-selday="${esc(d.key)}">
+        <span class="bp-dn">${esc((DAY_EN[d.key] || d.key).slice(0, 3).toUpperCase())}</span>
+        <span class="bp-dd">${esc(dk.slice(8))}</span>
+        <span class="bp-dot ${st22 ? st22.c : "b-secondary"}${n ? "" : " off"}"></span></button>`;
+  }).join("")}</div>
+    ${(() => {
+    const st22 = dayStatus(selKey);
+    if (!st22) return "";
+    const canUnlock = canDecide && ((plan.approvedDays || []).includes(selKey) || (plan.approvedVisits?.[selKey] || []).length) && !(plan.reopenedDays || {})[selKey];
+    return `<table class="table table-sm plan-days-tbl bp-dtbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>
+        <tr><td data-l="Day"><b>${esc(DAY_EN[selKey] || selKey)}</b> <small class="text-secondary">${esc(fmtShortDate(selDate))}</small></td>
+        <td data-l="Status"><span class="badge-soft ${st22.c}">${st22.t}</span></td><td data-l="Visits count">${selList.length}</td><td data-l="Submitted at">${esc(fmtDT(plan?.submittedAt))}</td>
+        ${canDecide ? `<td class="text-end bp-act"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(selKey)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(selKey)}"><i class="bi bi-x"></i> Reject</button>${canUnlock ? `<button class="btn btn-soft btn-sm" data-dayunlock="${esc(selKey)}" title="Let the rep edit this day again"><i class="bi bi-unlock"></i> Unlock</button>` : ""}</div></td>` : ""}</tr>
+      </tbody></table>`;
+  })()}
+    <div data-review-day="${esc(selKey)}">
+      <div class="bp-dayh">
+        <h6 class="mb-0">Visits ${esc(DAY_EN[selKey] || selKey)}</h6>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          ${dayStatus(selKey) ? `<span class="badge-soft ${dayStatus(selKey).c}">${dayStatus(selKey).t}</span>` : `<span class="badge-soft b-secondary">No visits</span>`}
+        </div>
+      </div>
+      <div class="bp-visits">
+        ${selList.length ? selList.map((x3, n) => {
+    const appr = (plan?.approvedDays || []).includes(selKey) || (plan?.approvedVisits?.[selKey] || []).includes(S4(x3.doctorId));
+    const meta = [specOf(x3), S4(x3.area)].filter(Boolean).join(" \xB7 ");
+    return `<div class="bp-v">
+            <span class="bp-n">${n + 1}</span>
+            <div class="bp-vb"><b>${esc(x3.doctorName || x3.name || "")}</b><div class="bp-vm">${esc(meta || "\u2014")}</div></div>
+            ${appr ? `<span class="bp-vok" title="Approved"><i class="bi bi-check2"></i></span>` : ""}
+            <span class="bp-sh">${esc(x3.shift || "")}</span>
+          </div>`;
+  }).join("") : `<div class="bp-empty">No visits planned for this day</div>`}
+      </div>
     </div>
-    ${dayTbl}
-    <div class="wk">
-      ${DAYS.map((d, i) => `<div class="wday"><div class="wday-h"><b>${esc(DAY_EN[d.key] || d.key)}</b><span>${esc(fmtShortDate(planDayKey(ws2, i)))}</span>${plan && isAdmin() ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-editshift="${esc(d.key)}" title="Edit the AM/PM start time and start point"><i class="bi bi-pencil"></i></button>` : ""}</div>${dayCell(dayOf(plan, d.key), plan?.shifts?.[planDayKey(ws2, i)], d.key)}${approvalFields(d.key)}</div>`).join("")}
-    </div>
+    <div class="bp-starts">${["AM", "PM"].map((sh) => {
+    const f4 = plan?.shifts?.[selDate]?.[sh] || {}, req = sh === "PM";
+    return `<div class="bp-start"><div class="bp-start-h"><b>${sh} day start</b><span class="badge-soft ${req ? "b-gold" : "b-secondary"}">${req ? "Required" : "Optional"}</span></div>
+        <div class="bp-lb">Start time${req ? " *" : ""}</div><div class="bp-in">${esc(f4.startTime || "\u2014")}</div>
+        <div class="bp-lb">Start point${req ? " *" : ""}</div><div class="bp-in">${esc(f4.startPoint || "\u2014")}</div></div>`;
+  }).join("")}</div>
+    ${plan && isAdmin() ? `<div class="d-flex justify-content-end mt-3"><button type="button" class="btn btn-soft btn-sm" data-editshift="${esc(selKey)}"><i class="bi bi-pencil"></i> Edit ${esc(DAY_EN[selKey] || selKey)} start time</button></div>` : ""}
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mt-3 pt-3" style="border-top:1px solid var(--line)">
       <div class="stat-line"><span>Total <b>${total} visits</b></span><span>Confirmed days <b>${confirmed}</b></span><span>Pending days <b>${pendingDays(plan)}</b></span></div>
       <div class="hint">${plan?.approvedAt ? `Approved ${esc(fmtDT(plan.approvedAt))}` : hasPlan(plan) ? "Not approved yet" : "The rep has not submitted a plan for this week"}</div>
@@ -8648,6 +8691,12 @@ async function drawPlan(host, empId) {
   </div>`;
   $("[data-back]", host)?.addEventListener("click", () => {
     location.hash = "#/b-plans";
+  });
+  $$("[data-selday]", host).forEach((b) => {
+    b.onclick = () => {
+      selDay = b.dataset.selday;
+      drawPlan(host, empId);
+    };
   });
   $$("[data-review-day]", host).forEach((box) => {
     const all = $("[data-review-all]", box), parts = $$("[data-review-visit]", box);
@@ -8722,7 +8771,11 @@ async function drawPlan(host, empId) {
       if ($("[data-review-all]", box)?.checked || parts.every((p) => p.checked)) days.push(box.dataset.reviewDay);
       else parts.filter((p) => p.checked).forEach((p) => visits.push(`${box.dataset.reviewDay}|${p.value}`));
     });
-    if (!days.length && !visits.length) return toast2("Select a day or at least one visit to approve.", "err");
+    if (!days.length && !visits.length) {
+      const allDays = DAYS.filter((d) => (dayOf(plan, d.key) || []).length).map((d) => d.key);
+      if (!allDays.length) return toast2("This plan has no visits yet.", "err");
+      return doApprove(allDays, [], "Approve plan");
+    }
     await doApprove(days, visits, "Approve selected");
   });
   $$("[data-rmdoc]", host).forEach((b) => {

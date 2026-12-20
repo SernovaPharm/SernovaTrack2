@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.85";
+var APP_BUILD = "6.89";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2656,7 +2656,8 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   const idx = DAYS.findIndex((d) => d.key === dayKey);
   const dk = planDayKey(weekStart, Math.max(0, idx));
   const approvedDays = old && old.approvedDays || [];
-  if (approvedDays.includes(dk)) throw new Error("The manager already approved this day. Ask them to reopen it first.");
+  const wasReopened = !!(old && old.reopenedDays && (old.reopenedDays[dk] || old.reopenedDays[dayKey]));
+  if (approvedDays.includes(dk) && !wasReopened) throw new Error("The manager already approved this day. Ask them to reopen it first.");
   if (old && old.status !== "draft" && old.dayStatus && old.dayStatus[dayKey] && old.dayStatus[dayKey] !== "draft") throw new Error("This day is already sent and locked until the manager reviews it.");
   if (!old && !submit) throw new Error("Send the day to the manager.");
   const clean2 = (dayList || []).map((x) => ({ doctorId: x.doctorId, doctorName: x.doctorName, area: x.area || "", specialty: x.specialty || "", ...x.shift === "AM" || x.shift === "PM" ? { shift: x.shift } : {} }));
@@ -2704,7 +2705,24 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     rejectedDays: old && old.rejectedDays ? old.rejectedDays.filter((k) => k !== dayKey) : null,
     rejectedVisitIds: old && old.rejectedVisitIds ? old.rejectedVisitIds.filter((v) => !String(v).startsWith(dayKey + "|")) : null,
     openedAt: old && old.openedAt || (0, shared_fb_exports.serverTimestamp)(),
-    closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null
+    closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null,
+    // v6.89: اليوم اللي رجع للتعديل واتسلّم تاني بيفقد اعتماده القديم — المدير يراجعه من جديد
+    ...submit ? {
+      approvedDays: (() => {
+        const a = (old && old.approvedDays || []).filter((k) => k !== dk);
+        return a.length ? a : null;
+      })(),
+      approvedVisitIds: (() => {
+        const a = (old && old.approvedVisitIds || []).filter((k) => !String(k).startsWith(dk + "|"));
+        return a.length ? a : null;
+      })(),
+      approvedVisits: (() => {
+        const m = { ...old && old.approvedVisits || {} };
+        delete m[dayKey];
+        delete m[dk];
+        return Object.keys(m).length ? m : null;
+      })()
+    } : {}
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
   await confirmPlanWrite(id, submit ? { dayKey, dayStatus: "submitted", status: "submitted" } : {});
@@ -5212,6 +5230,8 @@ function absenceMap() {
 }
 function dayStatusOf(saved, dayKey, dk) {
   if (!saved) return "draft";
+  const reOpened = !!(saved.reopenedDays && (saved.reopenedDays[dk] || saved.reopenedDays[dayKey]));
+  if (reOpened && (saved.dayStatus || {})[dayKey] === "draft") return "draft";
   if (saved.status === "approved" || (saved.approvedDays || []).includes(dk)) return "approved";
   if (saved.status === "draft") return "draft";
   const ds = saved.dayStatus || {};
