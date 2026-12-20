@@ -1,8 +1,8 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v6.61";
+const VERSION = "pt-sernova-v6.66";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
-  "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest", "./manager.webmanifest",
+  "./index.html",
   "./app-rep.js", "./app-dash.js", "./rep.css", "./dash.css", "./shared-theme.css",
   "./version.json", "./push-sw.js", "./shared-push-sw.js",
   "./icon-192-v2.png", "./icon-512-v2.png", "./apple-touch-icon-180-v2.png"
@@ -25,6 +25,10 @@ self.addEventListener("fetch", e => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   const sameOrigin = url.origin === location.origin;
+  // v6.63: مجلد /chroma/ (النسخة الجديدة) ليه سيرفس وركر بتاعه — السيرفس وركر ده مايلمسوش
+  if (sameOrigin && (url.pathname.indexOf("/chroma/") >= 0 || url.pathname.indexOf("/classic/") >= 0)) return;
+  // v6.64: rep.html بقى صفحة تحويل للتصميم الجديد — ما تتخزنش ولا تخدم من الكاش أبدًا
+  if (sameOrigin && /\/rep\.html$/.test(url.pathname)) return;
   if (!sameOrigin && !CDN_HOSTS.includes(url.hostname)) return; // Firestore/Auth لا تمر عبر الكاش
   if (sameOrigin) {
     // رقم النسخة يُقرأ دائمًا من الشبكة (حتى لا يعلق كاش قديم)
@@ -44,7 +48,7 @@ self.addEventListener("fetch", e => {
       const isDoc = req.mode === "navigate" || (req.headers.get("accept") || "").indexOf("text/html") >= 0;
       return (isDoc ? caches.match("./__last_html") : Promise.resolve(null))
         .then(m => m || caches.match(req))
-        .then(m => m || caches.match("./rep.html") || caches.match("./index.html"));
+        .then(m => m || caches.match("./index.html"));
     }));
   } else {
     e.respondWith(caches.match(req).then(m => m || fetch(req).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })));

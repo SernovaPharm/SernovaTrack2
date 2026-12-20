@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+  <script>try{var p=localStorage.getItem("pt-theme")||"dark";if(p==="auto")p=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",p);document.documentElement.setAttribute("data-bs-theme",p)}catch(e){}</script>
+  <meta name="theme-color" content="#141534">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Sernova Track - Rep</title>
+  <meta name="apple-mobile-web-app-title" content="Sernova">
+  <link rel="manifest" href="rep.webmanifest?v=2">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180-v2.png">
+  <link rel="icon" href="icon-192-v2.png">
+  <!-- v2.99: الخطوط بتتحمّل من غير ما توقف رسم الشاشة (الفتح بقى أسرع) -->
+  <link href="./vendor/fonts/cairo_amiri.css" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="./vendor/fonts/cairo_amiri.css" rel="stylesheet"></noscript>
+  <link href="./vendor/cdn/bootstrap.min.css" rel="stylesheet">
+  <link href="./vendor/cdn/bootstrap-icons.min.css" rel="stylesheet">
+  <link href="./shared-theme.css" rel="stylesheet">
+  <link href="./rep.css" rel="stylesheet">
+  <link href="./chroma.css" rel="stylesheet">
+</head>
+<body>
+  <div id="app"></div>
+  <!-- Chroma boot: نفس انترو التطبيق الحالي (لوجو + حروف + خط المسار والدبوس) بألوان كروما الزجاجية -->
+  <div id="chroma-boot" role="status" aria-label="Sernova">
+    <div class="cb-stage">
+      <div class="cb-mark">
+        <span class="cb-sheen" aria-hidden="true"></span>
+        <img class="cb-logo" src="./icon-192-v2.png" alt="">
+        <span class="cb-glow" aria-hidden="true"></span>
+      </div>
+      <div class="cb-word" aria-hidden="true"><span style="--i:0">S</span><span style="--i:1">e</span><span style="--i:2">r</span><span style="--i:3">n</span><span style="--i:4">o</span><span style="--i:5">v</span><span style="--i:6">a</span></div>
+      <div class="cb-track" aria-hidden="true">
+        <svg class="cb-route" viewBox="0 0 172 24"><defs><linearGradient id="cbLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7C74F0"/><stop offset="1" stop-color="#C9D6FF"/></linearGradient></defs><path d="M2 17 C 44 17, 52 7, 86 7 S 128 17, 170 17"/></svg>
+        <svg class="cb-pin" viewBox="0 0 24 32"><path d="M12 1C6.5 1 2 5.6 2 11.2 2 19 12 31 12 31s10-12 10-19.8C22 5.6 17.5 1 12 1z" fill="url(#cbPinG)"/><circle cx="12" cy="11" r="3.5" fill="#14153A"/><defs><linearGradient id="cbPinG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#DCE6FF"/><stop offset="1" stop-color="#8A84FF"/></linearGradient></defs></svg>
+        <span class="cb-ping" aria-hidden="true"></span><span class="cb-ping cb-ping2" aria-hidden="true"></span>
+      </div>
+      <div class="cb-sub" aria-hidden="true">Track</div>
+    </div>
+  </div>
+  <script>
+  // انترو كروما: يقفل بعد ما الحركة تخلص (أو فورًا لو المستخدم طالب تقليل الحركة)
+  (function () {
+    var el = document.getElementById("chroma-boot");
+    if (!el) return;
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var hold = reduce ? 350 : 1780;
+    setTimeout(function () {
+      el.classList.add("cb-gone");
+      setTimeout(function () { el.remove(); }, reduce ? 120 : 340);
+    }, hold);
+  })();
+  </script>
+  <script>
+  // v6.39: بنرسم هيكل الشاشة من الكاش قبل تحميل أي ملف — التطبيق بيفتح على طول
+  (function () {
+    try {
+      var raw = localStorage.getItem("st-shell-v1"); if (!raw) return;
+      var c = JSON.parse(raw); if (!c || !c.h || c.k !== "app") return;
+      if (Date.now() - (Number(c.t) || 0) > 2592000000) return;
+      var app = document.getElementById("app"); if (!app) return;
+      app.innerHTML = c.h + '<div class="content"><div class="sh-view"><div class="sh-card"></div><div class="sh-card"></div><div class="sh-card"></div></div></div>';
+    } catch (e) {}
+  })();
+  </script>
+  <div id="toasts" class="toast-stack"></div>
+  <div id="sheet-root"></div>
+  <script src="./vendor/cdn/bootstrap.bundle.min.js"></script>
+  <script type="module" src="./app-rep.js?v=6.59"></script>
+  <div id="print-root" dir="ltr"></div>
+  <script>
+  // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية
+  setTimeout(function () {
+    var app = document.getElementById("app");
+    var empty = !app || app.children.length === 0 || (app.innerText || "").trim().length < 2;
+    // v5.3: شاشة التحميل نفسها مش «محتوى» — لو لسه واقفين عليها بعد ١٢ ثانية بنقولها ونعطي زرار
+    var stuck = !empty && !!(document.getElementById("chroma-boot") || document.querySelector("#app .boot") || document.getElementById("boot-txt"));
+    if ((!empty && !stuck) || window.__bootOk) return;
+    if (stuck) {
+      var t = document.getElementById("boot-txt");
+      if (t) t.textContent = "Still loading — the connection is slow.";
+      var b0 = document.getElementById("boot-reload-2");
+      if (!b0 && app) {
+        var wrap = document.createElement("div");
+        wrap.style.cssText = "margin-top:14px";
+        wrap.innerHTML = '<button id="boot-reload-2" style="background:#C9962B;color:#0F1B33;border:0;border-radius:8px;padding:9px 16px;font-weight:700;cursor:pointer">Reload</button>';
+        app.appendChild(wrap);
+        document.getElementById("boot-reload-2").onclick = function () { location.reload(); };
+      }
+      return;
+    }
+    var d = document.createElement("div");
+    d.setAttribute("dir", "ltr");
+    d.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;background:#0F1B33;color:#fff;font:15px/1.5 system-ui,sans-serif;text-align:center;padding:24px";
+    d.innerHTML = '<div style="max-width:420px"><h2 style="font-size:18px;margin:0 0 8px">This screen did not load</h2><p style="margin:0 0 16px;color:#c9d3e4">If you just updated the app, reload to finish. Otherwise check your connection and reload.</p><button id="boot-reload" style="background:#C9962B;color:#0F1B33;border:0;border-radius:8px;padding:10px 18px;font-weight:700;cursor:pointer">Reload</button></div>';
+    document.body.appendChild(d);
+    document.getElementById("boot-reload").onclick = function () { location.reload(); };
+  }, 12000);
+  </script>
+</body>
+</html>

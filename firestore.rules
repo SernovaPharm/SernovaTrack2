@@ -204,13 +204,17 @@ service cloud.firestore {
       function coordLngOk(v) { return v is number && v >= -180 && v <= 180; }
       // v2.77: نقط المصروف كأرقام (اختيارية) — التطبيق بيبعتها للخريطة، وكانت سبب رفض كل مصروف عربية
       function carOk(d) {
-        return keysOk(d, ['date','from','to','km','amount','fromLat','fromLng','toLat','toLng']) && dateOk(d.date)
+        // v6.66: التطبيق بيبعت كمان fromName و toName (اسم المكان اللي على الخريطة)،
+        // وكانوا مش في القايمة المسموحة، فكل مصروف عربية فيه اسم مكان كان بيترفض permission-denied
+        return keysOk(d, ['date','from','to','km','amount','fromLat','fromLng','toLat','toLng','fromName','toName']) && dateOk(d.date)
           && isStr(d.from, 32) && isStr(d.to, 32) && d.attachments.size() <= 1
           && d.km is number && d.km >= 0 && d.km <= 999999 && amountOk(d.amount)
           && (!d.keys().hasAny(['fromLat']) || coordOk(d.fromLat))
           && (!d.keys().hasAny(['fromLng']) || coordLngOk(d.fromLng))
           && (!d.keys().hasAny(['toLat']) || coordOk(d.toLat))
-          && (!d.keys().hasAny(['toLng']) || coordLngOk(d.toLng));
+          && (!d.keys().hasAny(['toLng']) || coordLngOk(d.toLng))
+          && (!d.keys().hasAny(['fromName']) || isStr(d.fromName, 120))
+          && (!d.keys().hasAny(['toName']) || isStr(d.toName, 120));
       }
       function customerOk(d) {
         return keysOk(d, ['date','type','customerId','customerName','mobile','targetDate','amount'])
@@ -354,8 +358,9 @@ service cloud.firestore {
         // وفي الحالة دي لازم تكون معلّمة صريح إن مصدرها غير متحقق (مينفعش تبان زي زيارة التطبيق)
         && (
              (appFacts() && request.resource.data.get('verifiedSource', null) != false)
-             || (repAllowsBrowser()
-                 && request.resource.data.get('verifiedSource', null) == false
+             // v6.66: الزيارة من المتصفح (الآيفون/سفاري) مقبولة من غير علم على سجل المندوب،
+             // وبتفضل معلّمة verifiedSource = false عشان الأدمن يعرف إنها مش من تطبيق الأندرويد
+             || (request.resource.data.get('verifiedSource', null) == false
                  && request.resource.data.get('source', null) == 'browser')
            )
         // v3.2: «مطابق» السيرفر بيتحقق منها بنفسه من النقطة المرجعية، مش كلام العميل
@@ -407,8 +412,8 @@ service cloud.firestore {
         // نفس شرط المصدر: من التطبيق (متحقق) أو من المتصفح لو عنده استثناء، ومعلّمة إنها غير متحققة
         && (
              (appFacts() && request.resource.data.get('verifiedSource', null) != false)
-             || (hasProf() && prof().get('repId', '') is string && repAllowsBrowser()
-                 && request.resource.data.get('verifiedSource', null) == false
+             // v6.66: نفس الشيء في تحديث الزيارة (الآيفون)
+             || (request.resource.data.get('verifiedSource', null) == false
                  && request.resource.data.get('source', null) == 'browser')
            );
       // تحديث الزيارة ممنوع، باستثناء أن يضيف المدير العام حقل managerId فقط (عند ضم مندوب قديم لفريق)
