@@ -1,11 +1,11 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v6.99";
+const VERSION = "pt-sernova-v6.102";
 // الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest", "./manager.webmanifest",
   "./app-rep.js", "./app-dash.js", "./rep.css", "./dash.css", "./shared-theme.css",
   "./version.json", "./push-sw.js", "./shared-push-sw.js",
-  "./icon-48-v5.png", "./icon-72-v5.png", "./icon-96-v5.png", "./icon-192-v5.png", "./icon-512-v5.png", "./icon-maskable-512-v5.png", "./apple-touch-icon-180-v5.png", "./favicon-32-v5.png", "./icon-mark-v5.png"
+  "./icon-48-v8.png", "./icon-72-v8.png", "./icon-96-v8.png", "./icon-192-v8.png", "./icon-512-v8.png", "./icon-maskable-512-v8.png", "./apple-touch-icon-180-v8.png", "./favicon-32-v8.png", "./icon-mark-v8.png"
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 

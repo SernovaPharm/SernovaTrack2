@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.99";
+var APP_BUILD = "6.102";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1090,7 +1090,7 @@ function compressLogo(file, size = 180) {
     img.src = URL.createObjectURL(file);
   });
 }
-var BRAND_ICON = "./icon-mark-v5.png";
+var BRAND_ICON = "./icon-mark-v8.png";
 function brandMark(br, cls = "logo") {
   const src = br && br.logo ? br.logo : BRAND_ICON;
   const k = cls.includes("brand-img") ? cls : cls + " brand-img";
