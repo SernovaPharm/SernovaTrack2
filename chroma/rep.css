@@ -592,3 +592,19 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .sheet .sheet-close svg{display:block}
 [data-theme=light] .sheet .sheet-close{border-color:#dde3ec;background:#eef2f7;color:#172136}
 .sheet{position:relative}
+
+/* v6.77: كروت رصيد الإجازات (الرصيد / المستخدم / المتبقي) */
+.lb-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 12px}
+.lb-card{position:relative;border-radius:14px;padding:9px 8px 8px;text-align:center;border:1px solid rgba(255,255,255,.16);background:rgba(255,255,255,.06);overflow:hidden}
+.lb-card span{display:block;font-size:.62rem;letter-spacing:.04em;text-transform:uppercase;opacity:.75;margin-bottom:4px;font-weight:600}
+.lb-card b{display:block;font-size:1.08rem;line-height:1.2;font-weight:700;color:#fff;letter-spacing:.01em}
+.lb-card small{display:block;font-size:.6rem;opacity:.55;margin-top:2px}
+.lb-card.lb-total{background:linear-gradient(160deg,rgba(99,91,255,.38),rgba(99,91,255,.14));border-color:rgba(140,130,255,.55)}
+.lb-card.lb-used{background:linear-gradient(160deg,rgba(255,176,32,.34),rgba(255,176,32,.12));border-color:rgba(255,196,90,.55)}
+.lb-card.lb-left{background:linear-gradient(160deg,rgba(30,142,90,.38),rgba(30,142,90,.14));border-color:rgba(80,210,150,.55)}
+[data-theme=light] .lb-card{background:#f5f7fb;border-color:#dde3ec}
+[data-theme=light] .lb-card b{color:#172136}
+[data-theme=light] .lb-card.lb-total{background:linear-gradient(160deg,#e7e5ff,#f4f3ff);border-color:#c9c3ff}
+[data-theme=light] .lb-card.lb-used{background:linear-gradient(160deg,#fff0d6,#fff8ec);border-color:#f3d49a}
+[data-theme=light] .lb-card.lb-left{background:linear-gradient(160deg,#dcf5e8,#eefaf3);border-color:#a8e0c2}
+@media(max-width:360px){.lb-cards{gap:6px}.lb-card b{font-size:1rem}}

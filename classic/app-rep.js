@@ -1086,15 +1086,11 @@ var lbNum = (n) => {
 function leaveBalanceCard(branding, balance, requests, year, opts = {}) {
   const info = leaveBalanceInfo(balance, requests, year);
   const idAttr = opts.id ? ` id="${lbEsc(opts.id)}"` : "";
-  if (!info.set) {
-    return `<div class="lb-line lb-line-empty"${idAttr}><i class="bi bi-calendar-x" aria-hidden="true"></i><span>No leave balance is set for you yet. Ask the admin.</span></div>`;
-  }
-  return `<div class="lb-line"${idAttr}>
-    <span class="lb-i"><span class="lb-k">Total</span> <b>${lbNum(info.allowed)}</b></span>
-    <span class="lb-sep">\xB7</span>
-    <span class="lb-i"><span class="lb-k">Used</span> <b>${lbNum(info.used)}</b></span>
-    <span class="lb-sep">\xB7</span>
-    <span class="lb-i lb-rem"><span class="lb-k">Remaining</span> <b>${lbNum(info.remaining)}</b></span>
+  const rem = info.remaining == null ? lbNum(Math.max(0, info.allowed - info.used)) : lbNum(info.remaining);
+  return `<div class="lb-cards"${idAttr}>
+    <div class="lb-card lb-total"><span>Balance</span><b>${lbNum(info.allowed)}</b><small>days</small></div>
+    <div class="lb-card lb-used"><span>Taken</span><b>${lbNum(info.used)}</b><small>days</small></div>
+    <div class="lb-card lb-left"><span>Remaining</span><b>${rem}</b><small>days</small></div>
   </div>`;
 }
 var valid = (lat, lng) => Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
@@ -1165,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.76";
+var APP_BUILD = "6.78";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2602,7 +2598,8 @@ function leaveBalanceValue() {
   if (byRole) return byRole;
   const v = pickByCode(state.branding && state.branding.leaveBalances);
   const n = Number(v);
-  return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
+  if (v !== null && v !== void 0 && v !== "" && Number.isFinite(n) && n > 0) return n;
+  return 21;
 }
 function visitsTargetValue() {
   const byRole = roleValue("visitsTarget");

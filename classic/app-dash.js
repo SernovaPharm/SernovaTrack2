@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.76";
+var APP_BUILD = "6.78";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7890,13 +7890,13 @@ var dash_page_settings_default = {
     const whoLabel = (v) => v === "rep" ? "Reps" : v === "manager" ? "Managers" : "All";
     const allowedTypes2 = () => LEAVE_TYPE_CHOICES;
     let ltRows = (state.branding?.leaveTypes || []).map((t3) => ({ name: String(t3.name || "").trim(), days: Number(t3.days) || 0, who: t3.who === "rep" || t3.who === "manager" ? t3.who : "all" })).filter((t3) => t3.name && allowedTypes2().includes(t3.name));
-    const balanceOf2 = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
+    const balanceOf = (role) => Number(String(($("#role-" + (role === "rep" ? "rep" : "mgr") + "-lb", host) || {}).value || "").trim() || 0) || 0;
     const typesSum = (role) => ltRows.filter((t3) => !t3.who || t3.who === "all" || t3.who === role).reduce((n, t3) => n + (Number(t3.days) || 0), 0);
     const fmtDays = (n) => (Math.round(Number(n) * 10) / 10).toString();
     const balanceState = () => {
       const out = {};
       for (const role of ["rep", "manager"]) {
-        const bal = balanceOf2(role), sum = typesSum(role);
+        const bal = balanceOf(role), sum = typesSum(role);
         out[role] = { bal, sum, diff: Math.round((bal - sum) * 10) / 10, ok: bal <= 0 ? true : Math.abs(bal - sum) < 1e-3 };
       }
       return out;
@@ -8876,11 +8876,13 @@ async function loadAll(kind) {
   });
 }
 var usedAnnual = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
-var balanceOf = (rows2, row2) => {
-  if (row2.kind !== "leave" || S5(row2.type) !== "Annual") return null;
-  const y = yearOf(row2.from);
-  return ALLOWANCE - usedAnnual(rows2.filter((r) => (r.rowKey || r.id) !== (row2.rowKey || row2.id)), row2.code, y);
+var allowanceFor = (code) => {
+  const v = (state.branding?.leaveBalances || {})[nc2(code)];
+  const n = Number(v);
+  if (v !== void 0 && v !== null && v !== "" && Number.isFinite(n) && n > 0) return n;
+  return roleAllowance();
 };
+var takenOf = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
 var empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("");
 function filesHtml() {
   return `<input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
@@ -9143,13 +9145,13 @@ function makePage(kind) {
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
         { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(r.startTime)}` : ""}`, val: (r) => S5(r.from) },
         { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S5(r.to || r.from) },
-        { t: "Balance", render: (r) => {
-          const b = balanceOf(rows2, r);
-          return b == null ? isLeave ? "\u2014" : "\u2014" : `<b>${b}</b> <span class="hint">days</span>`;
-        }, val: (r) => {
-          const b = balanceOf(rows2, r);
-          return b == null ? -1 : b;
-        } },
+        { t: "Balance", render: (r) => isLeave ? `<b>${allowanceFor(r.code)}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? allowanceFor(r.code) : -1 },
+        { t: "Taken", render: (r) => isLeave ? `<b>${takenOf(rows2, r.code, yearOf(r.from))}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? takenOf(rows2, r.code, yearOf(r.from)) : -1 },
+        { t: "Remaining", render: (r) => {
+          if (!isLeave) return "\u2014";
+          const left = Math.max(0, allowanceFor(r.code) - takenOf(rows2, r.code, yearOf(r.from)));
+          return `<b style="color:${left > 0 ? "#1E8E5A" : "#C62F3E"}">${left}</b> <span class="hint">days</span>`;
+        }, val: (r) => isLeave ? Math.max(0, allowanceFor(r.code) - takenOf(rows2, r.code, yearOf(r.from))) : -1 },
         { t: "Status", render: (r) => {
           const s22 = st2(r);
           return `<span class="badge-soft ${s22.c}">${s22.t}</span>${r.status === "rejected" && S5(r.rejectReason) ? `<div class="hint rq-why">${esc(S5(r.rejectReason))}</div>` : ""}`;
