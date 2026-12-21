@@ -289,7 +289,8 @@ service cloud.firestore {
         isSup() && mine() && mineIn()
         && request.resource.data.repId == resource.data.repId
         && isStr(request.resource.data.name, 120) && isStr(request.resource.data.area, 120));
-      allow delete: if isFull() || (isRep() && resource.data.repId == repId()) || mine();
+      // v6.115: المندوب مالوش أي حذف للأطباء — الحذف للأدمن (isFull) بس.
+      allow delete: if isFull();
     }
 
     match /plans/{id} {

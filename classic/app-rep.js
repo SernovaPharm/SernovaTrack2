@@ -1175,7 +1175,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.114";
+var APP_BUILD = "6.115";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1890,7 +1890,6 @@ var repDocOf = async (u) => {
   state.setupProblem = !r.pd ? "Your account has no role record, so the server refuses everything you save. Ask the manager to save your record again in Employees." : r.pd.role && String(r.pd.role).trim().toLowerCase() !== "rep" ? `Your account is set up as "${r.pd.role}", not a rep. Ask the manager to fix it.` : "";
   return { pd: r.pd, role: r.role || "rep", snap: r.snap };
 };
-var fast = (p, ms2 = 1200) => Promise.race([p, new Promise((r) => setTimeout(() => r("queued"), ms2))]);
 function notify() {
   subs.forEach((f) => f());
 }
@@ -2600,10 +2599,6 @@ function stopListeners() {
   state.ready = { d: false, p: false, v: false };
 }
 function addLog(action, details) {
-}
-async function removeDoctor(id) {
-  await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "doctors", id)));
-  addLog("delete_doctor", { doctorId: id });
 }
 function codeVariants2() {
   const out = /* @__PURE__ */ new Set();
@@ -5643,20 +5638,8 @@ function doctorForm(d) {
     ${d.phone ? `<div class="small mb-1"><i class="bi bi-telephone"></i> ${esc(d.phone)}</div>` : ""}
     <div class="small text-secondary mt-2"><i class="bi bi-lock"></i> Doctor details are managed by the manager.</div>
     ${d.refLocation ? '<div class="small text-secondary mt-2"><i class="bi bi-pin-map"></i> The clinic reference location is recorded and only the manager can change it.</div>' : ""}
-    <div class="d-flex gap-2 mt-3"><button class="btn btn-soft flex-fill" data-close>Close</button><button class="btn btn-soft text-danger" id="df-del" title="Remove from my list"><i class="bi bi-trash"></i></button></div>`,
+    <div class="d-flex gap-2 mt-3"><button class="btn btn-soft flex-fill" data-close>Close</button></div>`,
     (sh, close) => {
-      const del = $("#df-del", sh);
-      if (del) del.onclick = async () => {
-        if (await confirmBox("Remove this doctor from your list? Their visit history is kept.", "Delete", true)) {
-          try {
-            await removeDoctor(d.id);
-            close();
-            toast2("Deleted", "ok");
-          } catch (e) {
-            toast2(authErrorText(e), "err");
-          }
-        }
-      };
     }
   );
 }
