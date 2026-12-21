@@ -415,9 +415,67 @@ html[data-theme=light] .cb-sub{color:#6B72A0}
 @keyframes cbPing{0%{opacity:.9;transform:scale(.4)}70%{opacity:.35}100%{opacity:0;transform:scale(2.6)}}
 @media(prefers-reduced-motion:reduce){#chroma-boot *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}}
 
-/* v6.106: أيقونات «زجاج بنفسجي» — بلاطة متدرّجة + لمعة + رمز أبيض (Style 2) */
+/* v6.107: أيقونات «زجاج بنفسجي» — بلاطة متدرّجة + لمعة + رمز أبيض (Style 2) */
 .ci3-tb{fill:url(#ci3tb)}
 .ci3-tl{fill:url(#ci3tg)}
 .ci3-ts{fill:url(#ci3ts)}
 .ci3-gl,.ci3-gl path,.ci3-gl g{fill:#fff!important}
 .ci3-on{filter:drop-shadow(0 1.5px 1.6px rgba(8,6,28,.45))}
+
+/* ===== v6.107 — الوضع النهاري «رمادي محايد + نيلي» (المقترح ١) =====
+   الداكن ما اتلمسش. كل القواعد هنا محصورة في html[data-theme=light]. */
+html[data-theme=light]{
+  --bg:#F1F3F7;--card:#FFFFFF;--soft:#F3F5FA;--line:#DCE1EA;--line2:#C9D0DE;
+  --ink:#12182B;--mut:#5A6478;--mut2:#7B8497;--title:#0E1424;--navy:#E8ECFB;--navy2:#DDE4F7;
+  --gold:#3B4FD8;--gold2:#6E7BE8;--gold-ink:#28379E;--gold-line:#C7CFF3;--tb:#FFFFFF;
+  --ok:#0B6B4F;--bad:#B3261E;--t-ok:#E6F5EF;--t-bad:#FDECEA;--t-gold:#EEF1FF;
+  --ch-key:linear-gradient(160deg,#FFFFFF 0%,#E8ECFB 55%,#D6DDF6 100%);
+  --ch-key-edge:#B9C2E4;--ch-key-ink:#12182B;
+  --ch-glass:#FFFFFF;--ch-glass-2:#F7F9FC;
+  --ch-rim:#FFFFFF;--ch-bevel:inset 0 1px 0 #FFFFFF;
+  --ch-drop:0 1px 2px rgba(16,24,40,.08);
+  --ch-glow:rgba(59,79,216,.18);
+  --ch-ground:#F1F3F7;
+}
+html[data-theme=light] body{background:#F1F3F7!important;background-image:none!important;color:#12182B}
+html[data-theme=light] .topbar{background:#FFFFFF!important;color:#12182B!important;border-bottom:1px solid #DCE1EA!important;box-shadow:0 1px 0 #DCE1EA!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-theme=light] .iconbtn,html[data-theme=light] .btn-soft{background:#F3F5FA!important;border:1px solid #DCE1EA!important;box-shadow:none!important;color:#28379E!important;backdrop-filter:none!important}
+html[data-theme=light] .pcard,html[data-theme=light] .chero{background:#FFFFFF!important;border:1px solid #DCE1EA!important;box-shadow:0 1px 2px rgba(16,24,40,.06)!important;border-radius:16px!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html[data-theme=light] .pcard::after,html[data-theme=light] .chero::after{display:none!important}
+html[data-theme=light] .chero-ach>strong{color:#0E1424!important;text-shadow:none!important}
+html[data-theme=light] .chero-counts>div,html[data-theme=light] .stat div{background:#F7F9FC!important;border:1px solid #E3E8F0!important;box-shadow:none!important}
+html[data-theme=light] .btn-gold{background:#3B4FD8!important;color:#FFFFFF!important;border:0!important;box-shadow:0 1px 2px rgba(40,55,158,.35)!important}
+html[data-theme=light] .progress{background:#E3E8F0!important}
+html[data-theme=light] .progress-bar{background:#3B4FD8!important}
+html[data-theme=light] .vitem,html[data-theme=light] .pitem,html[data-theme=light] .daycard{background:#FFFFFF!important;border:1px solid #DCE1EA!important;box-shadow:none!important}
+html[data-theme=light] .vitem .av{background:#EEF1FB!important;color:#28379E!important;border:1px solid #C7CFF3!important}
+html[data-theme=light] .badge-soft,html[data-theme=light] .chip,html[data-theme=light] .tag{background:#EEF1FF!important;color:#28379E!important;border:1px solid #C7CFF3!important}
+html[data-theme=light] .badge-soft.b-danger,html[data-theme=light] .b-danger{background:#FDECEA!important;color:#B3261E!important;border-color:#F3C9C4!important}
+html[data-theme=light] .b-ok,html[data-theme=light] .badge-soft.b-ok{background:#E6F5EF!important;color:#0B6B4F!important;border-color:#B7E2CF!important}
+html[data-theme=light] .seg{background:#F3F5FA!important;border:1px solid #DCE1EA!important}
+html[data-theme=light] .seg .on,html[data-theme=light] .daytab.on,html[data-theme=light] .day.on{background:#3B4FD8!important;color:#FFFFFF!important;border-color:#3B4FD8!important}
+html[data-theme=light] .daytab,html[data-theme=light] .day{background:#FFFFFF!important;border:1px solid #DCE1EA!important;color:#12182B!important}
+html[data-theme=light] .form-control,html[data-theme=light] .form-select,html[data-theme=light] .field{background:#F7F9FC!important;border:1px solid #DCE1EA!important;color:#12182B!important;box-shadow:none!important}
+html[data-theme=light] .bnav{background:#FFFFFF!important;border-top:1px solid #DCE1EA!important;box-shadow:0 -1px 0 #DCE1EA!important;backdrop-filter:none!important}
+html[data-theme=light] .bnav .on,html[data-theme=light] .bnav a.on,html[data-theme=light] .bnav button.on{color:#28379E!important}
+html[data-theme=light] .warn-dup{background:#FFF7E6!important;border:1px solid #F0DDB0!important;color:#6B4E00!important}
+html[data-theme=light] .sheet{background:#FFFFFF!important;border:1px solid #DCE1EA!important;box-shadow:0 -8px 30px rgba(16,24,40,.14)!important}
+html[data-theme=light] .sheet .rep-sheet-action,html[data-theme=light] .sheet .rep-sheet-action .btn-soft{background:#F3F5FA!important;border-color:#DCE1EA!important;color:#28379E!important}
+html[data-theme=light] .login{background:#F1F3F7!important}
+html[data-theme=light] .login .box{background:#FFFFFF!important;border:1px solid #DCE1EA!important;box-shadow:0 1px 2px rgba(16,24,40,.08)!important}
+html[data-theme=light] .avatar-fb{background:#E8ECFB!important;color:#28379E!important;border:1px solid #C7CFF3!important}
+html[data-theme=light] .topbar .me-code{background:#E8ECFB!important;color:#28379E!important;border:1px solid #C7CFF3!important}
+html[data-theme=light] .topbar .me-area{color:#5A6478!important}
+html[data-theme=light] .topbar .me-area i{color:#3B4FD8!important}
+html[data-theme=light] .topbar .me-sub{color:#5A6478!important}
+html[data-theme=light] .lock,html[data-theme=light] .lock-in{background:#FFFFFF!important;color:#12182B!important}
+html[data-theme=light] .lock-in h1{color:#0E1424!important}
+html[data-theme=light] .lock-msg{color:#5A6478!important}
+html[data-theme=light] #chroma-boot{background:#F1F3F7!important}
+html[data-theme=light] .cb-word{color:#0E1424!important}
+html[data-theme=light] .cb-sub{color:#5A6478!important}
+html[data-theme=light] .plan-col{background:#FFFFFF!important;border:1px solid #DCE1EA!important;box-shadow:none!important}
+/* أيقونات: بلاطة نيلي غامق برمز أبيض في الفاتح — مفيش بنفسجي باهت ولا شفافية */
+html[data-theme=light] .ci3-tb{fill:#3B4FD8!important}
+html[data-theme=light] .ci3-gl,html[data-theme=light] .ci3-gl path,html[data-theme=light] .ci3-gl g{fill:#FFFFFF!important}
+html[data-theme=light] .ci3-on{filter:drop-shadow(0 1px 1px rgba(16,24,40,.18))!important}
