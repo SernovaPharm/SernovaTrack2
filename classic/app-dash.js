@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.107";
+var APP_BUILD = "6.108";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -697,7 +697,21 @@ function fmtShortDate(k) {
 }
 function fmtTime(ts) {
   const d = toDate(ts);
-  return d ? d.toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" }) : "\u2014";
+  return d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "\u2014";
+}
+function fmtClock(v) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(v == null ? "" : v).trim());
+  if (!m) return "";
+  let h = Number(m[1]);
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12;
+  if (h === 0) h = 12;
+  return h + ":" + m[2] + " " + ap;
+}
+function fmtDateTime(ts) {
+  const d = toDate(ts);
+  if (!d) return "\u2014";
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }) + " " + fmtTime(d);
 }
 function toDate(ts) {
   if (!ts) return null;
@@ -3948,7 +3962,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
   if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css3;
-  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  const issued = fmtDateTime(/* @__PURE__ */ new Date());
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
@@ -4335,7 +4349,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
     drawLines(b.lines, b.font, b.color, PAD, cy);
     cy += b.lines.length * LH + b.gapAfter;
   }
-  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  const issued = fmtDateTime(/* @__PURE__ */ new Date());
   for (const t3 of tables) {
     cy += 22;
     ctx.font = F.sec;
@@ -5606,7 +5620,7 @@ function visitDetail(v, onDone) {
     ["Device", v.device ? deviceLabel(v.device) : "Not recorded (visit saved before device tracking)"],
     ...v.device ? [["Device first seen with this rep", (() => {
       const f4 = deviceFirstSeen(state.visits || [], v.repId, v.device.id);
-      return f4 ? fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" }) : "This visit";
+      return f4 ? fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "This visit";
     })()]] : [],
     ...v.geo?.mock ? [
       ["OS mock location flag", v.geo.mock.flag ? "Mocked fix reported" : "No mock flag reported"],
@@ -5650,7 +5664,7 @@ function visitDetail(v, onDone) {
       <tr><th>Device</th><td dir="ltr">${v.device ? esc(deviceLabel(v.device)) : "Not recorded (saved before device tracking)"}</td></tr>
       ${v.device ? `<tr><th>Device first seen</th><td>${(() => {
       const f4 = deviceFirstSeen(state.visits || [], v.repId, v.device.id);
-      return f4 ? esc(fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" })) : "This visit";
+      return f4 ? esc(fmtShortDate(new Date(f4).toISOString().slice(0, 10)) + " " + new Date(f4).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })) : "This visit";
     })()}</td></tr>` : ""}
       <tr><th>Distance from clinic</th><td>${fmtDist(v.refDistance)} (${limit2})</td></tr><tr><th>GPS accuracy</th><td>${esc(gpsTxt)}${v.lowAccuracy ? ' <span class="badge-soft b-gold">Low accuracy</span>' : ""}</td></tr>
       <tr><th>Products</th><td>${esc((v.products || []).join(", ") || "\u2014")}</td></tr><tr><th>Samples</th><td>${esc((v.samples || []).join(", ") || "\u2014")}</td></tr>
@@ -6448,7 +6462,7 @@ function show(p, refresh) {
   const canApprove = p.status === "submitted" || p.status === "approved";
   const shiftBox = (dk, shift) => {
     const f4 = p.shifts?.[dk]?.[shift] || {};
-    return `<div class="small"><b>${shift}</b> start <b>${esc(f4.startTime || "\u2014")}</b>${f4.startPoint ? ` \xB7 from ${esc(f4.startPoint)}` : ""}</div>`;
+    return `<div class="small"><b>${shift}</b> start <b>${esc(fmtClock(f4.startTime) || "\u2014")}</b>${f4.startPoint ? ` \xB7 from ${esc(f4.startPoint)}` : ""}</div>`;
   };
   const dayVisits2 = (dk) => (state.visits || []).filter((v) => v.repId === p.repId && v.dayKey === dk && Number.isFinite(v.lat) && Number.isFinite(v.lng)).sort((a, b) => String(a.deviceTime || "").localeCompare(String(b.deviceTime || "")));
   const totalVisits = Object.values(p.days || {}).reduce((n, a) => n + a.length, 0);
@@ -6762,7 +6776,7 @@ var dash_page_visits_default = {
 var kinds = { planned: "Planned", unplanned: "Unplanned", late: "Late planned visit" };
 var locations = { matched: "Matches reference", mismatch: "Outside reference area", reference: "Reference point recorded", missing: "No location recorded" };
 var val2 = (v) => v || "\u2014";
-var timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
+var timeFmt = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 var dateFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric" });
 var chip2 = (cls, icon, label) => `<span class="track-detail-chip ${cls}"><i class="bi ${icon}" aria-hidden="true"></i>${esc(label)}</span>`;
 var item = ([label, value]) => `<div><dt>${esc(label)}</dt><dd dir="auto" data-nt>${esc(value)}</dd></div>`;
@@ -6780,7 +6794,7 @@ function openMapVisitDetails(visit, number, origin) {
   const products = Array.isArray(visit.products) ? visit.products.filter(Boolean) : [];
   const summary = [["Visit time", time], ["Location reference", locations[visit.locationStatus] || "\u2014"], ["Visit type", kinds[visit.kind] || "\u2014"]];
   const device2 = visit.geo?.mock?.model;
-  const server = toDate(visit.serverTime), sec = new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const server = toDate(visit.serverTime), sec = new Intl.DateTimeFormat("en-US", { day: "2-digit", month: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit", hour12: true });
   const distance = visit.refDistance;
   const limit2 = Number.isFinite(visit.radius) ? visit.radius : 150;
   const attempts = Number.isFinite(visit.attempts) && visit.attempts > 0 ? ` (${visit.attempts} ${visit.attempts === 1 ? "attempt" : "attempts"})` : "";
@@ -7125,7 +7139,7 @@ var isTs = (v) => v && typeof v === "object" && (typeof v.seconds === "number" |
 var tsText = (v) => {
   const d = typeof v.toDate === "function" ? v.toDate() : new Date((v.seconds || 0) * 1e3);
   if (!d || isNaN(d.getTime())) return "";
-  return d.toLocaleString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("en-GB", { year: "numeric", month: "2-digit", day: "2-digit" }) + " " + d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 };
 var MAX_CELL = 900;
 var MAX_ROWS = 6e4;
@@ -7464,7 +7478,7 @@ var dateOf = (v) => {
 };
 var timeOf = (v) => {
   const d = dateObjOf(v);
-  return d ? d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : "";
+  return d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "";
 };
 var whenText = (v) => {
   const d = dateObjOf(v);
@@ -7638,7 +7652,7 @@ async function fullSystemWorkbook() {
   };
   const dash = {
     title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
-    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${(/* @__PURE__ */ new Date()).toLocaleString("en-GB")}`,
+    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${fmtDateTime(/* @__PURE__ */ new Date())}`,
     kpis,
     sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
   };
@@ -8835,7 +8849,7 @@ async function drawPlan(host, empId) {
       const dk = planDayKey(ws2, i);
       const st22 = dayStatus(d.key);
       const rows2 = list3.map((x3, n) => [n + 1, x3.doctorName || x3.name || "", specOf(x3), S4(x3.area), x3.shift || ""]);
-      ["AM", "PM"].forEach((shf) => rows2.push(["", `${shf} day start`, `Time: ${(shiftOf(plan, dk, d.key)[shf] || {}).startTime || "\u2014"}`, `Start point: ${startPointOf(plan, dk, d.key, shf) || "\u2014"}`, ""]));
+      ["AM", "PM"].forEach((shf) => rows2.push(["", `${shf} day start`, `Time: ${fmtClock((shiftOf(plan, dk, d.key)[shf] || {}).startTime) || "\u2014"}`, `Start point: ${startPointOf(plan, dk, d.key, shf) || "\u2014"}`, ""]));
       return {
         name: `${DAY_EN[d.key] || d.key} ${fmtShortDate(dk)}${st22 ? " \u2014 " + st22.t : ""}`,
         headers: ["#", "Doctor", "Specialty", "Area", "Shift"],
@@ -9078,7 +9092,7 @@ async function decide(rows2, row2, status) {
 function requestDetails(r) {
   modal(esc(r.type), `<dl class="row">
     <dt class="col-4">Employee</dt><dd class="col-8">${esc(r.employeeName)}</dd>
-    <dt class="col-4">From</dt><dd class="col-8">${esc(fmtDay(r.from))} ${esc(r.startShift || r.startTime || "")}</dd>
+    <dt class="col-4">From</dt><dd class="col-8">${esc(fmtDay(r.from))} ${esc(r.startShift || fmtClock(r.startTime) || "")}</dd>
     <dt class="col-4">To</dt><dd class="col-8">${esc(fmtDay(r.to || r.from))} ${esc(r.endShift || r.endTime || "")}</dd>
     <dt class="col-4">Description</dt><dd class="col-8 text-break">${esc(r.description || "\u2014")}</dd>
     <dt class="col-4">Status</dt><dd class="col-8"><span class="badge-soft ${st2(r).c}">${st2(r).t}</span></dd>
@@ -9284,7 +9298,7 @@ function makePage(kind) {
         { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "\u2014")}</b>`, val: (r) => S5(r.employeeName) },
         { t: "Code", render: (r) => esc(r.code || "\u2014"), val: (r) => S5(r.code) },
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
-        { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(r.startTime)}` : ""}`, val: (r) => S5(r.from) },
+        { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(fmtClock(r.startTime))}` : ""}`, val: (r) => S5(r.from) },
         { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S5(r.to || r.from) },
         { t: "Balance", render: () => {
           if (!isLeave) return "\u2014";
@@ -12155,7 +12169,7 @@ var tsOf2 = (r) => {
   }
 };
 var dayOf2 = (ms2) => new Date(ms2).toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" });
-var timeOf2 = (ms2) => new Date(ms2).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+var timeOf2 = (ms2) => new Date(ms2).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 var cols = [
   {
     t: "Name",

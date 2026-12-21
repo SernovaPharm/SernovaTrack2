@@ -234,7 +234,21 @@ function fmtShortDate(k) {
 }
 function fmtTime(ts) {
   const d = toDate(ts);
-  return d ? d.toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" }) : "\u2014";
+  return d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "\u2014";
+}
+function fmtClock(v) {
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(v == null ? "" : v).trim());
+  if (!m) return "";
+  let h = Number(m[1]);
+  const ap = h >= 12 ? "PM" : "AM";
+  h = h % 12;
+  if (h === 0) h = 12;
+  return h + ":" + m[2] + " " + ap;
+}
+function fmtDateTime(ts) {
+  const d = toDate(ts);
+  if (!d) return "\u2014";
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }) + " " + fmtTime(d);
 }
 function toDate(ts) {
   if (!ts) return null;
@@ -1161,7 +1175,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.107";
+var APP_BUILD = "6.108";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4189,7 +4203,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   if (dir === "ltr") css2 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
   if (widths) css2 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
   pageCss.textContent = css2;
-  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  const issued = fmtDateTime(/* @__PURE__ */ new Date());
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
@@ -4573,7 +4587,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
     drawLines(b.lines, b.font, b.color, PAD, cy);
     cy += b.lines.length * LH + b.gapAfter;
   }
-  const issued = (/* @__PURE__ */ new Date()).toLocaleString(lang === "en" ? "en-GB" : dateLoc());
+  const issued = fmtDateTime(/* @__PURE__ */ new Date());
   for (const t2 of tables) {
     cy += 22;
     ctx.font = F.sec;
@@ -5395,9 +5409,9 @@ function viewPlan(el) {
         d.name,
         k,
         (pv.days[d.key] || []).length,
-        sh.AM?.startTime || "\u2014",
+        fmtClock(sh.AM?.startTime) || "\u2014",
         st || "\u2014",
-        sh.PM?.startTime || "\u2014",
+        fmtClock(sh.PM?.startTime) || "\u2014",
         stPm || "\u2014",
         lv ? `${lv.type} (${lv.status})` : (pv.days[d.key] || []).map((x, n) => `${n + 1}. ${x.doctorName}${x.area ? " - " + x.area : ""}${x.shift ? " (" + x.shift + ")" : ""}`).join(" | ") || "\u2014"
       ];
@@ -6523,7 +6537,7 @@ function openNotifs() {
   openSheet(`<h5 class="mb-3"><i class="bi bi-bell-fill ms-2" style="color:var(--gold)"></i>Manager notifications</h5>
     ${L.length ? L.map((n) => `<div class="nitem ${n.read ? "" : "unread"}">
       <i class="bi ${n.kind === "plan" ? "bi-calendar-check" : "bi-chat-left-text"}"></i>
-      <div><div class="nt">${esc(n.text)}</div><small>${n.serverTime?.seconds ? new Date(n.serverTime.seconds * 1e3).toLocaleString(dateLoc()) : ""}</small></div></div>`).join("") : `<div class="empty"><i class="bi bi-bell-slash"></i>No notifications yet</div>`}
+      <div><div class="nt">${esc(n.text)}</div><small>${n.serverTime?.seconds ? fmtDateTime(new Date(n.serverTime.seconds * 1e3)) : ""}</small></div></div>`).join("") : `<div class="empty"><i class="bi bi-bell-slash"></i>No notifications yet</div>`}
     <div class="mt-3 pt-3" style="border-top:1px solid var(--line)">
       ${pushBlockHtml()}
     </div>

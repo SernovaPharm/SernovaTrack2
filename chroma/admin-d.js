@@ -1,3 +1,13 @@
+// admin-d.js
+import * as firebase_firestore_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import * as firebase_auth_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeApp as initializeApp2, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  initializeFirestore,
+  memoryLocalCache
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -23,30 +33,17 @@ var __copyProps = (to, from, except, desc) => {
   return to;
 };
 var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
-
-// shared-fb.js
 var shared_fb_exports = {};
 __export(shared_fb_exports, {
   deleteApp: () => deleteApp,
   initializeApp: () => initializeApp2
 });
-import * as firebase_firestore_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import * as firebase_auth_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeApp as initializeApp2, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 var init_shared_fb = __esm({
   "shared-fb.js"() {
     __reExport(shared_fb_exports, firebase_firestore_star);
     __reExport(shared_fb_exports, firebase_auth_star);
   }
 });
-
-// shared-firebase-config.js
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  initializeFirestore,
-  memoryLocalCache
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
   authDomain: "sernovamandop.firebaseapp.com",
@@ -59,8 +56,6 @@ var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
 var db = initializeFirestore(app, { localCache: memoryLocalCache() });
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
-
-// shared-constants.js
 var MATCH_RADIUS_M = 150;
 var LOGIN_DOMAIN = "pharmatrack.local";
 var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" + encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";
@@ -73,11 +68,7 @@ var DAYS = [
   { key: "thu", name: "Thursday" },
   { key: "fri", name: "Friday" }
 ];
-
-// shared-i18n.js
 var dateLoc = () => "en-GB";
-
-// shared-utils.js
 var AR_DIGITS = "\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669";
 var FA_DIGITS = "\u06F0\u06F1\u06F2\u06F3\u06F4\u06F5\u06F6\u06F7\u06F8\u06F9";
 function latinDigits(s) {
@@ -157,7 +148,7 @@ function planDayKey(weekStart, i) {
 }
 function fmtTime(ts) {
   const d = toDate(ts);
-  return d ? d.toLocaleTimeString(dateLoc(), { hour: "2-digit", minute: "2-digit" }) : "\u2014";
+  return d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "\u2014";
 }
 function toDate(ts) {
   if (!ts) return null;
@@ -272,8 +263,6 @@ function sweepPlan({ employees, users, profiles, registry, managers, selfUid, bu
   }
   return { skip: null, targets, kept };
 }
-
-// shared-manager-roster.js
 var MANAGER_DIRECTORY = "managerDirectory";
 var roleOf = (p) => String(p.role || "").trim().toLowerCase();
 var cleanName = (v) => typeof v === "string" ? v.normalize("NFKC").trim().replace(/\s+/g, " ") : "";
@@ -327,8 +316,6 @@ function readManagerDirectory(snapshot2) {
     return true;
   });
 }
-
-// shared-branding.js
 init_shared_fb();
 var APP_DISPLAY_NAME = "\u0633\u064A\u0631\u0646\u0648\u0641\u0627";
 var displayBrand = (b) => ({ ...b || {}, name: APP_DISPLAY_NAME, logo: "" });
@@ -422,11 +409,7 @@ function watchBranding(onData) {
     };
   }
 }
-
-// dash-data.js
 init_shared_fb();
-
-// shared-login-map.js
 init_shared_fb();
 var brandingDoc = () => (0, shared_fb_exports.doc)(db, "settings", "loginMap");
 var TTL = 2e4;
@@ -520,14 +503,10 @@ async function replaceLoginMap(want) {
   cache = { map: next, at: Date.now() };
   return next;
 }
-
-// shared-updater.js
 var EVERY = 40 * 1e3;
 var SW_EVERY = 3 * 60 * 1e3;
 var GAP = 10 * 1e3;
 var DEFER_MAX = 90 * 1e3;
-
-// shared-ff.js
 init_shared_fb();
 var ff = { employees: [], managers: [], teams: [], ready: {}, err: {}, live: {} };
 var subs = /* @__PURE__ */ new Set();
@@ -572,12 +551,8 @@ function startFF() {
   w("managers", "managers", "name");
   w("teams", "teams", "name");
 }
-
-// shared-logins.js
 var LOGIN_HEADERS = ["Code", "Full name", "Role", "Job title", "Team", "Manager", "\u0628\u0627\u0633\u0648\u0631\u062F \u0645\u0624\u0642\u062A", "Login state", "Note"];
 var EMAIL_COL = LOGIN_HEADERS.length;
-
-// shared-auth-admin.js
 var authAdminReady = () => !!String(AUTH_ADMIN_URL || "").trim();
 var lastReason = "";
 var svcState = null;
@@ -663,8 +638,6 @@ async function checkDeletionService() {
     return { status: "failed", reason: "network", detail: String(e && e.message || e) };
   }
 }
-
-// dash-data.js
 var state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: "\u0633\u064A\u0631\u0646\u0648\u0641\u0627", logo: "" }, reps: /* @__PURE__ */ new Map(), doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: /* @__PURE__ */ new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 var normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status), allowBrowserVisits: x.allowBrowserVisits === true });
 var normDoc = (id, x) => ({ id, ...x, name: drName(S(x.name)), area: S(x.area), specialty: S(x.specialty), phone: S(x.phone), address: S(x.address), repId: S(x.repId) });
@@ -1192,8 +1165,6 @@ async function initBranding() {
     }
   });
 }
-
-// dash-common.js
 var today = () => dayKeyOf();
 var repsList = () => {
   const norm2 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
@@ -1225,8 +1196,6 @@ var repMatches = (sel, o) => {
 };
 var findRep = (id) => repsList().find((r) => r.id === id || r.accountId === id) || null;
 var isReady = (...k) => k.every((x) => state.ready[x]);
-
-// dash-analytics.js
 function dateRange(from, to) {
   const o = [];
   for (let d = from; d <= to; d = addDays(d, 1)) o.push(d);
@@ -1315,8 +1284,6 @@ function byArea(visits) {
   visits.forEach((v) => m.set(v.area || "Not set", (m.get(v.area || "Not set") || 0) + 1));
   return [...m.entries()].sort((a, b) => b[1] - a[1]);
 }
-
-// admin-data.js
 var shortDate = (iso) => {
   const t = String(iso || "");
   if (!t) return "";
@@ -1390,8 +1357,6 @@ function snapshot() {
     })()
   };
 }
-
-// admin-shell.js
 var admState = state;
 var render = null;
 var root = null;
@@ -1557,8 +1522,6 @@ function liveSearch(input, rowSelector) {
   input.addEventListener("input", apply);
   apply();
 }
-
-// admin-d.src.js
 var picked = "";
 function render2(root2) {
   const d = snapshot();
