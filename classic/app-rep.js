@@ -1175,7 +1175,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.110";
+var APP_BUILD = "6.111";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4130,6 +4130,9 @@ var CSS = `
 #print-root .pr-head img{filter:grayscale(1)}
 #print-root .pr-filter{font-size:9pt;color:#111;border-bottom:1px solid #000;padding:0 3px 7px;margin-bottom:10px}
 #print-root .pr-head img{flex:0 0 auto;max-height:60px;max-width:130px;object-fit:contain}
+#print-root .pr-head img.pr-logo{max-height:48px;max-width:210px;object-fit:contain}
+#print-root .pr-head img.pr-logo-mono{display:none}
+@media print{#print-root .pr-head img.pr-logo-color{display:none}#print-root .pr-head img.pr-logo-mono{display:inline-block}}
 #print-root .pr-head .pr-id{flex:1 1 auto;min-width:0}
 #print-root .pr-head .pr-meta{flex:0 1 auto;min-width:0;max-width:42%;text-align:end;padding-top:3px;overflow-wrap:anywhere}
 #print-root .pr-head h2,#print-root .pr-head h4,#print-root .pr-head .pr-sub{display:block;clear:none}
@@ -4239,7 +4242,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
-    <div class="pr-head">${br.logo ? `<img src="${esc(br.logo)}" alt="">` : ""}
+    <div class="pr-head">${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova">` : `<img class="pr-logo pr-logo-color" src="./brand-logo.png" alt="Sernova"><img class="pr-logo pr-logo-mono" src="./brand-logo-bw.png" alt="Sernova">`}
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
@@ -4549,6 +4552,16 @@ function imgWrap(meas, text2, font, maxW) {
 }
 function reportImageData({ title = "Report", sub = "", filter = "", meta = [], parts = [], brand = {}, lang = "" }) {
   const F = { brand: "800 16px Cairo, sans-serif", title: "800 19px Cairo, sans-serif", sub: "400 12px Cairo, sans-serif", sec: "800 13px Cairo, sans-serif", th: "700 11.5px Cairo, sans-serif", td: "400 11.5px Cairo, sans-serif", foot: "400 10.5px Cairo, sans-serif" };
+  const LOGO = (() => {
+    try {
+      const i = new Image();
+      i.src = "./brand-logo.png";
+      return i;
+    } catch (e) {
+      return null;
+    }
+  })();
+  const logoH = LOGO && LOGO.complete && LOGO.naturalWidth ? 46 : 0;
   const meas = imgCtx();
   const tables0 = parts.filter((p) => p && p.headers);
   const maxCols = tables0.reduce((n, p) => Math.max(n, p.headers.length), 0);
@@ -4589,7 +4602,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
     const headH = Math.max(...headCells.map((c) => c.length)) * LH + PY * 2;
     tables.push({ name: part.name || "", headCells, widths, headH, laid });
   }
-  let y = PAD;
+  let y = PAD + (logoH ? logoH + 12 : 0);
   for (const b of blocks) y += b.h;
   for (const t2 of tables) y += 22 + t2.headH + t2.laid.reduce((a, r) => a + r.h, 0) + 14;
   const H = Math.max(260, y + 44);
@@ -4603,6 +4616,11 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
   ctx.fillStyle = "#0F2440";
   ctx.fillRect(0, 0, W, 6);
   let cy = PAD;
+  if (logoH) {
+    const lw = Math.min(260, LOGO.naturalWidth * (logoH / LOGO.naturalHeight));
+    ctx.drawImage(LOGO, PAD, cy, lw, logoH);
+    cy += logoH + 12;
+  }
   const drawLines = (lines, font, color, x, yTop) => {
     ctx.font = font;
     ctx.fillStyle = color;
