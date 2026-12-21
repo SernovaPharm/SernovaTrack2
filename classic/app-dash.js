@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.111";
+var APP_BUILD = "6.112";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3870,6 +3870,8 @@ var nativePushPermission = () => notifications ? "granted" : "default";
 var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
 
 // shared-reportkit.js
+var LOGO_URL = new URL("./brand-logo.png", location.href).href;
+var LOGO_BW_URL = new URL("./brand-logo-bw.png", location.href).href;
 var CSS = `
 #print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box;direction:ltr}
 #print-root *{box-sizing:border-box}
@@ -4001,7 +4003,7 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
-    <div class="pr-head">${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova">` : `<img class="pr-logo pr-logo-color" src="./brand-logo.png" alt="Sernova"><img class="pr-logo pr-logo-mono" src="./brand-logo-bw.png" alt="Sernova">`}
+    <div class="pr-head">${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova">` : `<img class="pr-logo pr-logo-color" src="${LOGO_URL}" alt="Sernova"><img class="pr-logo pr-logo-mono" src="${LOGO_BW_URL}" alt="Sernova">`}
       <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
       ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
@@ -4317,7 +4319,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
   const LOGO = (() => {
     try {
       const i = new Image();
-      i.src = "./brand-logo.png";
+      i.src = LOGO_URL;
       return i;
     } catch (e) {
       return null;
