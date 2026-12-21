@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.108";
+var APP_BUILD = "6.109";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5586,7 +5586,7 @@ function visitDetail(v, onDone) {
         <ul>${(risk.flags || []).map((f4) => `<li>${esc(f4.label)}</li>`).join("")}</ul>
         ${riskWhy(risk, v) && !(risk.flags || []).some((f4) => f4.label === riskWhy(risk, v)) ? `<div class="risk-why">${esc(riskWhy(risk, v))}</div>` : ""}
         <div class="risk-note"><i class="bi bi-info-circle ms-1"></i> These signs are not proof. Check with the rep before deciding.</div>
-        ${rvNow ? `<div class="risk-meta">${rvNow}${v.review.at ? `<span>${toDate(v.review.at).toLocaleString(dateLoc())}</span>` : ""}</div>` : ""}
+        ${rvNow ? `<div class="risk-meta">${rvNow}${v.review.at ? `<span>${fmtDateTime(v.review.at)}</span>` : ""}</div>` : ""}
       </div>` : risk.level === "unknown" ? `<div class="risk-banner info"><div class="rb-h"><i class="bi bi-info-circle"></i> No detailed location data for this visit</div><div class="risk-note">This visit predates the location checks. Altitude, speed and GPS fix time are unavailable. The distance from the clinic is shown below.</div></div>` : rvNow ? `<div class="mb-3">${rvNow}</div>` : "";
   const mockFacts = v.geo && v.geo.mock ? v.geo.mock : null;
   const devChg2 = deviceChangeFor(v, state.visits || []);
@@ -5611,7 +5611,7 @@ function visitDetail(v, onDone) {
     ["Visit type", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.visitType === "double" ? v.withManager ? en(" \xB7 With manager: ", " \xB7 with manager: ") + v.withManager : "" : "")],
     ["Visit status", VISIT_KIND[v.kind] || ""],
     ["Date & time", `${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`],
-    ["Server time", v.serverTime ? toDate(v.serverTime).toLocaleString(dateLoc()) : "\u2014"],
+    ["Server time", v.serverTime ? fmtDateTime(v.serverTime) : "\u2014"],
     ...LOC_STATUS[v.locationStatus]?.label ? [["Location status", LOC_STATUS[v.locationStatus].label]] : [],
     ["Location risk", risk.level === "unknown" ? "No location data" : `${risk.label}${risk.score ? ` \u2014 score ${risk.score} out of 100` : ""}`],
     ["Distance from clinic", `${fmtDist(v.refDistance)} (${limit2})`],
@@ -5660,7 +5660,7 @@ function visitDetail(v, onDone) {
     <div class="row g-3"><div class="col-md-6"><table class="table table-sm"><tbody>
       <tr><th>Rep</th><td>${esc(v.repName)}</td></tr><tr><th>Doctor</th><td>${esc(v.doctorName)} ${v.specialty ? "(" + esc(v.specialty) + ")" : ""}</td></tr>
       <tr><th>Area</th><td>${esc(v.area)}</td></tr><tr><th>Visit type</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? v.withManager ? en(" \xB7 With manager: ", " \xB7 with manager: ") + esc(v.withManager) : "" : ""}</td></tr><tr><th>Date & time</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
-      <tr><th>Server time</th><td>${v.serverTime ? toDate(v.serverTime).toLocaleString(dateLoc()) : "\u2014"}</td></tr>
+      <tr><th>Server time</th><td>${v.serverTime ? fmtDateTime(v.serverTime) : "\u2014"}</td></tr>
       <tr><th>Device</th><td dir="ltr">${v.device ? esc(deviceLabel(v.device)) : "Not recorded (saved before device tracking)"}</td></tr>
       ${v.device ? `<tr><th>Device first seen</th><td>${(() => {
       const f4 = deviceFirstSeen(state.visits || [], v.repId, v.device.id);
@@ -9093,7 +9093,7 @@ function requestDetails(r) {
   modal(esc(r.type), `<dl class="row">
     <dt class="col-4">Employee</dt><dd class="col-8">${esc(r.employeeName)}</dd>
     <dt class="col-4">From</dt><dd class="col-8">${esc(fmtDay(r.from))} ${esc(r.startShift || fmtClock(r.startTime) || "")}</dd>
-    <dt class="col-4">To</dt><dd class="col-8">${esc(fmtDay(r.to || r.from))} ${esc(r.endShift || r.endTime || "")}</dd>
+    <dt class="col-4">To</dt><dd class="col-8">${esc(fmtDay(r.to || r.from))} ${esc(r.endShift || fmtClock(r.endTime) || "")}</dd>
     <dt class="col-4">Description</dt><dd class="col-8 text-break">${esc(r.description || "\u2014")}</dd>
     <dt class="col-4">Status</dt><dd class="col-8"><span class="badge-soft ${st2(r).c}">${st2(r).t}</span></dd>
     ${r.status === "rejected" ? `<dt class="col-4">Rejection reason</dt><dd class="col-8 text-break">${esc(S5(r.rejectReason) || "No reason was written.")}</dd>` : ""}</dl>`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
@@ -9299,7 +9299,7 @@ function makePage(kind) {
         { t: "Code", render: (r) => esc(r.code || "\u2014"), val: (r) => S5(r.code) },
         { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
         { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(fmtClock(r.startTime))}` : ""}`, val: (r) => S5(r.from) },
-        { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(r.endTime)}` : ""}`, val: (r) => S5(r.to || r.from) },
+        { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(fmtClock(r.endTime))}` : ""}`, val: (r) => S5(r.to || r.from) },
         { t: "Balance", render: () => {
           if (!isLeave) return "\u2014";
           const a = allowanceFor();
@@ -9650,7 +9650,7 @@ function requestDetails2(r) {
     ...r.kind === "carexpense" ? [["From", r.from], ["To", r.to], ["Distance (km)", r.km], ["Total Cost", money(r.amount)]] : [],
     ...r.kind === "expense" ? [["Amount", money(r.amount)]] : [],
     ...r.kind === "crequest" ? [["Customer Name", r.customerName], ["Mobile", r.mobile], ["Target Date", fmtDay2(r.targetDate)], ["Budgetary Cost", money(r.amount)]] : [],
-    ...r.kind === "event" ? [["Title", r.title], ["Event Date", fmtDay2(r.eventDate || r.date)], ["Event Time", r.timeFrom], ["Venue", r.venue], ["Invitees", r.invitees?.join(", ")], ["Cost per Doctor", money(r.costPerDoctor)], ["Total Cost", money(r.amount)]] : []
+    ...r.kind === "event" ? [["Title", r.title], ["Event Date", fmtDay2(r.eventDate || r.date)], ["Event Time", fmtClock(r.timeFrom)], ["Venue", r.venue], ["Invitees", r.invitees?.join(", ")], ["Cost per Doctor", money(r.costPerDoctor)], ["Total Cost", money(r.amount)]] : []
   ];
   modal(esc(r.employeeName || "Employee"), `<dl class="row">${fields.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt class="col-5">${k}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl>${r.attachments?.length ? `<div class="rq-atts">${r.attachments.filter((f4) => /^data:[^,]*;base64,/.test(f4.data || "")).map((f4) => `<a class="rq-att" href="${esc(f4.data)}" download="${esc(f4.name)}"><i class="bi bi-paperclip"></i>${esc(f4.name)}</a>`).join("")}</div>` : ""}`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
 }

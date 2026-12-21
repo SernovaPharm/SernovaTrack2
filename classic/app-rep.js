@@ -1175,7 +1175,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.108";
+var APP_BUILD = "6.109";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4940,12 +4940,12 @@ function dayPlanCard(cur, today2, wk) {
     <div class="dp-grid">
       <div class="dp-col am">
         <div class="dp-top">${DP_SUN}<b>AM start</b></div>
-        <div class="dp-time-row"><span class="dp-time">${amT ? esc(amT) : "\u2014"}</span></div>
+        <div class="dp-time-row"><span class="dp-time">${amT ? esc(fmtClock(amT)) : "\u2014"}</span></div>
         <div class="dp-point">${DP_PIN}<span>${amD ? esc(amD) : "Not set"}</span></div>
       </div>
       <div class="dp-col pm">
         <div class="dp-top">${DP_SUNSET}<b>PM start</b></div>
-        <div class="dp-time-row"><span class="dp-time">${pmT ? esc(pmT) : "\u2014"}</span></div>
+        <div class="dp-time-row"><span class="dp-time">${pmT ? esc(fmtClock(pmT)) : "\u2014"}</span></div>
         <div class="dp-point">${DP_PIN}<span>${pmD ? esc(pmD) : "Not set"}</span></div>
       </div>
     </div>

@@ -422,7 +422,7 @@ html[data-theme=light] .cb-sub{color:#6B72A0}
 .ci3-gl,.ci3-gl path,.ci3-gl g{fill:#fff!important}
 .ci3-on{filter:drop-shadow(0 1.5px 1.6px rgba(8,6,28,.45))}
 
-/* ===== v6.108 — الوضع النهاري «رمادي محايد + نيلي» (المقترح ١) =====
+/* ===== v6.107 — الوضع النهاري «رمادي محايد + نيلي» (المقترح ١) =====
    الداكن ما اتلمسش. كل القواعد هنا محصورة في html[data-theme=light]. */
 html[data-theme=light]{
   --bg:#F1F3F7;--card:#FFFFFF;--soft:#F3F5FA;--line:#DCE1EA;--line2:#C9D0DE;
