@@ -232,7 +232,7 @@ html[data-theme=light] .pcard{box-shadow:inset 0 1px 0 #fff,0 2px 0 rgba(158,168
 
 /* ================= C7: 3D inline icons ================= */
 .ci3-defs{position:absolute;width:0;height:0;overflow:hidden}
-.ci3{width:1em;height:1em;display:inline-block;vertical-align:-.125em;overflow:visible;
+.ci3{width:1.5em;height:1.5em;display:inline-block;vertical-align:-.36em;overflow:visible;
   filter:drop-shadow(0 1px .6px rgba(4,2,18,.55));flex:0 0 auto}
 .ci3-on{display:inline-flex;align-items:center;justify-content:center;line-height:1}
 .ci3-on::before,.ci3-on::after{content:none!important;display:none!important}
@@ -248,8 +248,8 @@ html[data-theme=light]{
   --ci3-s1:#FFFFFF;--ci3-s2:#8E7FE0;--ci3-s3:#54479F;--ci3-ex:#241C50;
 }
 /* the dock and the header buttons carry the bigger icons */
-.bnav .ci3{width:1.16em;height:1.16em}
-.iconbtn .ci3{width:1.05em;height:1.05em}
+.bnav .ci3{width:1.55em;height:1.55em}
+.iconbtn .ci3{width:1.45em;height:1.45em}
 
 /* ================= C8: Plan — compact, one screen ================= */
 .plan-card{padding:12px 12px 13px}
@@ -346,7 +346,7 @@ html[data-theme=light] .sheet .rep-sheet-action .btn-soft{
 .pick-btn{display:flex;align-items:center;gap:8px;min-height:48px;font-weight:700;color:var(--title);
   text-align:start;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pick-btn span{overflow:hidden;text-overflow:ellipsis}
-.pick-btn .ci3{width:1.05em;height:1.05em;opacity:.9}
+.pick-btn .ci3{width:1.4em;height:1.4em;opacity:.95}
 .pick-list{max-height:min(50vh,360px);overflow-y:auto;overscroll-behavior:contain;
   display:flex;flex-direction:column;gap:6px;padding-right:2px;scrollbar-width:thin}
 .pick-list::-webkit-scrollbar{width:5px}
@@ -414,3 +414,10 @@ html[data-theme=light] .cb-sub{color:#6B72A0}
 @keyframes cbPin{0%{opacity:0;transform:translateY(-22px) scale(.82)}60%{opacity:1;transform:translateY(3px) scale(1.04)}100%{opacity:1;transform:none}}
 @keyframes cbPing{0%{opacity:.9;transform:scale(.4)}70%{opacity:.35}100%{opacity:0;transform:scale(2.6)}}
 @media(prefers-reduced-motion:reduce){#chroma-boot *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}}
+
+/* v6.106: أيقونات «زجاج بنفسجي» — بلاطة متدرّجة + لمعة + رمز أبيض (Style 2) */
+.ci3-tb{fill:url(#ci3tb)}
+.ci3-tl{fill:url(#ci3tg)}
+.ci3-ts{fill:url(#ci3ts)}
+.ci3-gl,.ci3-gl path,.ci3-gl g{fill:#fff!important}
+.ci3-on{filter:drop-shadow(0 1.5px 1.6px rgba(8,6,28,.45))}
