@@ -1175,7 +1175,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.109";
+var APP_BUILD = "6.110";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1201,6 +1201,19 @@ var inApk = () => {
     return /SernovaTrack\//i.test(ua) || /;\s*wv\)/i.test(ua) || /Android/i.test(ua) && /Version\/[\d.]+.*Chrome\//i.test(ua);
   } catch (e) {
     return false;
+  }
+};
+var readLS = (k) => {
+  try {
+    return localStorage.getItem(k) || "";
+  } catch (e) {
+    return "";
+  }
+};
+var writeLS = (k, v) => {
+  try {
+    localStorage.setItem(k, v);
+  } catch (e) {
   }
 };
 var readSS = (k) => {
@@ -1484,8 +1497,27 @@ async function guardAction() {
     if (has || busy) throw new Error("App is updating\u2026 one moment");
   }
 }
+var LASTB = "pt-last-build";
+function staleGuard() {
+  try {
+    const prev = readLS(LASTB) || "";
+    if (prev && isNewer(prev, APP_BUILD)) {
+      if (readSS("pt-stale-fix") !== prev) {
+        writeSS("pt-stale-fix", prev);
+        forceRefresh().catch(() => {
+        });
+        return true;
+      }
+      return false;
+    }
+    writeLS(LASTB, APP_BUILD);
+  } catch (e) {
+  }
+  return false;
+}
 function initUpdate() {
   if (started2) return;
+  if (staleGuard()) return;
   if (inApk()) {
     started2 = true;
     setTimeout(() => {
