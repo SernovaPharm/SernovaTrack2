@@ -1,0 +1,146 @@
+name: Publish zip
+
+# يشتغل لوحده كل مرة يترفع ملف .zip في جذر الريبو:
+#  1) يفك الزيب ويحط محتوياته مكانها في الريبو
+#  2) يمسح ملف الزيب نفسه من الريبو
+#  3) يقرأ version.json
+#  4) يلاقي الـAPK في downloads/ ويحسب sha256 ويعمل Release بالتاج android-<versionCode>
+#  5) يحدّث android-update.json
+#  6) يعمل commit + push بصلاحية GITHUB_TOKEN
+on:
+  push:
+    paths:
+      - '*.zip'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-zip
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # حماية من الحلقة: الكوميت اللي بيعمله الـworkflow نفسه فيه [skip ci]
+    if: ${{ !contains(github.event.head_commit.message, '[skip ci]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Find the uploaded zip
+        id: find
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          ZIP=""
+          if [ -n "${BEFORE:-}" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            # الملفات المضافة/المعدلة في الدفعة كلها، مش آخر كوميت بس
+            ZIP="$(git diff --name-only --diff-filter=AM "$BEFORE" "${AFTER:-$GITHUB_SHA}" | grep -E '^[^/]+\.zip$' | head -n1 || true)"
+          else
+            ZIP="$(git show --pretty=format: --name-only "${AFTER:-$GITHUB_SHA}" | grep -E '^[^/]+\.zip$' | head -n1 || true)"
+          fi
+          # لازم الملف يكون موجود فعلاً (كوميت النشر بيمسح الزيب، فمش عايزين نشتغل عليه تاني)
+          if [ -z "$ZIP" ] || [ ! -f "$ZIP" ]; then
+            echo "No new root-level zip in this push - nothing to do."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "Uploaded package: $ZIP"
+
+      - name: Unpack and copy over the repo
+        if: steps.find.outputs.found == 'true'
+        id: unpack
+        run: |
+          set -euo pipefail
+          ZIP="${{ steps.find.outputs.zip }}"
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          unzip -q "$ZIP" -d /tmp/pkg
+          # لو الزيب فيه فولدر واحد بس حول الملفات، ندخل جواه
+          SRC=/tmp/pkg
+          COUNT=$(ls -A /tmp/pkg | wc -l)
+          ONLY=$(ls -A /tmp/pkg | head -n1)
+          if [ "$COUNT" = "1" ] && [ -d "/tmp/pkg/$ONLY" ]; then
+            SRC="/tmp/pkg/$ONLY"
+          fi
+          rsync -a \
+            --exclude '.git' --exclude '.github' --exclude '.DS_Store' \
+            "$SRC"/ ./
+          rm -f "$ZIP"
+          echo "Copied $(find . -type f -not -path './.git/*' | wc -l) files from the package."
+          echo "version=$(jq -r '.version' version.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Locate the APK and fingerprint it
+        if: steps.find.outputs.found == 'true'
+        id: apk
+        run: |
+          set -euo pipefail
+          APK="$(ls -1 downloads/*.apk 2>/dev/null | sed -E 's/.*-v([0-9]+)\.apk/\1 &/' | sort -n | tail -n1 | cut -d' ' -f2- || true)"
+          if [ -z "$APK" ] || [ ! -f "$APK" ]; then
+            echo "No APK found in downloads/ - skipping the release step."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VC="$(basename "$APK" | sed -E 's/.*-v([0-9]+)\.apk/\1/')"
+          SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          echo "versionCode=$VC" >> "$GITHUB_OUTPUT"
+          echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "APK: $APK  versionCode=$VC  sha256=$SHA"
+
+      - name: Create the release and attach the APK
+        if: steps.apk.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="android-${{ steps.apk.outputs.versionCode }}"
+          APK="${{ steps.apk.outputs.apk }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists - uploading the asset with --clobber."
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "Android $TAG" \
+              --notes "Automatic release from version ${{ steps.unpack.outputs.version }} ($APK)." \
+              --latest
+          fi
+          echo "Release: https://github.com/${{ github.repository }}/releases/tag/$TAG"
+
+      - name: Point android-update.json at the new APK
+        if: steps.apk.outputs.found == 'true'
+        env:
+          VC: ${{ steps.apk.outputs.versionCode }}
+          SHA: ${{ steps.apk.outputs.sha256 }}
+          APK: ${{ steps.apk.outputs.apk }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          APKNAME="$(basename "$APK")"
+          URL="https://github.com/$REPO/releases/download/android-$VC/$APKNAME"
+          jq -n --argjson vc "$VC" --arg url "$URL" --arg sha "$SHA" \
+            '{versionCode:$vc, url:$url, sha256:$sha}' > android-update.json
+          cat android-update.json
+
+      - name: Commit the published files
+        if: steps.find.outputs.found == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name  "sernova-publisher"
+          git config user.email "publisher@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Nothing changed - skipping the commit."
+            exit 0
+          fi
+          git commit -m "Publish ${{ steps.unpack.outputs.version }} from ${{ steps.find.outputs.zip }} [skip ci]"
+          git push origin "HEAD:${{ github.ref_name }}"
