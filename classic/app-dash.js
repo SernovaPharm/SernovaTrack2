@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.112";
+var APP_BUILD = "6.114";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3889,8 +3889,6 @@ var CSS = `
 #print-root .pr-filter{font-size:9pt;color:#111;border-bottom:1px solid #000;padding:0 3px 7px;margin-bottom:10px}
 #print-root .pr-head img{flex:0 0 auto;max-height:60px;max-width:130px;object-fit:contain}
 #print-root .pr-head img.pr-logo{max-height:48px;max-width:210px;object-fit:contain}
-#print-root .pr-head img.pr-logo-mono{display:none}
-@media print{#print-root .pr-head img.pr-logo-color{display:none}#print-root .pr-head img.pr-logo-mono{display:inline-block}}
 #print-root .pr-head .pr-id{flex:1 1 auto;min-width:0}
 #print-root .pr-head .pr-meta{flex:0 1 auto;min-width:0;max-width:42%;text-align:end;padding-top:3px;overflow-wrap:anywhere}
 #print-root .pr-head h2,#print-root .pr-head h4,#print-root .pr-head .pr-sub{display:block;clear:none}
@@ -3984,6 +3982,7 @@ function tableHtml(part, widths) {
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
+  const partTitle = (p) => String(p && p.name || "").replace(/\s*\(\s*\d+\s*\)\s*$/, "").trim();
   const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
   const root = ensureRoot();
   const wide = page ? page === "landscape" : landscape || parts.some((p) => p.headers && p.headers.length >= 9);
@@ -4003,12 +4002,13 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   root.classList.toggle("pr-ltr", dir === "ltr");
   root.classList.toggle("pr-doc", !!(page || dir || widths));
   root.innerHTML = `
-    <div class="pr-head">${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova">` : `<img class="pr-logo pr-logo-color" src="${LOGO_URL}" alt="Sernova"><img class="pr-logo pr-logo-mono" src="${LOGO_BW_URL}" alt="Sernova">`}
-      <div class="pr-id"><h2>${esc(br.name)}</h2><h4>${esc(tExact(title))}</h4></div>
-      ${sub || meta.length ? `<div class="pr-meta">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
+    <div class="pr-head" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding:0 0 8px;margin:0 0 14px">
+      ${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova" style="width:120px;max-width:120px;height:auto;display:block;flex:0 0 auto;align-self:center">` : `<img class="pr-logo" src="${LOGO_BW_URL}" alt="Sernova" style="width:120px;max-width:120px;height:auto;display:block;flex:0 0 auto;align-self:center">`}
+      <div class="pr-id" style="flex:1 1 auto;min-width:0"><h2 style="margin:0;font-size:15pt;font-weight:800;color:#000;line-height:1.15">${esc(br.name)}</h2><h4 style="margin:2px 0 0;font-size:11.5pt;font-weight:700;color:#000;line-height:1.2">${esc(tExact(title))}</h4></div>
+      ${sub || meta.length ? `<div class="pr-meta" style="flex:0 1 auto;max-width:40%;text-align:right;font-size:9pt;color:#333;line-height:1.35">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
     </div>
     ${filter ? `<div class="pr-filter">${esc(t("Filter"))}: ${esc(bidi(filter))}</div>` : ""}
-    ${parts.map((p) => p.html ? `<h3>${esc(t(p.name))}</h3>${p.html}` : `<h3>${esc(t(p.name))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
+    ${parts.map((p) => p.html ? `<h3>${esc(t(partTitle(p)))}</h3>${p.html}` : `<h3>${esc(t(partTitle(p)))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
     <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} \xB7 ${esc(issued)}</div>`;
   root.classList.remove("pr-fit");
