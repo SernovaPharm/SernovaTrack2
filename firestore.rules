@@ -219,8 +219,13 @@ service cloud.firestore {
           && (!d.keys().hasAny(['toName']) || isStr(d.toName, 120));
       }
       function customerOk(d) {
-        return keysOk(d, ['date','type','customerId','customerName','mobile','targetDate','amount'])
+        // 6.116: طلب العميل بقى فيه فترة استهداف (من/إلى) وجدول منتجات وإجمالي
+        return keysOk(d, ['date','type','customerId','customerName','mobile','targetDate','amount','targetFrom','targetTo','products','grandTotal'])
           && dateOk(d.date) && (d.targetDate == '' || dateOk(d.targetDate)) && amountOk(d.amount)
+          && (!d.keys().hasAny(['targetFrom']) || d.targetFrom == '' || dateOk(d.targetFrom))
+          && (!d.keys().hasAny(['targetTo']) || d.targetTo == '' || dateOk(d.targetTo))
+          && (!d.keys().hasAny(['products']) || d.products is list && d.products.size() <= 50)
+          && (!d.keys().hasAny(['grandTotal']) || amountOk(d.grandTotal))
           && d.type in ['AV action','Conference Participation','SAM','Engagement','ROI activity']
           && isStr(d.customerId, 128) && isStr(d.customerName, 120) && textOk(d.mobile, 40)
           && get(/databases/$(database)/documents/doctors/$(d.customerId)).data.repId == repId();

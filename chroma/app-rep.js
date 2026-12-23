@@ -89,7 +89,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -101,7 +103,13 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var __offlineCache = null;
+try {
+  __offlineCache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+} catch (e) {
+  __offlineCache = memoryLocalCache();
+}
+var db = initializeFirestore(app, { localCache: __offlineCache });
 
 // shared-fb.js
 var shared_fb_exports = {};
@@ -424,7 +432,7 @@ function stripDr(n) {
   const s = (typeof n === "string" ? n : n == null ? "" : String(n)).trim();
   return s.replace(/^(الدكتور|دكتور|د\.|د\/|د\s|dr[.\s])\s*/i, "");
 }
-var DOCTOR_WEEK_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0639\u0646\u062F\u0643 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u062F\u0647 \u062E\u0644\u0627\u0635";
+var DOCTOR_WEEK_MSG = "This doctor is already in your plan for this week";
 function visitDoneInWeek(doctorIdValue, weekStart, visits) {
   const id = String(doctorIdValue || "");
   if (!id || !weekStart) return false;
@@ -443,7 +451,7 @@ function duplicateDoctorInWeek(items) {
   }
   return "";
 }
-var DOCTOR_TODAY_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0629 \u062E\u0644\u0627\u0635";
+var DOCTOR_TODAY_MSG = "This doctor is already logged today";
 function visitDoneOn(doctorIdValue, dayKey, visits) {
   const id = String(doctorIdValue || "");
   if (!id) return false;
@@ -1893,7 +1901,7 @@ async function passwordWorks(email, pw) {
 }
 
 // rep-data.js
-var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
+var state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: "Sernova", logo: "" }, rep: null, doctors: /* @__PURE__ */ new Map(), plans: /* @__PURE__ */ new Map(), visits: [], products: [], productPrices: /* @__PURE__ */ new Map(), notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 var subs = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs.add(fn);
@@ -2475,10 +2483,13 @@ function startListeners() {
   }
   state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "products")), { includeMetadataChanges: true }, (s) => {
     state.productsReady = !s.metadata.fromCache;
-    state.products = state.productsReady ? currentProducts(s.docs.map((d) => ({ ...d.data(), id: d.id }))).map((p) => p.name) : [];
+    const productRows = state.productsReady ? currentProducts(s.docs.map((d) => ({ ...d.data(), id: d.id }))) : [];
+    state.products = productRows.map((p) => p.name);
+    state.productPrices = new Map(productRows.map((p) => [productNameKey(p.name), Number(p.price) > 0 ? Number(p.price) : 0]));
     notify();
   }, () => {
     state.products = [];
+    state.productPrices = /* @__PURE__ */ new Map();
     state.productsReady = false;
     notify();
   }));
@@ -2689,7 +2700,6 @@ function getPlan(weekStart) {
   return state.plans.get(planId(weekStart)) || null;
 }
 async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorId = "", submit = true, pmStartDoctorId = "") {
-  if (!navigator.onLine) throw new Error("Connect to the internet before saving your plan.");
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
   const idx = DAYS.findIndex((d) => d.key === dayKey);
@@ -2747,6 +2757,10 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
   if (submit) {
+    if (!navigator.onLine) {
+      addLog("submit_plan", { weekStart, day: dayKey });
+      return { queued: true };
+    }
     try {
       const chk = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id));
       const st = chk && chk.exists() ? String((chk.data() || {}).status || "") : "";
@@ -2800,7 +2814,6 @@ function missedTodayItems(today2 = dayKeyOf()) {
   return todayItems(today2).filter((it) => !done.has(it.dayKey + "|" + it.doctorId));
 }
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
-  if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
   if (visitDoneInWeek(doctor && doctor.id, weekStartOf(dayKeyOf()), state.visits)) throw new Error(DOCTOR_WEEK_MSG);
   if (planDate && String(planDate) < dayKeyOf()) throw new Error("\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0645\u0646 \u064A\u0648\u0645 \u0641\u0627\u062A\u060C \u0645\u064A\u0646\u0641\u0639\u0634 \u062A\u062A\u0633\u062C\u0644 \u0628\u0639\u062F \u0645\u0627 \u0627\u0644\u064A\u0648\u0645 \u062E\u0644\u0635. \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0641\u064A \u064A\u0648\u0645\u0647\u0627 \u0628\u0633.");
@@ -2890,6 +2903,10 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       }
       saveAttempt.written = true;
       saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
+    }
+    if (!navigator.onLine) {
+      addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
+      return { ...saveAttempt.result, queued: true };
     }
     const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
     if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
@@ -3479,7 +3496,7 @@ function requestDoc(kind, { rep, uid, repId, values, attachments = [], customer 
     if (fp) Object.assign(rec, { fromLat: fp.lat, fromLng: fp.lng });
     if (tp2) Object.assign(rec, { toLat: tp2.lat, toLng: tp2.lng });
   }
-  if (kind === "crequest") Object.assign(rec, { date: v.date, type: v.type, customerId: customer.id, customerName: customer.name, mobile: v.mobile, targetDate: v.target, amount: Number(v.cost) });
+  if (kind === "crequest") Object.assign(rec, { date: v.date, type: v.type, customerId: customer.id, customerName: customer.name, mobile: v.mobile, targetDate: v.target, targetFrom: v.tfrom || "", targetTo: v.tto || "", products: v.cqProducts || [], grandTotal: Number(v.cqTotal) || 0, amount: Number(v.cost) });
   if (kind === "event") Object.assign(rec, { date: v.date, title: v.title, type: v.type, eventDate: v.target, timeFrom: v.time, venue: v.venue, invitees: invitees.map((d) => d.name), inviteeCount: invitees.length, costPerDoctor: Number(v.per), amount: Number(v.cost) });
   return rec;
 }
@@ -3506,6 +3523,7 @@ async function submitRequest(rec, attempt = {}) {
       }
       attempt.written = true;
     }
+    if (!navigator.onLine) return { queued: true };
     let back = null;
     try {
       back = await (0, shared_fb_exports.getDocFromServer)(ref);
@@ -3602,11 +3620,25 @@ function openWorkRequest(kind, enabled = () => true) {
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
   if (kind === "crequest") fields = fixedDate("wr-date", "Customer Request Date *", today2) + `<div class="wf-field"><label class="form-label mb-1" for="wr-cust-btn">Customer Name *</label><button type="button" class="form-control text-start pick-btn" id="wr-cust-btn" aria-haspopup="dialog"><i class="bi bi-search" aria-hidden="true"></i> <span id="wr-cust-name">Choose the customer</span></button><input type="hidden" id="wr-doctor"></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
   if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
+  let extraBlock = "";
+  let cqRows = null;
+  if (kind === "crequest") {
+    extraBlock = `<div class="cq-block">
+      <div class="cq-dates">
+        <div class="wf-field"><label class="form-label mb-1" for="wr-tfrom">Target from *</label><input class="form-control" type="date" id="wr-tfrom"></div>
+        <div class="wf-field"><label class="form-label mb-1" for="wr-tto">Target to *</label><input class="form-control" type="date" id="wr-tto"></div>
+      </div>
+      <div class="cq-head"><b>Products</b><span>Price comes from the admin</span></div>
+      <div class="cq-table" id="cq-table"></div>
+      <button type="button" class="btn btn-soft w-100 cq-add" id="cq-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>
+      <div class="cq-grand"><span>Grand total</span><b><small>EGP</small> <span id="cq-grand">0</span></b></div>
+    </div>`;
+  }
   let balanceCard = "";
   if (kind === "leave") {
     balanceCard = leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "wr-balance" });
   }
-  openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
+  openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}${extraBlock}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
     const form = $("form", sheet);
     const val = (id) => $(`#wr-${id}`, form)?.value.trim() || "";
     let invitees;
@@ -3659,6 +3691,88 @@ function openWorkRequest(kind, enabled = () => true) {
         const mob = $("#wr-mobile", form);
         if (mob && !mob.value) mob.value = d.phone || "";
       });
+      const rows = [];
+      cqRows = rows;
+      const money2 = (n) => Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+      const priceOf = (nm) => {
+        const pr = state.productPrices instanceof Map ? state.productPrices.get(productNameKey(nm)) : 0;
+        return Number(pr) > 0 ? Number(pr) : 0;
+      };
+      const grandOf = () => rows.reduce((t2, r) => t2 + (Number(r.qty) > 0 ? Number(r.price) * Number(r.qty) : 0), 0);
+      const tableEl = () => $("#cq-table", form);
+      const renderRows = () => {
+        const box = tableEl();
+        if (!box) return;
+        box.innerHTML = rows.length ? `<div class="cq-row cq-hd"><span>Product</span><span>Price</span><span>Qty</span><span>Total</span><span></span></div>` + rows.map((r, i) => {
+          const qty = Number(r.qty) || 0;
+          return `<div class="cq-row" data-row="${i}">
+            <button type="button" class="cq-prod" data-pick="${i}"><b>${r.name ? esc(r.name) : "Choose product"}</b><i class="bi bi-chevron-down"></i></button>
+            <span class="cq-price">${r.price ? money2(r.price) : "\u2014"}</span>
+            <input class="form-control form-control-sm cq-qty" data-qty="${i}" type="number" min="0" step="1" inputmode="numeric" value="${qty}">
+            <span class="cq-total">${qty > 0 ? money2(Number(r.price) * qty) : "\u2014"}</span>
+            <button type="button" class="cq-del" data-del="${i}" aria-label="Remove product"><i class="bi bi-trash"></i></button>
+          </div>`;
+        }).join("") : `<div class="cq-empty">No products yet</div>`;
+        const g = $("#cq-grand", form);
+        if (g) g.textContent = money2(grandOf());
+      };
+      const pickProduct = (index) => {
+        const names = [...state.products];
+        if (!names.length) return toast2("No products are available yet. Ask the admin to add them.", "err");
+        openSheet(`<h5 class="mb-2">Choose product</h5><input id="cq-q" class="form-control mb-2" placeholder="Search product..." autocomplete="off"><div class="cq-pick-list" id="cq-list"></div>`, (panel, close2) => {
+          const q = $("#cq-q", panel), list = $("#cq-list", panel);
+          const draw = () => {
+            const term = String(q.value || "").trim().toLowerCase();
+            const hits = names.filter((nm) => !term || String(nm).toLowerCase().includes(term));
+            list.innerHTML = hits.length ? hits.map((nm) => {
+              const pr = priceOf(nm);
+              return `<button type="button" class="cq-pick" data-name="${esc(nm)}"><span>${esc(nm)}</span><b>${pr ? "EGP " + money2(pr) : "\u2014"}</b></button>`;
+            }).join("") : `<div class="cq-empty">No product matches</div>`;
+          };
+          q.oninput = draw;
+          list.onclick = (e) => {
+            const b = e.target.closest("[data-name]");
+            if (!b) return;
+            rows[index].name = b.dataset.name;
+            rows[index].price = priceOf(b.dataset.name);
+            close2();
+            renderRows();
+          };
+          draw();
+          setTimeout(() => {
+            try {
+              q.focus();
+            } catch (e) {
+            }
+          }, 80);
+        });
+      };
+      $("#cq-add", form).onclick = () => {
+        rows.push({ name: "", price: 0, qty: 0 });
+        renderRows();
+        pickProduct(rows.length - 1);
+      };
+      tableEl().addEventListener("input", (e) => {
+        const inp = e.target.closest("[data-qty]");
+        if (!inp) return;
+        const i = +inp.dataset.qty;
+        rows[i].qty = Math.max(0, Math.floor(Number(inp.value) || 0));
+        const cell = tableEl().querySelector(`[data-row="${i}"] .cq-total`);
+        if (cell) cell.textContent = rows[i].qty > 0 ? money2(Number(rows[i].price) * rows[i].qty) : "\u2014";
+        const g = $("#cq-grand", form);
+        if (g) g.textContent = money2(grandOf());
+      });
+      tableEl().addEventListener("click", (e) => {
+        const del = e.target.closest("[data-del]");
+        if (del) {
+          rows.splice(+del.dataset.del, 1);
+          renderRows();
+          return;
+        }
+        const pk = e.target.closest("[data-pick]");
+        if (pk) pickProduct(+pk.dataset.pick);
+      });
+      renderRows();
     }
     form.querySelectorAll("[data-map-point]").forEach((b) => b.onclick = () => {
       const input = $(`#${b.dataset.mapPoint}`, form);
@@ -3688,7 +3802,7 @@ function openWorkRequest(kind, enabled = () => true) {
       const submit = form.querySelector('[type="submit"]');
       let lastRec = null;
       const saveAttempt = {};
-      if (!state.uid || !state.repId || !state.rep || !navigator.onLine || submit.disabled) return toast2("Connect to the internet and sign in again if needed.", "err");
+      if (!state.uid || !state.repId || !state.rep || submit.disabled) return toast2("Sign in again if needed, then try once more.", "err");
       if (absence && (val("start") > val("end") || val("start") === val("end") && val("ss") === "PM" && val("es") === "AM")) return toast2("End must not be before start.", "err");
       if (kind === "carexpense" && (!val("from") || !val("to"))) return toast2("Select both trip points on the map.", "err");
       if (kind === "carexpense" && !(Number(val("km")) > 0)) return toast2("Choose the two points on the map so the distance can be calculated.", "err");
@@ -3698,6 +3812,9 @@ function openWorkRequest(kind, enabled = () => true) {
       if (kind === "crequest" && !val("type")) return toast2("Type is required.", "err");
       if (kind === "crequest" && !val("mobile")) return toast2("Mobile is required.", "err");
       if (kind === "crequest" && !val("desc")) return toast2("Description is required.", "err");
+      if (kind === "crequest" && !val("tfrom")) return toast2("Target from date is required.", "err");
+      if (kind === "crequest" && !val("tto")) return toast2("Target to date is required.", "err");
+      if (kind === "crequest" && val("tto") < val("tfrom")) return toast2("Target to cannot be before Target from.", "err");
       if (kind === "crequest" && !val("target")) return toast2("Target date is required.", "err");
       if (kind === "crequest" && !(Number(val("cost")) > 0)) return toast2("Budgetary cost is required.", "err");
       if (kind === "event" && !val("title")) return toast2("Enter the title.", "err");
@@ -3728,6 +3845,10 @@ function openWorkRequest(kind, enabled = () => true) {
           to: val("to"),
           mobile: val("mobile"),
           target: val("target"),
+          tfrom: val("tfrom"),
+          tto: val("tto"),
+          cqProducts: (cqRows || []).filter((r) => r.name && Number(r.qty) > 0).map((r) => ({ name: r.name, price: Number(r.price) || 0, qty: Number(r.qty) || 0, total: (Number(r.price) || 0) * (Number(r.qty) || 0) })),
+          cqTotal: (cqRows || []).reduce((t2, r) => t2 + (Number(r.qty) > 0 ? Number(r.price) * Number(r.qty) : 0), 0),
           title: val("title"),
           time: val("time"),
           venue: val("venue"),
@@ -3739,9 +3860,10 @@ function openWorkRequest(kind, enabled = () => true) {
           if (carNames.to) rec.toName = carNames.to;
         }
         lastRec = rec;
-        await submitRequest(rec, saveAttempt);
+        const reqSave = await submitRequest(rec, saveAttempt);
         close();
-        toast2(attachments.length ? `Submitted \xB7 ${attachments.map((f) => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
+        if (reqSave && reqSave.queued) toast2("Saved on this phone. It uploads by itself when the internet is back.", "ok", 7e3);
+        else toast2(attachments.length ? `Submitted \xB7 ${attachments.map((f) => `${Math.ceil(f.size / 1024)} KiB`).join(" + ")} attached` : "Submitted", "ok");
       } catch (e) {
         submit.disabled = false;
         const offlinePending = String(e && e.code || "") === "offline-pending";
@@ -4977,7 +5099,8 @@ function viewToday(el) {
   const totalDone = plannedCard + unplannedCard;
   const target = dailyTarget();
   const p = target > 0 ? Math.min(100, pct(totalDone, target)) : pct(totalDone, items.length);
-  const achNote = target > 0 ? `${totalDone} of ${target} visits today` : `${totalDone} of ${items.length} planned visits today`;
+  const visitedTotal = items.length + unplannedCard;
+  const achNote = `${totalDone} of ${visitedTotal} visited today`;
   const wk = weekStartOf(today2), cur = getPlan(wk);
   const planNote = !cur ? "No plan for this week yet." : cur.status === "submitted" ? "Your plan was sent and is waiting for the manager's approval." : "";
   el.innerHTML = `
@@ -5048,7 +5171,7 @@ function itemRow(it, isDone, late) {
   return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="${late ? "late" : "planned"}"`}>
     <div class="av ${isDone ? "done-mark" : ""}"><i class="bi ${isDone ? "bi-check-lg" : "bi-person-badge"}"></i></div>
     <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}${late ? " \xB7 " + esc(fmtShortDate(it.dayKey)) : ""}</small></div>
-    ${late ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
+    ${isDone ? `<span class="badge-soft b-success">Visited${v && v.deviceTime ? " " + esc(fmtTime(v.deviceTime)) : ""}</span>` : late ? `<span class="badge-soft b-danger">Overdue</span>` : ""}</button>`;
 }
 function pickDoctorSheet(onPick, { title = "Pick a doctor", exclude = /* @__PURE__ */ new Set(), marks = {}, filters = false } = {}) {
   const docs = [...state.doctors.values()].filter((d) => areaAllowed(S(d.area)));
@@ -5354,6 +5477,43 @@ function viewPlan(el) {
   const pmStartId = pv.startDocPM[pv.day] || "";
   const pmStartDoctor = pmStartId ? state.doctors.get(pmStartId) : null;
   const lastDate = planDayKey(ws, DAYS.length - 1);
+  const shiftGroups = { AM: [], PM: [], "": [] };
+  list.forEach((x, i) => {
+    const key = x.shift === "AM" || x.shift === "PM" ? x.shift : "";
+    shiftGroups[key].push({ x, i });
+  });
+  const numberedRows = [];
+  ["AM", "PM", ""].forEach((k) => shiftGroups[k].forEach((o) => numberedRows.push(o)));
+  const rowNum = /* @__PURE__ */ new Map(numberedRows.map((o, n) => [o.i, n + 1]));
+  const planRowHtml = (o) => {
+    const x = o.x, i = o.i;
+    const groupKey = x.shift === "AM" || x.shift === "PM" ? x.shift : "";
+    const peers = shiftGroups[groupKey].map((z) => z.i);
+    const pos = peers.indexOf(i);
+    const ctrls = `<div class="plan-ctrls"><button class="btn btn-soft btn-sm" data-up="${i}" title="Move up" aria-label="Move up" ${pos <= 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button><button class="btn btn-soft btn-sm" data-dn="${i}" title="Move down" aria-label="Move down" ${pos === peers.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button><button class="btn btn-soft btn-sm text-danger" data-rm="${i}" title="Remove" aria-label="Remove"><i class="bi bi-trash"></i></button></div>`;
+    const shiftPick = `<select class="form-select form-select-sm plan-shift-sel" data-visit-shift="${i}" aria-label="Shift"><option value="" selected>Shift</option><option>AM</option><option>PM</option></select>`;
+    return `<div class="vitem plan-item"><div class="av">${rowNum.get(i)}</div>
+        <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "\xB7" : ""} ${esc(x.area || "")}</small></div>
+        ${locked ? `<span class="badge-soft b-secondary">${esc(x.shift || "\u2014")}</span>` : groupKey ? ctrls : `<div class="plan-ctrls">${shiftPick}${ctrls}</div>`}</div>`;
+  };
+  const shiftBlock = (shift) => {
+    const isAM = shift === "AM";
+    const timeId = isAM ? "pl-start-time" : "pl-start-time-pm";
+    const btnId = isAM ? "pl-start-btn" : "pl-start-btn-pm";
+    const tval = isAM ? startTime : pmStartTime;
+    const dname = isAM ? startDoctor ? startDoctor.name : "" : pmStartDoctor ? pmStartDoctor.name : "";
+    const rows = shiftGroups[shift];
+    return `<div class="plan-shift ps-${shift.toLowerCase()}">
+      <div class="ps-head"><i class="bi ${isAM ? "bi-sunrise" : "bi-sunset"}"></i><b>${shift} shift</b><span class="ps-win">${isAM ? "08:00 \u2013 14:00" : "14:00 \u2013 20:00"}</span><span class="badge-soft ${isAM ? "b-secondary" : "b-gold"}">${isAM ? "Optional" : "Required"}</span><span class="ps-count">${rows.length}</span></div>
+      <div class="ps-list">${rows.length ? rows.map(planRowHtml).join("") : `<div class="ps-empty">No doctors in the ${shift} shift yet</div>`}</div>
+      ${locked ? "" : `<button class="btn btn-soft w-100 ps-add" data-add-shift="${shift}"><i class="bi bi-plus-lg ms-1"></i> Add doctor to ${shift}</button>`}
+      <div class="ps-start">
+        <div class="ps-f"><label class="pc-lab" for="${timeId}">Start time${isAM ? "" : " *"}</label><input class="form-control form-control-sm" id="${timeId}" type="time" value="${esc(tval)}" ${locked ? "readonly" : ""}></div>
+        <div class="ps-f"><label class="pc-lab" for="${btnId}">Start point${isAM ? "" : " *"}</label><button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="${btnId}" ${locked ? "disabled" : ""} title="${dname ? esc(dname) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${dname ? esc(dname) : "Choose start point"}</button></div>
+      </div>
+    </div>`;
+  };
+  const planBlocks = () => shiftBlock("AM") + shiftBlock("PM") + (shiftGroups[""].length ? `<div class="plan-shift ps-un"><div class="ps-head"><i class="bi bi-question-circle"></i><b>No shift chosen</b><span class="ps-count">${shiftGroups[""].length}</span></div><div class="ps-list">${shiftGroups[""].map(planRowHtml).join("")}</div></div>` : "");
   el.innerHTML = `
     <div class="pcard plan-card">
       <div class="plan-top">
@@ -5366,6 +5526,7 @@ function viewPlan(el) {
       </div>
       <div class="plan-sub">
         <div class="small text-secondary">from ${esc(fmtShortDate(ws))} to ${esc(fmtShortDate(lastDate))}</div>
+        ${saved && saved._pending ? `<span class="badge-soft b-gold">Pending upload</span>` : ""}
         ${saved ? saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.partiallyApproved ? `<span class="badge-soft b-gold">Partially approved${saved.approvedCount ? ` (${saved.approvedCount})` : ""}</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Not sent</span>` : `<span class="badge-soft b-secondary">Not sent</span>`}
       </div>
       ${dayReopened ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-unlock ms-1"></i> The manager unlocked this day so you can edit it. Fix what is needed and send it again for approval.</div>` : ""}
@@ -5377,28 +5538,7 @@ function viewPlan(el) {
   }).join("")}</div>
       <div class="plan-head"><b>Visits ${DAYS[idx].name}</b><span>${DAY_ST[daySt]}</span></div>
       ${dupesRemoved ? `<div class="warn-dup d-block mb-2"><i class="bi bi-exclamation-triangle-fill ms-1"></i> ${dupesRemoved} duplicate doctor${dupesRemoved === 1 ? "" : "s"} removed from this day. A doctor can be on a day only once.</div>` : ""}
-      <div id="pl-list">${list.length ? list.map((x, i) => `<div class="vitem plan-item"><div class="av">${i + 1}</div>
-        <div class="t"><b>${esc(x.doctorName)}</b><small>${esc(x.specialty || "")} ${x.specialty ? "\xB7" : ""} ${esc(x.area || "")}</small></div>
-        ${locked ? `<span class="small">${esc(x.shift || "\u2014")}</span>` : `<div class="plan-ctrls"><select class="form-select form-select-sm plan-shift-sel" data-visit-shift="${i}" aria-label="Shift"><option value="" ${!x.shift ? "selected" : ""}>Shift</option><option ${x.shift === "AM" ? "selected" : ""}>AM</option><option ${x.shift === "PM" ? "selected" : ""}>PM</option></select><button class="btn btn-soft btn-sm" data-up="${i}" title="Move up" aria-label="Move up" ${i === 0 ? "disabled" : ""}><i class="bi bi-arrow-up"></i></button>
-        <button class="btn btn-soft btn-sm" data-dn="${i}" title="Move down" aria-label="Move down" ${i === list.length - 1 ? "disabled" : ""}><i class="bi bi-arrow-down"></i></button>
-        <button class="btn btn-soft btn-sm text-danger" data-rm="${i}" title="Remove" aria-label="Remove"><i class="bi bi-trash"></i></button></div>`}</div>`).join("") : empty("bi-calendar-plus", "No visits on this day")}</div>
-      ${locked ? "" : `<button class="btn btn-soft w-100 mt-2 plan-add" id="pl-add"><i class="bi bi-plus-lg ms-1"></i> Add a doctor to this day</button>`}
-      <div class="plan-grid">
-        <div class="plan-col">
-          <div class="plan-col-h"><i class="bi bi-sunrise"></i><b>AM day start</b><span class="badge-soft b-secondary">Optional</span></div>
-          <label class="pc-lab" for="pl-start-time">Start time</label>
-          <input class="form-control form-control-sm" id="pl-start-time" type="time" value="${esc(startTime)}" ${locked ? "readonly" : ""}>
-          <label class="pc-lab" for="pl-start-btn">Start point</label>
-          <button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="pl-start-btn" ${locked ? "disabled" : ""} title="${startDoctor ? esc(startDoctor.name) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${startDoctor ? esc(startDoctor.name) : "Choose start point"}</button>
-        </div>
-        <div class="plan-col">
-          <div class="plan-col-h"><i class="bi bi-sunset"></i><b>PM day start</b><span class="badge-soft b-gold">Required</span></div>
-          <label class="pc-lab" for="pl-start-time-pm">Start time *</label>
-          <input class="form-control form-control-sm" id="pl-start-time-pm" type="time" value="${esc(pmStartTime)}" ${locked ? "readonly" : ""}>
-          <label class="pc-lab" for="pl-start-btn-pm">Start point *</label>
-          <button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="pl-start-btn-pm" ${locked ? "disabled" : ""} title="${pmStartDoctor ? esc(pmStartDoctor.name) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${pmStartDoctor ? esc(pmStartDoctor.name) : "Choose start point"}</button>
-        </div>
-      </div>
+      <div id="pl-list">${planBlocks()}</div>
       ${locked ? `<div class="alert alert-secondary py-2 small mb-0 mt-2">${daySt === "approved" ? "The manager approved this day. Ask them to reopen it if you need changes." : "This day was sent to the manager and is locked until they review it."}</div>` : `<button class="btn btn-gold w-100 py-3 mt-2 plan-submit" id="pl-submit-day"><i class="bi bi-send ms-1"></i> Submit plan for ${DAYS[idx].name} (${list.length})</button>`}
     </div>
   `;
@@ -5478,33 +5618,51 @@ function viewPlan(el) {
     pv.dirty = true;
     redraw();
   });
-  $("#pl-add", el).onclick = () => {
+  const addDoctorToShift = (shift) => {
     const usedToday = new Set(list.map((x) => x.doctorId));
+    const weekDay = /* @__PURE__ */ new Map();
+    DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => {
+      if (!weekDay.has(x.doctorId)) weekDay.set(x.doctorId, d.name);
+    }));
     pickDoctorSheet((d) => {
-      if (!d || usedToday.has(d.id) || (pv.days[pv.day] || []).some((x) => x.doctorId === d.id)) {
-        toast2("This doctor is already on this day. A doctor can be on a day only once.", "err");
+      if (!d) return;
+      if (usedToday.has(d.id)) {
+        toast2("This doctor is already on this day. A doctor can be on a day only once.", "err", 9e3);
         return;
       }
-      pv.days[pv.day].push({ doctorId: d.id, doctorName: d.name, area: d.area, specialty: d.specialty || "" });
+      if (weekDay.has(d.id)) {
+        toast2(`This doctor is already in this week's plan (${weekDay.get(d.id)}). A doctor can be planned once per week.`, "err", 9e3);
+        return;
+      }
+      (pv.days[pv.day] = pv.days[pv.day] || []).push({ doctorId: d.id, doctorName: d.name, area: d.area, specialty: d.specialty || "", shift });
       pv.dirty = true;
       redraw();
-    }, { title: "Add a doctor to this day", exclude: usedToday, filters: true });
+    }, { title: `Add a doctor to the ${shift} shift`, exclude: usedToday, filters: true });
   };
+  $$("[data-add-shift]", el).forEach((b) => b.onclick = () => addDoctorToShift(b.dataset.addShift));
+
   $("#pl-list", el).addEventListener("click", (e) => {
     const b = e.target.closest("button");
     if (!b) return;
     const L = pv.days[pv.day];
+    const keyOf = (x) => x && (x.shift === "AM" || x.shift === "PM") ? x.shift : "";
+    const swapWith = (i, dir) => {
+      const peers = L.map((x, n) => ({ x, n })).filter((o) => keyOf(o.x) === keyOf(L[i])).map((o) => o.n);
+      const pos = peers.indexOf(i);
+      const j = peers[pos + dir];
+      if (j === void 0) return;
+      const tmp = L[i];
+      L[i] = L[j];
+      L[j] = tmp;
+    };
     if (b.dataset.rm !== void 0) L.splice(+b.dataset.rm, 1);
-    else if (b.dataset.up !== void 0) {
-      const i = +b.dataset.up;
-      [L[i - 1], L[i]] = [L[i], L[i - 1]];
-    } else if (b.dataset.dn !== void 0) {
-      const i = +b.dataset.dn;
-      [L[i + 1], L[i]] = [L[i], L[i + 1]];
-    } else return;
+    else if (b.dataset.up !== void 0) swapWith(+b.dataset.up, -1);
+    else if (b.dataset.dn !== void 0) swapWith(+b.dataset.dn, 1);
+    else return;
     pv.dirty = true;
     redraw();
   });
+
   const submitBtn = $("#pl-submit-day", el);
   if (submitBtn) submitBtn.onclick = async () => {
     if (!list.length) return toast2("Add at least one doctor to this day before submitting.", "err");
@@ -5520,10 +5678,10 @@ function viewPlan(el) {
     if (!await confirmBox(`Send ${DAYS[idx].name}'s plan (${list.length} visits) to the manager? Only this day is sent.`, "Submit day")) return;
     submitBtn.disabled = true;
     try {
-      await savePlanDay(ws, pv.day, list, pv.shifts, pv.startDoc[pv.day], true, pv.startDocPM[pv.day]);
+      const planSave = await savePlanDay(ws, pv.day, list, pv.shifts, pv.startDoc[pv.day], true, pv.startDocPM[pv.day]);
       pv.dirty = false;
       pv.days = null;
-      toast2(`${DAYS[idx].name} sent to the manager`, "ok");
+      toast2(planSave && planSave.queued ? "Saved on this phone. It uploads by itself when the internet is back." : `${DAYS[idx].name} sent to the manager`, "ok", planSave && planSave.queued ? 7e3 : 4e3);
       redraw();
     } catch (e) {
       submitBtn.disabled = false;
@@ -6335,7 +6493,11 @@ function renderShell() {
   });
   const refreshBtn = $("#rep-refresh");
   if (refreshBtn) refreshBtn.onclick = async () => {
-    if (!navigator.onLine) return toast2("Offline. Connect to the internet to refresh.", "err");
+    if (!navigator.onLine) {
+      renderView();
+      toast2("Offline. Showing the data saved on this phone.", "warn");
+      return;
+    }
     try {
       if (state.mode === "manager") {
         await startManager();

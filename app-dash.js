@@ -3316,11 +3316,12 @@ async function clearPerms(uid) {
 async function saveProduct(name, id, opts = {}) {
   const n = (name || "").trim();
   if (!n || n.length > 80) throw new Error("Product name required (up to 80 chars)");
+  const price = Number.isFinite(Number(opts.price)) && Number(opts.price) > 0 ? Number(opts.price) : 0;
   if (id) {
-    await fast((0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "products", id), { name: n, updatedAt: (0, shared_fb_exports.serverTimestamp)() }));
+    await fast((0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "products", id), { name: n, price, updatedAt: (0, shared_fb_exports.serverTimestamp)() }));
   } else {
     const ref = opts.id ? (0, shared_fb_exports.doc)(db, "products", opts.id) : (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "products"));
-    await fast((0, shared_fb_exports.setDoc)(ref, { name: n, createdAt: (0, shared_fb_exports.serverTimestamp)() }));
+    await fast((0, shared_fb_exports.setDoc)(ref, { name: n, price, createdAt: (0, shared_fb_exports.serverTimestamp)() }));
     return ref.id;
   }
   log("save_product", { name: n });
@@ -11177,7 +11178,7 @@ function wireBulk(host, onDelete) {
 
 // dash-page-ffproducts.js
 var norm3 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-var list = () => [...state.products.values()].map((p) => ({ id: p.id, name: p.name || "" })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+var list = () => [...state.products.values()].map((p) => ({ id: p.id, name: p.name || "", price: Number(p.price) > 0 ? Number(p.price) : 0 })).sort((a, b) => a.name.localeCompare(b.name, "en"));
 var dash_page_ffproducts_default = {
   title: "Products",
   render(host) {
@@ -11198,8 +11199,8 @@ var dash_page_ffproducts_default = {
               <span class="text-secondary small ms-auto">${rows2.length} product${rows2.length === 1 ? "" : "s"}</span>
             </div>
             ${bulkBar()}
-            <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr><th class="bulk-td"></th><th>Name</th><th></th></tr></thead>
-              <tbody>${rows2.length ? rows2.map((r) => `<tr data-q="${esc(r.name)}">${bulkCell(esc(r.id))}<td><b>${esc(r.name)}</b></td><td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td></tr>`).join("") : `<tr><td colspan="3"><div class="empty"><i class="bi bi-box-seam"></i>No products yet.</div></td></tr>`}</tbody></table></div>
+            <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr><th class="bulk-td"></th><th>Name</th><th class="text-end">Price (EGP)</th><th></th></tr></thead>
+              <tbody>${rows2.length ? rows2.map((r) => `<tr data-q="${esc(r.name)}">${bulkCell(esc(r.id))}<td><b>${esc(r.name)}</b></td><td class="text-end ff-price">${r.price ? Number(r.price).toLocaleString("en-US", { maximumFractionDigits: 2 }) : '<span class="text-secondary">\u2014</span>'}</td><td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td></tr>`).join("") : `<tr><td colspan="4"><div class="empty"><i class="bi bi-box-seam"></i>No products yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
       wireReport(host, "ffp", { title: "Products", name: "Products", filename: `products-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} products`] });
       const q2 = host.querySelector(".ff-q");
@@ -11270,7 +11271,8 @@ function openProductForm(refresh, row2) {
 }
 function form(refresh, row2) {
   const body = `<div class="ff-gap"></div>
-    <div class="row g-3"><div class="col-12"><label class="form-label">Name</label><input class="form-control" id="ff-name" placeholder="e.g. Cardio Plus" value="${esc(row2 ? row2.name : "")}"></div></div>
+    <div class="row g-3"><div class="col-12"><label class="form-label">Name</label><input class="form-control" id="ff-name" placeholder="e.g. Cardio Plus" value="${esc(row2 ? row2.name : "")}"></div>
+    <div class="col-12"><label class="form-label">Price (EGP)</label><input class="form-control" id="ff-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="e.g. 145" value="${row2 && Number(row2.price) > 0 ? Number(row2.price) : ""}"><div class="form-text">The rep app shows this price on a customer request. The rep cannot change it.</div></div></div>
 `;
   modal(`${row2 ? "Edit" : "Add"} product`, body, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="ff-save">Save</button>`,
@@ -11280,6 +11282,12 @@ function form(refresh, row2) {
         b.disabled = true;
         try {
           const nm = $("#ff-name", w).value.trim();
+          const rawPrice = $("#ff-price", w) ? $("#ff-price", w).value.trim() : "";
+          const priceNum = rawPrice === "" ? 0 : Number(rawPrice);
+          if (rawPrice !== "" && (!Number.isFinite(priceNum) || priceNum < 0)) {
+            b.disabled = false;
+            return toast2("Price must be a number of 0 or more", "err");
+          }
           if (row2 && nm !== String(row2.name || "").trim()) {
             let refs;
             try {
@@ -11299,11 +11307,11 @@ function form(refresh, row2) {
             return;
           }
           const pid = row2 ? row2.id : newProductId();
-          const before = productUpsert({ id: pid, name: nm });
+          const before = productUpsert({ id: pid, name: nm, price: priceNum });
           api.close();
           toast2(row2 ? "Saved" : "Added", "ok");
           refresh();
-          saveProduct(nm, row2 ? row2.id : null, { id: pid }).catch((e) => {
+          saveProduct(nm, row2 ? row2.id : null, { id: pid, price: priceNum }).catch((e) => {
             productRestore(pid, before);
             refresh();
             toast2(e.message || errText(e), "err", 8e3);
