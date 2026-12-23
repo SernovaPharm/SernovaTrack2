@@ -698,3 +698,31 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .req-row{cursor:pointer}
 .sheet input[type=date]{min-width:0;font-size:.78rem;padding-inline:8px}
 .cq-dates{gap:6px}
+
+/* 6.117 — Plan: one page scroll only (no inner scrollers) + Submit always reachable */
+.plan-card{height:auto!important;max-height:none!important;overflow:visible!important}
+.plan-card #pl-list{height:auto!important;max-height:none!important;overflow:visible!important}
+.plan-card .plan-shift{height:auto!important;max-height:none!important;overflow:visible!important}
+.plan-card .ps-list{height:auto!important;max-height:none!important;overflow:visible!important}
+.plan-card .ps-list .vitem,.plan-card .plan-item{max-height:none!important;overflow:visible!important}
+.plan-card{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+html{scroll-padding-bottom:calc(170px + env(safe-area-inset-bottom))}
+.plan-submit{position:sticky!important;bottom:calc(74px + env(safe-area-inset-bottom));z-index:45;margin-top:14px!important;box-shadow:0 10px 26px rgba(8,19,37,.34)}
+.plan-submit:disabled{opacity:.72}
+
+/* 6.117 — manager notification: small, quiet card instead of the big popup */
+.note-bg.nb-mini{background:rgba(5,10,20,.34);backdrop-filter:blur(2px);padding:20px}
+html[data-theme=light] .note-bg.nb-mini{background:rgba(15,27,51,.26)}
+.note-box.nb-card{width:min(320px,calc(100vw - 44px));max-width:320px;text-align:left;padding:14px 16px;border-radius:16px;
+  background:linear-gradient(160deg,rgba(28,44,70,.98) 0%,rgba(16,28,48,.98) 100%);color:#fff;
+  border:1px solid rgba(201,162,75,.45);outline:none;box-shadow:0 14px 34px rgba(4,10,22,.45);animation:notePop .26s cubic-bezier(.2,1.1,.3,1);cursor:default}
+html[data-theme=light] .note-box.nb-card{background:linear-gradient(160deg,#FFFFFF 0%,#F4F6FB 100%);color:#0F1B33;border-color:rgba(15,36,64,.14);box-shadow:0 12px 30px rgba(15,27,51,.18)}
+.nb-card .nb-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.nb-card .nb-ic{width:26px;height:26px;flex:none;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:.85rem;background:rgba(201,162,75,.18);color:#E8D5A3}
+html[data-theme=light] .nb-card .nb-ic{background:rgba(201,162,75,.18);color:#8A6A20}
+.nb-card .nb-title{font-size:.78rem;font-weight:800;letter-spacing:.2px;color:inherit;opacity:.92;line-height:1.2}
+.note-bg .note-box.nb-card .nb-body,.note-bg.mpop .note-box.nb-card .nb-body{font-family:'Cairo',system-ui,-apple-system,'Segoe UI',sans-serif!important;font-size:.84rem!important;line-height:1.55!important;font-weight:500!important;letter-spacing:0;color:inherit;opacity:.92;white-space:pre-wrap;word-break:break-word}
+.nb-card .nb-body{padding-bottom:2px}
+.note-bg.nb-mini.out{opacity:0;transition:opacity .42s ease}
+.note-bg.nb-mini.out .note-box{transform:translateY(-6px) scale(.98);transition:transform .42s ease}
+@media(max-width:360px){.note-box.nb-card{width:calc(100vw - 36px)}.nb-card .nb-body{font-size:.82rem}}

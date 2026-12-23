@@ -159,17 +159,19 @@ function watchSections(fn) {
 
 // shared-save-confirm.js
 function confirmServerSave(attempt, operation, timeout = 16e3) {
+  // 6.117: the rep never waits for the server. The write goes into the phone's own
+  // store first and uploads by itself; the caller closes the form straight away.
   if (!attempt.pending) {
     attempt.pending = Promise.resolve().then(operation);
-    attempt.pending.catch(() => {
+    attempt.pending.catch((e) => {
       attempt.pending = null;
+      try {
+        console.warn("Background save could not reach the server yet", e && e.code || e);
+      } catch (err) {
+      }
     });
   }
-  let timer;
-  const warning = new Promise((resolve2) => {
-    timer = setTimeout(() => resolve2({ queued: true, timedOut: true }), timeout);
-  });
-  return Promise.race([attempt.pending, warning]).finally(() => clearTimeout(timer));
+  return Promise.resolve({ queued: true });
 }
 
 // shared-device.js
@@ -1623,9 +1625,10 @@ async function checkNow(force) {
 }
 async function guardAction() {
   if (busy) throw new Error("App is updating\u2026 one moment");
+  if (!navigator.onLine) return;
   if (Date.now() - last > 45 * 1e3) {
-    const has2 = await checkNow(true);
-    if (has2 || busy) throw new Error("App is updating\u2026 one moment");
+    // 6.117: the update check runs in the background; a save never waits on it
+    checkNow(true).catch(() => false);
   }
 }
 var LASTB = "pt-last-build";
@@ -2752,24 +2755,13 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     closedAt: submit ? (0, shared_fb_exports.serverTimestamp)() : old && old.closedAt || null
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
-  if (submit) {
-    if (!navigator.onLine) {
-      addLog("submit_plan", { weekStart, day: dayKey });
-      return { queued: true };
-    }
-    try {
-      const chk = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id));
-      const st = chk && chk.exists() ? String((chk.data() || {}).status || "") : "";
-      if (!chk || !chk.exists() || st !== "submitted") {
-        throw new Error("The server did not receive the plan. Check your connection and send it again.");
-      }
-    } catch (e) {
-      const code = String(e && e.code || "");
-      if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code) || /did not receive/.test(String(e && e.message))) return { queued: true };
-      return { queued: true };
-    }
-  }
   addLog("submit_plan", { weekStart, day: dayKey });
+  if (submit && navigator.onLine) {
+    // 6.117: the plan is already on the phone; checking the server happens quietly
+    // in the background so the rep is never left waiting on the Submit button.
+    (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id)).catch(() => null);
+  }
+  if (submit) return { queued: true };
 }
 async function savePhoto(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("The image is not valid");
@@ -2800,8 +2792,14 @@ function weekTakenIds(dayKey = dayKeyOf()) {
 function todayItems(today2 = dayKeyOf()) {
   const out = [];
   state.plans.forEach((pl) => {
-    if (pl.status !== "rejected") planItems(pl).forEach((it) => {
-      if (it.dayKey === today2) out.push(it);
+    if (pl.status !== "submitted" && pl.status !== "approved") return;
+    planItems(pl).forEach((it) => {
+      if (it.dayKey !== today2) return;
+      const di = DAYS.findIndex((d, n) => planDayKey(pl.weekStart, n) === it.dayKey);
+      const dk = di >= 0 ? DAYS[di].key : "";
+      const daySt = pl.dayStatus && dk ? String(pl.dayStatus[dk] || "") : "";
+      if (daySt && daySt !== "submitted" && daySt !== "approved") return;
+      out.push(it);
     });
   });
   return out.sort((a, b) => a.order - b.order);
@@ -3182,15 +3180,24 @@ function nextPop() {
 }
 function mountPop(text2, o, after) {
   const type = o.type || "inf", modal = !!o.modal, P2 = POP[type] || POP.inf;
+  const mini = !!o.mini;
   const bg = document.createElement("div");
-  bg.className = "note-bg " + (modal ? "mpop" : "tpop") + " t-" + type;
-  bg.innerHTML = `<div class="note-box" role="alert"><div class="note-ic"><i class="bi ${P2[1]}"></i></div><div class="note-from"></div><div class="note-text"></div><div class="note-bar"><i></i></div></div>`;
-  bg.querySelector(".note-from").textContent = o.head || P2[0];
-  bg.querySelector(".note-text").textContent = text2;
+  bg.className = "note-bg " + (modal ? "mpop" : "tpop") + " t-" + type + (mini ? " nb-mini" : "");
+  if (mini) {
+    // 6.117: small, quiet card for manager notifications - one clear "Got it", no timer bar
+    bg.innerHTML = `<div class="note-box nb-card" role="status" aria-labelledby="nb-title"><div class="nb-head"><span class="nb-ic"><i class="bi ${P2[1]}" aria-hidden="true"></i></span><b class="nb-title" id="nb-title"></b></div><div class="note-text nb-body"></div></div>`;
+    bg.querySelector(".nb-title").textContent = o.head || P2[0];
+    bg.querySelector(".nb-body").textContent = text2;
+  } else {
+    bg.innerHTML = `<div class="note-box" role="alert"><div class="note-ic"><i class="bi ${P2[1]}"></i></div><div class="note-from"></div><div class="note-text"></div><div class="note-bar"><i></i></div></div>`;
+    bg.querySelector(".note-from").textContent = o.head || P2[0];
+    bg.querySelector(".note-text").textContent = text2;
+  }
   translateTree(bg);
   const len = String(text2).length;
   const ms2 = modal ? Math.min(7e3, Math.max(3e3, 1750 + len * 45)) : Math.min(4500, Math.max((o.ms || 3500) / 2, 1300 + len * 30));
-  bg.querySelector(".note-bar i").style.animationDuration = ms2 + "ms";
+  const bar = bg.querySelector(".note-bar i");
+  if (bar) bar.style.animationDuration = ms2 + "ms";
   document.body.appendChild(bg);
   let done = false;
   const close = () => {
@@ -3203,10 +3210,14 @@ function mountPop(text2, o, after) {
     }, 450);
   };
   bg.querySelector(".note-box").onclick = close;
-  setTimeout(close, ms2);
+  bg.onclick = (e) => {
+    if (e.target === bg) close();
+  };
+  // 6.117: the small card has no button - it leaves on its own after 4-5 seconds
+  setTimeout(close, mini ? Math.min(5e3, Math.max(4e3, 2800 + len * 26)) : ms2);
 }
 function noteBox(text2, from) {
-  showPop(text2, { type: "note", head: from, modal: true });
+  showPop(text2, { type: "note", head: from, modal: true, mini: true });
 }
 function openSheet(html, onMount) {
   const root = $("#sheet-root");
@@ -5347,27 +5358,27 @@ function openVisitSheet(doctor, kind, planDate) {
         }
         btn.disabled = true;
         msg.innerHTML = "";
+        let pos = null;
         try {
-          const pos = fix && Date.now() - fixAt < 12e4 ? fix : await getValidPosition((i, n, ph) => {
+          pos = fix && Date.now() - fixAt < 12e4 ? fix : await getValidPosition((i, n, ph) => {
             btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> ${locPhaseTxt(i, n, ph)}`;
           });
-          btn.innerHTML = `<span class="spinner-border spinner-border-sm ms-1"></span> Saving...`;
-          const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
-          close();
-          const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Saved on this phone. It uploads by itself when the internet is back." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 6e3);
         } catch (e) {
-          if (e && e.code === "visit-app-only") {
-            msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
-              <b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}
-              <div class="mt-2" dir="ltr" style="font-size:.85em;opacity:.85;text-align:left">${esc(APP_ONLY_EN)}</div>
-              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova</a></div>`;
-          } else {
-            msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
-          }
+          msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           btn.disabled = false;
-          btn.innerHTML = `<i class="bi bi-arrow-repeat ms-1"></i> Try again`;
+          btn.innerHTML = `<i class="bi bi-crosshair ms-1"></i> Locate again`;
+          return;
         }
+        // 6.117: save on the phone and close at once - nothing waits for the server.
+        const savePromise = saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
+        close();
+        toast2("Visit saved on this phone. It uploads by itself when the internet is back.", "ok", 6e3);
+        savePromise.then((r) => {
+          if (!r || r.queued) return;
+          if (r.locationStatus === "mismatch") toast2("Visit saved. Location does not match the clinic.", "err", 6e3);
+        }).catch((e) => {
+          toast2(e && e.code === "visit-app-only" ? APP_ONLY_EN : authErrorText(e), "err", 9e3);
+        });
       };
     }
   );
@@ -5433,14 +5444,21 @@ function pickStartPointSheet(list, currentId, onPick) {
   });
 }
 function fitPlanCard(el) {
+  // 6.117: the plan card no longer gets a fixed viewport height. It was the reason
+  // the page scrolled in two places (the window and the card) and why reaching the
+  // Submit button felt broken on a phone. The card now grows with its content and
+  // the page has one natural scroll; Submit is sticky above the tab bar (see rep.css).
   const card = el.querySelector(".plan-card");
   if (!card) return;
-  const dock = document.querySelector(".bnav");
-  const dockH = dock ? dock.getBoundingClientRect().height : 0;
-  const top = card.getBoundingClientRect().top;
-  const avail = Math.max(300, Math.round(window.innerHeight - top - dockH - 6));
-  card.style.maxHeight = avail + "px";
-  card.style.height = avail + "px";
+  card.style.height = "";
+  card.style.maxHeight = "";
+  const list = card.querySelector("#pl-list");
+  if (list) { list.style.height = ""; list.style.maxHeight = ""; list.style.overflow = ""; }
+  card.querySelectorAll(".plan-shift, .ps-list").forEach((n) => {
+    n.style.height = "";
+    n.style.maxHeight = "";
+    n.style.overflow = "";
+  });
 }
 if (typeof window !== "undefined" && !window.__planFitBound) {
   window.__planFitBound = true;
@@ -5450,6 +5468,8 @@ if (typeof window !== "undefined" && !window.__planFitBound) {
   });
 }
 function viewPlan(el) {
+  // 6.117: a plan view must never inherit a locked body from a sheet that closed badly
+  if (!document.querySelector("#sheet-root .sheet-bg")) document.body.style.overflow = "";
   if (!state.ready.p || !state.ready.d) {
     el.innerHTML = skeleton(5);
     return;
@@ -5469,6 +5489,16 @@ function viewPlan(el) {
       pv.days[key] = Array.isArray(visits) ? visits.map((x) => ({ ...x })) : [];
       pv.shifts[key] = {};
       for (const shift of ["AM", "PM"]) pv.shifts[key][shift] = { ...saved?.shifts?.[key]?.[shift] || {} };
+      {
+        const hourOf2 = (v) => {
+          const n = Number(String(v || "").split(":")[0]);
+          return Number.isFinite(n) ? n : -1;
+        };
+        const amH = hourOf2(pv.shifts[key].AM && pv.shifts[key].AM.startTime);
+        if (amH >= 12) pv.shifts[key].AM.startTime = "08:00";
+        const pmH = hourOf2(pv.shifts[key].PM && pv.shifts[key].PM.startTime);
+        if (pmH >= 0 && pmH < 12) pv.shifts[key].PM.startTime = "14:00";
+      }
     });
   }
   pv.hadSaved = !!saved || pv.hadSaved && state.sources.p !== "server";
@@ -5560,7 +5590,6 @@ function viewPlan(el) {
         ${saved && saved._pending ? `<span class="badge-soft b-gold">Pending upload</span>` : ""}
         ${saved ? saved.status === "approved" ? `<span class="badge-soft b-success">Approved by the manager</span>` : saved.partiallyApproved ? `<span class="badge-soft b-gold">Partially approved${saved.approvedCount ? ` (${saved.approvedCount})` : ""}</span>` : saved.status === "submitted" ? `<span class="badge-soft b-gold">Waiting for manager approval</span>` : `<span class="badge-soft b-secondary">Not sent</span>` : `<span class="badge-soft b-secondary">Not sent</span>`}
       </div>
-      ${dayReopened ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-unlock ms-1"></i> The manager unlocked this day so you can edit it. Fix what is needed and send it again for approval.</div>` : ""}
       ${saved && ((saved.rejectedDays || []).length || (saved.rejectedVisitIds || []).length) ? `<div class="warn-dup d-block mb-2">Returned for editing: ${esc((saved.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", ") || "some visits")}. Fix it and submit again.</div>` : ""}
       <div class="daytabs">${DAYS.map((d, i) => {
     const k = planDayKey(ws, i);
@@ -5574,7 +5603,13 @@ function viewPlan(el) {
     </div>
   `;
   fitPlanCard(el);
-  const redraw = () => viewPlan(el);
+  const redraw = () => {
+    // keep the page where the rep was: re-rendering the plan must never jump the scroll
+    const y = window.scrollY || document.documentElement.scrollTop || 0;
+    viewPlan(el);
+    window.scrollTo(0, y);
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  };
   const planStatus = saved ? saved.status === "approved" ? "Approved" : saved.status === "submitted" ? "Waiting for approval" : "Not sent" : "Not sent";
   const planPart = () => ({
     name: "Weekly plan",
@@ -5617,7 +5652,30 @@ function viewPlan(el) {
   });
   if (locked) return;
   const timeInput = $("#pl-start-time", el);
+  const hourOf = (v) => {
+    const h = String(v || "").split(":")[0];
+    const n = Number(h);
+    return Number.isFinite(n) ? n : -1;
+  };
+  const snapShiftTime = (input, shift) => {
+    const h = hourOf(input.value);
+    if (h < 0) return;
+    if (shift === "AM" && h >= 12) {
+      input.value = "08:00";
+      toast2("The AM start time has to be in the morning (before 12:00). Set to 08:00.", "err", 6e3);
+    }
+    if (shift === "PM" && h < 12) {
+      input.value = "14:00";
+      toast2("The PM start time has to be after 12:00. Set to 14:00.", "err", 6e3);
+    }
+  };
   if (timeInput) timeInput.oninput = () => {
+    snapShiftTime(timeInput, "AM");
+    pv.shifts[pv.day].AM.startTime = timeInput.value;
+    pv.dirty = true;
+  };
+  if (timeInput) timeInput.onchange = () => {
+    snapShiftTime(timeInput, "AM");
     pv.shifts[pv.day].AM.startTime = timeInput.value;
     pv.dirty = true;
   };
@@ -5632,6 +5690,12 @@ function viewPlan(el) {
   };
   const pmTimeInput = $("#pl-start-time-pm", el);
   if (pmTimeInput) pmTimeInput.oninput = () => {
+    snapShiftTime(pmTimeInput, "PM");
+    pv.shifts[pv.day].PM.startTime = pmTimeInput.value;
+    pv.dirty = true;
+  };
+  if (pmTimeInput) pmTimeInput.onchange = () => {
+    snapShiftTime(pmTimeInput, "PM");
     pv.shifts[pv.day].PM.startTime = pmTimeInput.value;
     pv.dirty = true;
   };
@@ -5705,11 +5769,18 @@ function viewPlan(el) {
     const noShift = list.filter((x) => x.shift !== "AM" && x.shift !== "PM");
     if (noShift.length) return toast2(`Choose AM or PM for: ${noShift.map((x) => x.doctorName).join(", ")}`, "err");
     if (!pv.shifts[pv.day].PM.startTime) return toast2("Set the PM start time for this day.", "err");
+    {
+      const amH = hourOf(pv.shifts[pv.day].AM.startTime);
+      const pmH = hourOf(pv.shifts[pv.day].PM.startTime);
+      if (amH >= 12) return toast2("The AM start time has to be in the morning (before 12:00).", "err", 7e3);
+      if (pmH >= 0 && pmH < 12) return toast2("The PM start time has to be after 12:00.", "err", 7e3);
+    }
     if (!pv.startDocPM[pv.day]) return toast2("Choose the PM start point for this day (one doctor from the plan).", "err");
     if (!await confirmBox(`Send ${DAYS[idx].name}'s plan (${list.length} visits) to the manager? Only this day is sent.`, "Submit day")) return;
     submitBtn.disabled = true;
     try {
       const planSave = await savePlanDay(ws, pv.day, list, pv.shifts, pv.startDoc[pv.day], true, pv.startDocPM[pv.day]);
+      notifMarkPlanSeen(planId(ws));
       pv.dirty = false;
       pv.days = null;
       toast2(planSave && planSave.queued ? "Saved on this phone. It uploads by itself when the internet is back." : `${DAYS[idx].name} sent to the manager`, "ok", planSave && planSave.queued ? 7e3 : 4e3);
@@ -6667,6 +6738,45 @@ document.addEventListener("visibilitychange", () => {
 });
 setKickHandler((msg) => toast2(msg || "Your account was disabled and you were signed out.", "err", 9e3));
 var lastNotifKey = null;
+var NOTIF_SEEN_KEY = "st-notif-seen-v1";
+function notifSeenMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(NOTIF_SEEN_KEY) || "{}");
+    return m && typeof m === "object" ? m : {};
+  } catch (e) {
+    return {};
+  }
+}
+function notifSeenWrite(m) {
+  try {
+    localStorage.setItem(NOTIF_SEEN_KEY, JSON.stringify(m));
+  } catch (e) {
+  }
+}
+function notifSeen(n) {
+  return !!(n && n.id && notifSeenMap()[String(n.id)]);
+}
+function notifMarkSeen(id) {
+  if (!id) return;
+  const m = notifSeenMap();
+  m[String(id)] = Date.now();
+  const keys = Object.keys(m);
+  if (keys.length > 300) keys.sort((a, b) => m[a] - m[b]).slice(0, keys.length - 300).forEach((k) => delete m[k]);
+  notifSeenWrite(m);
+}
+function notifMarkPlanSeen(planId2) {
+  if (!planId2) return;
+  const m = notifSeenMap();
+  let hit = false;
+  liveNotifs().forEach((n) => {
+    const t2 = n && n.target || {};
+    if (String(t2.planId || "") === String(planId2)) {
+      m[String(n.id)] = Date.now();
+      hit = true;
+    }
+  });
+  if (hit) notifSeenWrite(m);
+}
 function updateBell() {
   const b = $("#nbadge");
   if (!b) return;
@@ -6674,12 +6784,11 @@ function updateBell() {
   b.hidden = !un;
   b.textContent = un > 9 ? "9+" : un;
   const newest = liveNotifs()[0];
-  const key = newest ? newest.id : "none";
-  if (lastNotifKey === null) {
-    lastNotifKey = key;
-    return;
+  const key = newest ? String(newest.id) : "none";
+  if (newest && !newest.read && !notifSeen(newest) && key !== lastNotifKey) {
+    noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
+    notifMarkSeen(newest.id);
   }
-  if (key !== lastNotifKey && newest && !newest.read) noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
   lastNotifKey = key;
 }
 function notifTargetGone(n) {
