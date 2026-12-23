@@ -674,3 +674,9 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 .cq-pick span{font-size:.86rem;font-weight:700;color:var(--title)}
 .cq-pick b{margin-inline-start:auto;font-size:.8rem;color:var(--mut)}
 [data-theme=light] .cq-block{background:#F7F8FC}
+.plan-shift .ps-start .ps-val{display:block;font-size:.8rem;color:var(--title);font-weight:700;margin-top:2px}
+.plan-shift .ps-start .ps-val i{font-size:.7rem;opacity:.7;margin-inline-end:2px}
+.vitem.done[disabled]{opacity:1}
+[data-theme=light] .vitem.done{border-color:rgba(29,156,88,.55)}
+[data-theme=light] .vitem.done .done-mark{background:linear-gradient(150deg,#5fd99a,#1d9c58);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+[data-theme=light] .vitem.done .badge-soft.b-success{background:#E6F7EE;color:#1d7a46;border-color:rgba(29,156,88,.35)}

@@ -5103,6 +5103,45 @@ function viewToday(el) {
   const achNote = `${totalDone} of ${visitedTotal} visited today`;
   const wk = weekStartOf(today2), cur = getPlan(wk);
   const planNote = !cur ? "No plan for this week yet." : cur.status === "submitted" ? "Your plan was sent and is waiting for the manager's approval." : "";
+  const todayIdx = DAYS.findIndex((d, n2) => planDayKey(wk, n2) === today2);
+  const todayDKey = todayIdx >= 0 ? DAYS[todayIdx].key : "";
+  const shDay = cur && cur.shifts && cur.shifts[todayDKey] || {};
+  const shiftGroupsToday = { AM: [], PM: [], "": [] };
+  items.forEach((it) => {
+    const k = it.shift === "AM" || it.shift === "PM" ? it.shift : "";
+    shiftGroupsToday[k].push(it);
+  });
+  let todayNum = 0;
+  const todayNumOf = /* @__PURE__ */ new Map();
+  ["AM", "PM", ""].forEach((k) => shiftGroupsToday[k].forEach((it) => todayNumOf.set(it.dayKey + "|" + it.doctorId, ++todayNum)));
+  const visitAt = (it) => {
+    const v2 = state.visits.find((x) => x.planDate === it.dayKey && x.doctorId === it.doctorId);
+    return v2 && v2.deviceTime ? fmtTime(v2.deviceTime) : "";
+  };
+  const todayRow = (it) => {
+    const key = it.dayKey + "|" + it.doctorId;
+    const isDone = done.has(key);
+    const when = visitAt(it);
+    return `<button class="vitem ${isDone ? "done" : ""}" ${isDone ? "disabled" : `data-visit="1" data-doc="${esc(it.doctorId)}" data-date="${it.dayKey}" data-kind="planned"`}>
+      <div class="av ${isDone ? "done-mark" : ""}">${isDone ? '<i class="bi bi-check-lg"></i>' : todayNumOf.get(key)}</div>
+      <div class="t"><b>${esc(it.doctorName)}</b><small>${esc(it.specialty || "")} ${it.specialty ? "\xB7" : ""} ${esc(it.area || "")}</small></div>
+      ${isDone ? `<span class="badge-soft b-success">Visited${when ? " " + esc(when) : ""}</span>` : ""}
+    </button>`;
+  };
+  const todayBlock = (shift, win, optional) => {
+    const rows2 = shiftGroupsToday[shift];
+    const startT = shDay[shift] && shDay[shift].startTime ? fmtClock(shDay[shift].startTime) : "\u2014";
+    const pointId = shift === "AM" ? cur && cur.startDoctor && cur.startDoctor[todayDKey] : cur && cur.startDoctorPM && cur.startDoctorPM[todayDKey];
+    const pointName = pointId ? (state.doctors.get(pointId) || {}).name || "" : "";
+    return `<div class="plan-shift ps-${shift.toLowerCase()}">
+      <div class="ps-head"><i class="bi ${shift === "AM" ? "bi-sunrise" : "bi-sunset"}"></i><b>${shift}</b><span class="ps-win">${win}</span><span class="badge-soft ${optional ? "b-secondary" : "b-gold"}">${optional ? "Optional" : "Required"}</span><span class="ps-count">${rows2.length}</span></div>
+      <div class="ps-list">${rows2.length ? rows2.map(todayRow).join("") : `<div class="ps-empty">No doctors in the ${shift} shift</div>`}</div>
+      <div class="ps-start">
+        <div class="ps-f"><span class="pc-lab">Start time</span><b class="ps-val">${esc(startT)}</b></div>
+        <div class="ps-f"><span class="pc-lab">Start point</span><b class="ps-val"><i class="bi bi-pin-map"></i> ${pointName ? esc(pointName) : "Not set"}</b></div>
+      </div>
+    </div>`;
+  };
   el.innerHTML = `
     <div class="chero">
       <div class="chero-head">
@@ -5125,9 +5164,8 @@ function viewToday(el) {
       ${planNote ? `<div class="warn-dup mt-3 d-block text-center p-2">${planNote} <a href="#plan" class="fw-bold">Open planning</a></div>` : ""}
     </div>
     ${can2("actions", "unplanned") ? `<button class="btn btn-gold w-100 mb-3" id="btn-unplanned"><i class="bi bi-plus-circle ms-1"></i> Log an unplanned visit</button>` : ""}
-    ${dayPlanCard(cur, today2, wk)}
-    <div class="pcard"><h6>Today's visits</h6>
-      ${items.length ? items.map((it) => itemRow(it, done.has(it.dayKey + "|" + it.doctorId))).join("") : empty("bi-calendar2-x", "No planned visits today")}
+    <div class="pcard"><h6>Today's plan</h6>
+      ${items.length ? todayBlock("AM", "08:00 \u2013 14:00", true) + todayBlock("PM", "14:00 \u2013 20:00", false) : empty("bi-calendar2-x", "No planned visits today")}
     </div>
     ${unplannedToday.length + lateToday.length ? `<div class="pcard"><h6>Other visits you logged today (${unplannedToday.length + lateToday.length})</h6>
       ${[...unplannedToday, ...lateToday].map((v) => `<div class="vitem done"><div class="av done-mark"><i class="bi bi-check-lg"></i></div><div class="t"><b>${esc(v.doctorName)}</b><small>${esc(v.area)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""} \xB7 ${fmtTime(v.deviceTime)}</small></div></div>`).join("")}</div>` : ""}`;
