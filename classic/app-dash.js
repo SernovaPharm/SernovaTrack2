@@ -10533,7 +10533,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         </div>
         <div id="k-tbl"></div>
       </div>`;
-    wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols2(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
+    wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols2(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type} ${r.code || ""}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
     const refreshBtn = $("#k-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => {
       refreshBtn.disabled = true;
@@ -10571,7 +10571,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       };
     }
     const paint2 = () => {
-      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type}`.toLowerCase().includes(q2)));
+      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type} ${r.code || ""}`.toLowerCase().includes(q2)));
       if (!loaded2) {
         $("#k-tbl", host).innerHTML = skeleton(2);
         return;
@@ -10581,19 +10581,41 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         return;
       }
       if (kind === "crequest") {
-        $("#k-tbl", host).innerHTML = reqCardsHtml(list3);
-        $("#k-tbl", host).onclick = (event) => {
-          const d = event.target.closest("[data-doc]");
-          if (d && d.dataset.doc) {
-            event.preventDefault();
-            location.hash = "#/doctor/" + encodeURIComponent(d.dataset.doc);
-            return;
-          }
-          const card = event.target.closest("[data-req-card]");
-          if (!card) return;
-          const row2 = rows2.find((x3) => String(x3.rowKey || x3.id) === card.dataset.reqCard);
-          if (row2) requestDetails2(row2);
+        reqListUI.repaint = () => {
+          const box = $("#k-tbl", host);
+          if (box && box.isConnected) box.innerHTML = reqRowsHtml(list3);
         };
+        $("#k-tbl", host).innerHTML = reqRowsHtml(list3);
+        if (!$("#k-tbl", host).dataset.wired) {
+          $("#k-tbl", host).dataset.wired = "1";
+          $("#k-tbl", host).addEventListener("click", (event) => {
+            const more = event.target.closest("[data-req-more]");
+            if (more) {
+              const m = more.dataset.reqMore;
+              reqListUI.more[m] = (reqListUI.more[m] || REQ_PAGE_SIZE) + 12;
+              if (reqListUI.repaint) reqListUI.repaint();
+              return;
+            }
+            const mon = event.target.closest("[data-req-month]");
+            if (mon) {
+              const m = mon.dataset.reqMonth;
+              reqListUI.closed[m] = !reqListUI.closed[m];
+              if (reqListUI.repaint) reqListUI.repaint();
+              return;
+            }
+            const d = event.target.closest("[data-doc]");
+            if (d && d.dataset.doc) {
+              event.preventDefault();
+              event.stopPropagation();
+              location.hash = "#/doctor/" + encodeURIComponent(d.dataset.doc);
+              return;
+            }
+            const card = event.target.closest("[data-req-card]");
+            if (!card) return;
+            const row2 = rows2.find((x3) => String(x3.rowKey || x3.id) === card.dataset.reqCard);
+            if (row2) requestDetails2(row2);
+          }, true);
+        }
       } else {
         dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
       }
@@ -10896,7 +10918,17 @@ var doctorImpactPage = {
     host.innerHTML = `${back}<div class="card-x"><div class="text-secondary small">Loading the doctor file...</div></div>`;
     const paint3 = (rows) => {
       host.innerHTML = `${back}<div class="card-x" style="padding:14px">${doctorImpactBody(name, rows)}</div>`;
+      try {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        document.body.scrollTop = 0;
+      } catch (e) {
+      }
     };
+    try {
+      window.scrollTo(0, 0);
+    } catch (e) {
+    }
     loadKind("crequest").then(paint3).catch(() => paint3([]));
   }
 };
@@ -10913,7 +10945,9 @@ function reqInitials(name) {
   const t2 = S6(name).replace(/^(\u062F\.|\u0645\u0631\u0643\u0632|\u0635\u064A\u062F\u0644\u064A\u0629|\u0645\u0633\u062A\u0634\u0641\u0649)\s*/, "").trim();
   return t2.slice(0, 2) || "\u2014";
 }
-function reqCardsHtml(rows) {
+var reqListUI = { closed: {}, more: {}, repaint: null };
+var REQ_PAGE_SIZE = 12;
+function reqRowsHtml(rows) {
   if (!rows.length) return `<div class="req-empty">No requests yet.</div>`;
   const groups = new Map();
   rows.forEach((r) => {
@@ -10921,24 +10955,34 @@ function reqCardsHtml(rows) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(r);
   });
-  return [...groups.entries()].map(([month, list]) => `
-    <div class="req-m">${esc(month)}</div>
-    ${list.map((r) => {
+  const totalCost = rows.reduce((t2, r) => t2 + (Number(r.amount) || 0), 0);
+  const totalRev = rows.reduce((t2, r) => t2 + (reqRevenue(r) || 0), 0);
+  const anyRev = rows.some((r) => reqRevenue(r) !== null);
+  const summary = `<div class="req-sum"><span><b>${rows.length}</b> requests</span><span>Cost <b>${esc(money(totalCost))}</b></span><span>Revenue <b>${esc(moneyOrDash(anyRev ? totalRev : null))}</b></span></div>`;
+  const body = [...groups.entries()].map(([month, list]) => {
+    const closed = !!reqListUI.closed[month];
+    const shown = reqListUI.more[month] || REQ_PAGE_SIZE;
+    const slice = list.slice(0, shown);
+    const rest = list.length - slice.length;
+    const rowsHtml = slice.map((r) => {
       const p = reqRoi(r);
       const key = esc(r.rowKey || r.id || "");
-      return `<div class="req-card${p === null ? " flat" : ""}" data-req-card="${key}">
-        <div class="req-top">
-          <div class="req-av">${esc(reqInitials(r.customerName))}</div>
-          <div class="req-nm"><b data-doc="${esc(r.customerName || "")}" title="Doctor file">${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " \xB7 " + esc(r.code) : ""}</small></div>
-          <div class="req-dt">${esc(fmtDay2(r.date) || "\u2014")}</div>
-        </div>
-        <div class="req-money">
-          <div><span>Cost</span><b>${esc(money(r.amount))}</b></div>
-          <div><span>Revenue</span><b class="ok">${esc(moneyOrDash(reqRevenue(r)))}</b></div>
-          <div class="roi${p === null ? " na" : ""}"><span>ROI</span><b>${p === null ? "\u2014" : esc(p.toFixed(0)) + "%"}</b></div>
+      return `<div class="req-row${p === null ? " na" : ""}" data-req-card="${key}">
+        <div class="req-who" data-doc="${esc(r.customerName || "")}" title="Open the doctor file"><b>${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " \xB7 " + esc(r.code) : ""}</small></div>
+        <div class="req-date">${esc(fmtDay2(r.date) || "\u2014")}</div>
+        <div class="req-nums">
+          <div class="req-num"><i>Cost</i><b>${esc(money(r.amount))}</b></div>
+          <div class="req-num rev"><i>Revenue</i><b>${esc(moneyOrDash(reqRevenue(r)))}</b></div>
+          <div class="req-num roi"><i>ROI</i><b>${p === null ? "\u2014" : esc(p.toFixed(0)) + "%"}</b></div>
         </div>
       </div>`;
-    }).join("")}`).join("");
+    }).join("");
+    return `<div class="req-m" data-req-month="${esc(month)}" role="button" tabindex="0" title="${closed ? "Show" : "Hide"} ${esc(month)}">
+        <span class="req-caret">${closed ? "\u25B8" : "\u25BE"}</span>${esc(month)}<span class="req-count">${list.length}</span>
+      </div>
+      ${closed ? "" : rowsHtml + (rest > 0 ? `<button type="button" class="req-more" data-req-more="${esc(month)}">Show ${rest} more</button>` : "")}`;
+  }).join("");
+  return summary + body;
 }
 var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add request", () => [
   { t: "Customer", render: (r) => `<b><span data-doc="${esc(r.customerName || "")}" title="Doctor impact and earlier requests" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${esc(r.customerName || "\u2014")}</span></b>${r.mobile ? `<div class="hint">${esc(r.mobile)}</div>` : ""}`, val: (r) => S6(r.customerName) },
@@ -13741,6 +13785,12 @@ function go() {
   }
   const routeChanged = lastRaw !== raw;
   lastRaw = raw;
+  if (routeChanged) {
+    try {
+      window.scrollTo(0, 0);
+    } catch (e) {
+    }
+  }
   active = page;
   $$(".nl").forEach((a) => a.classList.toggle("active", a.dataset.k === current));
   if (!isSup()) $$(".ng").forEach((g) => {
