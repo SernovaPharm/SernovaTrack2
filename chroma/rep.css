@@ -726,3 +726,5 @@ html[data-theme=light] .nb-card .nb-ic{background:rgba(201,162,75,.18);color:#8A
 .note-bg.nb-mini.out{opacity:0;transition:opacity .42s ease}
 .note-bg.nb-mini.out .note-box{transform:translateY(-6px) scale(.98);transition:transform .42s ease}
 @media(max-width:360px){.note-box.nb-card{width:calc(100vw - 36px)}.nb-card .nb-body{font-size:.82rem}}
+/* 6.118 — start point label stays on one line inside its field */
+.plan-shift .ps-start .plan-pick-btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.6;display:block}

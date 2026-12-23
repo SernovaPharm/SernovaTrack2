@@ -2721,8 +2721,16 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   }
   const sh = { ...old && old.shifts || {} };
   sh[dayKey] = shifts[dayKey] || {};
-  const startDoctor = { ...old && old.startDoctor || {}, [dayKey]: startDoctorId || "" };
-  const startDoctorPM = { ...old && old.startDoctorPM || {}, [dayKey]: pmStartDoctorId || "" };
+  // 6.118: never send a start point that points at a doctor who is not on this day
+  // in that shift (for example a doctor the rep has just deleted).
+  const shiftOfOnDay = (id) => {
+    const hit = clean2.find((x) => x.doctorId === id);
+    return hit && (hit.shift === "AM" || hit.shift === "PM") ? hit.shift : "";
+  };
+  const amStartSafe = startDoctorId && shiftOfOnDay(startDoctorId) === "AM" ? startDoctorId : "";
+  const pmStartSafe = pmStartDoctorId && shiftOfOnDay(pmStartDoctorId) === "PM" ? pmStartDoctorId : "";
+  const startDoctor = { ...old && old.startDoctor || {}, [dayKey]: amStartSafe };
+  const startDoctorPM = { ...old && old.startDoctorPM || {}, [dayKey]: pmStartSafe };
   const dayStatus = { ...old && old.dayStatus || {}, [dayKey]: submit ? "submitted" : "draft" };
   const reopenedDays = (() => {
     const m = { ...old && old.reopenedDays || {} };
@@ -5524,6 +5532,15 @@ function viewPlan(el) {
     uniq.forEach((x) => rawList.push(x));
   }
   const list = rawList;
+  // 6.118: a start point can only be a doctor who is still on this day in that shift.
+  // Deleting the doctor, or moving them to the other shift, clears the start point so
+  // no deleted doctor's name is left behind.
+  const shiftOfDocOnDay = (id) => {
+    const hit = list.find((x) => x.doctorId === id);
+    return hit && (hit.shift === "AM" || hit.shift === "PM") ? hit.shift : "";
+  };
+  if (pv.startDoc[pv.day] && shiftOfDocOnDay(pv.startDoc[pv.day]) !== "AM") delete pv.startDoc[pv.day];
+  if (pv.startDocPM[pv.day] && shiftOfDocOnDay(pv.startDocPM[pv.day]) !== "PM") delete pv.startDocPM[pv.day];
   const daySt = dayStatusOf(saved, pv.day, dk);
   const dayReopened = !!(saved && saved.reopenedDays && (saved.reopenedDays[pv.day] || saved.reopenedDays[dk]));
   const locked = daySt !== "draft";
@@ -5532,6 +5549,8 @@ function viewPlan(el) {
   const total = DAYS.reduce((s, d) => s + (pv.days[d.key] || []).length, 0);
   const shiftsOf = pv.shifts[pv.day] || (pv.shifts[pv.day] = { AM: {}, PM: {} });
   const startTime = shiftsOf.AM.startTime || "";
+  if (pv.startDoc[pv.day] && !state.doctors.get(pv.startDoc[pv.day])) delete pv.startDoc[pv.day];
+  if (pv.startDocPM[pv.day] && !state.doctors.get(pv.startDocPM[pv.day])) delete pv.startDocPM[pv.day];
   const startId = pv.startDoc[pv.day] || "";
   const startDoctor = startId ? state.doctors.get(startId) : null;
   const pmStartTime = shiftsOf.PM.startTime || "";
@@ -5570,7 +5589,7 @@ function viewPlan(el) {
       ${locked ? "" : `<button class="btn btn-soft w-100 ps-add" data-add-shift="${shift}"><i class="bi bi-plus-lg ms-1"></i> Add doctor to ${shift}</button>`}
       <div class="ps-start">
         <div class="ps-f"><label class="pc-lab" for="${timeId}">Start time${isAM ? "" : " *"}</label><input class="form-control form-control-sm" id="${timeId}" type="time" value="${esc(tval)}" ${locked ? "readonly" : ""}></div>
-        <div class="ps-f"><label class="pc-lab" for="${btnId}">Start point${isAM ? "" : " *"}</label><button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="${btnId}" ${locked ? "disabled" : ""} title="${dname ? esc(dname) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${dname ? esc(dname) : "Choose start point"}</button></div>
+        <div class="ps-f"><label class="pc-lab" for="${btnId}">Start point${isAM ? "" : " *"}</label><button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="${btnId}" ${locked ? "disabled" : ""} title="${dname ? esc(dname) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${dname ? esc(dname) : "Choose point"}</button></div>
       </div>
     </div>`;
   };

@@ -10498,7 +10498,10 @@ var carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Add car exp
   { t: "From", render: (r) => esc(r.from || "\u2014"), val: (r) => S6(r.from) },
   { t: "To", render: (r) => esc(r.to || "\u2014"), val: (r) => S6(r.to) },
   { t: "Distance", cls: "text-end", render: (r) => `${num4(r.km).toLocaleString("en-US")} km`, val: (r) => num4(r.km) },
-  { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
+  { t: "Cost", cls: "text-end", render: (r) => {
+    const rv = reqRevenue(r), ro = reqRoi(r);
+    return `<b>${esc(money(r.amount))}</b><div class="hint">Rev ${esc(moneyOrDash(rv))} \xB7 ROI ${ro === null ? "\u2014" : esc(ro.toFixed(0)) + "%"}</div>`;
+  }, val: (r) => num4(r.amount) },
   decisionCol,
   toolsCol
 ], (onDone, row2) => expenseForm("carexpense", onDone, row2), "Approved total (EGP)");
@@ -10577,7 +10580,23 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records submitted yet.");
         return;
       }
-      dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
+      if (kind === "crequest") {
+        $("#k-tbl", host).innerHTML = reqCardsHtml(list3);
+        $("#k-tbl", host).onclick = (event) => {
+          const d = event.target.closest("[data-doc]");
+          if (d && d.dataset.doc) {
+            event.preventDefault();
+            location.hash = "#/doctor/" + encodeURIComponent(d.dataset.doc);
+            return;
+          }
+          const card = event.target.closest("[data-req-card]");
+          if (!card) return;
+          const row2 = rows2.find((x3) => String(x3.rowKey || x3.id) === card.dataset.reqCard);
+          if (row2) requestDetails2(row2);
+        };
+      } else {
+        dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
+      }
       $$("[data-att]", host).forEach((b) => {
         b.onclick = () => attsModal(rows2, b.dataset.att);
       });
@@ -10784,8 +10803,145 @@ function eventForm(onDone, row2) {
     }
   });
 }
+// 6.118: revenue and ROI for a customer request, and the doctor impact view
+function reqRevenue(r) {
+  if (!r) return null;
+  const g = Number(r.grandTotal);
+  if (Number.isFinite(g) && g > 0) return g;
+  const items = Array.isArray(r.products) ? r.products : [];
+  let sum = 0, any = false;
+  items.forEach((it) => {
+    const total = Number(it && it.total);
+    const qty = Number(it && it.qty);
+    const price = Number(it && it.price);
+    if (Number.isFinite(total) && total > 0) {
+      sum += total;
+      any = true;
+    } else if (Number.isFinite(qty) && Number.isFinite(price) && qty > 0) {
+      sum += qty * price;
+      any = true;
+    }
+  });
+  return any ? sum : null;
+}
+function reqRoi(r) {
+  const rev = reqRevenue(r);
+  const cost = Number(r && r.amount);
+  if (rev === null || !Number.isFinite(cost) || cost <= 0) return null;
+  return (rev - cost) / cost * 100;
+}
+var moneyOrDash = (v) => v === null || v === void 0 || !Number.isFinite(Number(v)) ? "\u2014" : money(Number(v));
+function reqWanted(r) {
+  const items = Array.isArray(r.products) ? r.products : [];
+  const parts = items.filter((it) => it && it.name && Number(it.qty) > 0).map((it) => `${it.name} \xD7 ${Number(it.qty)}`);
+  if (parts.length) return parts.join("\u060C ");
+  return S6(r.description || r.type || "");
+}
+function doctorVisits(name) {
+  const key = S6(name).toLowerCase();
+  const rows = (state.visits || []).filter((v) => S6(v.doctorName).toLowerCase() === key);
+  const approved = rows.filter((v) => S6(v.status) === "approved" || S6(v.approval) === "approved");
+  const reps = new Map();
+  rows.forEach((v) => {
+    const n = S6(v.repName) || "\u2014";
+    reps.set(n, (reps.get(n) || 0) + 1);
+  });
+  const repList = [...reps.entries()].sort((a, b) => b[1] - a[1]).map(([n, c]) => ({ name: n, count: c }));
+  const last = rows.map((v) => S6(v.deviceTime || v.planDate || "")).filter(Boolean).sort().pop() || "";
+  return { total: rows.length, approved: approved.length, reps: repList, last };
+}
+function doctorImpactBody(name, rows) {
+  const key = S6(name).toLowerCase();
+  const mine = (rows || []).filter((r) => S6(r.customerName).toLowerCase() === key);
+  const rev = mine.reduce((t2, r) => t2 + (reqRevenue(r) || 0), 0);
+  const cost = mine.reduce((t2, r) => t2 + (Number(r.amount) || 0), 0);
+  const anyRev = mine.some((r) => reqRevenue(r) !== null);
+  const roi = cost > 0 && anyRev ? (rev - cost) / cost * 100 : null;
+  const v = doctorVisits(name);
+  const tile = (label, value) => `<div class="drf-tile"><span>${label}</span><b>${value}</b></div>`;
+  const reps = v.reps.length ? v.reps.map((r) => `<span class="drf-chip">${esc(r.name)} <b>${r.count}</b></span>`).join("") : `<span class="drf-chip">No visits recorded</span>`;
+  const evs = mine.length ? mine.slice().sort((a, b) => S6(b.date).localeCompare(S6(a.date))).map((r) => `
+      <div class="drf-ev">
+        <div class="d"><span>${esc(fmtDay2(r.date) || "\u2014")}</span><span>${esc(money(r.amount))}</span></div>
+        <div class="w">${esc(reqWanted(r) || "\u2014")}<small>${esc(r.employeeName || "\u2014")}${r.status ? ` \xB7 ${esc(String(r.status))}` : ""}</small></div>
+        <div class="m"><span>Revenue ${esc(moneyOrDash(reqRevenue(r)))}</span><span>ROI ${reqRoi(r) === null ? "\u2014" : esc(reqRoi(r).toFixed(0)) + "%"}</span></div>
+      </div>`).join("") : `<div class="drf-ev"><div class="w">No requests recorded for this doctor yet.</div></div>`;
+  return `
+    <div class="drf-hero">
+      <div class="av">${esc(reqInitials(name))}</div>
+      <div><h2>${esc(name || "Doctor")}</h2><p>${v.total} visits \xB7 visited by ${v.reps.length} reps \xB7 ${mine.length} requests</p></div>
+    </div>
+    <div class="drf-grid">
+      ${tile("Visits", v.total)}
+      ${tile("Approved", v.approved)}
+      ${tile("Revenue", esc(moneyOrDash(anyRev ? rev : null)))}
+      ${tile("ROI", roi === null ? "\u2014" : esc(roi.toFixed(0)) + "%")}
+    </div>
+    <div class="drf-h">Visited by</div>
+    <div class="drf-chips">${reps}</div>
+    <div class="drf-h">Requests: ${mine.length}</div>
+    <div class="drf-tl">${evs}</div>`;
+}
+var doctorImpactPage = {
+  title: "Doctor",
+  render(host, id) {
+    const name = (() => {
+      try {
+        return decodeURIComponent(String(id || "")).replace(/\+/g, " ");
+      } catch (e) {
+        return String(id || "");
+      }
+    })();
+    const back = `<a href="#/b-requests" class="back-link"><i class="bi bi-arrow-left"></i> Customer Requests</a>`;
+    host.innerHTML = `${back}<div class="card-x"><div class="text-secondary small">Loading the doctor file...</div></div>`;
+    const paint3 = (rows) => {
+      host.innerHTML = `${back}<div class="card-x" style="padding:14px">${doctorImpactBody(name, rows)}</div>`;
+    };
+    loadKind("crequest").then(paint3).catch(() => paint3([]));
+  }
+};
+// 6.120: Customer Requests as month-grouped cards (picked direction B)
+function reqMonthLabel(dateStr) {
+  const d = String(dateStr || "");
+  const m = /^(\d{4})-(\d{2})/.exec(d);
+  if (!m) return "No date";
+  const names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const i = Number(m[2]) - 1;
+  return (names[i] || m[2]) + " " + m[1];
+}
+function reqInitials(name) {
+  const t2 = S6(name).replace(/^(\u062F\.|\u0645\u0631\u0643\u0632|\u0635\u064A\u062F\u0644\u064A\u0629|\u0645\u0633\u062A\u0634\u0641\u0649)\s*/, "").trim();
+  return t2.slice(0, 2) || "\u2014";
+}
+function reqCardsHtml(rows) {
+  if (!rows.length) return `<div class="req-empty">No requests yet.</div>`;
+  const groups = new Map();
+  rows.forEach((r) => {
+    const k = reqMonthLabel(r.date);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(r);
+  });
+  return [...groups.entries()].map(([month, list]) => `
+    <div class="req-m">${esc(month)}</div>
+    ${list.map((r) => {
+      const p = reqRoi(r);
+      const key = esc(r.rowKey || r.id || "");
+      return `<div class="req-card${p === null ? " flat" : ""}" data-req-card="${key}">
+        <div class="req-top">
+          <div class="req-av">${esc(reqInitials(r.customerName))}</div>
+          <div class="req-nm"><b data-doc="${esc(r.customerName || "")}" title="Doctor file">${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " \xB7 " + esc(r.code) : ""}</small></div>
+          <div class="req-dt">${esc(fmtDay2(r.date) || "\u2014")}</div>
+        </div>
+        <div class="req-money">
+          <div><span>Cost</span><b>${esc(money(r.amount))}</b></div>
+          <div><span>Revenue</span><b class="ok">${esc(moneyOrDash(reqRevenue(r)))}</b></div>
+          <div class="roi${p === null ? " na" : ""}"><span>ROI</span><b>${p === null ? "\u2014" : esc(p.toFixed(0)) + "%"}</b></div>
+        </div>
+      </div>`;
+    }).join("")}`).join("");
+}
 var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add request", () => [
-  { t: "Customer", render: (r) => `<b>${esc(r.customerName || "\u2014")}</b>${r.mobile ? `<div class="hint">${esc(r.mobile)}</div>` : ""}`, val: (r) => S6(r.customerName) },
+  { t: "Customer", render: (r) => `<b><span data-doc="${esc(r.customerName || "")}" title="Doctor impact and earlier requests" style="cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px">${esc(r.customerName || "\u2014")}</span></b>${r.mobile ? `<div class="hint">${esc(r.mobile)}</div>` : ""}`, val: (r) => S6(r.customerName) },
   { t: "Employee", render: (r) => esc(r.employeeName || "\u2014"), val: (r) => S6(r.employeeName) },
   { t: "Date", render: (r) => esc(fmtDay2(r.date)), val: (r) => S6(r.date) },
   { t: "Target date", render: (r) => esc(fmtDay2(r.targetDate)), val: (r) => S6(r.targetDate) },
@@ -13295,7 +13451,7 @@ var PAGES = {
 };
 var ADMIN_ONLY = /* @__PURE__ */ new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "app-log", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
 var isSup = () => state.me?.role === "supervisor";
-var HIDDEN = { rep: [dash_page_rep_default, "reps"], "rep-new": [dash_page_repnew_default, "reps"] };
+var HIDDEN = { rep: [dash_page_rep_default, "reps"], "rep-new": [dash_page_repnew_default, "reps"], doctor: [doctorImpactPage, "b-requests"] };
 var ADMIN_NAV = [
   { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
