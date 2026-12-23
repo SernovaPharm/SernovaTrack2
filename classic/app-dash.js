@@ -2027,7 +2027,6 @@ var GROUPS = [
       { k: "doctors", l: "Doctors" },
       { k: "plans", l: "Weekly plans" },
       { k: "visits", l: "Visits log" },
-      { k: "map", l: "Tracking map" },
       { k: "reports", l: "Reports center" },
       { k: "settings", l: "Settings" }
     ]
@@ -4669,12 +4668,12 @@ function partFromCols(cols2, rows2, name = "Report") {
 function reportButtons(id) {
   const I = {
     img: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.6 13.4l2.4 2.9 3.4-4.4L19 18H5l3.6-4.6z"/></svg>',
-    xls: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM9 12.4h1.7l1 1.9 1-1.9H14l-1.8 2.9 1.9 3h-1.8l-1.1-2-1.1 2H8.4l1.9-3-1.3-2.9z"/></svg>',
+    xls: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" style="color:#1D6F42" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm-1 7V3.5L18.5 9H13zM9 12.4h1.7l1 1.9 1-1.9H14l-1.8 2.9 1.9 3h-1.8l-1.1-2-1.1 2H8.4l1.9-3-1.3-2.9z"/></svg>',
     print: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M19 8H5a3 3 0 0 0-3 3v5h4v4h12v-4h4v-5a3 3 0 0 0-3-3zm-3 10H8v-4h8v4zm3-6a1 1 0 1 1 0-2 1 1 0 0 1 0 2zM17 3H7v4h10V3z"/></svg>'
   };
   return `<button class="btn btn-soft no-print" id="${id}-img" title="Report image" aria-label="Report image" style="padding-inline:10px">${I.img}</button>
-    <button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel" aria-label="Export to Excel">${I.xls}<span class="rr-lbl"> Excel</span></button>
-    <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF" aria-label="Print / PDF">${I.print}<span class="rr-lbl"> Print / PDF</span></button>`;
+    <button class="btn btn-soft no-print" id="${id}-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px">${I.xls}</button>
+    <button class="btn btn-soft no-print" id="${id}-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px">${I.print}</button>`;
 }
 function wireReport(host, id, { title, sub = "", meta = [], name = "Report", filename = "", dir = "rtl", landscape = false, getPart = null } = {}) {
   const build2 = () => {
@@ -5722,15 +5721,13 @@ function visitDetail(v, onDone) {
       <tr><th>Distance from clinic</th><td>${fmtDist(v.refDistance)} (${limit2})</td></tr><tr><th>GPS accuracy</th><td>${esc(gpsTxt)}${v.lowAccuracy ? ' <span class="badge-soft b-gold">Low accuracy</span>' : ""}</td></tr>
       <tr><th>Products</th><td>${esc((v.products || []).join(", ") || "\u2014")}</td></tr><tr><th>Samples</th><td>${esc((v.samples || []).join(", ") || "\u2014")}</td></tr>
       <tr><th>Notes</th><td>${esc(v.notes)}</td></tr></tbody></table>
-      ${mapsLink(v.lat, v.lng) ? `<button type="button" class="btn btn-navy w-100" data-vd-view-map><i class="bi bi-geo-alt" aria-hidden="true"></i> View on Sernova map</button>
-      <a class="btn btn-link btn-sm" target="_blank" rel="noopener" href="${esc(mapsLink(v.lat, v.lng))}">Open in Google Maps</a>` : ""}</div>
-      <div class="col-md-6"><div id="vd-map" tabindex="-1" aria-label="Recorded visit on the Sernova map" style="height:300px;border-radius:14px"></div></div></div>`,
+      ${mapsLink(v.lat, v.lng) ? `<a class="btn btn-link btn-sm" target="_blank" rel="noopener" href="${esc(mapsLink(v.lat, v.lng))}">Open in Google Maps</a>` : ""}</div></div>`,
     {
       size: "modal-xl",
       footer: `${flagged ? `<button class="btn btn-soft" id="vd-confirm"><i class="bi bi-geo-alt ms-1"></i> Confirm location</button>
                <button class="btn btn-gold" id="vd-approve"><i class="bi bi-check2-circle ms-1"></i> Approve visit</button>` : ""}
-               <button class="btn btn-soft" id="vd-print"><i class="bi bi-printer ms-1"></i> ${esc(t("Print / PDF"))}</button>
-               <button class="btn btn-navy" id="vd-xls"><i class="bi bi-file-earmark-excel ms-1"></i> ${esc(t("Export Excel"))}</button>`,
+               <button class="btn btn-soft" id="vd-print" title="${esc(t("Print / PDF"))}" aria-label="${esc(t("Print / PDF"))}" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>
+               <button class="btn btn-soft" id="vd-xls" title="${esc(t("Export Excel"))}" aria-label="${esc(t("Export Excel"))}" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>`,
       onMount: (w) => {
         const doReview = async (st4) => {
           const b = w.querySelector(st4 === "approved" ? "#vd-approve" : "#vd-confirm");
@@ -5755,12 +5752,12 @@ function visitDetail(v, onDone) {
         const bc = w.querySelector("#vd-confirm"), ba = w.querySelector("#vd-approve");
         if (bc) bc.onclick = () => doReview("confirmed");
         if (ba) ba.onclick = () => doReview("approved");
-        w.querySelector("[data-vd-view-map]")?.addEventListener("click", () => openVisitMap(v));
         const part = kvPart("Visit data", rows2);
         w.querySelector("#vd-print").onclick = () => printReport({ title: "Visit details", sub: `${v.doctorName} \xB7 ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [L(`Rep: ${v.repName}`, `Rep: ${v.repName}`), v.area || ""], parts: [part], brand: state.branding });
         w.querySelector("#vd-xls").onclick = () => exportOne(v, rows2);
         w.addEventListener("shown.bs.modal", async () => {
           const box = w.querySelector("#vd-map");
+          if (!box) return;
           if (!Number.isFinite(v.lat) || !Number.isFinite(v.lng)) {
             box.textContent = "No visit location was recorded.";
             return;
@@ -6060,8 +6057,8 @@ function openKpi(kind, ctx) {
       <div class="pm-cnt"><b>${esc(String(value))}</b><span>${esc(t(kind === "rate" ? "Percent" : "Total"))}</span></div>
     </div>`;
   const bar = `<div class="kd-bar no-print">
-      <button class="btn btn-soft btn-sm" id="kd-print"><i class="bi bi-printer me-1"></i>${esc(t("Print / PDF"))}</button>
-      <button class="btn btn-navy btn-sm" id="kd-xls"><i class="bi bi-file-earmark-excel me-1"></i>${esc(t("Export Excel"))}</button>
+      <button class="btn btn-soft btn-sm" id="kd-print" title="${esc(t("Print / PDF"))}" aria-label="${esc(t("Print / PDF"))}" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>
+      <button class="btn btn-soft btn-sm" id="kd-xls" title="${esc(t("Export Excel"))}" aria-label="${esc(t("Export Excel"))}" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
     </div>`;
   const api = modal(esc(title), head + bar + `<div class="pm-list">${html}</div>`, {
     size: "modal-lg",
@@ -6171,7 +6168,7 @@ var dash_page_overview_default = {
     const ttl = single && f.from === t3 ? "Today" : "Period";
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
-    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t3 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft px-3" id="ov-print"><i class="bi bi-printer me-1"></i> Print report</button><button class="btn btn-navy px-3" id="ov-xls"><i class="bi bi-file-earmark-excel me-1"></i> Export Excel</button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
+    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t3 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft" id="ov-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="ov-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
       <div class="row g-3 mb-3">
         ${kpi("bi-people", reps.filter((r) => !f.rep || r.id === f.rep).length, "Total reps", "", "reps")}
         ${kpi("bi-person-check", S7.activeReps, `Active reps \xB7 ${lbl}`, "ok", "activeReps")}
@@ -6278,7 +6275,7 @@ var dash_page_reps_default = {
       return;
     }
     const t3 = today(), mo = t3.slice(0, 8) + "01";
-    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft px-3" id="r-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-navy px-3" id="r-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><input id="r-q" class="form-control mb-3" type="search" autocomplete="off" placeholder="\u{1F50D} Search by any part of the name, code or phone" style="max-width:420px"><div id="r-tbl"></div></div>`;
+    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="r-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><input id="r-q" class="form-control lvsearch mb-3" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026"><div id="r-tbl"></div></div>`;
     const rows2 = repsList().map((r) => {
       const s = summarize(state.plans, state.visits, mo, t3, t3, { rep: r.id });
       return { r, rate: s.rate, visits: s.visits.length };
@@ -6357,7 +6354,7 @@ var dash_page_plans_default = {
       <button class="btn btn-soft" id="w-prev"><i class="bi bi-chevron-right"></i></button>
       <h6 class="mb-0 mx-2">Week ${esc(fmtShortDate(ws))} - ${esc(fmtShortDate(addDays(ws, 6)))}</h6>
       <button class="btn btn-soft" id="w-next"><i class="bi bi-chevron-left"></i></button>
-      <button class="btn btn-soft me-2" id="w-now">This week</button><button class="btn btn-soft no-print" id="w-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-soft no-print" id="w-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Excel</button>
+      <button class="btn btn-soft me-2" id="w-now">This week</button><button class="btn btn-soft no-print" id="w-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft no-print" id="w-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
       <button class="btn btn-gold no-print" id="w-approve-days" disabled title="Tick the days you approve, then press here">Approve selected days</button>
       <span class="badge-soft b-success me-auto">${appr} of ${rows2.length} Approved plan</span>
       ${pend ? `<span class="badge-soft b-gold">${pend} Pending approval</span>` : ""}</div><div id="p-tbl"></div></div>`;
@@ -6706,7 +6703,7 @@ var dash_page_visits_default = {
       <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
-      <div class="d-flex gap-2 no-print">${state.me?.role !== "supervisor" && can2("pages", "map") ? `<a class="btn btn-soft" id="v-map" href="#/map"><i class="bi bi-map ms-1"></i> ${t("Tracking map")}</a>` : ""}<button class="btn btn-soft" id="v-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button><button class="btn btn-soft" id="v-exp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Export Excel</button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
+      <div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="v-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
     bindFilters(host, f2, () => this.render(host), t3, weekStartOf);
     $("#x-loc", host).onchange = (e) => {
       x.loc = e.target.value;
@@ -6886,11 +6883,10 @@ function openMapVisitDetails(visit, number, origin) {
   })()}
     <dl class="track-detail-summary">${summary.map(item).join("")}</dl>
     <div class="track-detail-columns"><div class="track-detail-record"><h6>Visit details</h6><dl>${fields.map(item).join("")}</dl></div>
-    ${googleLink ? `<section class="track-detail-map mt-3" data-track-map><h6>Recorded visit location</h6><div class="track-mini-map" aria-label="Recorded visit on the Sernova map"></div><div class="small text-secondary mt-1" role="status" data-track-map-status></div></section>` : ""}
     </div>
     ${allowed.export || allowed.print || googleLink ? `<div class="track-detail-actions no-print">
-      ${allowed.export ? '<button type="button" class="btn btn-navy" data-track-excel><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Export Excel</button>' : ""}
-      ${allowed.print ? '<button type="button" class="btn btn-soft" data-track-print><i class="bi bi-printer" aria-hidden="true"></i> Print / PDF</button>' : ""}
+      ${allowed.export ? '<button type="button" class="btn btn-soft" data-track-excel title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>' : ""}
+      ${allowed.print ? '<button type="button" class="btn btn-soft" data-track-print title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>' : ""}
       ${googleLink ? `<button type="button" class="btn btn-soft" data-track-open-map aria-expanded="false"><i class="bi bi-geo-alt" aria-hidden="true"></i> View on Sernova map</button><a class="btn btn-link btn-sm" href="${esc(googleLink)}" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> Open in Google Maps</a>` : ""}</div>` : ""}
     </article>`, {
     size: "track-visit-detail-dialog track-visit-detail-wide",
@@ -7863,8 +7859,8 @@ var dash_page_reports_default = {
     host.innerHTML = pageHead(
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
-      can2("actions", "export") ? `<button class="btn btn-navy px-3" id="rp-full" title="One Excel file with every part of the system, a sheet for each"><i class="bi bi-file-earmark-excel ms-1"></i> Whole system Excel</button>` : ""
-    ) + `<div class="card-x"><div class="filters">
+      can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file with every part of the system, a sheet for each" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""
+    ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label><select id="rp-t" class="form-select">${typesNow().map((k) => `<option value="${k}" ${st.type === k ? "selected" : ""}>${TYPES[k]}</option>`).join("")}</select></div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
@@ -7907,6 +7903,7 @@ var dash_page_reports_default = {
     });
     bindPicker(host, "rp-r", (v) => {
       st.rep = v;
+      setRepBand(host, repOf(v));
       hint();
     });
     $("#rp-go", host).onclick = async () => {
@@ -7915,7 +7912,7 @@ var dash_page_reports_default = {
       try {
         const rep = await build();
         out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
-          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print"><i class="bi bi-printer ms-1"></i> Print A4</button>` : ""}${can2("actions", "export") ? `<button class="btn btn-navy" id="rp-x" title="Export this report to Excel"><i class="bi bi-file-earmark-excel ms-1"></i> Export Excel</button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
+          <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
         rep.parts.forEach((p, i) => dataTable($("#rp-p" + i, out), p.headers.map((h, c) => ({ t: h, render: (r) => {
@@ -8789,7 +8786,7 @@ async function drawPlan(host, empId) {
     return `<table class="table table-sm plan-days-tbl bp-dtbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>
         <tr><td data-l="Day"><b>${esc(DAY_EN[selKey] || selKey)}</b> <small class="text-secondary">${esc(fmtShortDate(selDate))}</small></td>
         <td data-l="Status"><span class="badge-soft ${st22.c}">${st22.t}</span></td><td data-l="Visits count">${selList.length}</td><td data-l="Submitted at">${esc(fmtDT(plan?.submittedAt))}</td>
-        ${canDecide ? `<td class="text-end bp-act"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(selKey)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(selKey)}"><i class="bi bi-x"></i> Reject</button></div></td>` : ""}</tr>
+        ${canDecide ? `<td class="text-end bp-act"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(selKey)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(selKey)}"><i class="bi bi-x"></i> Reject</button></div><div class="plan-mini mt-1"><button class="btn btn-soft btn-sm" data-dayshift="AM|ok" title="Approve the AM visits of this day"><i class="bi bi-sunrise"></i> AM</button><button class="btn btn-soft btn-sm" data-dayshift="PM|ok" title="Approve the PM visits of this day"><i class="bi bi-sunset"></i> PM</button><button class="btn btn-soft btn-sm text-danger" data-dayshift="AM|no" title="Return the AM visits"><i class="bi bi-x"></i> AM</button><button class="btn btn-soft btn-sm text-danger" data-dayshift="PM|no" title="Return the PM visits"><i class="bi bi-x"></i> PM</button></div></td>` : ""}</tr>
       </tbody></table>`;
   })()}
     <div data-review-day="${esc(selKey)}">
@@ -8972,6 +8969,15 @@ async function drawPlan(host, empId) {
   });
   $$("[data-dayno]", host).forEach((b) => {
     b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day");
+  });
+  $$("[data-dayshift]", host).forEach((b) => {
+    b.onclick = () => {
+      const [sh, act] = String(b.dataset.dayshift || "").split("|");
+      const ids = (dayOf(plan, selKey) || []).filter((x3) => S5(x3.shift) === sh).map((x3) => `${selKey}|${S4(x3.doctorId)}`);
+      if (!ids.length) return toast2(`No ${sh} visits on this day`, "err");
+      if (act === "ok") return doApprove([], ids, `Approve the ${sh} visits`);
+      return doReject([], ids, `Return the ${sh} visits`);
+    };
   });
   $$("[data-vno]", host).forEach((b) => {
     b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit");
@@ -9162,6 +9168,162 @@ onFF(() => LIVE.forEach((f4) => {
   } catch (e) {
   }
 }));
+/* =====================================================================
+   v6.129 — "Leaves system" UI kit
+   One shape for every request screen: header (title + search + report
+   icons), one card holding the filter row, the total pills and the table,
+   and a right-hand details drawer that ends with the shared approval block.
+   Used by: Leaves, Time off, Expenses, Car expenses, Customer requests, Events.
+   ===================================================================== */
+var lvS = (v) => String(v == null ? "" : v).trim();
+var LV_STATUS = (r) => {
+  const s = lvS(r && r.status);
+  if (s === "approved") return { t: "Approved", c: "lv-ok" };
+  if (s === "rejected") return { t: "Rejected", c: "lv-bad" };
+  return { t: "Pending", c: "lv-gold" };
+};
+var lvPill = (r) => {
+  const s = LV_STATUS(r);
+  return `<span class="lvchip ${s.c}">${s.t}</span>`;
+};
+var lvNum = (v) => v == null || v === "" || !Number.isFinite(Number(v)) ? "\u2014" : num4(v).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+var lvDays = (n) => `${n} <span class="lvhint">day${Number(n) === 1 ? "" : "s"}</span>`;
+
+function lvHeader(title, searchPlaceholder, extra = "") {
+  return `<div class="lvhead">
+    <h2>${esc(title)}</h2>
+    <div class="lvhead-gap"></div>
+    <input class="lvsearch" data-lvsearch type="search" placeholder="${esc(searchPlaceholder)}" aria-label="Search">
+    <div class="lvicons" data-lvicons></div>
+    ${extra}
+  </div>`;
+}
+function lvWireIcons(host, onReload) {
+  const box = $("[data-lvicons]", host);
+  if (!box) return;
+  box.innerHTML = reportButtons("lv") + `<button type="button" class="btn btn-soft no-print" data-lvreload title="Reload the records" aria-label="Reload the records" style="padding-inline:10px"><i class="bi bi-arrow-clockwise"></i></button>`;
+  const b = $("[data-lvreload]", host);
+  if (b && onReload) b.onclick = () => {
+    b.disabled = true;
+    onReload();
+  };
+}
+function lvCombo(id, label, width = 230) {
+  return `<div class="lvcbx" style="width:${width}px" data-combo="${id}">
+    <span class="lvhint">${esc(label)}</span>
+    <div class="lvcbx-field"><i class="bi bi-search"></i><input id="${id}-in" autocomplete="off" placeholder="All"><i class="bi bi-chevron-down"></i></div>
+    <div class="lvcbx-list" id="${id}-list" hidden></div>
+  </div>`;
+}
+function lvWireCombo(host, id, items, onPick) {
+  const wrap = $(`[data-combo="${id}"]`, host);
+  if (!wrap) return;
+  const input = $("#" + id + "-in", wrap), list = $("#" + id + "-list", wrap);
+  let value = "";
+  const paint = () => {
+    const q = lvS(input.value).toLowerCase();
+    const hits = items.filter((it) => !q || `${it.label} ${it.code || ""}`.toLowerCase().includes(q));
+    list.innerHTML = `<div class="lvcbx-hd">${hits.length} of ${items.length}${q ? ` \xB7 matching \u201C${esc(input.value)}\u201D` : ""}</div>` +
+      (hits.length ? hits.map((it) => `<button type="button" class="lvcbx-it${it.v === value ? " on" : ""}" data-v="${esc(it.v)}"><b>${esc(it.label)}</b><span>${esc(it.code || "")}</span></button>`).join("") : `<div class="lvcbx-it empty">No matches.</div>`);
+  };
+  const open = () => {
+    paint();
+    list.hidden = false;
+  };
+  const close = () => {
+    list.hidden = true;
+    const picked = items.find((it) => it.v === value);
+    input.value = picked && picked.v ? picked.label : "";
+  };
+  input.onfocus = open;
+  input.oninput = () => {
+    open();
+  };
+  input.onblur = () => setTimeout(close, 140);
+  list.onclick = (ev) => {
+    const b = ev.target.closest("[data-v]");
+    if (!b) return;
+    value = b.dataset.v;
+    const picked = items.find((it) => it.v === value);
+    input.value = picked && picked.v ? picked.label : "";
+    list.hidden = true;
+    onPick(value);
+  };
+  close();
+}
+function lvPills(items) {
+  return `<div class="lvkpis">${items.map((it) => `<div class="lvkpi${it.k ? " " + it.k : ""}"><div class="ic"><i class="bi ${it.i}"></i></div><div><b>${esc(String(it.n))}</b><span>${esc(it.l)}</span></div></div>`).join("")}</div>`;
+}
+function lvTable(cols, rows) {
+  return `<table class="lvt"><thead><tr>${cols.map((c) => `<th class="${c.cls || ""}">${esc(c.t || "")}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map((r) => `<tr data-lvrow="${esc(r.__key || "")}">${cols.map((c) => `<td class="${c.cls || ""}">${c.cell(r)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+function lvDrawerClose() {
+  const w = document.getElementById("lv-drawer-wrap");
+  if (w) w.remove();
+}
+function lvDrawerOpen(html, wide = false) {
+  lvDrawerClose();
+  const w = document.createElement("div");
+  w.id = "lv-drawer-wrap";
+  w.innerHTML = `<div class="lvs" data-lvclose></div><aside class="lvd${wide ? " wide" : ""}"><button type="button" class="lvdx" data-lvclose aria-label="Close"><i class="bi bi-x-lg"></i></button>${html}</aside>`;
+  document.body.appendChild(w);
+  $$("[data-lvclose]", w).forEach((b) => {
+    b.onclick = lvDrawerClose;
+  });
+  document.addEventListener("keydown", lvDrawerEsc, true);
+}
+function lvDrawerEsc(e) {
+  if (e.key === "Escape") {
+    lvDrawerClose();
+    document.removeEventListener("keydown", lvDrawerEsc, true);
+  }
+}
+function lvFmtAt(v) {
+  const d = v && v.toDate ? v.toDate() : v instanceof Date ? v : v ? new Date(v) : null;
+  if (!d || isNaN(d.getTime())) return "";
+  return `${d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} \xB7 ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`;
+}
+function lvWhoCard(kind, p) {
+  const icon = { req: "bi-person", ok: "bi-check2", wait: "bi-hourglass-split", no: "bi-x-lg" }[kind] || "bi-person";
+  const when = p.at ? lvFmtAt(p.at) : "";
+  const sub = p.sub != null ? p.sub : [p.code, p.role].filter(Boolean).join(" \xB7 ");
+  return `<div class="lvwho ${kind}"><div class="dot"><i class="bi ${icon}"></i></div><div class="body">
+      <div class="nm">${esc(p.name || "\u2014")}</div>
+      <div class="role">${esc(sub)}</div>
+      ${when ? `<div class="when"><i class="bi bi-clock"></i> ${esc(when)}</div>` : ""}
+    </div></div>`;
+}
+function approvalTrail(o) {
+  const status = lvS(o && o.status) || "pending";
+  let html = `<div class="lvsec">Requested by</div>` + lvWhoCard("req", o.requestedBy || {});
+  if (status === "approved") html += `<div class="lvsec">Approved by</div>` + lvWhoCard("ok", o.decidedBy || {});
+  else if (status === "rejected") html += `<div class="lvsec">Rejected by</div>` + lvWhoCard("no", o.decidedBy || {});
+  else {
+    const w = o.pendingWith || {};
+    html += `<div class="lvsec">Approval</div>` + lvWhoCard("wait", { name: "Waiting for approval", sub: [w.name, w.code, w.role].filter(Boolean).join(" \xB7 ") });
+  }
+  return html;
+}
+function lvTrailFor(r) {
+  const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
+  const manager = emp && emp.manager ? emp.manager : "";
+  const mgr = (ff.employees || []).find((e) => nc3(e.code) === nc3(r.managerCode) || lvS(e.name) === lvS(manager)) || null;
+  return approvalTrail({
+    requestedBy: { name: r.employeeName || (emp && emp.name) || "\u2014", code: r.code || (emp && emp.code) || "", role: "Rep", at: r.createdAt },
+    status: r.status,
+    pendingWith: { name: manager || (mgr && mgr.name) || "\u2014", code: (mgr && mgr.code) || r.managerCode || "", role: "Manager" },
+    decidedBy: { name: r.decidedByName || (r.decidedBy && (r.decidedBy.name || r.decidedBy)) || "Manager", code: r.decidedByCode || "", role: "Manager", at: r.decidedAt }
+  });
+}
+function lvDrawerHead(initials, name, sub, badge, chipHtml) {
+  return `<div class="lvd-top"><div class="av">${esc(initials || "?")}</div><div class="who"><b>${esc(name || "\u2014")}</b><span>${esc(sub || "")}</span></div></div>
+    <div class="lvd-type">${badge ? `<span class="lvtype">${esc(badge)}</span>` : ""}${chipHtml || ""}</div>`;
+}
+function lvRows(pairs) {
+  return `<div class="lvrows">${pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<div class="lvrow"><span class="k">${esc(k)}</span><span class="v">${v}</span></div>`).join("")}</div>`;
+}
+
 function makePage(kind) {
   const isLeave = kind === "leave";
   const title = isLeave ? "Leaves" : "Time Off Territory";
@@ -9310,6 +9472,53 @@ function makePage(kind) {
       }
     });
   }
+  let q2 = "", stF = "", typeF = "", empF = "", fromF = "", toF = "";
+  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc2(e.code) || "" })));
+  const typeItems = () => [{ v: "", label: "All types" }].concat(types.map((t3) => ({ v: t3, label: t3 })));
+  const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
+  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc2(e.code) && nc2(e.code) === nc2(r.code)) || null;
+  const matchEmp = (r) => {
+    if (!empF) return true;
+    const e = rowEmp(r);
+    return r.employeeId === empF || (e && e.id === empF);
+  };
+  const matchDates = (r) => {
+    const f = S5(r.from), t2 = S5(r.to || r.from);
+    if (fromF && t2 && t2 < fromF) return false;
+    if (toF && f && f > toF) return false;
+    return true;
+  };
+  const matchQ = (r) => !q2 || `${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.description)}`.toLowerCase().includes(q2);
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!typeF || S5(r.type) === typeF) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  function allowOf(r) {
+    if (!isLeave) return null;
+    return allowanceFor();
+  }
+  function takenFor(r) {
+    return takenOf(rows2, r.code, yearOf(r.from));
+  }
+  function openRow(r) {
+    const emp = rowEmp(r) || {};
+    const nm = r.employeeName || emp.name || "\u2014";
+    const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
+    const sub = [nc2(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" \xB7 ");
+    const when = isLeave
+      ? [["From", `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : ""}`], ["To", `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : ""}`]]
+      : [["Date", esc(fmtDay(r.from))], ["Time", r.startTime || r.endTime ? `${esc(fmtClock(r.startTime) || "\u2014")} \u2013 ${esc(fmtClock(r.endTime) || "\u2014")}` : ""]];
+    const a = allowOf(r), tk = takenFor(r);
+    const balRows = isLeave
+      ? [["Balance", a == null ? "\u2014" : `${a} days`], ["Taken", `${tk} days`], ["Remaining", a == null ? "\u2014" : `${Math.max(0, a - tk)} days`]]
+      : [];
+    lvDrawerOpen(
+      lvDrawerHead(ini, nm, sub, r.type || (isLeave ? "Leave" : "Time off"), lvPill(r)) +
+      lvRows(when.concat(balRows, [
+        ["Days", r.days ? String(r.days) : ""],
+        ["Description", esc(r.description || "")],
+        ["Attachment", Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : ""]
+      ])) +
+      lvTrailFor(r)
+    );
+  }
   function draw3() {
     if (!host || !host.isConnected) return;
     if (!ffReady("employees")) {
@@ -9319,117 +9528,137 @@ function makePage(kind) {
     const empErr = ffError("employees");
     host.innerHTML = `
       ${empErr ? `<div class="alert alert-danger py-2 small">The employee list did not load (${esc(errText(empErr))}). Requests are hidden until it loads, so this is a server permission or connection problem, not missing requests.</div>` : ""}
-      ${err ? `<div class="alert alert-warning py-2 small">The requests did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
-      ${kpis()}
-      <div class="card-x">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-          <h6 class="mb-0">${isLeave ? "Leave requests" : "Time off territory requests"}</h6>
-          <div class="d-flex gap-2 align-items-center">
-            <select class="form-select form-select-sm" id="rq-st" style="max-width:150px" title="Filter by status">
-              <option value="">All statuses</option><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option>
-            </select>
-            <input class="form-control form-control-sm" id="rq-search" placeholder="Search employee or code" style="max-width:220px">
-            ${reportButtons("rq")}
-            <button class="btn btn-soft btn-sm text-nowrap" id="rq-refresh" title="Reload the requests"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
-          </div>
+      ${err ? `<div class="alert alert-warning py-2 small">The requests did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
+      ${lvHeader(title, "Employee / code / type", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> Add ${isLeave ? "leave" : "time off"}</button>`)}
+      <div class="lvcard">
+        <div class="lvfilters">
+          ${lvCombo("lv-emp", "Employee", 230)}
+          <div><span class="lvhint">From date</span><input type="date" id="lv-from" style="width:138px"></div>
+          <div><span class="lvhint">To date</span><input type="date" id="lv-to" style="width:138px"></div>
+          ${lvCombo("lv-type", "Type", 180)}
+          ${lvCombo("lv-st", "Status", 160)}
         </div>
-        <div id="rq-tbl"></div>
+        <div id="lv-pills"></div>
+        <div id="lv-body"></div>
       </div>`;
-    const refreshBtn = $("#rq-refresh", host);
-    if (refreshBtn) refreshBtn.onclick = () => {
-      refreshBtn.disabled = true;
-      reload2();
-    };
-    let q2 = "", stF = "";
-    const paint2 = () => {
-      const list3 = rows2.filter((r) => (!q2 || `${r.employeeName} ${r.code}`.toLowerCase().includes(q2)) && (!stF || (stF === "pending" ? !r.status || r.status === "pending" : r.status === stF)));
-      if (!loaded2) {
-        $("#rq-tbl", host).innerHTML = skeleton(2);
-        return;
-      }
-      const RQ_COLS = [
-        { t: "Employee", render: (r) => `<b>${esc(r.employeeName || "\u2014")}</b>`, val: (r) => S5(r.employeeName) },
-        { t: "Code", render: (r) => esc(r.code || "\u2014"), val: (r) => S5(r.code) },
-        { t: "Type", render: (r) => esc(r.type || "\u2014"), val: (r) => S5(r.type) },
-        { t: "From", render: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` ${esc(r.startShift)}` : r.startTime ? ` ${esc(fmtClock(r.startTime))}` : ""}`, val: (r) => S5(r.from) },
-        { t: "To", render: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` ${esc(r.endShift)}` : r.endTime ? ` ${esc(fmtClock(r.endTime))}` : ""}`, val: (r) => S5(r.to || r.from) },
-        { t: "Balance", render: () => {
-          if (!isLeave) return "\u2014";
-          const a = allowanceFor();
-          return a == null ? `<span class="hint">not set</span>` : `<b>${a}</b> <span class="hint">days</span>`;
-        }, val: () => isLeave ? allowanceFor() == null ? -1 : allowanceFor() : -1 },
-        { t: "Taken", render: (r) => isLeave ? `<b>${takenOf(rows2, r.code, yearOf(r.from))}</b> <span class="hint">days</span>` : "\u2014", val: (r) => isLeave ? takenOf(rows2, r.code, yearOf(r.from)) : -1 },
-        { t: "Remaining", render: (r) => {
-          if (!isLeave) return "\u2014";
-          const a = allowanceFor();
-          if (a == null) return `<span class="hint">not set</span>`;
-          const left = Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from)));
-          return `<b style="color:${left > 0 ? "#1E8E5A" : "#C62F3E"}">${left}</b> <span class="hint">days</span>`;
-        }, val: (r) => {
-          const a = allowanceFor();
-          return isLeave && a != null ? Math.max(0, a - takenOf(rows2, r.code, yearOf(r.from))) : -1;
-        } },
-        { t: "Status", render: (r) => {
-          const s22 = st2(r);
-          return `<span class="badge-soft ${s22.c}">${s22.t}</span>${r.status === "rejected" && S5(r.rejectReason) ? `<div class="hint rq-why">${esc(S5(r.rejectReason))}</div>` : ""}`;
-        }, val: (r) => S5(r.status) },
-        { t: "", cls: "text-end", render: (r) => {
-          const atts = Array.isArray(r.attachments) && r.attachments.length ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${r.attachments.length}</button>` : "";
-          const act = r.status === "pending" || !r.status ? `<button class="btn btn-gold btn-sm" data-ok="${esc(r.rowKey || r.id)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm rq-rej" data-no="${esc(r.rowKey || r.id)}"><i class="bi bi-x"></i> Reject</button>` : `<span class="hint">Decided</span>`;
-          const admin = state.me?.role !== "supervisor";
-          const tools = `${admin && r.source === COL3 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${admin ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}`;
-          return `<div class="rq-act">${atts}${act}${tools}</div>`;
-        } }
-      ];
-      wireReport(host, "rq", { title: isLeave ? "Leave requests" : "Time off territory requests", name: isLeave ? "Leaves" : "Time off", filename: `${isLeave ? "leaves" : "timeoff"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, getPart: () => partFromCols(RQ_COLS, list3, isLeave ? "Leaves" : "Time off"), meta: () => [`${list3.length} requests`] });
-      if (!list3.length) {
-        $("#rq-tbl", host).innerHTML = empty("bi-inbox", "No requests submitted yet.");
-        return;
-      }
-      dataTable($("#rq-tbl", host), RQ_COLS, list3, { pageSize: 50, onRow: requestDetails, search: false });
-      $("#rq-tbl", host).onclick = async (event) => {
-        const b = event.target.closest("[data-ok],[data-no],[data-att]");
-        if (!b || b.disabled) return;
-        const row2 = rows2.find((r) => r.rowKey === (b.dataset.ok || b.dataset.no || b.dataset.att));
-        if (!row2) return;
-        if (b.dataset.att) return attachmentsModal(row2);
-        b.disabled = true;
-        try {
-          if (await decide(rows2, row2, b.dataset.ok ? "approved" : "rejected")) reload2();
-        } catch (e) {
-          toast2(e.message || String(e), "err");
-        } finally {
-          b.disabled = false;
-        }
-      };
-      $$("[data-edit]", host).forEach((b) => {
-        b.onclick = () => formModal(rows2.find((r) => (r.rowKey || r.id) === b.dataset.edit));
-      });
-      $$("[data-del]", host).forEach((b) => {
-        b.onclick = async () => {
-          const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.del);
-          if (!await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true)) return;
-          try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
-            toast2("Deleted", "ok");
-            reload2();
-          } catch (e) {
-            toast2(e.message || String(e), "err");
-          }
-        };
-      });
-    };
-    const s2 = $("#rq-search", host);
+    lvWireIcons(host, () => reload2());
+    lvWireCombo(host, "lv-emp", empItems(), (v) => {
+      empF = v;
+      paint2();
+    });
+    lvWireCombo(host, "lv-type", typeItems(), (v) => {
+      typeF = v;
+      paint2();
+    });
+    lvWireCombo(host, "lv-st", stItems(), (v) => {
+      stF = v;
+      paint2();
+    });
+    const s2 = $("[data-lvsearch]", host);
     if (s2) s2.oninput = () => {
       q2 = s2.value.trim().toLowerCase();
       paint2();
     };
-    const stSel = $("#rq-st", host);
-    if (stSel) stSel.onchange = () => {
-      stF = stSel.value;
+    const f1 = $("#lv-from", host), f2 = $("#lv-to", host);
+    if (f1) f1.onchange = () => {
+      fromF = f1.value;
       paint2();
     };
+    if (f2) f2.onchange = () => {
+      toF = f2.value;
+      paint2();
+    };
+    const add = $("#lv-add", host);
+    if (add) add.onclick = () => formModal(null);
     paint2();
+  }
+  function paint2() {
+    if (!host || !host.isConnected) return;
+    const pills = $("#lv-pills", host), body = $("#lv-body", host);
+    if (!pills || !body) return;
+    if (!loaded2) {
+      body.innerHTML = skeleton(2);
+      return;
+    }
+    const list3 = filtered();
+    const pend = list3.filter((r) => LV_STATUS(r).t === "Pending").length;
+    const app2 = list3.filter((r) => LV_STATUS(r).t === "Approved").length;
+    const rej = list3.filter((r) => LV_STATUS(r).t === "Rejected").length;
+    const today2 = dayKeyOf2(/* @__PURE__ */ new Date());
+    const onToday = list3.filter((r) => LV_STATUS(r).t === "Approved" && S5(r.from) <= today2 && S5(r.to || r.from) >= today2).length;
+    pills.innerHTML = lvPills([
+      { n: pend, l: "Pending approval", i: "bi-hourglass-split", k: "gd" },
+      { n: app2, l: "Approved", i: "bi-check2-circle", k: "ok" },
+      { n: rej, l: "Rejected", i: "bi-x-circle", k: "bad" },
+      { n: onToday, l: isLeave ? "On leave today" : "Out of territory today", i: "bi-geo-alt" }
+    ]);
+    if (!list3.length) {
+      body.innerHTML = empty("bi-inbox", "No requests match these filters.");
+      return;
+    }
+    const cols = [
+      { t: "Employee", cell: (r) => `<span class="nm2">${esc(r.employeeName || (rowEmp(r) || {}).name || "\u2014")}</span>` },
+      { t: "Code", cell: (r) => esc(r.code || "") },
+      { t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(r.type || "\u2014")}</span>` },
+      { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}` },
+      { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}` },
+      { t: "Balance", cls: "g", cell: (r) => {
+        const a = allowOf(r);
+        return a == null ? `<span class="lvhint">not set</span>` : `<span class="num">${a}</span>`;
+      } },
+      { t: "Taken", cls: "g", cell: (r) => {
+        const tk = takenFor(r);
+        return `<span class="num${tk ? "" : " zero"}">${tk}</span>`;
+      } },
+      { t: "Remaining", cls: "g", cell: (r) => {
+        const a = allowOf(r);
+        if (a == null) return `<span class="lvhint">not set</span>`;
+        const left = Math.max(0, a - takenFor(r));
+        return `<span class="num" style="color:${left > 0 ? "var(--ok)" : "var(--bad)"}">${left}</span>`;
+      } },
+      { t: "Status", cls: "g", cell: (r) => lvPill(r) },
+      { t: "", cls: "g", cell: (r) => `<div class="lvact">${state.me?.role !== "supervisor" ? `<button type="button" class="del" data-lvdel="${esc(r.rowKey || r.id)}" title="Delete request" aria-label="Delete request"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+    ];
+    list3.forEach((r) => {
+      r.__key = r.rowKey || r.id;
+    });
+    body.innerHTML = lvTable(cols, list3);
+    wireReport(host, "lv", {
+      title: isLeave ? "Leaves" : "Time off territory",
+      name: isLeave ? "Leaves" : "Time off",
+      filename: `${isLeave ? "leaves" : "timeoff"}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
+      getPart: () => partFromCols([
+        { t: "Employee", val: (r) => S5(r.employeeName) },
+        { t: "Code", val: (r) => S5(r.code) },
+        { t: "Type", val: (r) => S5(r.type) },
+        { t: "From", val: (r) => S5(r.from) },
+        { t: "To", val: (r) => S5(r.to || r.from) },
+        { t: "Days", val: (r) => r.days || 0 },
+        { t: "Status", val: (r) => LV_STATUS(r).t }
+      ], list3, isLeave ? "Leaves" : "Time off"),
+      meta: () => [`${list3.length} requests`]
+    });
+    $$("[data-lvdel]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.lvdel);
+        if (!r) return;
+        if (!await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true)) return;
+        try {
+          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
+          toast2("Deleted", "ok");
+          reload2();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        }
+      };
+    });
+    $$("[data-lvrow]", body).forEach((tr) => {
+      tr.onclick = () => {
+        const r = list3.find((x3) => (x3.rowKey || x3.id) === tr.dataset.lvrow);
+        if (r) openRow(r);
+      };
+    });
   }
   return {
     title,
@@ -9464,7 +9693,7 @@ init_shared_fb();
 var doctorPickerHtml = (key, label = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
   <legend>${label}</legend>
   <label class="visually-hidden" for="${key}-search">Search doctors, pharmacies or areas</label>
-  <input class="form-control" id="${key}-search" type="search" autocomplete="off" placeholder="Search name, pharmacy or area\u2026" data-doc-search>
+  <input class="form-control lvsearch" id="${key}-search" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026" data-doc-search>
   <div class="doctor-picker-results" data-doc-results></div>
   <div class="doctor-picker-count" role="status" data-doc-count></div>
   <div class="doctor-picker-selected" data-doc-selected></div>
@@ -9759,6 +9988,7 @@ var visitsLogPage = (() => {
     const panel = host?.querySelector("#v-tracking");
     if (!panel) return;
     const el = $("#v-track-map", panel), status = $("#v-track-status", panel);
+    if (!el || !status) return;
     const selector = $("#v-track-rep", panel);
     if (!map2) status.textContent = "Loading visit locations\u2026";
     try {
@@ -9819,12 +10049,12 @@ var visitsLogPage = (() => {
   }
   function draw3() {
     if (!host) return;
-    if ($("#v-tracking", host)) return;
     if (map2) {
       map2.remove();
       map2 = null;
     }
     host.innerHTML = `
+      ${repBand(rep ? [...state.reps.values()].find((x3) => S5(x3.id) === S5(rep)) : null)}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
@@ -9841,22 +10071,12 @@ var visitsLogPage = (() => {
         </div>
         <label class="hint d-block" for="v-q">Search (doctor / notes / product)</label><input class="form-control form-control-sm mb-3" id="v-q" value="${esc(q2)}">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h6 id="v-title" class="mb-0">Visits Log</h6><div class="d-flex gap-2">
-          ${can2("actions", "print") ? '<button class="btn btn-soft btn-sm" id="v-print"><i class="bi bi-printer"></i> Print / PDF</button>' : ""}
-          ${can2("actions", "export") ? '<button class="btn btn-navy btn-sm" id="v-export"><i class="bi bi-file-earmark-spreadsheet"></i> Export Excel</button>' : ""}
+          ${can2("actions", "print") ? '<button class="btn btn-soft btn-sm" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>' : ""}
+          ${can2("actions", "export") ? '<button class="btn btn-soft btn-sm" id="v-export" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>' : ""}
           <button class="btn btn-soft btn-sm" id="v-img" title="Report image" aria-label="Report image"><i class="bi bi-image"></i></button></div></div>
         <div id="v-tbl"></div>
       </div>
-      <section class="card-x v-tracking mt-3" id="v-tracking" aria-labelledby="v-track-title">
-        <div class="v-track-head mb-3">
-          <div><h6 class="mb-1" id="v-track-title"><i class="bi bi-signpost-split"></i> Visit tracking map</h6><div class="hint">Numbered recorded visits connected in time order. Lines do not show the roads taken.</div></div>
-          <div class="v-track-filters">
-            <div><label class="hint d-block" for="v-track-day">Date</label><input class="form-control form-control-sm" type="date" id="v-track-day" value="${esc(mapDay)}"></div>
-            <div><label class="hint d-block" for="v-track-rep">Employee</label><select class="form-select form-select-sm" id="v-track-rep"><option value="">Select an employee</option></select></div>
-          </div>
-        </div>
-        <div class="sernova-map-layout"><div>${mapLegend()}<div id="v-track-map" aria-label="Recorded visit locations" hidden></div></div></div>
-        <div class="hint mt-2" id="v-track-status" role="status"></div>
-      </section>`;
+`;
     function datesChanged() {
       quick = "";
       $("#v-quick", host).value = "";
@@ -9921,12 +10141,12 @@ var visitsLogPage = (() => {
     drawTable();
     paintMap();
   }
-  const titles = ["Risk", "Date", "Time", "Rep", "Doctor", "Area", "Status", "Single / Double", "Location", "GPS accuracy", "Distance from clinic", "Review", "Products", "Samples", "Notes"];
+  const titles = ["Doctor", "Date", "Time", "Area", "Employee", "Status", "Type", "Risk"];
   const visitLocation = (v) => ({ matched: "Matches reference", reference: "Reference location", mismatch: "Outside reference area" })[v.locationStatus] || "No location";
   const locationText = (v) => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" \xB7 ");
   const riskText = (v) => ({ suspect: "Suspected", check: "Needs review", unknown: "No detailed data", ok: "No flag" })[v._risk?.level] || "No flag";
   const reviewText = (v) => ({ approved: "Approved", rejected: "Rejected", confirmed: "Confirmed" })[v.review?.status] || "\u2014";
-  const visitValues = (v) => [riskText(v), fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.repName, stripDr(v.doctorName), v.area, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", locationText(v), Number.isFinite(v.accuracy) ? `${v.accuracy} m` : "\u2014", Number.isFinite(v.refDistance) ? `${Math.round(v.refDistance)} m` : "\u2014", reviewText(v), (v.products || []).join(", "), (v.samples || []).join(", "), v.notes || ""];
+  const visitValues = (v) => [stripDr(v.doctorName), fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area, v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", riskText(v)];
   const openRow = (v, target) => {
     if (v) openMapVisitDetails(v, visitSequence(rows2, v), target);
   };
@@ -10013,14 +10233,16 @@ var visitsLogPage = (() => {
     const allowDelete = state.me?.role === "manager";
     const cols2 = titles.map((t3, i) => ({ t: t3, render: (v) => {
       const value = visitValues(v)[i];
-      if (i === 0 && ["suspect", "check"].includes(v._risk.level)) {
+      if (t3 === "Doctor") return `<span class="nm2">${esc(value || "\u2014")}</span>`;
+      if (t3 === "Risk" && ["suspect", "check"].includes(v._risk.level)) {
         const app2 = fakeAppOf(v), prov = fakeProviderOf(v), why = riskWhy(v._risk, v);
         return `<span class="badge-soft ${v._risk.level === "suspect" ? "b-danger" : "b-gold"}">${esc(value)}</span>${app2 ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(app2)}</div>` : ""}${prov ? `<div class="risk-app">${esc(prov)}</div>` : ""}${why ? `<div class="risk-why">${esc(why)}</div>` : ""}`;
       }
+      if (t3 === "Type") return `<span class="lvtag">${esc(value || "\u2014")}</span>`;
       return `<span title="${esc(value)}">${esc(value || "\u2014")}</span>`;
-    }, val: (v) => i === 0 ? (v._risk.score || 0) * 1e13 + (visitTime(v)?.getTime() || 0) : i === 1 ? v.dayKey : i === 2 ? visitTime(v) : visitValues(v)[i] }));
+    }, val: (v) => t3 === "Date" ? v.dayKey : t3 === "Time" ? visitTime(v) : t3 === "Risk" ? (v._risk.score || 0) : visitValues(v)[i] }));
     cols2.push({ t: "Actions", render: (v) => `<div class="rq-act"><button type="button" class="btn btn-soft btn-sm" title="View visit" aria-label="View visit" data-viewv="${esc(v.id)}"><i class="bi bi-eye"></i></button>${allowDelete ? `<button type="button" class="btn btn-soft btn-sm" title="Delete visit" aria-label="Delete visit" data-delv="${esc(v.id)}"><i class="bi bi-trash"></i></button>` : ""}</div>` });
-    dataTable(tbl, cols2, list3, { pageSize: 30, sortIdx: 0, sortDir: -1, search: false, onRow: (v) => openRow(v), bulk: allowDelete ? { noun: "visits", confirmNoun: "visits", one: "one visit", warn: "This cannot be undone.", onDelete: remove, reload: drawTable, errText: (e) => e.message } : null });
+    dataTable(tbl, cols2, list3, { pageSize: 30, sortIdx: 1, sortDir: -1, search: false, onRow: (v) => openRow(v), bulk: allowDelete ? { noun: "visits", confirmNoun: "visits", one: "one visit", warn: "This cannot be undone.", onDelete: remove, reload: drawTable, errText: (e) => e.message } : null });
     tbl.onclick = (e) => {
       const view = e.target.closest("[data-viewv]");
       if (view) {
@@ -10060,11 +10282,10 @@ var visitsLogPage = (() => {
     render(h) {
       host = h;
       startLive();
-      const existing = $("#v-tracking", host);
-      if (!existing) {
+      if (!$("#v-tbl", host)) {
         loaded2 = false;
         draw3();
-      } else paintMap();
+      }
       load2();
     },
     destroy() {
@@ -10121,6 +10342,7 @@ var movementPage = (() => {
       return COLORS2[(i < 0 ? 0 : i) % COLORS2.length];
     };
     host.innerHTML = `
+      ${repBand(repOf(rep))}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="d-flex align-items-end gap-2 flex-wrap">
@@ -10133,9 +10355,7 @@ var movementPage = (() => {
           </div>
         </div>
         <div class="row g-3">
-          <div class="col-12 col-lg-8"><div class="sernova-map-layout"><div>${mapLegend()}<div id="m-map" style="height:58vh;border-radius:6px;border:1px solid var(--line);z-index:1"></div>
-            <small class="hint d-block mt-1">Numbers are the visit order. The line joins them in time order and the arrows show the direction of travel.</small></div></div></div>
-          <div class="col-12 col-lg-4"><div class="mv-list">${!loaded2 ? skeleton(2) : !gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
+          <div class="col-12"><div class="mv-list">${!loaded2 ? skeleton(2) : !gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
             <div class="mv-rep"><span class="mv-dot" style="background:${COLORS2[gi % COLORS2.length]}"></span><b>${esc(g.name)}</b><small>${g.pts.length} points \xB7 ${dist(g.pts).toFixed(1)} km</small></div>
             ${g.pts.map((v, i) => {
       const prev = i ? g.pts[i - 1] : null;
@@ -10188,7 +10408,6 @@ var movementPage = (() => {
       map2 = null;
     }
     if (!loaded2) return;
-    drawMap(gs, $("#m-map", host));
   }
   async function drawMap(gs, el) {
     try {
@@ -10226,7 +10445,7 @@ var movementPage = (() => {
   };
 })();
 function expensesPage(kind, title, addLabel, cols2, form4, totals) {
-  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", stF = "", unwatch = null;
+  let host = null, rows2 = [], loaded2 = false, err = null, unwatch = null;
   const reload2 = async () => {
     try {
       rows2 = await loadKind(kind);
@@ -10237,103 +10456,191 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     loaded2 = true;
     draw3();
   };
+  let q2 = "", stF = "", empF = "", fromF = "", toF = "";
+  const isCarKind = kind === "carexpense";
+  const coordRe = /^-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/;
+  const carPlace = (r, w) => {
+    const nm = S5(r[w + "Name"]);
+    if (nm) return nm;
+    const v = S5(r[w]);
+    return v && !coordRe.test(v) ? v : "";
+  };
+  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
+  const matchEmp = (r) => !empF || r.employeeId === empF || (rowEmp(r) || {}).id === empF;
+  const matchDates = (r) => {
+    const d = S5(r.date);
+    if (fromF && d && d < fromF) return false;
+    if (toF && d && d > toF) return false;
+    return true;
+  };
+  const matchQ = (r) => !q2 || `${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.description)} ${carPlace(r, "from")} ${carPlace(r, "to")}`.toLowerCase().includes(q2);
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
+  const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
+  function openRow(r) {
+    const emp = rowEmp(r) || {};
+    const nm = r.employeeName || emp.name || "\u2014";
+    const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
+    const sub = [nc3(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" \xB7 ");
+    const atts = Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : "";
+    const rowsHtml = isCarKind
+      ? [["Date", esc(fmtDay2(r.date))], ["From", esc(carPlace(r, "from") || "\u2014")], ["To", esc(carPlace(r, "to") || "\u2014")], ["Distance", r.km ? `${num4(r.km).toLocaleString("en-US")} km` : "\u2014"], ["Cost", `${lvNum(r.amount)} EGP`], ["Description", esc(r.description || "")], ["Attachment", atts]]
+      : [["Date", esc(fmtDay2(r.date))], ["Type", esc(r.type || "")], ["Cost", `${lvNum(r.amount)} EGP`], ["Description", esc(r.description || "")], ["Attachment", atts]];
+    lvDrawerOpen(
+      lvDrawerHead(ini, nm, sub, isCarKind ? "Car expense" : (r.type || "Expense"), lvPill(r)) +
+      lvRows(rowsHtml) +
+      lvTrailFor(r)
+    );
+  }
   function draw3() {
     if (!host || !host.isConnected) return;
-    const isCar = kind === "carexpense";
-    const total = rows2.filter((r) => r.status === "approved").reduce((n, r) => n + num4(r.amount), 0);
-    const pend = rows2.filter((r) => !r.status || r.status === "pending").length;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
-      ${isCar ? "" : `<div class="row g-3 mb-3">
-        <div class="col-6 col-lg-3"><div class="kpi gd"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><b>${pend}</b><span>Pending approval</span></div></div></div>
-        <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${rows2.filter((r) => r.status === "approved").length}</b><span>Approved</span></div></div></div>
-        <div class="col-6 col-lg-3"><div class="kpi bad"><div class="ic"><i class="bi bi-x-circle"></i></div><div><b>${rows2.filter((r) => r.status === "rejected").length}</b><span>Rejected</span></div></div></div>
-        <div class="col-6 col-lg-3"><div class="kpi"><div class="ic"><i class="bi bi-cash-coin"></i></div><div><b>${Math.round(total).toLocaleString("en-US")}</b><span>${totals || "Approved total (EGP)"}</span></div></div></div>
-      </div>`}
-      <div class="card-x">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-          <h6 class="mb-0">${title}</h6>
-          <div class="d-flex gap-2 align-items-center">
-            ${stSelect("e-st")}
-            <input class="form-control form-control-sm" id="e-q" value="${esc(q2)}" placeholder="Search employee or type" style="max-width:220px">
-            ${reportButtons("e")}
-            <button class="btn btn-soft btn-sm text-nowrap" id="e-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
-            <button class="btn btn-gold btn-sm text-nowrap" id="e-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>
-          </div>
+      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
+      ${lvHeader(title, isCarKind ? "Employee / code / place" : "Employee / code / type", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
+      <div class="lvcard">
+        <div class="lvfilters">
+          ${lvCombo("lv-emp", "Employee", 230)}
+          <div><span class="lvhint">From date</span><input type="date" id="lv-from" style="width:138px"></div>
+          <div><span class="lvhint">To date</span><input type="date" id="lv-to" style="width:138px"></div>
+          ${isCarKind ? "" : lvCombo("lv-type", "Type", 180)}
+          ${lvCombo("lv-st", "Status", 160)}
         </div>
-        <div id="e-tbl"></div>
+        <div id="lv-pills"></div>
+        <div id="lv-body"></div>
       </div>`;
-    const bindRowTools = () => {
-      $$("[data-edit]", host).forEach((b) => {
-        b.onclick = () => form4(() => reload2(), rows2.find((r) => (r.rowKey || r.id) === b.dataset.edit));
+    lvWireIcons(host, () => reload2());
+    lvWireCombo(host, "lv-emp", empItems(), (v) => {
+      empF = v;
+      paint2();
+    });
+    if (!isCarKind) {
+      const types = [...new Set(rows2.map((r) => S5(r.type)).filter(Boolean))].sort();
+      lvWireCombo(host, "lv-type", [{ v: "", label: "All types" }].concat(types.map((t3) => ({ v: t3, label: t3 }))), (v) => {
+        typeF = v;
+        paint2();
       });
-      $$("[data-del]", host).forEach((b) => {
-        b.onclick = async () => {
-          const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.del);
-          if (!await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true)) return;
-          try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
-            toast2("Deleted", "ok");
-            reload2();
-          } catch (e) {
-            toast2(e.message || String(e), "err");
-          }
-        };
-      });
-    };
-    bindRowTools();
-    const addBtn = $("#e-add", host);
-    if (addBtn) addBtn.onclick = () => form4(() => reload2(), null);
-    wireReport(host, "e", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols2(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.employeeName} ${r.type}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
-    const refreshBtn = $("#e-refresh", host);
-    if (refreshBtn) refreshBtn.onclick = () => {
-      refreshBtn.disabled = true;
-      reload2();
-    };
-    const s = $("#e-q", host);
-    if (s) s.oninput = () => {
-      q2 = s.value.trim().toLowerCase();
+    }
+    lvWireCombo(host, "lv-st", stItems(), (v) => {
+      stF = v;
+      paint2();
+    });
+    const s2 = $("[data-lvsearch]", host);
+    if (s2) s2.oninput = () => {
+      q2 = s2.value.trim().toLowerCase();
       paint2();
     };
-    const stE = $("#e-st", host);
-    if (stE) {
-      stE.value = stF;
-      stE.onchange = () => {
-        stF = stE.value;
-        paint2();
-      };
+    const f1 = $("#lv-from", host), f2 = $("#lv-to", host);
+    if (f1) f1.onchange = () => {
+      fromF = f1.value;
+      paint2();
+    };
+    if (f2) f2.onchange = () => {
+      toF = f2.value;
+      paint2();
+    };
+    const add = $("#lv-add", host);
+    if (add) add.onclick = () => form4(() => reload2(), null);
+    paint2();
+  }
+  let typeF = "";
+  function paint2() {
+    if (!host || !host.isConnected) return;
+    const pills = $("#lv-pills", host), body = $("#lv-body", host);
+    if (!pills || !body) return;
+    if (!loaded2) {
+      body.innerHTML = skeleton(2);
+      return;
     }
-    const paint2 = () => {
-      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.employeeName} ${r.code} ${r.type}`.toLowerCase().includes(q2)));
-      if (!loaded2) {
-        $("#e-tbl", host).innerHTML = skeleton(2);
-        return;
-      }
-      if (!list3.length) {
-        $("#e-tbl", host).innerHTML = empty("bi-wallet2", "No records submitted yet.");
-        return;
-      }
-      dataTable($("#e-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
-      $$("[data-att]", host).forEach((b) => {
-        b.onclick = () => attsModal(rows2, b.dataset.att);
-      });
-      $("#e-tbl", host).onclick = async (event) => {
-        const b = event.target.closest("[data-ok],[data-no]");
-        if (!b || b.disabled) return;
-        const row2 = rows2.find((r) => r.rowKey === (b.dataset.ok || b.dataset.no));
-        if (!row2) return;
+    const list3 = filtered();
+    const pend = list3.filter((r) => LV_STATUS(r).t === "Pending").length;
+    const app2 = list3.filter((r) => LV_STATUS(r).t === "Approved").length;
+    const rej = list3.filter((r) => LV_STATUS(r).t === "Rejected").length;
+    const total = list3.filter((r) => S5(r.status) === "approved").reduce((n, r) => n + num4(r.amount), 0);
+    pills.innerHTML = lvPills([
+      { n: pend, l: "Pending approval", i: "bi-hourglass-split", k: "gd" },
+      { n: app2, l: "Approved", i: "bi-check2-circle", k: "ok" },
+      { n: rej, l: "Rejected", i: "bi-x-circle", k: "bad" },
+      { n: num4(total).toLocaleString("en-US"), l: totals || "Approved total (EGP)", i: "bi-cash-coin" }
+    ]);
+    if (!list3.length) {
+      body.innerHTML = empty("bi-wallet2", "No records match these filters.");
+      return;
+    }
+    const acts = (r) => {
+      const key = esc(r.rowKey || r.id);
+      const pending2 = !r.status || S5(r.status) === "pending";
+      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${state.me?.role !== "supervisor" ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
+    };
+    const cols = [
+      { t: "Employee", cell: (r) => `<span class="nm2">${esc(r.employeeName || "\u2014")}</span>` },
+      { t: "Code", cell: (r) => esc(r.code || "") },
+      { t: "Date", cls: "g", cell: (r) => esc(fmtDay2(r.date)) }
+    ];
+    if (isCarKind) {
+      cols.push({ t: "From", cls: "g", cell: (r) => esc(carPlace(r, "from") || "\u2014") });
+      cols.push({ t: "To", cls: "g", cell: (r) => esc(carPlace(r, "to") || "\u2014") });
+      cols.push({ t: "Distance", cls: "g", cell: (r) => `<span class="num">${num4(r.km).toLocaleString("en-US")}</span> <span class="lvhint">km</span>` });
+    } else {
+      cols.push({ t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(r.type || "\u2014")}</span>` });
+    }
+    cols.push({ t: "Cost", cls: "g", cell: (r) => `<span class="num">${lvNum(r.amount)}</span>` });
+    cols.push({ t: "Status", cls: "g", cell: (r) => lvPill(r) });
+    cols.push({ t: "Action", cls: "g", cell: (r) => acts(r) });
+    list3.forEach((r) => {
+      r.__key = r.rowKey || r.id;
+    });
+    body.innerHTML = lvTable(cols, list3);
+    wireReport(host, "lv", {
+      title,
+      name: title,
+      filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
+      getPart: () => partFromCols([
+        { t: "Employee", val: (r) => S5(r.employeeName) },
+        { t: "Code", val: (r) => S5(r.code) },
+        { t: "Date", val: (r) => S5(r.date) },
+        ...isCarKind ? [{ t: "From", val: (r) => carPlace(r, "from") }, { t: "To", val: (r) => carPlace(r, "to") }, { t: "Distance (km)", val: (r) => num4(r.km) }] : [{ t: "Type", val: (r) => S5(r.type) }],
+        { t: "Cost (EGP)", val: (r) => num4(r.amount) },
+        { t: "Status", val: (r) => LV_STATUS(r).t }
+      ], list3, title),
+      meta: () => [`${list3.length} records`]
+    });
+    const stop = (ev) => ev.stopPropagation();
+    $$("[data-ok],[data-no]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        stop(ev);
+        const r = rows2.find((x3) => (x3.rowKey || x3.id) === (b.dataset.ok || b.dataset.no));
+        if (!r || b.disabled) return;
         b.disabled = true;
         try {
-          if (await decide2(row2, b.dataset.ok ? "approved" : "rejected")) reload2();
+          if (await decide2(r, b.dataset.ok ? "approved" : "rejected")) reload2();
         } catch (e) {
           toast2(e.message || String(e), "err");
         } finally {
           b.disabled = false;
         }
       };
-      bindRowTools();
-    };
-    paint2();
+    });
+    $$("[data-del]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        stop(ev);
+        const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.del);
+        if (!r) return;
+        if (!await confirmBox(`Delete this ${isCarKind ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true)) return;
+        try {
+          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
+          toast2("Deleted", "ok");
+          reload2();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        }
+      };
+    });
+    $$("[data-lvrow]", body).forEach((tr) => {
+      tr.onclick = () => {
+        const r = list3.find((x3) => (x3.rowKey || x3.id) === tr.dataset.lvrow);
+        if (r) openRow(r);
+      };
+    });
   }
   onFF(() => {
     if (host?.isConnected && !host.contains(document.activeElement)) draw3();
@@ -10506,7 +10813,7 @@ var carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Add car exp
   toolsCol
 ], (onDone, row2) => expenseForm("carexpense", onDone, row2), "Approved total (EGP)");
 function marketingPage(kind, title, addLabel, cols2, form4) {
-  let host = null, rows2 = [], loaded2 = false, err = null, q2 = "", stF = "", unwatch = null;
+  let host = null, rows2 = [], loaded2 = false, err = null, unwatch = null;
   const reload2 = async () => {
     try {
       rows2 = await loadKind(kind);
@@ -10517,129 +10824,216 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     loaded2 = true;
     draw3();
   };
+  let q2 = "", stF = "", empF = "", fromF = "", toF = "";
+  const isEvent = kind === "event";
+  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
+  const matchEmp = (r) => !empF || r.employeeId === empF || (rowEmp(r) || {}).id === empF;
+  const rowDate = (r) => S5(isEvent ? r.eventDate || r.date : r.date);
+  const matchDates = (r) => {
+    const d = rowDate(r);
+    if (fromF && d && d < fromF) return false;
+    if (toF && d && d > toF) return false;
+    return true;
+  };
+  const matchQ = (r) => !q2 || `${S5(r.customerName)} ${S5(r.title)} ${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.venue)} ${S5(r.mobile)}`.toLowerCase().includes(q2);
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
+  const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
+  const revOf = (r) => r.revenue == null || r.revenue === "" || !Number.isFinite(Number(r.revenue)) ? null : Number(r.revenue);
+  const roiOf = (r) => {
+    const rev = revOf(r);
+    const cost = num4(r.amount);
+    if (!rev || !cost) return null;
+    return cost / rev * 100;
+  };
+  function openEvent(r) {
+    const emp = rowEmp(r) || {};
+    const nm = r.title || "Event";
+    const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
+    const sub = [S5(r.venue), r.employeeName || emp.name, nc3(r.code || emp.code)].filter(Boolean).join(" \xB7 ");
+    const atts = Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : "";
+    lvDrawerOpen(
+      lvDrawerHead(ini, nm, sub, r.type || "Event", lvPill(r)) +
+      lvRows([
+        ["Event date", esc(fmtDay2(r.eventDate || r.date))],
+        ["Event time", esc(r.timeFrom || r.time || "")],
+        ["Employee", esc(r.employeeName || emp.name || "\u2014")],
+        ["Team", esc(teamOf(r) || "\u2014")],
+        ["Venue", esc(r.venue || "\u2014")],
+        ["Invites", r.inviteeCount || (Array.isArray(r.invitees) ? r.invitees.length : 0) ? String(r.inviteeCount || r.invitees.length) : "\u2014"],
+        ["Cost / doctor", `${lvNum(r.costPerDoctor)} EGP`],
+        ["Total cost", `${lvNum(r.amount)} EGP`],
+        ["Description", esc(r.description || "")],
+        ["Attachment", atts]
+      ]) +
+      lvTrailFor(r)
+    );
+  }
   function draw3() {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use Refresh, and check that firestore.rules from this build is published.</div>` : ""}
-      <div class="card-x">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-          <h6 class="mb-0">${title}</h6>
-          <div class="d-flex gap-2 align-items-center">
-            ${stSelect("k-st")}
-            <input class="form-control form-control-sm" id="k-q" value="${esc(q2)}" placeholder="Search" style="max-width:220px">
-            ${reportButtons("k")}
-            <button class="btn btn-soft btn-sm text-nowrap" id="k-refresh" title="Reload the records"><i class="bi bi-arrow-clockwise ms-1"></i> Refresh</button>
-          </div>
+      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
+      ${lvHeader(title, isEvent ? "Title / employee / venue" : "Customer / employee", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
+      <div class="lvcard">
+        <div class="lvfilters">
+          ${lvCombo("lv-emp", "Employee", 230)}
+          <div><span class="lvhint">From date</span><input type="date" id="lv-from" style="width:138px"></div>
+          <div><span class="lvhint">To date</span><input type="date" id="lv-to" style="width:138px"></div>
+          ${lvCombo("lv-st", "Status", 160)}
         </div>
-        <div id="k-tbl"></div>
+        <div id="lv-pills"></div>
+        <div id="lv-body"></div>
       </div>`;
-    wireReport(host, "k", { title, name: title, filename: `${kind}-${todayKey2()}.xlsx`, getPart: () => partFromCols(cols2(rows2), rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type} ${r.code || ""}`.toLowerCase().includes(q2))), title), meta: () => [`${rows2.length} records`] });
-    const refreshBtn = $("#k-refresh", host);
-    if (refreshBtn) refreshBtn.onclick = () => {
-      refreshBtn.disabled = true;
-      reload2();
-    };
-    const bindTools = () => {
-      $$("[data-edit]", host).forEach((b) => {
-        b.onclick = () => form4(() => reload2(), rows2.find((r) => (r.rowKey || r.id) === b.dataset.edit));
-      });
-      $$("[data-del]", host).forEach((b) => {
-        b.onclick = async () => {
-          const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.del);
-          if (!await confirmBox("Delete this record? This cannot be undone.", "Delete", true)) return;
-          try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
-            toast2("Deleted", "ok");
-            reload2();
-          } catch (e) {
-            toast2(e.message || String(e), "err");
-          }
-        };
-      });
-    };
-    const s = $("#k-q", host);
-    if (s) s.oninput = () => {
-      q2 = s.value.trim().toLowerCase();
+    lvWireIcons(host, () => reload2());
+    lvWireCombo(host, "lv-emp", empItems(), (v) => {
+      empF = v;
+      paint2();
+    });
+    lvWireCombo(host, "lv-st", stItems(), (v) => {
+      stF = v;
+      paint2();
+    });
+    const s2 = $("[data-lvsearch]", host);
+    if (s2) s2.oninput = () => {
+      q2 = s2.value.trim().toLowerCase();
       paint2();
     };
-    const stK = $("#k-st", host);
-    if (stK) {
-      stK.value = stF;
-      stK.onchange = () => {
-        stF = stK.value;
-        paint2();
-      };
+    const f1 = $("#lv-from", host), f2 = $("#lv-to", host);
+    if (f1) f1.onchange = () => {
+      fromF = f1.value;
+      paint2();
+    };
+    if (f2) f2.onchange = () => {
+      toF = f2.value;
+      paint2();
+    };
+    const add = $("#lv-add", host);
+    if (add) add.onclick = () => form4(() => reload2(), null);
+    paint2();
+  }
+  function paint2() {
+    if (!host || !host.isConnected) return;
+    const pills = $("#lv-pills", host), body = $("#lv-body", host);
+    if (!pills || !body) return;
+    if (!loaded2) {
+      body.innerHTML = skeleton(2);
+      return;
     }
-    const paint2 = () => {
-      const list3 = rows2.filter((r) => stMatch(r, stF) && (!q2 || `${r.customerName} ${r.title} ${r.employeeName} ${r.type} ${r.code || ""}`.toLowerCase().includes(q2)));
-      if (!loaded2) {
-        $("#k-tbl", host).innerHTML = skeleton(2);
-        return;
-      }
-      if (!list3.length) {
-        $("#k-tbl", host).innerHTML = empty("bi-megaphone", "No records submitted yet.");
-        return;
-      }
-      if (kind === "crequest") {
-        reqListUI.repaint = () => {
-          const box = $("#k-tbl", host);
-          if (box && box.isConnected) box.innerHTML = reqRowsHtml(list3);
-        };
-        $("#k-tbl", host).innerHTML = reqRowsHtml(list3);
-        if (!$("#k-tbl", host).dataset.wired) {
-          $("#k-tbl", host).dataset.wired = "1";
-          $("#k-tbl", host).addEventListener("click", (event) => {
-            const more = event.target.closest("[data-req-more]");
-            if (more) {
-              const m = more.dataset.reqMore;
-              reqListUI.more[m] = (reqListUI.more[m] || REQ_PAGE_SIZE) + 12;
-              if (reqListUI.repaint) reqListUI.repaint();
-              return;
-            }
-            const mon = event.target.closest("[data-req-month]");
-            if (mon) {
-              const m = mon.dataset.reqMonth;
-              reqListUI.closed[m] = !reqListUI.closed[m];
-              if (reqListUI.repaint) reqListUI.repaint();
-              return;
-            }
-            const d = event.target.closest("[data-doc]");
-            if (d && d.dataset.doc) {
-              event.preventDefault();
-              event.stopPropagation();
-              location.hash = "#/doctor/" + encodeURIComponent(d.dataset.doc);
-              return;
-            }
-            const card = event.target.closest("[data-req-card]");
-            if (!card) return;
-            const row2 = rows2.find((x3) => String(x3.rowKey || x3.id) === card.dataset.reqCard);
-            if (row2) requestDetails2(row2);
-          }, true);
-        }
-      } else {
-        dataTable($("#k-tbl", host), cols2(rows2), list3, { pageSize: 50, onRow: requestDetails2, search: false });
-      }
-      $$("[data-att]", host).forEach((b) => {
-        b.onclick = () => attsModal(rows2, b.dataset.att);
-      });
-      $("#k-tbl", host).onclick = async (event) => {
-        const b = event.target.closest("[data-ok],[data-no]");
-        if (!b || b.disabled) return;
-        const key = b.dataset.ok || b.dataset.no;
-        const row2 = rows2.find((r) => (r.rowKey || r.id) === key);
-        if (!row2) return;
+    const list3 = filtered();
+    const pend = list3.filter((r) => LV_STATUS(r).t === "Pending").length;
+    const app2 = list3.filter((r) => LV_STATUS(r).t === "Approved").length;
+    const rej = list3.filter((r) => LV_STATUS(r).t === "Rejected").length;
+    const total = list3.filter((r) => S5(r.status) === "approved").reduce((n, r) => n + num4(r.amount), 0);
+    pills.innerHTML = lvPills([
+      { n: pend, l: "Pending approval", i: "bi-hourglass-split", k: "gd" },
+      { n: app2, l: "Approved", i: "bi-check2-circle", k: "ok" },
+      { n: rej, l: "Rejected", i: "bi-x-circle", k: "bad" },
+      { n: num4(total).toLocaleString("en-US"), l: "Approved total (EGP)", i: "bi-cash-coin" }
+    ]);
+    if (!list3.length) {
+      body.innerHTML = empty(isEvent ? "bi-calendar2-event" : "bi-inbox", "No records match these filters.");
+      return;
+    }
+    const acts = (r) => {
+      const key = esc(r.rowKey || r.id);
+      const pending2 = !r.status || S5(r.status) === "pending";
+      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${isAdmin2() ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
+    };
+    let cols;
+    if (isEvent) {
+      cols = [
+        { t: "Title", cell: (r) => `<span class="nm2">${esc(r.title || "\u2014")}</span><span class="sub2">${esc(r.venue || "")}</span>` },
+        { t: "Type", cell: (r) => `<span class="lvtag">${esc(r.type || "\u2014")}</span>` },
+        { t: "Event date", cls: "g", cell: (r) => esc(fmtDay2(r.eventDate || r.date)) },
+        { t: "Employee", cls: "g", cell: (r) => esc(r.employeeName || "\u2014") },
+        { t: "Team", cls: "g", cell: (r) => esc(teamOf(r) || "\u2014") },
+        { t: "Invites", cls: "g", cell: (r) => `<span class="num">${num4(r.inviteeCount || (Array.isArray(r.invitees) ? r.invitees.length : 0))}</span>` },
+        { t: "Cost / doctor", cls: "g", cell: (r) => `<span class="num">${lvNum(r.costPerDoctor)}</span>` },
+        { t: "Total cost", cls: "g", cell: (r) => `<span class="num">${lvNum(r.amount)}</span>` },
+        { t: "Status", cls: "g", cell: (r) => lvPill(r) },
+        { t: "Action", cls: "g", cell: (r) => acts(r) }
+      ];
+    } else {
+      cols = [
+        { t: "Customer name", cell: (r) => `<span class="nm2">${esc(r.customerName || "\u2014")}</span><span class="sub2">${esc(r.mobile || "")}</span>` },
+        { t: "Employee", cell: (r) => esc(r.employeeName || "\u2014") },
+        { t: "Date", cls: "g", cell: (r) => `<span class="sub2">Request date <b>${esc(fmtDay2(r.date))}</b></span><span class="sub2">Target date <b>${esc(fmtDay2(r.targetDate) || "\u2014")}</b></span>` },
+        { t: "Budget cost", cls: "g", cell: (r) => `<span class="num">${lvNum(r.amount)}</span>` },
+        { t: "Rev", cls: "g", cell: (r) => revOf(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${lvNum(revOf(r))}</span>` },
+        { t: "ROI", cls: "g", cell: (r) => roiOf(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${roiOf(r).toFixed(0)}%</span>` },
+        { t: "Status", cls: "g", cell: (r) => lvPill(r) },
+        { t: "Action", cls: "g", cell: (r) => acts(r) }
+      ];
+    }
+    list3.forEach((r) => {
+      r.__key = r.rowKey || r.id;
+    });
+    body.innerHTML = lvTable(cols, list3);
+    wireReport(host, "lv", {
+      title,
+      name: title,
+      filename: `${kind}-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`,
+      getPart: () => partFromCols(isEvent ? [
+        { t: "Title", val: (r) => S5(r.title) },
+        { t: "Type", val: (r) => S5(r.type) },
+        { t: "Event date", val: (r) => S5(r.eventDate || r.date) },
+        { t: "Employee", val: (r) => S5(r.employeeName) },
+        { t: "Team", val: (r) => teamOf(r) },
+        { t: "Invites", val: (r) => num4(r.inviteeCount) },
+        { t: "Cost per doctor", val: (r) => num4(r.costPerDoctor) },
+        { t: "Total cost", val: (r) => num4(r.amount) },
+        { t: "Status", val: (r) => LV_STATUS(r).t }
+      ] : [
+        { t: "Customer", val: (r) => S5(r.customerName) },
+        { t: "Employee", val: (r) => S5(r.employeeName) },
+        { t: "Request date", val: (r) => S5(r.date) },
+        { t: "Target date", val: (r) => S5(r.targetDate) },
+        { t: "Budget cost", val: (r) => num4(r.amount) },
+        { t: "Rev", val: (r) => revOf(r) == null ? "" : revOf(r) },
+        { t: "ROI %", val: (r) => roiOf(r) == null ? "" : roiOf(r).toFixed(0) },
+        { t: "Status", val: (r) => LV_STATUS(r).t }
+      ], list3, title),
+      meta: () => [`${list3.length} records`]
+    });
+    const stop = (ev) => ev.stopPropagation();
+    $$("[data-ok],[data-no]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        stop(ev);
+        const r = rows2.find((x3) => (x3.rowKey || x3.id) === (b.dataset.ok || b.dataset.no));
+        if (!r || b.disabled) return;
         b.disabled = true;
         try {
-          if (await decide2(row2, b.dataset.ok ? "approved" : "rejected")) reload2();
+          if (await decide2(r, b.dataset.ok ? "approved" : "rejected")) reload2();
         } catch (e) {
           toast2(e.message || String(e), "err");
         } finally {
           b.disabled = false;
         }
       };
-      bindTools();
-    };
-    paint2();
+    });
+    $$("[data-del]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        stop(ev);
+        const r = rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.del);
+        if (!r) return;
+        if (!await confirmBox("Delete this record? This cannot be undone.", "Delete", true)) return;
+        try {
+          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
+          toast2("Deleted", "ok");
+          reload2();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        }
+      };
+    });
+    $$("[data-lvrow]", body).forEach((tr) => {
+      tr.onclick = () => {
+        const r = list3.find((x3) => (x3.rowKey || x3.id) === tr.dataset.lvrow);
+        if (!r) return;
+        if (isEvent) openEvent(r);
+        else requestDetails2(r);
+      };
+    });
   }
   onFF(() => {
     if (host?.isConnected && !host.contains(document.activeElement)) draw3();
@@ -11226,7 +11620,7 @@ var hit = (hay, q2) => {
   const h = norm2(hay);
   return w.every((k) => h.indexOf(k) >= 0);
 };
-var SEARCH = `<input class="form-control tm-q" type="search" autocomplete="off" placeholder="\u{1F50D} Search by any part of the name or code" style="max-width:420px">`;
+var SEARCH = `<input class="form-control lvsearch tm-q" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026">`;
 var dash_page_managers_default = {
   title: "Managers",
   render(host) {
@@ -11461,7 +11855,7 @@ var dash_page_ffproducts_default = {
         `${reportButtons("ffp")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>`
       ) + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-              <input class="form-control ff-q" type="search" placeholder="Search any part of a product name" style="max-width:420px">
+              <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
               <span class="text-secondary small ms-auto">${rows2.length} product${rows2.length === 1 ? "" : "s"}</span>
             </div>
             ${bulkBar()}
@@ -11611,7 +12005,7 @@ var dash_page_ffteams_default = {
         `${reportButtons("fft")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`
       ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
             <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-              <input class="form-control ff-q" type="search" placeholder="Search any part of a team name, product or specialty" style="max-width:420px">
+              <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
               <span class="text-secondary small ms-auto">${rows2.length} team${rows2.length === 1 ? "" : "s"}</span>
             </div>
             ${bulkBar()}
@@ -12097,10 +12491,10 @@ function ffPeoplePage(kind) {
         host.innerHTML = pageHead(
           label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
-          `${isAdmin3 ? `<button class="btn btn-soft px-3" id="ff-export" title="Every login the admin created (no passwords are stored in the app)"><i class="bi bi-file-earmark-excel ms-1"></i> Export logins</button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
+          `${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
               <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-                <input class="form-control ff-q" type="search" placeholder="Search any part of a name, code, team or area" style="max-width:420px">
+                <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
                 <span class="text-secondary small ms-auto">${rows2.length} record${rows2.length === 1 ? "" : "s"}</span>
               </div>
               ${bulkBar()}
@@ -12661,7 +13055,11 @@ var dash_page_customers_default = {
       const areas = [...new Set(all.map((r) => r.area).filter(Boolean))].sort();
       const norm8 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
       const emps = repsList();
-      const empOf2 = (r) => r.empId && emps.find((e) => e.id === r.empId) || null;
+      const empById = /* @__PURE__ */ new Map();
+      emps.forEach((e) => {
+        if (e.empId) empById.set(String(e.empId), e);
+      });
+      const empOf2 = (r) => r.empId && empById.get(String(r.empId)) || null;
       const counts = /* @__PURE__ */ new Map();
       let oldCount = 0;
       let noneCount = 0;
@@ -12671,13 +13069,13 @@ var dash_page_customers_default = {
           return;
         }
         const e = empOf2(r);
-        if (e) counts.set(e.id, (counts.get(e.id) || 0) + 1);
+        if (e) counts.set(String(e.empId), (counts.get(String(e.empId)) || 0) + 1);
         else oldCount += 1;
       });
-      const repItems = emps.filter((e) => counts.get(e.id)).map((e) => ({
-        v: "emp:" + e.id,
-        label: e.name,
-        sub: [e.code, `${counts.get(e.id)} doctor${counts.get(e.id) === 1 ? "" : "s"}`].filter(Boolean).join(" \xB7 ")
+      const repItems = emps.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
+        v: "emp:" + e.empId,
+        label: e.name || "",
+        sub: [e.code, `${counts.get(String(e.empId))} doctor${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" \xB7 ")
       }));
       if (oldCount) repItems.push({ v: "__old", label: "Not linked to an employee", sub: `${oldCount} doctor${oldCount === 1 ? "" : "s"}` });
       if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} doctor${noneCount === 1 ? "" : "s"}` });
@@ -12687,32 +13085,12 @@ var dash_page_customers_default = {
         if (!q.rep) return true;
         if (q.rep === "__none") return !r.repKey;
         if (q.rep === "__old") return !!r.repKey && !empOf2(r);
-        const id = q.rep.slice(4);
-        const e = emps.find((x3) => x3.id === id);
-        return !!(e && empOf2(r) && empOf2(r).id === e.id);
+        const id = String(q.rep.slice(4));
+        return !!(r.empId && String(r.empId) === id);
       };
       shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r));
-      const cap = shown.slice(0, 400);
-      host.innerHTML = pageHead(
-        "Doctors",
-        "",
-        `<button class="btn btn-navy" id="cu-imp"><i class="bi bi-file-earmark-arrow-down ms-1"></i> Import Excel</button>
-         <button class="btn btn-soft" id="cu-exp"><i class="bi bi-file-earmark-arrow-up ms-1"></i> Export Excel</button>
-         <button class="btn btn-soft" id="cu-tpl"><i class="bi bi-download ms-1"></i> Ready Excel template</button>
-         <button class="btn btn-soft" id="cu-print"><i class="bi bi-printer ms-1"></i> Print / PDF</button>
-         <button class="btn btn-soft" id="cu-clean" title="Optional maintenance: remove a stored Dr. / \u062F. prefix from the doctor documents"><i class="bi bi-eraser ms-1"></i> \u062A\u0646\u0638\u064A\u0641 \u0623\u0633\u0645\u0627\u0621 \u0627\u0644\u062F\u0643\u0627\u062A\u0631\u0629</button>`
-      ) + `<div class="card-x">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-              <input class="form-control ff-q" id="cu-q" type="search" placeholder="Search name, type, specialty, area, governorate, brick, address" style="max-width:430px" value="${esc(q.text)}">
-              <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t3) => `<option ${q.type === t3 ? "selected" : ""}>${esc(t3)}</option>`).join("")}</select>
-              <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
-              ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
-              <span class="text-secondary small ms-auto" id="cu-count"></span>
-            </div>
-            ${bulkBar()}
-            <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
-              <th class="bulk-td"></th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Assigned to</th><th></th>
-            </tr></thead><tbody>${cap.length ? cap.map((r) => `<tr data-q="${esc(rowVals(r).join(" "))}">
+      const LIMIT = 400;
+      const rowHtml = (r) => `<tr data-q="${esc(rowVals(r).join(" "))}">
               ${bulkCell(esc(r.id))}
               <td><b>${esc(r.name)}</b></td>
               <td>${r.type ? `<span class="ff-tag">${esc(r.type)}</span>` : '<span class="text-secondary">\u2014</span>'}</td>
@@ -12725,24 +13103,51 @@ var dash_page_customers_default = {
               <td>${r.repName ? `${esc(r.repName)} <span class="ff-code">${esc(r.repCode)}</span>` : '<span class="text-secondary">Unassigned</span>'}</td>
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
-            </tr>`).join("") : `<tr><td colspan="11"><div class="empty"><i class="bi bi-person-vcard"></i>No records yet.</div></td></tr>`}</tbody></table></div>
-            ${shown.length > cap.length ? `<div class="text-secondary small mt-2">Showing first ${cap.length} of ${shown.length}. Use search or the filters to narrow the list.</div>` : ""}
+            </tr>`;
+      host.innerHTML = pageHead(
+        "Doctors",
+        "",
+        `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>
+         <button class="btn btn-soft" id="cu-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
+         <button class="btn btn-soft" id="cu-tpl" title="Ready Excel template" aria-label="Ready Excel template" style="padding-inline:10px"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i></button>
+         <button class="btn btn-soft" id="cu-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>`
+      ) + `<div id="rep-band">${repBand(repOf(q.rep))}</div><div class="card-x">
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+              <input class="form-control lvsearch ff-q" id="cu-q" type="search" placeholder="Search name, code or anything\u2026" value="${esc(q.text)}">
+              <span class="text-secondary small ms-auto" id="cu-count"></span>
+            </div>
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+              <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t3) => `<option ${q.type === t3 ? "selected" : ""}>${esc(t3)}</option>`).join("")}</select>
+              <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
+              ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
+            </div>
+            ${bulkBar()}
+            <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
+              <th class="bulk-td"></th><th>Name</th><th>Type</th><th>Specialty</th><th>Area</th><th>Governorate</th><th>Brick</th><th>Address</th><th>Frequency</th><th>Assigned to</th><th></th>
+            </tr></thead><tbody id="cu-tb"></tbody></table></div>
+            <div class="text-secondary small mt-2" id="cu-note" hidden></div>
           </div>`;
       const inp = $("#cu-q", host);
-      const apply2 = () => {
-        q.text = inp.value;
+      const renderRows = () => {
         const v = norm8(q.text);
-        let n = 0;
-        host.querySelectorAll("tbody tr[data-q]").forEach((tr) => {
-          const on = v === "" || norm8(tr.getAttribute("data-q")).indexOf(v) >= 0;
-          tr.style.display = on ? "" : "none";
-          if (on) n += 1;
-        });
+        const list3 = shown.filter((r) => v === "" || norm8(rowVals(r).join(" ")).indexOf(v) >= 0);
+        const cap2 = list3.slice(0, LIMIT);
+        $("#cu-tb", host).innerHTML = cap2.length ? cap2.map(rowHtml).join("") : `<tr><td colspan="11"><div class="empty"><i class="bi bi-person-vcard"></i>${v ? "No records match the search." : "No records yet."}</div></td></tr>`;
         const c = $("#cu-count", host);
-        if (c) c.textContent = `${n} record${n === 1 ? "" : "s"}`;
+        if (c) c.textContent = `${list3.length} record${list3.length === 1 ? "" : "s"}`;
+        const note = $("#cu-note", host);
+        if (note) {
+          note.hidden = list3.length <= LIMIT;
+          note.textContent = list3.length > LIMIT ? `Showing first ${LIMIT} of ${list3.length}. Use the search to narrow the list.` : "";
+        }
+        wireBulk(host, doBulkDelete);
+        wireRows();
       };
-      inp.oninput = apply2;
-      apply2();
+      inp.oninput = () => {
+        q.text = inp.value;
+        renderRows();
+      };
+      renderRows();
       $("#cu-type", host).onchange = (e) => {
         q.type = e.target.value;
         draw3();
@@ -12753,26 +13158,29 @@ var dash_page_customers_default = {
       };
       bindPicker(host, "cu-rep", (v) => {
         q.rep = v || "";
+        setRepBand(host, repOf(q.rep));
         draw3();
       });
-      host.querySelectorAll("[data-edit]").forEach((b) => {
-        b.onclick = () => form3(draw3, shown.find((r) => r.id === b.getAttribute("data-edit")));
-      });
-      host.querySelectorAll("[data-del]").forEach((b) => {
-        b.onclick = async () => {
-          const r = shown.find((x3) => x3.id === b.getAttribute("data-del"));
-          if (!r) return;
-          if (!await confirmBox(`Delete <b>${esc(r.name)}</b>${r.area ? ` <span class="text-secondary">(${esc(r.area)})</span>` : ""}?<br><span class="small">Only this record is removed. It cannot be deleted while visits or plans still use it.</span>`, "Delete", true)) return;
-          try {
-            await deleteDoctorOnly(r.id);
-            toast2("Deleted", "ok");
-          } catch (e) {
-            const m = e.message || errText(e);
-            if (/^Cannot/.test(m)) blockedMsg("Cannot delete", esc(m));
-            else toast2(m, "err");
-          }
-        };
-      });
+      function wireRows() {
+        host.querySelectorAll("[data-edit]").forEach((b) => {
+          b.onclick = () => form3(draw3, shown.find((r) => r.id === b.getAttribute("data-edit")));
+        });
+        host.querySelectorAll("[data-del]").forEach((b) => {
+          b.onclick = async () => {
+            const r = shown.find((x3) => x3.id === b.getAttribute("data-del"));
+            if (!r) return;
+            if (!await confirmBox(`Delete <b>${esc(r.name)}</b>${r.area ? ` <span class="text-secondary">(${esc(r.area)})</span>` : ""}?<br><span class="small">Only this record is removed. It cannot be deleted while visits or plans still use it.</span>`, "Delete", true)) return;
+            try {
+              await deleteDoctorOnly(r.id);
+              toast2("Deleted", "ok");
+            } catch (e) {
+              const m = e.message || errText(e);
+              if (/^Cannot/.test(m)) blockedMsg("Cannot delete", esc(m));
+              else toast2(m, "err");
+            }
+          };
+        });
+      }
       $("#cu-imp", host).onclick = importModal;
       $("#cu-tpl", host).onclick = () => exportXlsx("Doctors-template.xlsx", [{ name: "Doctors", headers: COLS, rows: [
         ["Ahmed Ali", "Doctor", "IM", "Hurghada", "Red Sea", "Hurghada 1", "El Nasr St.", "2 per month"],
@@ -12783,7 +13191,7 @@ var dash_page_customers_default = {
         return shown.filter((r) => v === "" || norm8(rowVals(r).join(" ")).indexOf(v) >= 0).map(exportVals);
       };
       $("#cu-exp", host).onclick = () => exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
-      wireBulk(host, async (ids) => {
+      async function doBulkDelete(ids) {
         const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
         if (!ok) {
           draw3();
@@ -12811,25 +13219,8 @@ var dash_page_customers_default = {
         }
         toast2(`Deleted ${r.done}${bits.length ? `, skipped ${r.skipped.length}: ${bits.join(", ")}` : ""}${hint}`, bits.length ? "inf" : "ok", bits.length ? 8e3 : 1900);
         draw3();
-      });
-      const cuClean = $("#cu-clean", host);
-      if (cuClean) cuClean.onclick = async () => {
-        const list3 = [...state.doctors.values()].filter((d) => d && String(d.name || "").trim() && stripDr(d.name) !== String(d.name).trim());
-        if (!list3.length) return toast2("\u0645\u0641\u064A\u0634 \u0623\u0633\u0645\u0627\u0621 \u0641\u064A\u0647\u0627 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.", "ok");
-        if (!await confirmBox(`\u062A\u0646\u0638\u064A\u0641 ${list3.length} \u0627\u0633\u0645 \u062F\u0643\u062A\u0648\u0631 \u0645\u0646 \u0628\u0627\u062F\u0626\u0629 Dr/\u062F.\u061F \u0627\u0644\u062A\u063A\u064A\u064A\u0631 \u0628\u064A\u062A\u062D\u0641\u0638 \u0641\u064A \u0642\u0627\u0639\u062F\u0629 \u0627\u0644\u0628\u064A\u0627\u0646\u0627\u062A.`, "\u062A\u0646\u0638\u064A\u0641", false)) return;
-        cuClean.disabled = true;
-        let ok = 0, fail = 0;
-        for (const d of list3) {
-          try {
-            await cleanDoctorName(d.id, stripDr(d.name));
-            ok++;
-          } catch (e) {
-            fail++;
-          }
-        }
-        cuClean.disabled = false;
-        toast2(`\u0627\u062A\u0638\u0628\u0637 ${ok} \u0627\u0633\u0645${fail ? ` \xB7 \u0641\u0634\u0644 ${fail}` : ""}`, fail ? "err" : "ok");
-      };
+      }
+      wireBulk(host, doBulkDelete);
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
         printReport({ title: "Doctors", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
@@ -13191,7 +13582,7 @@ function paint(host) {
       <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} \u2014 ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
-          <input id="pm-q" class="form-control" type="search" autocomplete="off" placeholder="\u{1F50D} Search by any part of the name or code">
+          <input id="pm-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026">
           <div class="pm-cnt" id="pm-cnt"></div>
           <div id="pm-list" class="pm-list"></div></div></div>
       <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
@@ -13466,6 +13857,237 @@ applyDir();
 initTitleAnim();
 var ffEmployees = ffPeoplePage("employees");
 var ffManagersPage = ffPeoplePage("managers");
+/* =====================================================================
+   v6.129 — My Approvals, Calendar, rep band (shared helpers)
+   ===================================================================== */
+var repOf = (id) => id ? [...state.reps.values()].find((r) => S5(r.id) === S5(id)) || null : null;
+function setRepBand(host, rep) {
+  const el = host && host.querySelector("#rep-band");
+  if (el) el.innerHTML = repBand(rep);
+}
+function repBand(rep) {
+  if (!rep) return "";
+  const nm = rep.name || "";
+  const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase() || "?";
+  const role = rep.role === "manager" || rep.isManager ? "Manager" : "Rep";
+  const area = [rep.area, rep.governorate].filter(Boolean).join(" \xB7 ");
+  const docs = state.doctors ? [...state.doctors.values()].filter((d) => S5(d.repId) === S5(rep.id)).length : 0;
+  const vwk = (state.visits || []).filter((v) => S5(v.repId) === S5(rep.id)).length;
+  return `<div class="repband">
+    <div class="rb-av">${esc(ini)}</div>
+    <div class="rb-info">
+      <div class="rb-nm">${esc(nm || "\u2014")}</div>
+      <div class="rb-meta"><span class="rb-role">${esc(role)}</span><span class="rb-code">${esc(nc3(rep.code) || "\u2014")}</span>${area ? `<span class="rb-area"><i class="bi bi-geo-alt"></i>${esc(area)}</span>` : ""}</div>
+    </div>
+    <div class="rb-stats"><div><b>${docs}</b><span>Doctors</span></div><i></i><div><b>${vwk}</b><span>Visits</span></div></div>
+  </div>`;
+}
+
+/* ---------------- My Approvals ---------------- */
+var approvalsPageObj = (() => {
+  let host = null, all = [], loaded2 = false, err = null, tab = "all", q2 = "", unwatch = null;
+  const KINDS = [
+    { k: "all", l: "All pending", i: "bi-inboxes" },
+    { k: "leave", l: "Leaves", i: "bi-suitcase2" },
+    { k: "timeoff", l: "Time off", i: "bi-clock-history" },
+    { k: "expense", l: "Expenses", i: "bi-receipt" },
+    { k: "carexpense", l: "Car expenses", i: "bi-fuel-pump" },
+    { k: "crequest", l: "Customer requests", i: "bi-capsule-pill" },
+    { k: "event", l: "Events", i: "bi-calendar2-event" }
+  ];
+  const metaOf = (k) => KINDS.find((x3) => x3.k === k) || KINDS[0];
+  const load = async () => {
+    try {
+      const lists = await Promise.all(["leave", "timeoff", "expense", "carexpense", "crequest", "event"].map((k) => loadKind(k).catch(() => [])));
+      all = lists.flat().filter((r) => !r.status || S5(r.status) === "pending");
+      err = null;
+    } catch (e) {
+      err = e;
+    }
+    loaded2 = true;
+    draw();
+  };
+  const whenOf = (r) => {
+    if (r.kind === "leave" || r.kind === "timeoff") return `${esc(fmtDay2(r.from))}${r.to && r.to !== r.from ? ` \u2192 ${esc(fmtDay2(r.to))}` : ""}`;
+    if (r.kind === "carexpense") return `${esc(fmtDay2(r.date))} \xB7 ${num4(r.km).toLocaleString("en-US")} km`;
+    if (r.kind === "event") return esc(fmtDay2(r.eventDate || r.date));
+    return esc(fmtDay2(r.date));
+  };
+  const whoOf = (r) => r.employeeName || r.customerName || "\u2014";
+  const rowsFor = (k) => all.filter((r) => k === "all" || r.kind === k).filter((r) => !q2 || `${S5(r.employeeName)} ${S5(r.customerName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.title)}`.toLowerCase().includes(q2));
+  function draw() {
+    if (!host || !host.isConnected) return;
+    const counts = {};
+    KINDS.forEach((k) => {
+      counts[k.k] = rowsFor(k.k).length;
+    });
+    const list3 = rowsFor(tab);
+    host.innerHTML = `
+      ${err ? `<div class="alert alert-warning py-2 small">Approvals did not load (${esc(errText(err))}). Use the reload icon.</div>` : ""}
+      ${lvHeader("My Approvals", "Employee / customer / type", "")}
+      <div class="apv-tabs">${KINDS.map((k) => `<button type="button" class="apv-tab${tab === k.k ? " on" : ""}" data-apvtab="${k.k}"><i class="bi ${k.i}"></i><span>${esc(k.l)}</span><b>${counts[k.k] || 0}</b></button>`).join("")}</div>
+      <div class="lvcard">
+        <div id="apv-body"></div>
+      </div>`;
+    lvWireIcons(host, () => load());
+    const s2 = $("[data-lvsearch]", host);
+    if (s2) s2.oninput = () => {
+      q2 = s2.value.trim().toLowerCase();
+      draw();
+    };
+    $$("[data-apvtab]", host).forEach((b) => {
+      b.onclick = () => {
+        tab = b.dataset.apvtab;
+        draw();
+      };
+    });
+    const body = $("#apv-body", host);
+    if (!loaded2) {
+      body.innerHTML = skeleton(2);
+      return;
+    }
+    if (!list3.length) {
+      body.innerHTML = empty("bi-check2-circle", "Nothing waiting for approval.");
+      return;
+    }
+    const cols = [
+      { t: "Request", cell: (r) => {
+        const m = metaOf(r.kind);
+        return `<div class="apv-req"><span class="apv-ic"><i class="bi ${m.i}"></i></span><div><b>${esc(m.l)}</b><span>${esc(r.type || r.title || "")}</span></div></div>`;
+      } },
+      { t: "Employee", cls: "g", cell: (r) => `<span class="nm2">${esc(whoOf(r))}</span><span class="sub2">${esc(nc3(r.code) || "")}</span>` },
+      { t: "When", cls: "g", cell: (r) => whenOf(r) },
+      { t: "Amount", cls: "g", cell: (r) => r.amount ? `<span class="num">${lvNum(r.amount)}</span>` : `<span class="num zero">\u2014</span>` },
+      { t: "Action", cls: "g", cell: (r) => `<div class="lvact"><button type="button" class="ok" data-apvok="${esc(r.rowKey || r.id)}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-apvno="${esc(r.rowKey || r.id)}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button></div>` }
+    ];
+    list3.forEach((r) => {
+      r.__key = r.rowKey || r.id;
+    });
+    body.innerHTML = lvTable(cols, list3);
+    $$("[data-apvok],[data-apvno]", body).forEach((b) => {
+      b.onclick = async (ev) => {
+        ev.stopPropagation();
+        const id = b.dataset.apvok || b.dataset.apvno;
+        const r = all.find((x3) => (x3.rowKey || x3.id) === id);
+        if (!r || b.disabled) return;
+        b.disabled = true;
+        try {
+          if (await decide2(r, b.dataset.apvok ? "approved" : "rejected")) await load();
+        } catch (e) {
+          toast2(e.message || String(e), "err");
+        } finally {
+          b.disabled = false;
+        }
+      };
+    });
+  }
+  return {
+    title: "My Approvals",
+    render(h) {
+      host = h;
+      if (!unwatch) unwatch = watchRequests(() => {
+        if (host && host.isConnected) load();
+      }, reqScope());
+      draw();
+      load();
+    },
+    destroy() {
+      host = null;
+      if (unwatch) {
+        unwatch();
+        unwatch = null;
+      }
+    }
+  };
+})();
+
+/* ---------------- Calendar ---------------- */
+var calendarPageObj = (() => {
+  let host = null, loaded2 = false, err = null, ws = weekStartOf(), visits = [], leaves = [], toffs = [], busy2 = false;
+  const DAY_LABEL = { sat: "Sat", sun: "Sun", mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" };
+  const addDays2 = (d, n) => {
+    const x3 = new Date(d);
+    x3.setDate(x3.getDate() + n);
+    return x3;
+  };
+  const dayKey = (d) => d.toISOString().slice(0, 10);
+  const load = async () => {
+    try {
+      const [lv, to] = await Promise.all([loadKind("leave").catch(() => []), loadKind("timeoff").catch(() => [])]);
+      leaves = lv.filter((r) => S5(r.status) === "approved");
+      toffs = to.filter((r) => S5(r.status) === "approved");
+      err = null;
+    } catch (e) {
+      err = e;
+    }
+    loaded2 = true;
+    draw();
+  };
+  const days = () => Array.from({ length: 7 }, (_, i) => addDays2(ws, i));
+  const inSpan = (r, key) => {
+    const f = S5(r.from), t2 = S5(r.to || r.from);
+    return f && f <= key && t2 >= key;
+  };
+  function draw() {
+    if (!host || !host.isConnected) return;
+    const dd = days();
+    const today2 = dayKey(new Date());
+    host.innerHTML = `
+      ${err ? `<div class="alert alert-warning py-2 small">The calendar could not load leaves and time off. Visits still show.</div>` : ""}
+      ${lvHeader("Calendar", "Doctor / rep / area", "")}
+      <div class="lvcard">
+        <div class="cal-nav">
+          <button type="button" class="btn btn-soft btn-sm" data-calwk="-1" title="Previous week" aria-label="Previous week"><i class="bi bi-chevron-left"></i></button>
+          <b>${esc(fmtShortDate(ws))} \u2013 ${esc(fmtShortDate(addDays2(ws, 6)))}</b>
+          <button type="button" class="btn btn-soft btn-sm" data-calwk="1" title="Next week" aria-label="Next week"><i class="bi bi-chevron-right"></i></button>
+          <button type="button" class="btn btn-soft btn-sm" data-calwk="0">This week</button>
+          <div class="cal-legend"><span><i class="d ok"></i>Visits done</span><span><i class="d bad"></i>No visits</span><span><i class="d leave"></i>Leave</span><span><i class="d off"></i>Time off</span><span><i class="d wk"></i>Weekend</span></div>
+        </div>
+        <div class="cal-grid">
+          ${dd.map((d) => {
+            const key = dayKey(d);
+            const wd = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][d.getDay()];
+            const weekend = wd === "thu" || wd === "fri";
+            const dayVisits = (state.visits || []).filter((v) => S5(v.dayKey) === key);
+            const am = dayVisits.filter((v) => S5(v.shift) === "AM" || !S5(v.shift));
+            const pm = dayVisits.filter((v) => S5(v.shift) === "PM");
+            const onLeave = leaves.some((r) => inSpan(r, key));
+            const onOff = toffs.some((r) => inSpan(r, key));
+            const bar = (n, lab) => {
+              const cls = onLeave ? "leave" : onOff && !n ? "off" : n ? "ok" : "bad";
+              return `<div class="cal-bar ${cls}" title="${lab}: ${n} visits"><span>${lab}</span><b>${n}</b></div>`;
+            };
+            return `<div class="cal-day${weekend ? " weekend" : ""}${key === today2 ? " today" : ""}">
+              <div class="cal-dh">${weekend ? `<i class="bi bi-brightness-high"></i>` : ""}<span>${esc(DAY_LABEL[wd])}</span><b>${esc(key.slice(8))}</b></div>
+              ${bar(am.length, "AM")}
+              ${bar(pm.length, "PM")}
+            </div>`;
+          }).join("")}
+        </div>
+      </div>`;
+    lvWireIcons(host, () => load());
+    $$("[data-calwk]", host).forEach((b) => {
+      b.onclick = () => {
+        const n = Number(b.dataset.calwk);
+        ws = n === 0 ? weekStartOf() : addDays2(ws, n * 7);
+        draw();
+      };
+    });
+    if (!loaded2) return;
+  }
+  return {
+    title: "Calendar",
+    render(h) {
+      host = h;
+      draw();
+      load();
+    },
+    destroy() {
+      host = null;
+    }
+  };
+})();
+
 var PAGES = {
   overview: [dash_page_overview_default, "bi-speedometer2"],
   reps: [dash_page_reps_default, "bi-people"],
@@ -13473,7 +14095,6 @@ var PAGES = {
   doctors: [dash_page_customers_default, "bi-person-vcard"],
   plans: [dash_page_plans_default, "bi-calendar-week"],
   visits: [dash_page_visits_default, "bi-clipboard2-check"],
-  map: [dash_page_map_default, "bi-map"],
   reports: [dash_page_reports_default, "bi-file-earmark-bar-graph"],
   settings: [dash_page_settings_default, "bi-gear"],
   perms: [dash_page_perms_default, "bi-shield-lock"],
@@ -13491,13 +14112,16 @@ var PAGES = {
   "b-car": [carExpensesPageObj, "bi-car-front"],
   "b-reports": [dash_page_reports_default, "bi-file-earmark-bar-graph"],
   "b-requests": [requestsPageObj, "bi-inbox"],
-  "b-events": [eventsPageObj, "bi-calendar-event"]
+  "b-events": [eventsPageObj, "bi-calendar-event"],
+  "b-approvals": [approvalsPageObj, "bi-check2-square"],
+  "calendar": [calendarPageObj, "bi-calendar3"]
 };
-var ADMIN_ONLY = /* @__PURE__ */ new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "app-log", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events"]);
+var ADMIN_ONLY = /* @__PURE__ */ new Set(["reps", "managers", "settings", "rep", "rep-new", "perms", "app-log", "ff-employees", "ff-managers", "ff-teams", "ff-products", "b-leaves", "b-timeoff", "b-visits", "b-movement", "b-expenses", "b-car", "b-requests", "b-events", "b-approvals", "calendar"]);
 var isSup = () => state.me?.role === "supervisor";
 var HIDDEN = { rep: [dash_page_rep_default, "reps"], "rep-new": [dash_page_repnew_default, "reps"], doctor: [doctorImpactPage, "b-requests"] };
 var ADMIN_NAV = [
   { type: "item", key: "overview", label: "Overview", icon: "bi-speedometer2" },
+  { type: "item", key: "b-approvals", label: "My Approvals", icon: "bi-check2-square" },
   { type: "group", id: "ff", label: "Field Force", icon: "bi-people", items: [
     { key: "ff-employees", label: "Employees", icon: "bi-person-badge" },
     { key: "ff-managers", label: "Managers", icon: "bi-diagram-3" },
@@ -13509,12 +14133,12 @@ var ADMIN_NAV = [
   ] },
   { type: "group", id: "plan", label: "Planning", icon: "bi-calendar-week", items: [
     { key: "b-plans", label: "Visits Plans", icon: "bi-calendar-week" },
+    { key: "calendar", label: "Calendar", icon: "bi-calendar3" },
     { key: "b-leaves", label: "Leaves", icon: "bi-calendar-x" },
     { key: "b-timeoff", label: "Time Off Territory", icon: "bi-geo-alt" }
   ] },
   { type: "group", id: "vis", label: "Visits", icon: "bi-clipboard2-check", items: [
     { key: "b-visits", label: "Visits Log", icon: "bi-clipboard2-check" },
-    { key: "map", label: "Tracking map", icon: "bi-map" },
     { key: "b-movement", label: "Movement Log", icon: "bi-signpost-split" }
   ] },
   { type: "group", id: "exp", label: "Expenses", icon: "bi-wallet2", items: [
@@ -13618,7 +14242,7 @@ function renderShell() {
   const admin = !isSup();
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
-    { label: "Follow-up", keys: ["reps", "managers", "doctors", "plans", "visits", "map"] },
+    { label: "Follow-up", keys: ["reps", "managers", "doctors", "plans", "visits"] },
     { label: "Administration", keys: ["reports", "settings", "perms"] }
   ];
   const allowed = Object.keys(PAGES).filter(canPage);
