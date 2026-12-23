@@ -2013,10 +2013,104 @@ function enterApp(uid, repId, d) {
   state.rep = { id: repId, ...d || {}, code: String(d && d.code || "").toUpperCase(), rawCode: String(d && d.code || "") };
   startListeners();
 }
+// 6.128: offline sign-in. A rep who has signed in on this device before can sign in
+// again with no internet, checked against a salted PBKDF2 hash of the password that
+// is stored on the device (the password itself is never stored).
+var OFFLINE_LOGIN = "st-offline-login-v1";
+function olHex(buf) {
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+function olSalt() {
+  try {
+    const a = new Uint8Array(16);
+    crypto.getRandomValues(a);
+    return olHex(a.buffer);
+  } catch (e) {
+    return String(Date.now()) + Math.random().toString(16).slice(2);
+  }
+}
+async function olHash(pin, salt) {
+  const txt = String(pin == null ? "" : pin);
+  try {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey("raw", enc.encode(txt), "PBKDF2", false, ["deriveBits"]);
+    const saltBytes = new Uint8Array((salt.match(/.{2}/g) || []).map((h) => parseInt(h, 16)));
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: 6e4, hash: "SHA-256" }, key, 256);
+    return "p1:" + olHex(bits);
+  } catch (e) {
+    try {
+      const enc = new TextEncoder();
+      const bits = await crypto.subtle.digest("SHA-256", enc.encode(salt + "|" + txt));
+      return "s1:" + olHex(bits);
+    } catch (e2) {
+      return "x1:" + btoa(unescape(encodeURIComponent(salt + "|" + txt))).slice(0, 64);
+    }
+  }
+}
+function olRead() {
+  try {
+    const j = JSON.parse(localStorage.getItem(OFFLINE_LOGIN) || "null");
+    return j && j.code && j.hash ? j : null;
+  } catch (e) {
+    return null;
+  }
+}
+async function offlineVerifierSave(code, pin, repId, uid) {
+  try {
+    const salt = olSalt();
+    const hash = await olHash(pin, salt);
+    localStorage.setItem(OFFLINE_LOGIN, JSON.stringify({ code: normCode(code), salt, hash, repId: String(repId || ""), uid: String(uid || ""), at: Date.now() }));
+  } catch (e) {
+  }
+}
+function offlineVerifierClear() {
+  try {
+    localStorage.removeItem(OFFLINE_LOGIN);
+  } catch (e) {
+  }
+}
+async function offlineLogin(c, pin) {
+  const v = olRead();
+  if (!v || normCode(v.code) !== c) throw new Error("The first sign-in needs internet. Connect once, then the app works offline.");
+  const hash = await olHash(pin, v.salt);
+  if (hash !== v.hash) {
+    lockFail(c);
+    throw new Error("Rep code or password is incorrect");
+  }
+  lockReset(c);
+  const cache = repCacheRead();
+  const rep = cache && cache.rep ? cache.rep : null;
+  if (!rep) throw new Error("Sign in once with internet so this phone keeps your data.");
+  if (rep.status && BLOCKED.has(String(rep.status).trim().toLowerCase())) {
+    throw new Error("Your account was stopped by the manager. Contact the manager.");
+  }
+  state.uid = v.uid || state.uid || null;
+  state.repId = v.repId || rep.id || state.repId;
+  state.mode = "rep";
+  state.offlineSession = true;
+  state.rep = { ...rep, id: state.repId };
+  repCacheHydrate();
+  try {
+    startListeners();
+  } catch (e) {
+  }
+  notify();
+  try {
+    toast2("Signed in offline \xB7 showing the data saved on this phone", "inf", 5e3);
+  } catch (e) {
+  }
+  return { offline: true };
+}
 async function login(code, pin) {
   signingIn = true;
   try {
-    return await performLogin(code, pin);
+    const res = await performLogin(code, pin);
+    // 6.128: keep a local verifier so this rep can sign in again offline
+    if (navigator.onLine && state.mode === "rep" && state.repId && normCode(code)) {
+      offlineVerifierSave(code, pin, state.repId, state.uid);
+      state.offlineSession = false;
+    }
+    return res;
   } finally {
     signingIn = false;
   }
@@ -2026,6 +2120,8 @@ async function performLogin(code, pin) {
   const c = normCode(code);
   if (!c) throw new Error("Enter the rep code");
   lockCheck(c);
+  // 6.128: no internet -> sign in against the verifier kept on this device
+  if (!navigator.onLine) return await offlineLogin(c, pin);
   const badCred = (e) => /invalid-credential|user-not-found|wrong-password/.test(String(e && e.code || ""));
   const finish2 = () => {
     lockReset(c);
@@ -2049,6 +2145,7 @@ async function performLogin(code, pin) {
     const d = snap.data() || {};
     recNow = d;
     if (isBlocked(d)) {
+      offlineVerifierClear();
       await (0, shared_fb_exports.signOut)(auth);
       throw new Error("Your account was stopped by the manager. Contact the manager.");
     }
@@ -2193,6 +2290,11 @@ async function changePassword(newPw, oldPw = "") {
       localStorage.setItem("pt-pw-ok-" + String(state.uid || ""), "1");
     } catch (e) {
     }
+    // 6.128: the new password replaces the offline verifier, so the old one stops working
+    try {
+      offlineVerifierSave(rec.loginCode || rec.code || state.rep?.code || "", p, state.repId, state.uid);
+    } catch (e) {
+    }
     try {
       localStorage.setItem(PW_PENDING_KEY, JSON.stringify({ at: Date.now(), code: mark.reason || mark.error && (mark.error.code || mark.error.message) || "unknown" }));
     } catch (e) {
@@ -2304,6 +2406,26 @@ function watchAuth(onUser, onNone, onError) {
         return;
       }
       if (signingIn || auth.currentUser?.uid !== u.uid) return;
+      // 6.128: signed in on this phone before -> open straight into the app with the
+      // saved profile when there is no internet, instead of showing the login screen.
+      if (!snap && !navigator.onLine) {
+        const cache = repCacheRead();
+        if (cache && cache.rep) {
+          const rid = cache.repId || cache.rep.id;
+          state.uid = u.uid;
+          state.repId = rid;
+          state.mode = "rep";
+          state.offlineSession = true;
+          state.rep = { ...cache.rep, id: rid, code: String(cache.rep.code || "").toUpperCase(), rawCode: String(cache.rep.code || "") };
+          repCacheHydrate();
+          try {
+            startListeners();
+          } catch (e) {
+          }
+          onUser(state.rep);
+          return;
+        }
+      }
       if (!snap) throw new Error("Your account was not found. Contact the manager.");
       const rd = snap.data() || {};
       if (isBlocked(rd)) {
@@ -2571,6 +2693,7 @@ function acceptData(key, snap) {
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
   if (Object.keys(DATA_COLLECTIONS).every((k) => state.sources[k] === "server")) state.lastSynced = Date.now();
+  repCacheSave();
   notify();
 }
 function reportDataError(key, error) {
@@ -2616,6 +2739,123 @@ async function refreshRepData() {
     }
   }
 }
+// 6.126: keep the last synced data on the device so the app paints real data offline
+// instead of empty skeletons. Only the very first open (before any sync) is empty.
+var REP_CACHE = "st-rep-data-v1";
+var repCacheTimer = null;
+var repCacheAt = 0;
+function repCachePayload() {
+  try {
+    return {
+      at: Date.now(),
+      repId: state.repId,
+      rep: state.rep || null,
+      branding: state.branding || null,
+      doctors: [...(state.doctors || new Map()).values()].slice(0, 3e3),
+      plans: [...(state.plans || new Map()).values()].slice(0, 400),
+      visits: (state.visits || []).slice(0, 600),
+      products: (state.products || []).slice(0, 800),
+      productPrices: [...(state.productPrices || new Map()).entries()].slice(0, 800),
+      managers: (state.managers || []).slice(0, 300),
+      notifs: (state.notifs || []).slice(0, 200),
+      requests: (state.requests || []).slice(0, 400)
+    };
+  } catch (e) {
+    return null;
+  }
+}
+function repCacheSave(now) {
+  if (!state.repId) return;
+  const run = () => {
+    try {
+      const payload = repCachePayload();
+      if (!payload) return;
+      const txt = JSON.stringify(payload);
+      if (txt.length > 45e5) return;
+      localStorage.setItem(REP_CACHE, txt);
+      localStorage.setItem(REP_CACHE + "-at", String(payload.at));
+    } catch (e) {
+    }
+  };
+  if (now) return run();
+  clearTimeout(repCacheTimer);
+  repCacheTimer = setTimeout(run, 2500);
+}
+function repCacheRead() {
+  try {
+    const txt = localStorage.getItem(REP_CACHE);
+    if (!txt) return null;
+    const j = JSON.parse(txt);
+    return j && j.repId ? j : null;
+  } catch (e) {
+    return null;
+  }
+}
+function repCacheHydrate() {
+  const j = repCacheRead();
+  if (!j) return false;
+  if (state.repId && j.repId && String(j.repId) !== String(state.repId)) return false;
+  try {
+    if (!state.rep && j.rep) state.rep = j.rep;
+    if (j.branding) state.branding = j.branding;
+    if (!state.ready.d && Array.isArray(j.doctors) && j.doctors.length) {
+      state.doctors = new Map(j.doctors.map((x) => [x.id, x]));
+      state.ready.d = true;
+      state.sources.d = "cache";
+    }
+    if (!state.ready.p && Array.isArray(j.plans)) {
+      state.plans = new Map(j.plans.map((x) => [x.id, x]));
+      state.ready.p = true;
+      state.sources.p = "cache";
+    }
+    if (!state.ready.v && Array.isArray(j.visits)) {
+      state.visits = j.visits;
+      state.ready.v = true;
+      state.sources.v = "cache";
+    }
+    if (!state.products.length && Array.isArray(j.products)) state.products = j.products;
+    if (!state.productPrices.size && Array.isArray(j.productPrices)) state.productPrices = new Map(j.productPrices);
+    if (!state.managers.length && Array.isArray(j.managers)) state.managers = j.managers;
+    if (!state.notifs.length && Array.isArray(j.notifs)) state.notifs = j.notifs;
+    if (!state.requests.length && Array.isArray(j.requests)) state.requests = j.requests;
+    repCacheAt = Number(j.at) || 0;
+    state.cacheAt = repCacheAt;
+    notify();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+function repCacheBoot() {
+  // 6.127: paint the saved data as early as possible so the app opens fast and the
+  // loading state only lasts until something real is on screen - offline or online.
+  const hydrate = () => {
+    if (state.ready.d && state.ready.p && state.ready.v) return;
+    repCacheHydrate();
+  };
+  if (!navigator.onLine) {
+    hydrate();
+    setTimeout(hydrate, 400);
+    setTimeout(hydrate, 1500);
+  } else {
+    setTimeout(hydrate, 700);
+    setTimeout(hydrate, 2200);
+    setTimeout(hydrate, 6000);
+  }
+}
+window.addEventListener("online", () => {
+  setTimeout(() => {
+    try {
+      if (state.offlineSession) {
+        state.offlineSession = false;
+        toast2("Back online \xB7 syncing with the server", "ok", 4e3);
+      }
+      refreshRepData();
+    } catch (e) {
+    }
+  }, 600);
+});
+repCacheBoot();
 function stopListeners() {
   ++dataSession;
   clearInterval(accessTimer);
@@ -2720,7 +2960,13 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
     if (dupW) throw new Error(dupW);
   }
   const sh = { ...old && old.shifts || {} };
-  sh[dayKey] = shifts[dayKey] || {};
+  sh[dayKey] = { ...shifts[dayKey] || {} };
+  // 6.125: never send a start time for a shift that has no doctors
+  ["AM", "PM"].forEach((k) => {
+    if (!clean2.some((x) => x.shift === k)) {
+      sh[dayKey][k] = { ...sh[dayKey][k] || {}, startTime: "", startPoint: "" };
+    }
+  });
   // 6.118: never send a start point that points at a doctor who is not on this day
   // in that shift (for example a doctor the rep has just deleted).
   const shiftOfOnDay = (id) => {
@@ -5551,6 +5797,20 @@ function viewPlan(el) {
   DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
   const total = DAYS.reduce((s, d) => s + (pv.days[d.key] || []).length, 0);
   const shiftsOf = pv.shifts[pv.day] || (pv.shifts[pv.day] = { AM: {}, PM: {} });
+  // 6.125: a shift with no doctors keeps no start time - deleting the last doctor
+  // clears the time that was set for that shift.
+  {
+    const countShift = (k) => list.filter((x) => x.shift === k).length;
+    ["AM", "PM"].forEach((k) => {
+      if (countShift(k) === 0) {
+        shiftsOf[k] = shiftsOf[k] || {};
+        if (shiftsOf[k].startTime) shiftsOf[k].startTime = "";
+        if (shiftsOf[k].startPoint) shiftsOf[k].startPoint = "";
+        if (k === "AM") delete pv.startDoc[pv.day];
+        else delete pv.startDocPM[pv.day];
+      }
+    });
+  }
   const startTime = shiftsOf.AM.startTime || "";
   if (pv.startDoc[pv.day] && !state.doctors.get(pv.startDoc[pv.day])) delete pv.startDoc[pv.day];
   if (pv.startDocPM[pv.day] && !state.doctors.get(pv.startDocPM[pv.day])) delete pv.startDocPM[pv.day];
@@ -5790,7 +6050,7 @@ function viewPlan(el) {
     }
     const noShift = list.filter((x) => x.shift !== "AM" && x.shift !== "PM");
     if (noShift.length) return toast2(`Choose AM or PM for: ${noShift.map((x) => x.doctorName).join(", ")}`, "err");
-    if (!pv.shifts[pv.day].PM.startTime) return toast2("Set the PM start time for this day.", "err");
+    if (list.some((x) => x.shift === "PM") && !pv.shifts[pv.day].PM.startTime) return toast2("Set the PM start time for this day.", "err");
     {
       const amH = hourOf(pv.shifts[pv.day].AM.startTime);
       const pmH = hourOf(pv.shifts[pv.day].PM.startTime);
@@ -6885,8 +7145,18 @@ function updateNet() {
   if (!n) return;
   const on = navigator.onLine;
   n.classList.toggle("off", !on);
-  const lbl = on ? "Online" : "Offline";
-  n.setAttribute("title", lbl);
+  let lbl = on ? "Online" : "Offline";
+  if (!on && (state.cacheAt || repCacheAt)) {
+    const t2 = state.cacheAt || repCacheAt;
+    let clock = "";
+    try {
+      clock = new Date(t2).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    } catch (e) {
+    }
+    lbl = clock ? `Offline \xB7 saved ${clock}` : "Offline";
+  }
+  n.textContent = lbl;
+  n.setAttribute("title", on ? "Online" : "No internet \u2014 showing the data saved on this phone");
   n.setAttribute("aria-label", lbl);
 }
 window.addEventListener("online", () => {
