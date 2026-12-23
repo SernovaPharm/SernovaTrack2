@@ -680,3 +680,21 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 [data-theme=light] .vitem.done{border-color:rgba(29,156,88,.55)}
 [data-theme=light] .vitem.done .done-mark{background:linear-gradient(150deg,#5fd99a,#1d9c58);color:#fff;box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
 [data-theme=light] .vitem.done .badge-soft.b-success{background:#E6F7EE;color:#1d7a46;border-color:rgba(29,156,88,.35)}
+
+/* 6.116 — no sideways scrolling inside sheets (mobile) */
+.sheet{max-width:100%;box-sizing:border-box;overflow-x:hidden}
+.sheet .cq-block,.sheet .req-detail{max-width:100%;overflow-x:hidden}
+.cq-table{width:100%;max-width:100%}
+.cq-table .cq-row{grid-template-columns:minmax(0,1.35fr) minmax(0,.7fr) minmax(0,.6fr) minmax(0,.85fr) 26px;column-gap:4px}
+.cq-table .cq-row>*{min-width:0}
+.cq-prod b{white-space:normal;overflow-wrap:anywhere}
+.cq-name{font-size:.76rem;color:var(--title);font-weight:700;overflow-wrap:anywhere}
+.cq-head span{max-width:55%;text-align:end}
+.req-detail{display:flex;flex-direction:column;gap:6px}
+.req-line{display:flex;gap:8px;align-items:baseline;font-size:.82rem;border-bottom:1px solid var(--line);padding-bottom:5px}
+.req-line>span{color:var(--mut);flex:0 0 42%}
+.req-line>b{color:var(--title);flex:1;min-width:0;overflow-wrap:anywhere;font-weight:700}
+.req-note>b{white-space:pre-wrap}
+.req-row{cursor:pointer}
+.sheet input[type=date]{min-width:0;font-size:.78rem;padding-inline:8px}
+.cq-dates{gap:6px}

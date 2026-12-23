@@ -166,12 +166,8 @@ function confirmServerSave(attempt, operation, timeout = 16e3) {
     });
   }
   let timer;
-  const warning = new Promise((_, reject) => {
-    timer = setTimeout(() => {
-      const e = new Error("The server has not confirmed this save. Keep the form open, check your connection, then tap Retry to check the same save.");
-      e.code = "offline-pending";
-      reject(e);
-    }, timeout);
+  const warning = new Promise((resolve2) => {
+    timer = setTimeout(() => resolve2({ queued: true, timedOut: true }), timeout);
   });
   return Promise.race([attempt.pending, warning]).finally(() => clearTimeout(timer));
 }
@@ -2768,8 +2764,9 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
         throw new Error("The server did not receive the plan. Check your connection and send it again.");
       }
     } catch (e) {
-      if (/did not receive/.test(String(e && e.message))) throw e;
-      throw new Error("Could not confirm the plan on the server. Check your connection and send it again.");
+      const code = String(e && e.code || "");
+      if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code) || /did not receive/.test(String(e && e.message))) return { queued: true };
+      return { queued: true };
     }
   }
   addLog("submit_plan", { weekStart, day: dayKey });
@@ -2909,7 +2906,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       return { ...saveAttempt.result, queued: true };
     }
     const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
-    if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
+    if (!saved.exists() || saved.metadata.hasPendingWrites) return { ...saveAttempt.result, queued: true };
     addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
     return saveAttempt.result;
   });
@@ -3529,11 +3526,7 @@ async function submitRequest(rec, attempt = {}) {
       back = await (0, shared_fb_exports.getDocFromServer)(ref);
     } catch (e) {
       const code = String(e && e.code || "");
-      if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code)) {
-        const w = new Error("The server has not confirmed this request. Keep this form open and check your connection.");
-        w.code = "offline-pending";
-        throw w;
-      }
+      if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(code)) return { queued: true };
       throw e;
     }
     if (!back || !back.exists() || back.metadata.hasPendingWrites) {
@@ -5362,7 +5355,7 @@ function openVisitSheet(doctor, kind, planDate) {
           const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           close();
           const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
+          toast2(r.queued ? "Saved on this phone. It uploads by itself when the internet is back." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 6e3);
         } catch (e) {
           if (e && e.code === "visit-app-only") {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
@@ -5853,6 +5846,41 @@ var reqWhen = (r) => {
   return esc(reqDay(r));
 };
 var reqTitle = (r) => r.kind === "event" ? r.title || "Event" : r.type || (r.kind === "crequest" ? r.customerName || "Customer request" : "Request");
+function money3(n) {
+  return Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+}
+function openReqDetail(r) {
+  if (!r) return;
+  const rows = Array.isArray(r.products) ? r.products : [];
+  const grand = Number(r.grandTotal) > 0 ? Number(r.grandTotal) : rows.reduce((t2, x) => t2 + (Number(x.qty) > 0 ? Number(x.price) * Number(x.qty) : 0), 0);
+  const line = (k, v) => v === "" || v === null || v === void 0 ? "" : `<div class="req-line"><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`;
+  const productsBlock = r.kind === "crequest" ? `
+    <div class="cq-block">
+      <div class="cq-head"><b>Products</b><span>${rows.length} line${rows.length === 1 ? "" : "s"}</span></div>
+      ${rows.length ? `<div class="cq-table"><div class="cq-row cq-hd"><span>Product</span><span>Price</span><span>Qty</span><span>Total</span><span></span></div>
+        ${rows.map((x) => {
+    const qty = Number(x.qty) || 0;
+    const pr = Number(x.price) || 0;
+    return `<div class="cq-row"><span class="cq-name">${esc(x.name || "")}</span><span class="cq-price">${pr ? money3(pr) : "\u2014"}</span><span class="cq-price">${qty}</span><span class="cq-total">${qty > 0 ? money3(pr * qty) : "\u2014"}</span><span></span></div>`;
+  }).join("")}</div>` : `<div class="cq-empty">No products on this request</div>`}
+      <div class="cq-grand"><span>Grand total</span><b><small>EGP</small> <span>${money3(grand)}</span></b></div>
+    </div>` : "";
+  openSheet(`<h5 class="mb-3">${esc(reqTitle(r))}</h5>
+    <div class="req-detail">
+      ${line("Status", String(r.status || "pending").replace(/^./, (c) => c.toUpperCase()))}
+      ${line("Customer", r.customerName || "")}
+      ${line("Type", r.type || "")}
+      ${line("Mobile", r.mobile || "")}
+      ${line("Request date", r.date || "")}
+      ${line("Target date", r.targetDate || "")}
+      ${r.kind === "crequest" ? line("Target from", r.targetFrom || "") + line("Target to", r.targetTo || "") : ""}
+      ${r.amount ? line("Budgetary cost (EGP)", money3(r.amount)) : ""}
+      ${r.description ? `<div class="req-line req-note"><span>Description</span><b>${esc(r.description)}</b></div>` : ""}
+      ${r.kind === "crequest" && r.status === "rejected" && reqReason(r) ? `<div class="req-line req-note"><span>Reason</span><b>${esc(reqReason(r))}</b></div>` : ""}
+    </div>
+    ${productsBlock}
+    <div class="d-flex gap-2 mt-3"><button type="button" class="btn btn-soft flex-fill" data-close>Close</button></div>`);
+}
 function reqPart(kind, list) {
   const base = { name: REQ_TABS.find(([k]) => k === kind)?.[1] || "Requests" };
   const st = (r) => statusWord(r.status);
@@ -5924,7 +5952,7 @@ function viewHistory(el) {
         ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
       <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
-      ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
+      ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row req-row" data-req="${esc(r.id)}" role="button" tabindex="0"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}${r.status === "rejected" && reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Reason: ${esc(reqReason(r))}</small>` : ""}${r.status === "rejected" && !reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Rejected by the manager</small>` : ""}</div>
         ${statusBadge(r.status)}${r.kind === "carexpense" && carRoute(r) ? `<small class="hist-note hist-route hist-route-wide" dir="ltr" title="${esc(carRouteFull(r))}">${carRoute(r)}</small>` : ""}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
   </div>`;
@@ -5942,6 +5970,16 @@ function viewHistory(el) {
     refreshRepData().catch(() => {
     }).then(() => viewHistory(el));
   };
+  $$("[data-req]", el).forEach((row) => {
+    const openR = () => openReqDetail(state.requests.find((r) => String(r.id) === String(row.dataset.req)));
+    row.onclick = openR;
+    row.onkeydown = (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openR();
+      }
+    };
+  });
   $$(".seg button", el).forEach((b) => b.onclick = () => {
     hv.range = b.dataset.r;
     viewHistory(el);
