@@ -100,5 +100,16 @@
     document.getElementById("boot-reload").onclick = function () { location.reload(); };
   }, 12000);
   </script>
+<script>
+/* 6.123: تسجيل سيرفس وركر التطبيق نفسه — من غيره الصفحة مش بتتخزن، وبدون نت المتصفح بيطلع ERR_INTERNET_DISCONNECTED */
+(function () {
+  if (!("serviceWorker" in navigator)) return;
+  var go = function () {
+    navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(function () {});
+  };
+  if (document.readyState === "complete") go();
+  else window.addEventListener("load", go);
+})();
+</script>
 </body>
 </html>

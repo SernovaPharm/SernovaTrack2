@@ -3146,7 +3146,10 @@ function toast(msg, type = "inf", ms2) {
       translateTree(el);
     } catch (e) {
     }
-    const life = Math.min(3e3, Math.max(2e3, Number(ms2) || (kind === "err" ? 2800 : 2300)));
+    // 6.124: a long message stays on screen long enough to be read in full
+    const base = Number(ms2) || (kind === "err" ? 2800 : 2300);
+    const extra = Math.max(0, text2.length - 40) * 35;
+    const life = Math.min(9e3, Math.max(2e3, base + extra));
     requestAnimationFrame(() => el.classList.add("in"));
     setTimeout(() => {
       el.classList.remove("in");
