@@ -1,14 +1,14 @@
 // ===== Field Force: Team =====
-import { state, subscribe, errText } from "./dash-data.js?v=6.195";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.195";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.195";
-import { esc } from "./shared-utils.js?v=6.195";
+import { state, subscribe, errText } from "./dash-data.js?v=6.197";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.197";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.197";
+import { esc } from "./shared-utils.js?v=6.197";
 import {
   ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
   comboHtml, multiHtml, wireFF, val, pickVals,
   ffUpsert, ffRemove, ffRevert, newRecordId
-} from "./shared-ff.js?v=6.195";
-import { openProductForm } from "./dash-page-ffproducts.js?v=6.195";
+} from "./shared-ff.js?v=6.197";
+import { openProductForm } from "./dash-page-ffproducts.js?v=6.197";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const prodNames = () => [...state.products.values()].map((p) => p.name).filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));

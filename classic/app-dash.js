@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.195";
+var APP_BUILD = "6.197";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -10566,7 +10566,7 @@ async function decide2(row2, status) {
     reason = await askReason(`Reject this ${decideWhat(row2.kind)} for ${row2.employeeName || row2.customerName || ""}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "" });
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: (state.me && state.me.name) || "" });
   if (row2.repId) {
     const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : row2.kind === "crequest" ? "customer request" : row2.kind === "event" ? "event request" : "request";
     await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.${reason ? ` Reason: ${reason}` : ""}`, "note", { requestId: row2.id }).catch(() => {
@@ -10631,9 +10631,26 @@ function reqProductsBlock(r) {
   return `<div class="rq-prods">
     <div class="rq-prods-h"><b>Products</b><span>${items.length} line${items.length === 1 ? "" : "s"}</span></div>
     <table class="lvt"><thead><tr><th>Product</th><th class="n">Price</th><th class="n">Qty</th><th class="n">Total</th></tr></thead><tbody>${rows2}</tbody></table>
-    <div class="rq-grand"><span>Grand total</span><b>${esc(money(grand))} EGP</b></div>
+    <div class="rq-grand"><span>Grand total</span><b>${esc(money(grand))}</b></div>
   </div>`;
 }
+var whoByUid = (uid) => {
+  const k = String(uid == null ? "" : uid).trim();
+  if (!k) return "";
+  const hit = (o, keys) => o && keys.some((key) => String(o[key] == null ? "" : o[key]).trim() === k);
+  try {
+    const me = state.me;
+    if (hit(me, ["uid", "id"])) return me.name || "";
+    const mgr = (state.managers || []).find((m) => hit(m, ["loginUid", "id", "uid", "authUid"]));
+    if (mgr && mgr.name) return mgr.name;
+    const emp = (ff.employees || []).find((e) => hit(e, ["id", "authUid", "uid"]));
+    if (emp && emp.name) return emp.name;
+    const rep = [...(state.reps ? state.reps.values() : [])].find((r) => hit(r, ["id", "authUid", "uid"]));
+    if (rep && rep.name) return rep.name;
+  } catch (e) {
+  }
+  return "";
+};
 function reqHistoryBlock(r) {
   const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
   const requestedAt = r.createdAt || r.created || r.requestedAt || r.date || "";
@@ -10642,7 +10659,9 @@ function reqHistoryBlock(r) {
   const code = r.code || (emp && emp.code) || "";
   const mgrName = r.managerName || (emp && emp.manager) || "";
   const mgrCode = r.managerCode || "";
-  const decidedName = r.decidedByName || (r.decidedBy && (r.decidedBy.name || r.decidedBy)) || "Manager";
+  // 6.196: بدل ما نعرض uid خام، بنجيب اسم اللي اعتمد من users/profiles
+  const decidedUid = typeof r.decidedBy === "string" ? r.decidedBy : r.decidedBy && (r.decidedBy.uid || r.decidedBy.id) || "";
+  const decidedName = r.decidedByName || (r.decidedBy && r.decidedBy.name) || whoByUid(decidedUid) || "Manager";
   const decidedCode = r.decidedByCode || "";
   const status = lvStKey(r);
   const hasAny = !!(requestedAt || decidedAt);
@@ -15494,9 +15513,10 @@ function pendingCounts() {
 }
 function paintPendingBadges() {
   if (!signedIn) return;
-  const byKey = pendingCounts();
+  // 6.197: الرقم بيظهر جنب My Approvals بس — مفيش أي رقم تاني في السايدبار
+  const total = pendingCounts()["b-approvals"] || 0;
   document.querySelectorAll("a.nl[data-k]").forEach((a) => {
-    const n = byKey[a.dataset.k] || 0;
+    const n = a.dataset.k === "b-approvals" ? total : 0;
     let b = a.querySelector(".nav-badge");
     if (!n) {
       if (b) b.remove();
