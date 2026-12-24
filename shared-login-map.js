@@ -2,9 +2,9 @@
 // الحساب الحقيقي في Firebase بريده code@pharmatrack.local. لو العنوان ده محجوز بحساب قديم، الحساب
 // الجديد بياخد لاحقة داخلية، والخريطة دي (settings/branding → logins) هي اللي بتوصّل الكود العادي
 // بالبريد الحقيقي قبل تسجيل الدخول. المستند مقروء للجميع وبيتكتب من المدير العام، فمفيش قواعد جديدة.
-import { db } from "./shared-firebase-config.js?v=6.193";
-import { doc, getDoc, setDoc, updateDoc, deleteField } from "./shared-fb.js?v=6.193";
-import { normCode, repEmail } from "./shared-utils.js?v=6.193";
+import { db } from "./shared-firebase-config.js?v=6.195";
+import { doc, getDoc, setDoc, updateDoc, deleteField } from "./shared-fb.js?v=6.195";
+import { normCode, repEmail } from "./shared-utils.js?v=6.195";
 
 // v3.2: خريطة الدخول بقت في مستند لوحدها (settings/loginMap) بدل ما تكون جوه البراندنج.
 // لسه مقروءة من غير تسجيل دخول لأن شاشة الدخول بتقراها قبل ما المستخدم يدخل،

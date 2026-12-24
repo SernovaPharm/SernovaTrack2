@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.193";
+var APP_BUILD = "6.195";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -10383,6 +10383,8 @@ var num4 = (v) => {
 var money = (n) => n || n === 0 ? `${num4(n).toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} EGP` : "\u2014";
 // 6.190: الإيراد بيتقرأ من السجل نفسه (revenue ← grandTotal ← مجموع الأصناف)،
 // والـROI بالمعادلة اللي العميل حددها: (cost / rev) * 100
+// 6.195: الإيراد = revenue لو متسجل، وإلا grandTotal، وإلا مجموع أصناف الطلب.
+// ده مصدر الحقيقة للطلبات الجاية من تطبيق المندوب (فيها منتجات و GRAND TOTAL).
 var recRev = (r) => {
   if (!r) return null;
   const pick = (v) => v === null || v === void 0 || v === "" || !Number.isFinite(Number(v)) ? null : Number(v);
@@ -10426,11 +10428,14 @@ var recCostN = (r) => {
 var recRoi = (r) => {
   const rev = recRev(r);
   const cost = recCostN(r);
-  if (!(rev > 0)) return 0;
+  if (!(rev > 0)) return null;
   return cost / rev * 100;
 };
 var recRevSet = (r) => !!(r && r.revenue !== null && r.revenue !== void 0 && r.revenue !== "" && Number.isFinite(Number(r.revenue)));
-var roiTxt = (r) => `${recRoi(r).toFixed(0)}%`;
+var roiTxt = (r) => {
+  const v = recRoi(r);
+  return v === null ? "\u2014" : `${v.toFixed(0)}%`;
+};
 var MAX_FILES2 = 3;
 var MAX_FILE2 = 350 * 1024;
 var dayKeyOf3 = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -11781,36 +11786,6 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
   const revOf = (r) => recRev(r);
   const roiOf = (r) => recRoi(r);
-  const openRev = (r) => {
-    if (!r) return;
-    const cur = recRevSet(r) ? String(r.revenue) : "";
-    const body = `<div class="small text-secondary mb-2">${esc(r.customerName || "")}${r.employeeName ? " \xB7 " + esc(r.employeeName) : ""}</div>
-      <label class="form-label small" for="rev-in">Actual revenue (EGP)</label>
-      <input class="form-control" type="number" min="0" step="0.01" id="rev-in" value="${esc(cur)}" placeholder="0">
-      <div class="ff-hint">Budget cost ${esc(money(recCost(r)))} \xB7 ROI = budget cost \xF7 revenue \xD7 100</div>`;
-    modal("Actual revenue", body, {
-      footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="rev-save">Save</button>`,
-      onMount: (w, api) => {
-        const inp = $("#rev-in", w);
-        setTimeout(() => inp && inp.focus(), 120);
-        $("#rev-save", w).onclick = async () => {
-          const raw = (inp.value || "").trim();
-          try {
-            await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id), {
-              revenue: raw === "" ? null : num4(raw),
-              revenueAt: (0, shared_fb_exports.serverTimestamp)(),
-              revenueBy: state.uid || ""
-            });
-            api.close();
-            toast2(raw === "" ? "Revenue cleared" : "Revenue saved", "ok");
-            reload2();
-          } catch (e) {
-            toast2(e.message || String(e), "err");
-          }
-        };
-      }
-    });
-  };
   function openEvent(r) {
     const emp = rowEmp(r) || {};
     const nm = r.title || "Event";
@@ -11939,11 +11914,8 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         { t: "Employee", cell: (r) => esc(r.employeeName || "\u2014") },
         { t: "Date", cls: "g", cell: (r) => `<span class="sub2">Request date <b>${esc(fmtDay2(r.date))}</b></span><span class="sub2">Target date <b>${esc(fmtDay2(r.targetDate) || "\u2014")}</b></span>` },
         { t: "Budget cost", cls: "g", cell: (r) => `<span class="num">${lvNum(recCost(r))}</span>` },
-        { t: "Rev", cls: "g", cell: (r) => {
-          const rv = revOf(r), has = recRevSet(r);
-          return `<button type="button" class="rev-cell${has ? "" : " empty"}" data-rev="${esc(r.rowKey || r.id)}" title="${has ? "Actual revenue \u2014 click to edit" : "No revenue recorded yet \u2014 click to add"}">${rv == null ? '<i class="bi bi-plus-lg"></i> Rev' : lvNum(rv)}</button>`;
-        } },
-        { t: "ROI", cls: "g", cell: (r) => `<span class="num${roiOf(r) ? "" : " zero"}">${roiOf(r).toFixed(0)}%</span>` },
+        { t: "Rev", cls: "g", cell: (r) => revOf(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${lvNum(revOf(r))}</span>` },
+        { t: "ROI", cls: "g", cell: (r) => roiOf(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${roiOf(r).toFixed(0)}%</span>` },
         { t: "Status", cls: "g", cell: (r) => lvPill(r) },
         { t: "Action", cls: "g", cell: (r) => acts(r) }
       ];
@@ -11952,12 +11924,6 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       r.__key = r.rowKey || r.id;
     });
     body.innerHTML = lvTable(cols, list3);
-    $$("[data-rev]", body).forEach((b) => {
-      b.onclick = (ev) => {
-        ev.stopPropagation();
-        openRev(rows2.find((x3) => (x3.rowKey || x3.id) === b.dataset.rev));
-      };
-    });
     wireReport(host, "lv", {
       title,
       name: title,
@@ -12037,8 +12003,7 @@ function requestForm(onDone, row2) {
       <div class="col-6 col-md-3"><label class="form-label small">Date *</label><input class="form-control" type="date" id="x-date" value="${todayKey2()}"></div>
       <div class="col-6 col-md-4"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${REQ_TYPES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select></div>
       <div class="col-6 col-md-4"><label class="form-label small">Target date</label><input class="form-control" type="date" id="x-target"></div>
-      <div class="col-6 col-md-4"><label class="form-label small">Budgetary cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-cost"></div>
-      <div class="col-6 col-md-4"><label class="form-label small">Actual revenue (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-rev" placeholder="0"><div class="ff-hint">ROI = budget cost \xF7 revenue \xD7 100</div></div>
+      <div class="col-12 col-md-4"><label class="form-label small">Budgetary cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-cost"></div>
       <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" dir="auto" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml2()}</div>
     </div>`;
@@ -12058,7 +12023,6 @@ function requestForm(onDone, row2) {
         set("#x-type", row2.type || REQ_TYPES[0]);
         set("#x-target", row2.targetDate || "");
         set("#x-cost", row2.amount != null ? row2.amount : "");
-        set("#x-rev", recRevSet(row2) ? row2.revenue : "");
         set("#x-desc", row2.description || "");
       }
       $("#x-save", w).onclick = async () => {
@@ -12082,7 +12046,6 @@ function requestForm(onDone, row2) {
             type: $("#x-type", w).value,
             targetDate: $("#x-target", w).value || "",
             amount: num4($("#x-cost", w).value),
-            revenue: ($("#x-rev", w).value || "").trim() === "" ? null : num4($("#x-rev", w).value),
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f4) => f4.data)
           };
@@ -12225,7 +12188,7 @@ function doctorImpactBody(name, rows) {
   const rev = mine.reduce((t2, r) => t2 + (reqRevenue(r) || 0), 0);
   const cost = mine.reduce((t2, r) => t2 + (Number(r.amount) || 0), 0);
   const anyRev = mine.some((r) => reqRevenue(r) !== null);
-  const roi = rev > 0 ? cost / rev * 100 : 0;
+  const roi = rev > 0 ? cost / rev * 100 : null;
   const v = doctorVisits(name);
   const tile = (label, value) => `<div class="drf-tile"><span>${label}</span><b>${value}</b></div>`;
   const reps = v.reps.length ? v.reps.map((r) => `<span class="drf-chip">${esc(r.name)} <b>${r.count}</b></span>`).join("") : `<span class="drf-chip">No visits recorded</span>`;
@@ -12233,7 +12196,7 @@ function doctorImpactBody(name, rows) {
       <div class="drf-ev">
         <div class="d"><span>${esc(fmtDay2(r.date) || "\u2014")}</span><span>${esc(money(r.amount))}</span></div>
         <div class="w">${esc(reqWanted(r) || "\u2014")}<small>${esc(r.employeeName || "\u2014")}${r.status ? ` \xB7 ${esc(String(r.status))}` : ""}</small></div>
-        <div class="m"><span>Revenue ${esc(moneyOrDash(reqRevenue(r)))}</span><span>ROI ${esc(reqRoi(r).toFixed(0))}%</span></div>
+        <div class="m"><span>Revenue ${esc(moneyOrDash(reqRevenue(r)))}</span><span>ROI ${reqRoi(r) === null ? "\u2014" : esc(reqRoi(r).toFixed(0)) + "%"}</span></div>
       </div>`).join("") : `<div class="drf-ev"><div class="w">No requests recorded for this doctor yet.</div></div>`;
   return `
     <div class="drf-hero">
@@ -12244,7 +12207,7 @@ function doctorImpactBody(name, rows) {
       ${tile("Visits", v.total)}
       ${tile("Approved", v.approved)}
       ${tile("Revenue", esc(moneyOrDash(anyRev ? rev : null)))}
-      ${tile("ROI", esc(roi.toFixed(0)) + "%")}
+      ${tile("ROI", roi === null ? "\u2014" : esc(roi.toFixed(0)) + "%")}
     </div>
     <div class="drf-h">Visited by</div>
     <div class="drf-chips">${reps}</div>
@@ -12314,13 +12277,13 @@ function reqRowsHtml(rows) {
     const rowsHtml = slice.map((r) => {
       const p = reqRoi(r);
       const key = esc(r.rowKey || r.id || "");
-      return `<div class="req-row" data-req-card="${key}">
+      return `<div class="req-row${p === null ? " na" : ""}" data-req-card="${key}">
         <div class="req-who" data-doc="${esc(r.customerName || "")}" title="Open the doctor file"><b>${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " \xB7 " + esc(r.code) : ""}</small></div>
         <div class="req-date">${esc(fmtDay2(r.date) || "\u2014")}</div>
         <div class="req-nums">
           <div class="req-num"><i>Cost</i><b>${esc(money(r.amount))}</b></div>
           <div class="req-num rev"><i>Revenue</i><b>${esc(moneyOrDash(reqRevenue(r)))}</b></div>
-          <div class="req-num roi"><i>ROI</i><b>${esc(p.toFixed(0))}%</b></div>
+          <div class="req-num roi"><i>ROI</i><b>${p === null ? "\u2014" : esc(p.toFixed(0)) + "%"}</b></div>
         </div>
       </div>`;
     }).join("");
@@ -15123,7 +15086,7 @@ var approvalsPageObj = (() => {
           { t: "Date", cls: "g", cell: (r) => `<span class="sub2">Request date <b>${esc(fmtDay2(r.date))}</b></span><span class="sub2">Target date <b>${esc(fmtDay2(r.targetDate) || "\u2014")}</b></span>` },
           { t: "Budget cost", cls: "g", cell: (r) => `<span class="num">${lvNum(recCost(r))}</span>` },
           { t: "Rev", cls: "g", cell: (r) => revA(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${lvNum(revA(r))}</span>` },
-          { t: "ROI", cls: "g", cell: (r) => `<span class="num${roiA(r) ? "" : " zero"}">${roiA(r).toFixed(0)}%</span>` },
+          { t: "ROI", cls: "g", cell: (r) => roiA(r) == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${roiA(r).toFixed(0)}%</span>` },
           { t: "Status", cls: "g", cell: (r) => lvPill(r) },
           { t: "Action", cls: "g", cell: actCell }
         ];
