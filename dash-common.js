@@ -1,6 +1,6 @@
-import { state, areaAllowed } from "./dash-data.js?v=6.191";
-import { dayKeyOf, weekStartOf, S } from "./shared-utils.js?v=6.191";
-import { isEn } from "./shared-i18n.js?v=6.191";
+import { state, areaAllowed } from "./dash-data.js?v=6.193";
+import { dayKeyOf, weekStartOf, S } from "./shared-utils.js?v=6.193";
+import { isEn } from "./shared-i18n.js?v=6.193";
 // نص حسب لغة الواجهة: (عربي، إنجليزي) — الأدمن إنجليزي، المشرف عربي
 export const L = (ar, en) => (isEn() ? en : ar);
 export const today = () => dayKeyOf();

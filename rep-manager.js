@@ -2,13 +2,13 @@
 // والتطبيق بيعرف دوره من profiles/{uid}.role ويفتح له شاشته هو.
 // كل الزيارات هنا بتتقري بنفس القواعد اللي بتحمي المندوب: مدير الفريق بيشوف فريقه بس،
 // والمدير العام بيشوف الكل. المراجعة بتتكتب في نفس حقل review اللي الداشبورد بيستخدمه.
-import { db } from "./shared-firebase-config.js?v=6.191";
-import { collection, doc, getDocsFromServer, query, where, updateDoc, serverTimestamp, setDoc } from "./shared-fb.js?v=6.191";
-import { state, bump, logout, authErrorText } from "./rep-data.js?v=6.191";
-import { esc, dayKeyOf, fmtTime, S } from "./shared-utils.js?v=6.191";
-import { riskForVisit } from "./shared-risk.js?v=6.191";
-import { $, $$, toast, confirmBox, openSheet } from "./rep-ui.js?v=6.191";
-import { openPasswordSheet, openVisitSheet } from "./rep-views.js?v=6.191";
+import { db } from "./shared-firebase-config.js?v=6.193";
+import { collection, doc, getDocsFromServer, query, where, updateDoc, serverTimestamp, setDoc } from "./shared-fb.js?v=6.193";
+import { state, bump, logout, authErrorText } from "./rep-data.js?v=6.193";
+import { esc, dayKeyOf, fmtTime, S } from "./shared-utils.js?v=6.193";
+import { riskForVisit } from "./shared-risk.js?v=6.193";
+import { $, $$, toast, confirmBox, openSheet } from "./rep-ui.js?v=6.193";
+import { openPasswordSheet, openVisitSheet } from "./rep-views.js?v=6.193";
 
 const today = () => dayKeyOf();
 const mgr = () => (state.mgr = state.mgr || { reps: [], visits: [], doctors: [], ready: false, error: "", repId: "" });

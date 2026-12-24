@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.191";
+var APP_BUILD = "6.193";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8161,6 +8161,15 @@ function refreshManagerFilter(host) {
   const el = $("#rp-m", host);
   if (el && el.value !== st.manager) el.value = st.manager;
 }
+// 6.192: فلتر المدير بيقصّر قائمة المندوبين في التقارير على مناديبه
+var rpInOrg = (r) => {
+  const key = st && st.orgMgr ? st.orgMgr : "";
+  if (!key) return true;
+  const m = (state.managers || []).find((x4) => managerValue(x4) === key);
+  if (!m) return true;
+  const e = (ff.employees || []).find((x4) => String(x4.id) === String(r.id) || (x4.code && r.code && String(x4.code).trim().toUpperCase() === String(r.code).trim().toUpperCase()));
+  return !!(e && repManagerMatch(e, m));
+};
 var dash_page_reports_default = {
   title: "Reports center",
   async render(host) {
@@ -8181,7 +8190,8 @@ var dash_page_reports_default = {
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
-      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
+      <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
+      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().filter(rpInOrg).map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
       <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
       <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
@@ -8225,6 +8235,13 @@ var dash_page_reports_default = {
       st.date = $("#rp-d", host).value || st.date;
       hint();
     };
+    bindPicker(host, "rp-orgm", (v) => {
+      st.orgMgr = v;
+      const still = repsList().filter(rpInOrg).some((r) => r.id === st.rep);
+      if (!still) st.rep = "";
+      host.dataset.built = "0";
+      dash_page_reports_default.render(host);
+    });
     bindPicker(host, "rp-r", (v) => {
       st.rep = v;
       setRepBand(host, repOf(v));
@@ -8818,7 +8835,15 @@ async function loadWeek(week) {
   });
   return m;
 }
-var rows = () => (ff.employees || []).map((e) => {
+var bpMgr = "";
+var bpMgrRec = () => bpMgr ? (state.managers || []).find((m) => managerValue(m) === bpMgr) || null : null;
+// 6.192: فلتر المدير بيقصّر قائمة الموظفين على مناديبه
+var bpEmpOk = (e) => {
+  if (!bpMgr) return true;
+  const m = bpMgrRec();
+  return m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(bpMgr).trim();
+};
+var rows = () => (ff.employees || []).filter(bpEmpOk).map((e) => {
   const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
   return { e, rep, plan: rep ? plans.get(S4(rep.id)) || null : null };
 });
@@ -8877,6 +8902,7 @@ function drawList(host, arg) {
   <div class="card-x">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
       ${shellButtons()}
+      ${lvCombo("bp-mgr", "Manager", 180)}
       <button class="btn btn-soft btn-sm" id="bp-approve-days" disabled title="Tick the days you approve, then press here"><i class="bi bi-check2-square ms-1"></i> Approve selected days</button>
       <span class="lvhint ms-auto">${approved} of ${list3.length} plans approved</span>
     </div>
@@ -8896,6 +8922,10 @@ function drawList(host, arg) {
     }
   });
   bindWeek(host);
+  lvWireCombo(host, "bp-mgr", (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
+    bpMgr = v;
+    drawList(host, arg);
+  }, bpMgr);
   const rb = $("#bp-retry", host);
   if (rb) rb.onclick = async () => {
     rb.disabled = true;
@@ -9399,6 +9429,10 @@ function mergeLivePlans() {
   return any;
 }
 subscribe(() => {
+  try {
+    paintPendingBadges();
+  } catch (e) {
+  }
   if (!cur.host || !cur.host.isConnected) return;
   const el = document.activeElement;
   if (el && cur.host.contains(el) && /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) return;
@@ -10669,7 +10703,7 @@ var trackingPeople = (rows2) => {
   return [...byId.values()].sort((a, b) => S6(a.name).localeCompare(S6(b.name)) || a.id.localeCompare(b.id));
 };
 var visitsLogPage = (() => {
-  let host = null, rows2 = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter2 = "", q2 = "", loaded2 = false, tableError = false;
+  let host = null, rows2 = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter2 = "", q2 = "", loaded2 = false, tableError = false, orgMgr = "";
   let area = "", locFilter = "", riskFilter = "", typeFilter = "", quick = "week";
   let map2 = null, mapDay = todayKey2(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
   let cachedMapDay = "", cachedMapRows = [], lastMapKey = "";
@@ -10771,6 +10805,7 @@ var visitsLogPage = (() => {
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="lvfilters">
+            <div><span class="lvhint">Manager</span><div id="v-orgmgr-pick"></div></div>
             <div><span class="lvhint">Rep</span><div id="v-picker"></div></div>
             <div><span class="lvhint">Area</span><div id="v-area-pick"></div></div>
             <div><span class="lvhint">From date</span><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
@@ -10882,11 +10917,25 @@ var visitsLogPage = (() => {
     }
     paintMap();
   };
+  var orgPickerKey = "";
   function drawTable() {
     if (!host) return;
     const tbl = $("#v-tbl", host);
     if (!tbl) return;
-    const repList = trackingPeople([...rows2, ...state.visits]);
+    // 6.192: فلتر المدير بيقصّر قائمة المندوبين والزيارات على مناديبه
+    const orgMgrRec = orgMgr ? (state.managers || []).find((m) => managerValue(m) === orgMgr) || null : null;
+    const orgEmpOf = (id) => (ff.employees || []).find((e) => String(e.id) === String(id)) || null;
+    const repInOrg = (id) => {
+      if (!orgMgr) return true;
+      if (!orgMgrRec) return true;
+      const e = orgEmpOf(id);
+      return !!(e && repManagerMatch(e, orgMgrRec));
+    };
+    const repList = trackingPeople([...rows2, ...state.visits]).filter((p) => repInOrg(p.id));
+    if (rep && !repList.some((p) => String(p.id) === String(rep))) {
+      rep = "";
+      mapRep = "";
+    }
     const key = JSON.stringify(repList.map((p) => [p.id, p.name, p.code]));
     const pickerHost = $("#v-picker", host);
     if (pickerHost && key !== repPickerKey) {
@@ -10923,8 +10972,19 @@ var visitsLogPage = (() => {
         drawTable();
       });
     }
+    const orgBox = $("#v-orgmgr-pick", host);
+    const orgKey = JSON.stringify((state.managers || []).map((m) => [managerValue(m), m.name])) + "|" + orgMgr;
+    if (orgBox && orgKey !== orgPickerKey) {
+      orgPickerKey = orgKey;
+      orgBox.innerHTML = picker({ id: "v-orgmgr", value: orgMgr, allLabel: "All managers", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) });
+      bindPicker(host, "v-orgmgr", (value) => {
+        orgMgr = value;
+        drawTable();
+        paintMap();
+      });
+    }
     const needle = normText(q2);
-    const list3 = rows2.filter((v) => (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!area || v.area === area) && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter) && (!needle || normText([v.doctorName, v.notes, ...v.products || []].join(" ")).includes(needle))).map((v) => ({ ...v, _risk: riskForVisit(v, rows2, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
+    const list3 = rows2.filter((v) => (!orgMgr || repInOrg(v.repId)) && (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!area || v.area === area) && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter) && (!needle || normText([v.doctorName, v.notes, ...v.products || []].join(" ")).includes(needle))).map((v) => ({ ...v, _risk: riskForVisit(v, rows2, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
     visibleRows = loaded2 && !tableError && !state.errors.visits ? list3 : [];
     for (const selector of ["#v-print", "#v-export"]) {
       const btn = $(selector, host);
@@ -11023,7 +11083,7 @@ var visitsLogPage = (() => {
   };
 })();
 var movementPage = (() => {
-  let host = null, map2 = null, rows2 = [], rep = "", day = todayKey2(), loaded2 = false, loadError = null;
+  let host = null, map2 = null, rows2 = [], rep = "", orgMgr = "", day = todayKey2(), loaded2 = false, loadError = null;
   const COLORS2 = ["#1755af", "#0f7b6c", "#a2318a", "#b35a00", "#3f3fa8", "#8a6d00"];
   const decorate = (v) => ({ ...v, _risk: v._risk || riskForVisit(v, state.visits || [], state.doctors.get(v.doctorId)?.refLocation) });
   async function load2() {
@@ -11058,8 +11118,17 @@ var movementPage = (() => {
   const dist = (pts) => pts.length > 1 ? pts.reduce((n, v, i) => i ? n + haversine(pts[i - 1].lat, pts[i - 1].lng, v.lat, v.lng) / 1e3 : 0, 0) : 0;
   function draw3() {
     if (!host) return;
-    const list3 = rows2.filter((v) => !rep || S5(v.repId) === S5(rep)).slice().sort((a, b) => (S5(a.repName) || "").localeCompare(S5(b.repName) || "") || (visitTime(a)?.getTime() || 0) - (visitTime(b)?.getTime() || 0));
-    const people = [...new Set(rows2.map((v) => S5(v.repId)).filter(Boolean))];
+    // 6.192: فلتر المدير بيقصّر قائمة المندوبين والنقاط على مناديبه
+    const mOrgRec = orgMgr ? (state.managers || []).find((m) => managerValue(m) === orgMgr) || null : null;
+    const mRepInOrg = (id) => {
+      if (!orgMgr) return true;
+      if (!mOrgRec) return true;
+      const e = (ff.employees || []).find((x4) => String(x4.id) === String(id));
+      return !!(e && repManagerMatch(e, mOrgRec));
+    };
+    if (rep && !mRepInOrg(rep)) rep = "";
+    const list3 = rows2.filter((v) => mRepInOrg(v.repId) && (!rep || S5(v.repId) === S5(rep))).slice().sort((a, b) => (S5(a.repName) || "").localeCompare(S5(b.repName) || "") || (visitTime(a)?.getTime() || 0) - (visitTime(b)?.getTime() || 0));
+    const people = [...new Set(rows2.map((v) => S5(v.repId)).filter(Boolean).filter(mRepInOrg))];
     const withGps = list3.filter((v) => gpsPoint(v));
     const km = (() => {
       const byRep = new Map();
@@ -11106,6 +11175,7 @@ var movementPage = (() => {
       <div class="lvcard">
         <div class="lvfilters">
           <div><span class="lvhint">Date</span><input type="date" id="m-day" style="width:138px" value="${esc(day)}"></div>
+          ${lvCombo("m-mgr", "Manager", 180)}
           ${lvCombo("m-emp", "Employee", 230)}
         </div>
         
@@ -11116,7 +11186,11 @@ var movementPage = (() => {
       </div>`;
     lvWireIcons(host, () => load2(), "mv");
     wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${day || todayKey2()}.xlsx`, meta: () => [`${day || todayKey2()}`, "Movement points"] });
-    lvWireCombo(host, "m-emp", trackingPeople([...rows2, ...(state.visits || [])]).map((e) => ({ v: e.id, label: e.name || e.code || e.id, code: e.code || "" })), (v) => {
+    lvWireCombo(host, "m-mgr", (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
+      orgMgr = v;
+      draw3();
+    }, orgMgr);
+    lvWireCombo(host, "m-emp", trackingPeople([...rows2, ...(state.visits || [])]).filter((e) => mRepInOrg(e.id)).map((e) => ({ v: e.id, label: e.name || e.code || e.id, code: e.code || "" })), (v) => {
       rep = v;
       draw3();
     }, rep);
@@ -11281,7 +11355,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     loaded2 = true;
     draw3();
   };
-  let q2 = "", stF = "", empF = "", fromF = "", toF = "";
+  let q2 = "", stF = "", empF = "", fromF = "", toF = "", mgrF = "";
   const isCarKind = kind === "carexpense";
   const coordRe = /^-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/;
   const carPlace = (r, w) => {
@@ -11299,8 +11373,24 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     return true;
   };
   const matchQ = (r) => !q2 || `${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.description)} ${carPlace(r, "from")} ${carPlace(r, "to")}`.toLowerCase().includes(q2);
-  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
-  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchMgr(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
+  // 6.192: المدير بيقصّر قائمة المندوبين والصفوف على مناديبه
+  const mgrRecOf = (v) => v ? (state.managers || []).find((m) => managerValue(m) === v) || null : null;
+  const empsInMgr = () => {
+    const all = (ff.employees || []).slice();
+    if (!mgrF) return all;
+    const m = mgrRecOf(mgrF);
+    return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
+  };
+  const mgrItems = () => (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
+  const matchMgr = (r) => {
+    if (!mgrF) return true;
+    const m = mgrRecOf(mgrF);
+    if (!m) return true;
+    const e = rowEmp(r);
+    return !!(e && repManagerMatch(e, m));
+  };
+  const empItems = () => [{ v: "", label: "All employees" }].concat(empsInMgr().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
   function openRow(r) {
     const emp = rowEmp(r) || {};
@@ -11325,6 +11415,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
       <div id="lv-pills"></div>
       <div class="lvcard">
         <div class="lvfilters">
+          ${lvCombo("lv-mgr", "Manager", 180)}
           ${lvCombo("lv-emp", "Employee", 230)}
           <div><span class="lvhint">From date</span><input type="date" id="lv-from" style="width:138px"></div>
           <div><span class="lvhint">To date</span><input type="date" id="lv-to" style="width:138px"></div>
@@ -11334,10 +11425,15 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
         <div id="lv-body"></div>
       </div>`;
     lvWireIcons(host, () => reload2());
+    lvWireCombo(host, "lv-mgr", mgrItems(), (v) => {
+      mgrF = v;
+      if (empF && !empItems().some((i) => i.v === empF)) empF = "";
+      draw3();
+    }, mgrF);
     lvWireCombo(host, "lv-emp", empItems(), (v) => {
       empF = v;
       paint2();
-    });
+    }, empF);
     if (!isCarKind) {
       const types = [...new Set(rows2.map((r) => S5(r.type)).filter(Boolean))].sort();
       lvWireCombo(host, "lv-type", [{ v: "", label: "All types" }].concat(types.map((t3) => ({ v: t3, label: t3 }))), (v) => {
@@ -11652,7 +11748,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     loaded2 = true;
     draw3();
   };
-  let q2 = "", stF = "", empF = "", fromF = "", toF = "";
+  let q2 = "", stF = "", empF = "", fromF = "", toF = "", mgrF = "";
   const isEvent = kind === "event";
   const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
   const matchEmp = (r) => !empF || r.employeeId === empF || (rowEmp(r) || {}).id === empF;
@@ -11664,8 +11760,24 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     return true;
   };
   const matchQ = (r) => !q2 || `${S5(r.customerName)} ${S5(r.title)} ${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.venue)} ${S5(r.mobile)}`.toLowerCase().includes(q2);
-  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
-  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchMgr(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
+  // 6.192: سلسلة الفلترة — المدير بيقصّر قائمة المندوبين، والمندوب بيقصّر الصفوف
+  const mgrRecOf = (v) => v ? (state.managers || []).find((m) => managerValue(m) === v) || null : null;
+  const empsInMgr = () => {
+    const all = (ff.employees || []).slice();
+    if (!mgrF) return all;
+    const m = mgrRecOf(mgrF);
+    return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
+  };
+  const mgrItems = () => (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
+  const matchMgr = (r) => {
+    if (!mgrF) return true;
+    const m = mgrRecOf(mgrF);
+    if (!m) return true;
+    const e = rowEmp(r);
+    return !!(e && repManagerMatch(e, m));
+  };
+  const empItems = () => [{ v: "", label: "All employees" }].concat(empsInMgr().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
   const revOf = (r) => recRev(r);
   const roiOf = (r) => recRoi(r);
@@ -11730,6 +11842,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       <div id="lv-pills"></div>
       <div class="lvcard">
         <div class="lvfilters">
+          ${lvCombo("lv-mgr", "Manager", 180)}
           ${lvCombo("lv-emp", "Employee", 230)}
           <div><span class="lvhint">From date</span><input type="date" id="lv-from" style="width:138px"></div>
           <div><span class="lvhint">To date</span><input type="date" id="lv-to" style="width:138px"></div>
@@ -11738,14 +11851,19 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         <div id="lv-body"></div>
       </div>`;
     lvWireIcons(host, () => reload2());
+    lvWireCombo(host, "lv-mgr", mgrItems(), (v) => {
+      mgrF = v;
+      if (empF && !empItems().some((i) => i.v === empF)) empF = "";
+      draw3();
+    }, mgrF);
     lvWireCombo(host, "lv-emp", empItems(), (v) => {
       empF = v;
       paint2();
-    });
+    }, empF);
     lvWireCombo(host, "lv-st", stItems(), (v) => {
       stF = v;
       paint2();
-    });
+    }, stF);
     const s2 = $("[data-lvsearch]", host);
     if (s2) s2.oninput = () => {
       q2 = s2.value.trim().toLowerCase();
@@ -13948,7 +14066,10 @@ var dash_page_customers_default = {
       });
       const mgrNames = [...new Set(emps.map((e) => String(e.manager || "").trim()).filter(Boolean))].sort();
       const mgrItems = mgrNames.map((n2) => ({ v: n2, label: n2 }));
-      const repItems = emps.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
+      // 6.192: اختيار المدير بيقصّر قائمة المندوبين على مناديبه بس (users.managerId)
+      const mgrSel = q.mgr ? (state.managers || []).find((m) => mgrKeyOf(m.name) === mgrKeyOf(q.mgr)) : null;
+      const empsInMgr = q.mgr ? emps.filter((e) => mgrSel ? repManagerMatch(e, mgrSel) : String(e.manager || "").trim() === String(q.mgr).trim()) : emps;
+      const repItems = empsInMgr.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
         v: "emp:" + e.empId,
         label: e.name || "",
         sub: [e.code, `${counts.get(String(e.empId))} doctor${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" \xB7 ")
@@ -15369,6 +15490,64 @@ var ADMIN_LABELS = (() => {
   });
   return m;
 })();
+
+// 6.193: رقم جنب شاشات الطلبات = عدد المستني موافقة (live)
+var PENDING_MAP = { crequest: "b-requests", event: "b-events", leave: "b-leaves", timeoff: "b-timeoff", expense: "b-expenses", carexpense: "b-car" };
+var pendingByKind = {};
+var pendingUnsub = null;
+function startPendingWatch() {
+  if (pendingUnsub || !signedIn) return;
+  const target = isSup() ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("managerId", "==", state.uid)) : (0, shared_fb_exports.collection)(db, REQUEST_COLLECTION);
+  pendingUnsub = (0, shared_fb_exports.onSnapshot)(target, (snap) => {
+    const m = {};
+    snap.docs.forEach((d) => {
+      const v = d.data() || {};
+      if (lvStKey(v) !== "pending") return;
+      const k = String(v.kind || "");
+      m[k] = (m[k] || 0) + 1;
+    });
+    pendingByKind = m;
+    paintPendingBadges();
+  }, () => {
+  });
+}
+function pendingCounts() {
+  const byKey = {};
+  Object.keys(PENDING_MAP).forEach((kind) => {
+    const key = PENDING_MAP[kind];
+    byKey[key] = (byKey[key] || 0) + (pendingByKind[kind] || 0);
+  });
+  let plansPending = 0;
+  try {
+    (state.plans ? [...state.plans.values()] : []).forEach((p) => {
+      if (p && String(p.status || "").toLowerCase() === "submitted") plansPending += 1;
+    });
+  } catch (e) {
+  }
+  byKey["b-plans"] = (byKey["b-plans"] || 0) + plansPending;
+  const total = Object.keys(PENDING_MAP).reduce((n, k) => n + (pendingByKind[k] || 0), 0);
+  byKey["b-approvals"] = total;
+  return byKey;
+}
+function paintPendingBadges() {
+  if (!signedIn) return;
+  const byKey = pendingCounts();
+  document.querySelectorAll("a.nl[data-k]").forEach((a) => {
+    const n = byKey[a.dataset.k] || 0;
+    let b = a.querySelector(".nav-badge");
+    if (!n) {
+      if (b) b.remove();
+      return;
+    }
+    if (!b) {
+      b = document.createElement("span");
+      b.className = "nav-badge";
+      a.appendChild(b);
+    }
+    b.textContent = n > 99 ? "99+" : String(n);
+    b.title = `${n} waiting for approval`;
+  });
+}
 var adminNavHtml = () => {
   const allowed = new Set(Object.keys(PAGES).filter(canPage));
   let i = 0;
@@ -15442,6 +15621,10 @@ function renderLogin(err = "", notice = "") {
   });
 }
 function renderShell() {
+  try {
+    startPendingWatch();
+  } catch (e) {
+  }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   const shownId = state.me && (state.me.name || state.me.code) || "Manager";
   const admin = !isSup();
@@ -15536,6 +15719,10 @@ function renderShell() {
     });
   }
   $("#bell").onclick = openPushPanel;
+  try {
+    paintPendingBadges();
+  } catch (e) {
+  }
   initPush();
   lastPerms = effSig(state.perms);
   $("#burger").onclick = () => {

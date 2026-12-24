@@ -4,7 +4,7 @@
 <script>
 /* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.191";
+  var BUILD = "6.193";
   try {
     fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var there = String((j && (j.v || j.build || j.version)) || "");
@@ -47,13 +47,13 @@
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180-v8.png">
   <link rel="icon" href="favicon-32-v8.png">
   <!-- v2.99: الخطوط بتتحمّل من غير ما توقف رسم الشاشة (الفتح بقى أسرع) -->
-  <link href="./vendor/fonts/cairo_amiri.css?v=6.191" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="./vendor/fonts/cairo_amiri.css?v=6.191" rel="stylesheet"></noscript>
-  <link href="./vendor/cdn/bootstrap.min.css?v=6.191" rel="stylesheet">
-  <link href="./vendor/cdn/bootstrap-icons.min.css?v=6.191" rel="stylesheet">
-  <link href="./shared-theme.css?v=6.191" rel="stylesheet">
-  <link href="./rep.css?v=6.191" rel="stylesheet">
-  <link href="./chroma.css?v=6.191" rel="stylesheet">
+  <link href="./vendor/fonts/cairo_amiri.css?v=6.193" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="./vendor/fonts/cairo_amiri.css?v=6.193" rel="stylesheet"></noscript>
+  <link href="./vendor/cdn/bootstrap.min.css?v=6.193" rel="stylesheet">
+  <link href="./vendor/cdn/bootstrap-icons.min.css?v=6.193" rel="stylesheet">
+  <link href="./shared-theme.css?v=6.193" rel="stylesheet">
+  <link href="./rep.css?v=6.193" rel="stylesheet">
+  <link href="./chroma.css?v=6.193" rel="stylesheet">
 </head>
 <body>
   <div id="app"></div>
@@ -101,8 +101,8 @@
   </script>
   <div id="toasts" class="toast-stack"></div>
   <div id="sheet-root"></div>
-  <script src="./vendor/cdn/bootstrap.bundle.min.js?v=6.191"></script>
-  <script type="module" src="./app-rep.js?v=6.191"></script>
+  <script src="./vendor/cdn/bootstrap.bundle.min.js?v=6.193"></script>
+  <script type="module" src="./app-rep.js?v=6.193"></script>
   <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية

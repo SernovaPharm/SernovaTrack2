@@ -2163,3 +2163,8 @@ td[data-ltr],.num,.c-code,.c-vis,.c-rate{unicode-bidi:isolate;direction:ltr}
 .rev-cell:hover{border-color:rgba(18,28,46,.5);background:rgba(18,28,46,.05)}
 .rev-cell.empty{color:#8a6d00;border-color:rgba(196,150,0,.55);background:rgba(255,196,0,.12)}
 .rev-cell i{font-size:.75em}
+
+/* 6.193: رقم الطلبات المستنية موافقة جنب شاشات الطلبات */
+a.nl{position:relative}
+.nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:1.15rem;height:1.15rem;padding:0 .3rem;margin-inline-start:auto;border-radius:999px;background:#c8960c;color:#fff;font-size:.66rem;font-weight:800;line-height:1;letter-spacing:0}
+body.side-min a.nl .nav-badge{position:absolute;top:2px;inset-inline-end:4px;margin:0;min-width:.95rem;height:.95rem;padding:0 .2rem;font-size:.58rem}
