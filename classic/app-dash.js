@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.182";
+var APP_BUILD = "6.183";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5081,39 +5081,75 @@ var pageHead = (title, sub = "", actions = "") => `<div class="ph"><div><h2>${ti
 var ini = (n) => (n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 var whoRepT = (name, sub = "") => `<span class="who who-rep"><span class="kd-av kd-av-rep" data-nt>${esc(ini(name))}</span><span class="who-t"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></span>`;
 var whoDocT = (name, sub = "") => `<span class="who who-doc"><span class="kd-av kd-av-doc" data-nt>${esc(ini(name))}</span><span class="who-t"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></span>`;
-// 6.177: كل ليستة اختيار بقت ليستة أسماء ظاهرة + خانة بحث فوقها (مش مربع بيفتح)
 function picker({ id, items, value = "", placeholder = "Type to search", allLabel = "", cls = "" }) {
   placeholder = t(placeholder);
   allLabel = allLabel ? t(allLabel) : "";
-  const rows = (allLabel ? [{ v: "", label: allLabel, sub: "" }] : []).concat(items);
-  const sel = String(value == null ? "" : value);
-  return `<div class="pk pk-inline ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
-    <input type="hidden" id="${id}" value="${esc(sel)}">
-    <div class="pk-search"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="pk-q" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}" dir="auto"><span class="pk-x${sel ? "" : " hide"}" role="button" tabindex="0" title="Clear this filter" aria-label="Clear this filter"><i class="bi bi-x-lg" aria-hidden="true"></i></span></div>
-    <div class="pk-list" role="listbox" aria-label="${esc(placeholder)}">
-      ${rows.map((x3) => `<button type="button" class="pk-i${String(x3.v) === sel ? " on" : ""}" data-v="${esc(x3.v)}" role="option" aria-selected="${String(x3.v) === sel ? "true" : "false"}"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span><i class="bi bi-check2 pk-ck" aria-hidden="true"></i></button>`).join("")}
+  const cur2 = items.find((x3) => x3.v === value);
+  const label = cur2 ? cur2.label : !value ? allLabel : "";
+  return `<div class="pk ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
+    <input type="hidden" id="${id}" value="${esc(value)}">
+    <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false">
+      <span class="pk-cur${label ? "" : " ph"}">${esc(label || placeholder)}</span>
+      <span class="pk-x${value ? "" : " hide"}" role="button" tabindex="0" title="Clear this filter" aria-label="Clear this filter"><i class="bi bi-x-lg" aria-hidden="true"></i></span>
+      <i class="bi bi-chevron-down pk-cv" aria-hidden="true"></i>
+    </button>
+    <div class="pk-pop" hidden>
+      <div class="pk-search"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="pk-q" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}"></div>
+      <div class="pk-list" role="listbox">
+        ${allLabel ? `<button type="button" class="pk-i" data-v="" role="option"><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` : ""}
+        ${items.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("")}
+      </div>
     </div></div>`;
 }
 function bindPicker(root, id, onChange) {
   const box = root.querySelector(`[data-pk="${id}"]`);
   if (!box) return null;
-  const hid = box.querySelector(`#${id}`), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list"), xEl = box.querySelector(".pk-x");
-  if (!hid || !list3) return null;
+  const hid = box.querySelector(`#${id}`), btn = box.querySelector(".pk-btn"), curEl = box.querySelector(".pk-cur"), pop = box.querySelector(".pk-pop"), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list");
+  const items = [...list3.querySelectorAll(".pk-i")];
   const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
-  const items = () => [...list3.querySelectorAll(".pk-i")];
-  const mark = () => {
-    const v = String(hid.value || "");
-    items().forEach((it) => {
-      const on = String(it.dataset.v) === v;
-      it.classList.toggle("on", on);
-      it.setAttribute("aria-selected", on ? "true" : "false");
-    });
+  const ph = box.dataset.ph || "";
+  let idx = -1;
+  const labelOf = (v) => {
+    const it = items.find((x3) => x3.dataset.v === String(v));
+    return it ? it.querySelector(".pk-nm").textContent : "";
+  };
+  const xEl = box.querySelector(".pk-x");
+  const paint2 = () => {
+    const l = labelOf(hid.value);
+    curEl.textContent = l || ph;
+    curEl.classList.toggle("ph", !l);
     if (xEl) xEl.classList.toggle("hide", !hid.value);
   };
+  if (xEl) {
+    const doClear = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!hid.value) return;
+      hid.value = "";
+      paint2();
+      onChange("");
+      setTimeout(() => {
+        btn.click();
+        const q3 = box.querySelector(".pk-q");
+        if (q3) q3.focus();
+      }, 0);
+    };
+    xEl.onclick = doClear;
+    xEl.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") doClear(ev);
+    };
+  }
+  const close = () => {
+    pop.hidden = true;
+    box.classList.remove("on");
+    btn.setAttribute("aria-expanded", "false");
+    idx = -1;
+    items.forEach((x3) => x3.classList.remove("on"));
+  };
   const filter = () => {
-    const s = norm8(q2 && q2.value || "");
+    const s = norm8(q2.value);
     let n = 0;
-    items().forEach((it) => {
+    items.forEach((it) => {
       const ok = !s || norm8(it.textContent).includes(s) || norm8(t(it.textContent)).includes(s);
       it.hidden = !ok;
       if (ok) n++;
@@ -5127,39 +5163,74 @@ function bindPicker(root, id, onChange) {
         list3.appendChild(emp);
       }
     } else if (emp) emp.remove();
+    list3.scrollTop = 0;
+  };
+  const open = () => {
+    pop.hidden = false;
+    box.classList.add("on");
+    btn.setAttribute("aria-expanded", "true");
+    q2.value = "";
+    filter();
+    setTimeout(() => {
+      try {
+        q2.focus({ preventScroll: true });
+      } catch (e) {
+        q2.focus();
+      }
+    }, 0);
+  };
+  const setVal = (v) => {
+    hid.value = v;
+    paint2();
   };
   const choose = (it) => {
-    hid.value = it.dataset.v;
-    mark();
+    setVal(it.dataset.v);
+    close();
     onChange && onChange(it.dataset.v);
   };
-  items().forEach((it) => it.addEventListener("click", (e) => {
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    pop.hidden ? open() : close();
+  });
+  q2.addEventListener("input", filter);
+  q2.addEventListener("keydown", (e) => {
+    const vis = items.filter((x3) => !x3.hidden);
+    if (e.key === "Escape") {
+      close();
+      btn.focus();
+      return;
+    }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      idx = Math.max(0, Math.min(vis.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)));
+      vis.forEach((x3, i) => x3.classList.toggle("on", i === idx));
+      if (vis[idx]) vis[idx].scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const pick = vis[idx >= 0 ? idx : 0];
+      if (pick) choose(pick);
+    }
+  });
+  items.forEach((it) => it.addEventListener("click", (e) => {
     e.preventDefault();
     choose(it);
   }));
-  if (q2) q2.addEventListener("input", filter);
-  if (xEl) {
-    const doClear = (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (!hid.value) return;
-      hid.value = "";
-      mark();
-      filter();
-      onChange && onChange("");
-    };
-    xEl.onclick = doClear;
-    xEl.onkeydown = (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") doClear(ev);
-    };
-  }
-  filter();
-  mark();
+  const onDoc = (e) => {
+    if (!box.isConnected) {
+      document.removeEventListener("mousedown", onDoc);
+      return;
+    }
+    if (!pop.hidden && !box.contains(e.target)) close();
+  };
+  document.addEventListener("mousedown", onDoc);
+  setVal(hid.value);
   return { get value() {
     return hid.value;
   }, set value(v) {
-    hid.value = v;
-    mark();
+    setVal(v);
   } };
 }
 
@@ -5194,13 +5265,27 @@ var mgrKeysOf = (m) => {
 };
 // 6.166: الفلتر بيعتمد على managerId / managerCode بس.
 // الفريق مش بيحدد المدير (Garas و Metwaly في نفس فريق Karman)، والاسم النصي كمان مش دليل.
+// 6.183: زرار Team بيكتب users/{rep}.managerId = users doc id بتاع المدير.
+// سجل المدير في مجلد managers مش شايل الـ id ده، فبنوصل لحساب المدير بالكود (نفس اللي شاشة Managers بتعمله).
+var mgrAccountUid = (m) => {
+  if (!m) return "";
+  const all = [...state.reps.values()];
+  const byCode = m.code ? all.find((a) => normCode(a.code) === normCode(m.code)) : null;
+  if (byCode) return String(byCode.id);
+  const byUid = m.loginUid ? all.find((a) => String(a.id) === String(m.loginUid)) : null;
+  if (byUid) return String(byUid.id);
+  return S5(m.loginUid) || S5(m.uid) || S5(m.id);
+};
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
-  if (idKey) return mgrKeysOf(m).includes(mgrKeyOf(idKey));
+  if (idKey) {
+    const uid = mgrAccountUid(m);
+    if (uid && S5(idKey) === uid) return true;
+    return mgrKeysOf(m).includes(mgrKeyOf(idKey));
+  }
   if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  // 6.182: الربط الرسمي هو users.managerId (زرار الفريق) — الاسم النصي مش دليل ربط خالص.
-  // اللي مالوش managerId = مش تابع لأي مدير (وزرار Team هو اللي بيربطه).
+  // الربط الرسمي هو users.managerId — اللي مالوش managerId مش تابع لأي مدير (وزرار Team بيربطه).
   return false;
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
@@ -13805,13 +13890,15 @@ var dash_page_customers_default = {
           [e.name, e.code].filter(Boolean).forEach((v2) => mgrRepNames.add(String(v2)));
         });
       }
+      // 6.183: نفس قاعدة الربط — managerId على حساب المندوب
+      const mgrRec = q.mgr ? (state.managers || []).find((m) => mgrKeyOf(m.name) === mgrKeyOf(q.mgr)) : null;
       const matchMgr = (r) => {
         if (!q.mgr) return true;
-        if (String(r.manager || "").trim() === String(q.mgr)) return true;
-        if (r.empId && mgrRepIds.has(String(r.empId))) return true;
-        if (r.repName && mgrRepNames.has(String(r.repName))) return true;
-        if (r.repCode && mgrRepNames.has(String(r.repCode))) return true;
-        return false;
+        if (!mgrRec) return false;
+        const e = empOf2(r);
+        if (e && repManagerMatch(e, mgrRec)) return true;
+        const emp = r.empId ? emps.find((x4) => String(x4.empId) === String(r.empId)) : null;
+        return !!(emp && repManagerMatch(emp, mgrRec));
       };
       shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r) && matchMgr(r));
       const LIMIT = 400;
