@@ -4,7 +4,7 @@
 <script>
 /* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.180";
+  var BUILD = "6.182";
   try {
     fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var there = String((j && (j.v || j.build || j.version)) || "");
@@ -37,7 +37,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
   <script>try{var p=localStorage.getItem("pt-theme")||"dark";if(p==="auto")p=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";document.documentElement.setAttribute("data-theme",p);document.documentElement.setAttribute("data-bs-theme",p)}catch(e){}</script>
-  <meta name="app-build" content="6.180">
+  <meta name="app-build" content="6.182">
   <!-- v6.60: لو الموبايل لسه شايف نسخة قديمة محفوظة (سيرفس وركر / كاش)، الصفحة بتقارن رقمها بنسخة السيرفر
        وتمسح الكاش وتعيد التحميل مرة واحدة — عشان الآيفون والأندرويد يشوفوا نفس التطبيق بالظبط -->
   <script>
@@ -80,8 +80,8 @@
   <noscript><link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Amiri:wght@400;700&display=swap" rel="stylesheet"></noscript>
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="./shared-theme.css?v=6.180" rel="stylesheet">
-  <link href="./rep.css?v=6.180" rel="stylesheet">
+  <link href="./shared-theme.css?v=6.182" rel="stylesheet">
+  <link href="./rep.css?v=6.182" rel="stylesheet">
 </head>
 <body>
   <div id="app"><div class="boot" id="boot-open">
@@ -114,7 +114,7 @@
   <div id="toasts" class="toast-stack"></div>
   <div id="sheet-root"></div>
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-  <script type="module" src="./app-rep.js?v=6.180"></script>
+  <script type="module" src="./app-rep.js?v=6.182"></script>
   <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية

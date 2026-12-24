@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.180";
+var APP_BUILD = "6.182";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2224,19 +2224,34 @@ function deviceChangeFor(v, visits) {
   if (!before) return null;
   return before.device.id !== v.device.id ? { changed: true, prev: before.device } : null;
 }
+// 6.181: تطبيق المندوب بيكتب الجهاز في حقول مسطّحة (deviceId/deviceModel/deviceOs)
+// والداشبورد كان بيقرأ v.device.id بس — عشان كده عمود Last devices كان فاضي دايمًا.
+var devOf = (v) => {
+  if (!v) return null;
+  const d = v.device || null;
+  const id = String(d && d.id || v.deviceId || "");
+  if (!id) return null;
+  return {
+    id,
+    model: String(d && d.model || v.deviceModel || ""),
+    os: String(d && d.os || v.deviceOs || ""),
+    app: String(d && d.app || v.deviceApp || "")
+  };
+};
 function deviceHistory(visits) {
   const out = /* @__PURE__ */ new Map();
   for (const v of visits || []) {
-    if (!v || !v.device || !v.device.id) continue;
+    const dv = devOf(v);
+    if (!v || !dv) continue;
     if (!out.has(v.repId)) out.set(v.repId, /* @__PURE__ */ new Map());
     const m = out.get(v.repId);
     const t0 = Date.parse(v.deviceTime || "") || 0;
-    const cur2 = m.get(v.device.id) || { id: v.device.id, label: deviceLabel(v.device), first: t0, last: t0, count: 0 };
+    const cur2 = m.get(dv.id) || { id: dv.id, label: deviceLabel(dv), first: t0, last: t0, count: 0 };
     cur2.first = cur2.first ? Math.min(cur2.first, t0) : t0;
     cur2.last = Math.max(cur2.last, t0);
     cur2.count += 1;
-    cur2.label = deviceLabel(v.device) || cur2.label;
-    m.set(v.device.id, cur2);
+    cur2.label = deviceLabel(dv) || cur2.label;
+    m.set(dv.id, cur2);
   }
   const res = /* @__PURE__ */ new Map();
   for (const [repId, m] of out) res.set(repId, [...m.values()].sort((a, b) => b.last - a.last));
@@ -2269,7 +2284,7 @@ var applyRef = (v) => {
   v.locationStatus = locStatusOf(v, ref, MATCH_RADIUS_M);
   return v;
 };
-var normVisit = (id, x3) => applyRef({ id, ...x3, repId: S(x3.repId), repName: S(x3.repName), doctorName: drName(S(x3.doctorName)), doctorId: S(x3.doctorId), area: S(x3.area), dayKey: serverDayKey(x3) || S(x3.dayKey), deviceTime: serverIso(x3) || S(x3.deviceTime), planDate: S(x3.planDate), locationStatus: S(x3.locationStatus), kind: S(x3.kind), notes: S(x3.notes), visitType: S(x3.visitType) || "single", withManager: S(x3.withManager) });
+var normVisit = (id, x3) => applyRef({ id, ...x3, device: devOf(x3) || void 0, repId: S(x3.repId), repName: S(x3.repName), doctorName: drName(S(x3.doctorName)), doctorId: S(x3.doctorId), area: S(x3.area), dayKey: serverDayKey(x3) || S(x3.dayKey), deviceTime: serverIso(x3) || S(x3.deviceTime), planDate: S(x3.planDate), locationStatus: S(x3.locationStatus), kind: S(x3.kind), notes: S(x3.notes), visitType: S(x3.visitType) || "single", withManager: S(x3.withManager) });
 var subs2 = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs2.add(fn);
@@ -5184,12 +5199,9 @@ var repManagerMatch = (r, m) => {
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
   if (idKey) return mgrKeysOf(m).includes(mgrKeyOf(idKey));
   if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  // 6.178: البيانات الحقيقية بتحمل اسم المدير بس (مفيش managerId ولا managerCode)،
-  // وكان الشرط ده بيرجّع صفر مناديب لأي مدير. الاسم بالظبط هو الربط المتاح — والفريق لسه مستبعد.
-  const nm = S5(r.managerName) || S5(r.manager);
-  if (nm && m.name && mgrKeyOf(nm) === mgrKeyOf(m.name)) return true;
-  // لو الريب مربوط بكود المدير أو بـ id جوه سجل المدير
-  return !!(m.code && r.managerCode && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
+  // 6.182: الربط الرسمي هو users.managerId (زرار الفريق) — الاسم النصي مش دليل ربط خالص.
+  // اللي مالوش managerId = مش تابع لأي مدير (وزرار Team هو اللي بيربطه).
+  return false;
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
 var mgrNameForRep = (r, managers) => {
@@ -13152,7 +13164,10 @@ function ffPeoplePage(kind) {
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + (!isMgr ? (() => {
             const mgrList7 = currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })));
-            const unlinked = rows2.filter((r) => !mgrNameForRep(r, mgrList7));
+            const unlinked = rows2.filter((r) => {
+              const u3 = repOf(r);
+              return !(u3 && S5(u3.managerId)) && !S5(r.managerCode);
+            });
             if (!unlinked.length) return "";
             return `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> <b>${unlinked.length}</b> employee${unlinked.length === 1 ? "" : "s"} without a manager \u2014 link them from the Manager button on the manager's row (or the Manager field when editing the employee).</div>`;
           })() : "")
@@ -13175,11 +13190,12 @@ function ffPeoplePage(kind) {
                 <td><span class="ff-tag">${esc(r.title)}</span></td>
                 <td>${esc(r.team || "\u2014")}</td>${isMgr ? "" : `
                 <td>${(() => {
-            const nm = mgrNameForRep(r, ff.managers || []);
-            if (!nm) return `<span class="badge-soft b-danger" title="No manager is linked to this employee">no manager</span>`;
-            const linked = !!(S5(r.managerId) || S5(r.managerCode));
-            const known = !!mgrByName(S5(r.managerName) || S5(r.manager), currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" }))));
-            return `<span class="ff-tag">${esc(nm)}</span>${linked || known ? "" : ` <span class="badge-soft b-gold" title="This manager name does not match any manager record, so the employee will not appear under a manager in Overview.">no matching manager</span>`}`;
+            const u2 = isMgr ? null : repOf(r);
+            const linked = !!(u2 && S5(u2.managerId)) || !!S5(r.managerCode);
+            const nm = linked ? mgrNameForRep(r, ff.managers || []) : "";
+            if (linked && nm) return `<span class="ff-tag">${esc(nm)}</span>`;
+            const old2 = S5(r.managerName) || S5(r.manager);
+            return `<span class="badge-soft b-danger" title="No managerId on this employee - link him from the Team button on his manager's row">No manager linked</span>${old2 ? ` <span class="text-secondary small">(${esc(old2)})</span>` : ""}`;
           })()}</td>`}
                 <td>${esc(r.area || "\u2014")}</td>
                 <td>${(() => {

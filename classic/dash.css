@@ -2178,3 +2178,6 @@ input.form-control,textarea.form-control,select.form-select{unicode-bidi:plainte
 td,th{unicode-bidi:plaintext}
 .dt td,.ff-tbl td,.table td{unicode-bidi:plaintext}
 td[data-ltr],.num,.c-code,.c-vis,.c-rate{unicode-bidi:isolate;direction:ltr}
+
+/* ===== 6.181: الأسماء العربية في الطباعة والتصدير ===== */
+#print-root td,#print-root th{unicode-bidi:plaintext}
