@@ -380,7 +380,8 @@ body:has(.bnav) #pt-toasts{bottom:calc(78px + env(safe-area-inset-bottom))}body:
 .netdot::before{content:"";width:6px;height:6px;border-radius:50%;background:#37c98a;box-shadow:0 0 0 3px rgba(55,201,138,.16)}
 .netdot.off{color:#ffc2c8}
 .netdot.off::before{background:#e2556b;box-shadow:0 0 0 3px rgba(226,85,107,.16)}
-@media(min-width:430px){.netdot::after{content:"Online";font-size:.66rem}.netdot.off::after{content:"Offline"}}
+/* 6.156: the network indicator is the dot only - no word, no badge */
+@media(min-width:430px){.netdot::after{content:none}}
 .tb-acts{display:flex;align-items:center;gap:5px;flex:none}
 .tb-acts .iconbtn{width:31px;height:31px;border-radius:10px;font-size:.96rem;display:inline-flex;align-items:center;justify-content:center;
   background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.10)}

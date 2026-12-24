@@ -1947,6 +1947,10 @@ var repDocOf = async (u) => {
 };
 function notify() {
   subs.forEach((f) => f());
+  try {
+    paintRepOffline();
+  } catch (e) {
+  }
 }
 var bump = () => notify();
 var can2 = (g, k) => can(state.perms, g, k);
@@ -2089,11 +2093,15 @@ async function offlineLogin(c, pin) {
   state.mode = "rep";
   state.offlineSession = true;
   state.rep = { ...rep, id: state.repId };
-  repCacheHydrate();
   try {
     startListeners();
   } catch (e) {
   }
+  // 6.153: startListeners() -> stopListeners() wipes the state, so the cache has to be
+  // painted AFTER it. Before this the screen stayed empty offline after a sign-in.
+  repCacheHydrate();
+  setTimeout(repCacheHydrate, 350);
+  setTimeout(repCacheHydrate, 1200);
   notify();
   try {
     toast2("Signed in offline \xB7 showing the data saved on this phone", "inf", 5e3);
@@ -2264,6 +2272,8 @@ function logout() {
   state.uid = null;
   state.repId = null;
   state.rep = null;
+  repCacheClear();
+  paintRepOffline();
   return (0, shared_fb_exports.signOut)(auth);
 }
 function authErrorText(e) {
@@ -2536,6 +2546,8 @@ async function checkAccount() {
 }
 function startListeners() {
   stopListeners();
+  // 6.153: paint the last saved copy right away, then let the network replace it.
+  repCacheHydrate();
   const rid = state.repId, opt = { includeMetadataChanges: true };
   const pp = { a: null, b: null };
   const applyPerms = () => {
@@ -2722,7 +2734,7 @@ async function refreshRepData() {
   try {
     const outcomes = await Promise.allSettled(Object.keys(DATA_COLLECTIONS).map(async (key) => {
       try {
-        const snap = await withTimeout((0, shared_fb_exports.getDocsFromServer)(repQuery(key, rid)), 12e3);
+        const snap = await withTimeout((0, shared_fb_exports.getDocsFromServer)(repQuery(key, rid)), 8e3);
         if (session === dataSession) acceptData(key, snap);
       } catch (e) {
         if (session === dataSession) reportDataError(key, e);
@@ -2856,6 +2868,125 @@ window.addEventListener("online", () => {
   }, 600);
 });
 repCacheBoot();
+
+// 6.153: offline banner, "no saved copy" screen, and per-rep cache clearing.
+var REP_EMPTY_ID = "rep-offline-empty";
+function repCacheClear() {
+  try {
+    localStorage.removeItem(REP_CACHE);
+    localStorage.removeItem(REP_CACHE + "-at");
+  } catch (e) {
+  }
+  repCacheAt = 0;
+  state.cacheAt = 0;
+}
+function repCacheBelongsHere() {
+  var j = repCacheRead();
+  if (!j) return false;
+  if (state.repId && j.repId && String(j.repId) !== String(state.repId)) {
+    repCacheClear();
+    return false;
+  }
+  return true;
+}
+function repSavedAtText(ms) {
+  if (!ms) return "no saved copy yet";
+  try {
+    var d = new Date(ms);
+    var today = new Date();
+    var same = d.toDateString() === today.toDateString();
+    var time = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true });
+    return same ? "saved today " + time : "saved " + d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" }) + " " + time;
+  } catch (e) {
+    return "saved copy on this phone";
+  }
+}
+function repOfflineNow() {
+  try {
+    return !navigator.onLine || state.offlineSession === true;
+  } catch (e) {
+    return false;
+  }
+}
+function repHasData() {
+  return !!(state.ready && (state.ready.d || state.ready.p || state.ready.v));
+}
+function paintRepOffline() {
+  if (!document || !document.body) return;
+  var signed = !!state.repId;
+  var offline = repOfflineNow();
+  var has = repHasData();
+  var cached = repCacheBelongsHere();
+  var at = state.cacheAt || repCacheAt || 0;
+
+  // 6.154: a small grey dot in the header next to the network dot. No bar, no long text.
+  var net = document.getElementById("net");
+  var dot = document.getElementById("cachedot");
+  var showDot = signed && offline && (has || cached);
+  if (net && net.parentNode) {
+    if (!dot) {
+      dot = document.createElement("span");
+      dot.id = "cachedot";
+      dot.className = "cachedot";
+      dot.style.cssText = "display:none;width:8px;height:8px;border-radius:50%;background:#A7AFBD;box-shadow:0 0 0 3px rgba(167,175,189,.20);margin-inline-start:6px;flex:none";
+      net.parentNode.insertBefore(dot, net.nextSibling);
+    }
+    dot.title = "Offline \u2014 showing the last saved data (" + repSavedAtText(at) + ")";
+    dot.setAttribute("aria-label", "Offline, showing the last saved data");
+    dot.style.display = showDot ? "inline-block" : "none";
+  }
+
+  var empty = document.getElementById(REP_EMPTY_ID);
+  var showEmpty = signed && offline && !has && !cached;
+  if (showEmpty) {
+    if (!empty) {
+      empty = document.createElement("div");
+      empty.id = REP_EMPTY_ID;
+      empty.style.cssText = "position:fixed;inset:0;z-index:9001;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(6,12,22,.92);backdrop-filter:blur(2px)";
+      empty.innerHTML = '<div style="max-width:330px;text-align:center;color:#fff;font-family:Cairo,system-ui,sans-serif">'
+        + '<div style="width:64px;height:64px;margin:0 auto 14px;border-radius:20px;display:grid;place-items:center;background:rgba(201,162,75,.18);color:#E3C57C;font-size:28px"><i class="bi bi-cloud-slash"></i></div>'
+        + '<div style="font-weight:800;font-size:17px;margin-bottom:6px">No internet and nothing saved yet</div>'
+        + '<div style="opacity:.8;font-size:13px;line-height:1.6;margin-bottom:16px">Connect once so this phone keeps your data. After that the app opens offline with the last copy.</div>'
+        + '<button type="button" data-repoffline-retry style="border:0;border-radius:12px;padding:12px 22px;font:800 13.5px Cairo,sans-serif;background:#C9A24B;color:#14263F;cursor:pointer">Try again</button></div>';
+      document.body.appendChild(empty);
+      var btn = empty.querySelector("[data-repoffline-retry]");
+      if (btn) {
+        btn.onclick = function () {
+          btn.disabled = true;
+          btn.textContent = "Trying\u2026";
+          Promise.resolve().then(function () {
+            return refreshRepData();
+          }).catch(function () {
+          }).then(function () {
+            setTimeout(function () {
+              btn.disabled = false;
+              btn.textContent = "Try again";
+              paintRepOffline();
+              if (!repHasData() && repOfflineNow()) {
+                try {
+                  toast2("Still no connection. Check the network and try again.", "err", 4e3);
+                } catch (e) {
+                }
+              }
+            }, 600);
+          });
+        };
+      }
+    }
+    empty.style.display = "flex";
+  } else if (empty) {
+    empty.remove();
+  }
+}
+try {
+  window.addEventListener("online", function () {
+    state.offlineSession = false;
+    paintRepOffline();
+  });
+  window.addEventListener("offline", paintRepOffline);
+  setInterval(paintRepOffline, 15000);
+} catch (e) {
+}
 function stopListeners() {
   ++dataSession;
   clearInterval(accessTimer);
@@ -4862,7 +4993,8 @@ async function exportParts({ filename, parts, dir = "", sheet = "" }) {
       XLSX.utils.book_append_sheet(wb, ws, sheet && i === 0 ? sheetName(sheet, i) : sheetName(p.name, i));
     });
     const hasArabic = clean2.some((p) => p.rows.some((r) => r.some((c) => /[\u0600-\u06FF]/.test(String(c == null ? "" : c)))));
-    wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : dir === "rtl" ? true : hasArabic || !isEn() }] };
+    // 6.160: left to right, like every other export in the system
+    wb.Workbook = { Views: [{ RTL: false }] };
     const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
     await saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
     return "xlsx";
@@ -7149,20 +7281,13 @@ function updateNet() {
   const n = $("#net");
   if (!n) return;
   const on = navigator.onLine;
+  // 6.155: no word, no red badge. Online = the small green dot, offline = one grey dot
+  // drawn next to it by paintRepOffline(). The text lives only in the tooltip.
   n.classList.toggle("off", !on);
-  let lbl = on ? "Online" : "Offline";
-  if (!on && (state.cacheAt || repCacheAt)) {
-    const t2 = state.cacheAt || repCacheAt;
-    let clock = "";
-    try {
-      clock = new Date(t2).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    } catch (e) {
-    }
-    lbl = clock ? `Offline \xB7 saved ${clock}` : "Offline";
-  }
-  n.textContent = lbl;
+  n.textContent = "";
+  n.style.display = on ? "" : "none";
   n.setAttribute("title", on ? "Online" : "No internet \u2014 showing the data saved on this phone");
-  n.setAttribute("aria-label", lbl);
+  n.setAttribute("aria-label", on ? "Online" : "Offline, showing the data saved on this phone");
 }
 window.addEventListener("online", () => {
   updateNet();

@@ -2065,3 +2065,25 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .map-fallback-bar .bi{color:var(--gold);font-size:1.05rem}
 .map-fallback-coord{font-variant-numeric:tabular-nums;color:var(--mut);direction:ltr;unicode-bidi:plaintext}
 .map-fallback-frame{flex:1 1 auto;width:100%;min-height:300px;border:0;display:block;background:#e8ecf1}
+
+/* v6.157 - request details: products, grand total, approval history */
+.rq-head{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.rq-head b{font-size:1.02rem;font-weight:800;color:var(--title)}
+.rq-dl{margin-bottom:6px}
+.rq-dl dt{font-weight:600;color:var(--mut);font-size:.8rem}
+.rq-dl dd{font-weight:700;color:var(--title);font-size:.84rem}
+.rq-prods{margin:14px 0 4px;border:1px solid var(--line2);border-radius:14px;background:var(--card);overflow:hidden}
+.rq-prods-h{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-bottom:1px solid var(--line)}
+.rq-prods-h b{font-weight:800;font-size:.9rem;color:var(--title)}
+.rq-prods-h span{font-size:.72rem;color:var(--mut)}
+.rq-prods .lvt{width:100%;margin:0}
+.rq-prods .lvt th{font-size:.62rem;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);padding:8px 14px;border-bottom:1px solid var(--line)}
+.rq-prods .lvt td{padding:9px 14px;font-size:.82rem;border-bottom:1px solid var(--line)}
+.rq-prods .lvt tr:last-child td{border-bottom:0}
+.rq-prods .lvt .n{text-align:end;font-variant-numeric:tabular-nums}
+.rq-grand{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:13px 14px;background:var(--t-gold);border-top:1px solid var(--gold-line)}
+.rq-grand span{font-weight:800;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--gold-ink)}
+.rq-grand b{font-weight:800;font-size:1rem;color:var(--gold-ink)}
+.rq-history{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.rq-nohist{padding:6px 2px;font-size:.8rem;color:var(--mut)}
+.modal-body .lvtrial .lvsec:first-child{margin-top:2px}

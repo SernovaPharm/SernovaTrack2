@@ -4285,7 +4285,9 @@ async function exportParts({ filename, parts, dir = "", sheet = "" }) {
       XLSX.utils.book_append_sheet(wb, ws3, sheet && i === 0 ? sheetName(sheet, i) : sheetName(p.name, i));
     });
     const hasArabic = clean3.some((p) => p.rows.some((r) => r.some((c) => /[\u0600-\u06FF]/.test(String(c == null ? "" : c)))));
-    wb.Workbook = { Views: [{ RTL: dir === "ltr" ? false : dir === "rtl" ? true : hasArabic || !isEn() }] };
+    // 6.160: every Excel export is left to right. Arabic names keep their own shaping,
+    // only the sheet direction and the column order are LTR.
+    wb.Workbook = { Views: [{ RTL: false }] };
     const buf = XLSX.write(wb, { bookType: "xlsx", type: "array", compression: true });
     await saveBlob(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), name);
     return "xlsx";
@@ -4657,6 +4659,35 @@ function partFromCards(host, name = "Report") {
 function screenPart(host, name = "Report") {
   return partFromTable(host, name) || partFromCards(host, name);
 }
+
+// 6.159: every list gets the same search box at the bottom too, wired to the one on top.
+function autoBottomSearch(host) {
+  if (!host) return;
+  if (host.querySelector("[data-bsearch]")) return;
+  const top = host.querySelector("[data-lvsearch], .dt-q, .ff-q, input[type=search]");
+  if (!top) return;
+  const card = host.querySelector(".lvcard, .card-x, .card");
+  const table = host.querySelector("table");
+  const anchor = card || (table && table.closest(".table-responsive")) || (table && table.parentElement);
+  if (!anchor) return;
+  const wrap = document.createElement("div");
+  wrap.className = "dt-search no-print";
+  wrap.setAttribute("data-bsearch", "1");
+  wrap.style.marginTop = "10px";
+  wrap.innerHTML = '<input class="form-control lvsearch" type="search" autocomplete="off" aria-label="Search the list">';
+  const input = wrap.querySelector("input");
+  input.placeholder = top.placeholder || "Search the list";
+  const mirror = () => {
+    input.value = top.value;
+  };
+  input.addEventListener("input", () => {
+    top.value = input.value;
+    top.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  top.addEventListener("input", mirror);
+  anchor.appendChild(wrap);
+  mirror();
+}
 function autoReport(host, key) {
   if (!host) return;
   if (host.querySelector("[data-rep-auto]")) return;
@@ -4916,7 +4947,7 @@ async function exportXlsx(filename, sheets) {
     ws3["!cols"] = s.headers.map((h, i) => ({ wch: Math.min(40, Math.max(String(h).length + 4, ...s.rows.slice(0, 50).map((r) => String(r[i] ?? "").length + 2))) }));
     XLSX.utils.book_append_sheet(wb, ws3, tExact(s.name).slice(0, 31));
   });
-  wb.Workbook = { Views: [{ RTL: getLang() === "ar" }] };
+  wb.Workbook = { Views: [{ RTL: false }] };
   XLSX.writeFile(wb, filename);
 }
 var charts = /* @__PURE__ */ new Map();
@@ -6263,7 +6294,16 @@ var dash_page_overview_default = {
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
     const mgrList = state.managers || [];
     const mgrName = ovFilter.mgr ? (mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).name || "All" : "All";
-    const repOptions = reps.filter((r) => !ovFilter.mgr || S5(managerValue(mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {})) === "" || S5(r.managerId) === S5(ovFilter.mgr) || S5(r.managerCode) === S5((mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).code));
+    const mgrObj = mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || null;
+    const repOptions = reps.filter((r) => {
+      if (!ovFilter.mgr || !mgrObj) return true;
+      const byId = S5(r.managerId) && S5(r.managerId) === S5(ovFilter.mgr);
+      const byCode = S5(r.managerCode) && S5(r.managerCode) === S5(mgrObj.code);
+      const byName = S5(r.manager) && S5(r.manager) === S5(mgrObj.name);
+      const byTeam = mgrObj.team && S5(r.team) === S5(mgrObj.team);
+      return !!(byId || byCode || byName || byTeam);
+    });
+    if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
     const cards2 = [
       { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
       { n: 2, c: "i-green", i: "bi-person-check-fill", v: S7.activeReps, l: "Active reps" + suffix, s: "reps with at least one visit" },
@@ -9314,6 +9354,10 @@ var LV_STATUS = (r) => {
   if (s === "rejected") return { t: "Rejected", c: "lv-bad" };
   return { t: "Pending", c: "lv-gold" };
 };
+var lvStatusWord = (r) => {
+  const k = lvStKey(r);
+  return k === "approved" ? "Approved" : k === "rejected" ? "Rejected" : "Pending";
+};
 var lvPill = (r) => {
   const s = LV_STATUS(r);
   return `<span class="lvchip ${s.c}">${s.t}</span>`;
@@ -9712,9 +9756,18 @@ function makePage(kind) {
     const num = Number(raw);
     return Number.isFinite(num) && num > 0 ? num : null;
   }
+  function daysOfRequest(x3) {
+    const from = S5(x3.from), to = S5(x3.to || x3.from);
+    const a = S5(x3.startShift).toUpperCase(), b = S5(x3.endShift).toUpperCase();
+    if (from === to && a && b) return a === b ? 0.5 : 1;
+    const n = daysBetween(from, to);
+    return n > 0 ? n : 1;
+  }
   function takenFor(r) {
-    if (!isLeave) return 0;
-    return rows2.filter((x3) => x3.kind === "leave" && S5(x3.status) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && nc2(x3.code) === nc2(r.code) && yearOf(x3.from) === yearOf(r.from)).reduce((t2, x3) => t2 + daysBetween(x3.from, x3.to || x3.from), 0);
+    const mine = rows2.filter((x3) => S5(x3.status) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && nc2(x3.code) === nc2(r.code) && yearOf(x3.from) === yearOf(r.from));
+    if (isLeave) return mine.filter((x3) => S5(x3.kind) === "leave").reduce((t2, x3) => t2 + daysBetween(x3.from, x3.to || x3.from), 0);
+    // 6.158: time off counts half a day as 0.5 and a full day (AM -> PM) as 1
+    return mine.filter((x3) => S5(x3.kind) !== "leave").reduce((t2, x3) => t2 + daysOfRequest(x3), 0);
   }
   const typeOf = (r) => {
     const v = S5(r.leaveType || r.type || r.category || "").trim();
@@ -9850,20 +9903,20 @@ function makePage(kind) {
       { t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(r.type || "\u2014")}</span>` },
       { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}` },
       { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}` },
-      { t: "Balance", cls: "g", cell: (r) => {
+      ...isLeave ? [{ t: "Balance", cls: "g", cell: (r) => {
         const a = allowOf(r);
         return a == null ? `<span class="lvhint">not set</span>` : `<span class="num">${a}</span>`;
-      } },
+      } }] : [],
       { t: "Taken", cls: "g", cell: (r) => {
         const tk = takenFor(r);
         return `<span class="num${tk ? "" : " zero"}">${tk}</span>`;
       } },
-      { t: "Remaining", cls: "g", cell: (r) => {
+      ...isLeave ? [{ t: "Remaining", cls: "g", cell: (r) => {
         const a = allowOf(r);
         if (a == null) return `<span class="lvhint">not set</span>`;
         const left = Math.max(0, a - takenFor(r));
         return `<span class="num" style="color:${left > 0 ? "var(--ok)" : "var(--bad)"}">${left}</span>`;
-      } },
+      } }] : [],
       { t: "Status", cls: "g", cell: (r) => lvPill(r) },
       { t: "", cls: "g", cell: (r) => `<div class="lvact">${state.me?.role !== "supervisor" ? `<button type="button" class="del" data-lvdel="${esc(r.rowKey || r.id)}" title="Delete request" aria-label="Delete request"><i class="bi bi-trash"></i></button>` : ""}</div>` }
     ];
@@ -10101,6 +10154,34 @@ var stamp = (v) => {
   return t3.getTime() || 0;
 };
 var KIND_EN = { planned: "Planned", late: "Late", unplanned: "Unplanned" };
+function reqKindOf(r) {
+  const k = S6(r && r.kind).trim().toLowerCase();
+  if (k) return k;
+  // older records have no kind field - work it out from what the record carries
+  if (!r) return "";
+  if (r.customerName || r.mobile) return "crequest";
+  if (r.title || r.venue || r.eventDate) return "event";
+  if (r.km || r.fromName || r.toName) return "carexpense";
+  if (r.from && r.to) return r.territory || r.governorate || r.areaOut ? "timeoff" : "leave";
+  if (r.amount != null) return "expense";
+  return "";
+}
+async function managerRequestRowsAll(legacyCollection = "settings", opts = {}) {
+  const filters = [];
+  if (opts.managerId) filters.push((0, shared_fb_exports.where)("managerId", "==", opts.managerId));
+  const read2 = async (source, required) => {
+    try {
+      const q3 = filters.length ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, source), ...filters) : (0, shared_fb_exports.collection)(db, source);
+      const result = await (0, shared_fb_exports.getDocs)(q3);
+      return result.docs.map((d) => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` }));
+    } catch (e) {
+      if (required) throw e;
+      console.warn("legacy request read skipped:", source, e && e.code || e);
+      return [];
+    }
+  };
+  return (await Promise.all([read2(legacyCollection, false), read2(REQUEST_COLLECTION, true)])).flat();
+}
 async function loadKind(kind) {
   return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
@@ -10164,6 +10245,47 @@ function attsBtn(r) {
   const n = Array.isArray(r.attachments) ? r.attachments.length : 0;
   return n ? `<button class="btn btn-soft btn-sm" data-att="${esc(r.rowKey || r.id)}" title="Attachments"><i class="bi bi-paperclip"></i> ${n}</button>` : "";
 }
+function reqProductsBlock(r) {
+  const items = (Array.isArray(r.products) ? r.products : []).filter((it) => it && (it.name || it.product) && Number(it.qty) > 0);
+  if (!items.length) return "";
+  const rows2 = items.map((it) => {
+    const qty = num4(it.qty), price = num4(it.price);
+    const total = Number.isFinite(Number(it.total)) && Number(it.total) > 0 ? Number(it.total) : qty * price;
+    return `<tr><td>${esc(it.name || it.product)}</td><td class="n">${esc(money(price))}</td><td class="n">${qty}</td><td class="n"><b>${esc(money(total))}</b></td></tr>`;
+  }).join("");
+  const sum = items.reduce((t3, it) => {
+    const qty = num4(it.qty), price = num4(it.price);
+    return t3 + (Number.isFinite(Number(it.total)) && Number(it.total) > 0 ? Number(it.total) : qty * price);
+  }, 0);
+  const grand = reqRevenue(r) != null ? reqRevenue(r) : sum;
+  return `<div class="rq-prods">
+    <div class="rq-prods-h"><b>Products</b><span>${items.length} line${items.length === 1 ? "" : "s"}</span></div>
+    <table class="lvt"><thead><tr><th>Product</th><th class="n">Price</th><th class="n">Qty</th><th class="n">Total</th></tr></thead><tbody>${rows2}</tbody></table>
+    <div class="rq-grand"><span>Grand total</span><b>${esc(money(grand))} EGP</b></div>
+  </div>`;
+}
+function reqHistoryBlock(r) {
+  const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
+  const requestedAt = r.createdAt || r.created || r.requestedAt || r.date || "";
+  const decidedAt = r.decidedAt || r.decided_at || r.approvedAt || "";
+  const who = r.employeeName || (emp && emp.name) || "\u2014";
+  const code = r.code || (emp && emp.code) || "";
+  const mgrName = r.managerName || (emp && emp.manager) || "";
+  const mgrCode = r.managerCode || "";
+  const decidedName = r.decidedByName || (r.decidedBy && (r.decidedBy.name || r.decidedBy)) || "Manager";
+  const decidedCode = r.decidedByCode || "";
+  const status = lvStKey(r);
+  const hasAny = !!(requestedAt || decidedAt);
+  const body = hasAny
+    ? approvalTrail({
+      requestedBy: { name: who, code, role: "Rep", at: requestedAt },
+      status,
+      pendingWith: { name: mgrName || "\u2014", code: mgrCode, role: "Manager" },
+      decidedBy: { name: decidedName, code: decidedCode, role: "Manager", at: decidedAt }
+    })
+    : `<div class="lvsec">History</div><div class="rq-nohist">No history yet.</div>`;
+  return `<div class="lvtrial rq-history">${body}</div>`;
+}
 function requestDetails2(r) {
   const fields = [
     ["Date", fmtDay2(r.date)],
@@ -10171,10 +10293,29 @@ function requestDetails2(r) {
     ["Description", r.description],
     ...r.kind === "carexpense" ? [["From", r.from], ["To", r.to], ["Distance (km)", r.km], ["Total Cost", money(r.amount)]] : [],
     ...r.kind === "expense" ? [["Amount", money(r.amount)]] : [],
-    ...r.kind === "crequest" ? [["Customer Name", r.customerName], ["Mobile", r.mobile], ["Target Date", fmtDay2(r.targetDate)], ["Budgetary Cost", money(r.amount)]] : [],
+    ...r.kind === "crequest" ? [
+      ["Status", lvStatusText(r)],
+      ["Customer Name", r.customerName],
+      ["Mobile", r.mobile],
+      ["Request date", fmtDay2(r.createdDate || r.date)],
+      ["Target Date", fmtDay2(r.targetDate)],
+      ["Target from", fmtDay2(r.targetFrom)],
+      ["Target to", fmtDay2(r.targetTo)],
+      ["Budgetary Cost", money(r.amount)]
+    ] : [],
     ...r.kind === "event" ? [["Title", r.title], ["Event Date", fmtDay2(r.eventDate || r.date)], ["Event Time", fmtClock(r.timeFrom)], ["Venue", r.venue], ["Invitees", r.invitees?.join(", ")], ["Cost per Doctor", money(r.costPerDoctor)], ["Total Cost", money(r.amount)]] : []
   ];
-  modal(esc(r.employeeName || "Employee"), `<dl class="row">${fields.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt class="col-5">${k}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl>${r.attachments?.length ? `<div class="rq-atts">${r.attachments.filter((f4) => /^data:[^,]*;base64,/.test(f4.data || "")).map((f4) => `<a class="rq-att" href="${esc(f4.data)}" download="${esc(f4.name)}"><i class="bi bi-paperclip"></i>${esc(f4.name)}</a>`).join("")}</div>` : ""}`, { footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+  const head = `<div class="rq-head"><b>${esc(r.kind === "crequest" ? (r.customerName || r.employeeName || "Customer request") : (r.employeeName || "Employee"))}</b>${lvPill(r)}</div>`;
+  const body = head
+    + `<dl class="row rq-dl">${fields.filter(([, v]) => v != null && v !== "" && v !== "\u2014").map(([k, v]) => `<dt class="col-5">${esc(k)}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl>`
+    + reqProductsBlock(r)
+    + (r.attachments?.length ? `<div class="rq-atts">${r.attachments.filter((f4) => /^data:[^,]*;base64,/.test(f4.data || "")).map((f4) => `<a class="rq-att" href="${esc(f4.data)}" download="${esc(f4.name)}"><i class="bi bi-paperclip"></i>${esc(f4.name)}</a>`).join("")}</div>` : "")
+    + reqHistoryBlock(r);
+  modal(esc(r.kind === "crequest" ? (r.customerName || "Customer request") : (r.employeeName || "Employee")), body, { size: "modal-lg", footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+}
+function lvStatusText(r) {
+  const st = lvStKey(r);
+  return st === "approved" ? "Approved" : st === "rejected" ? "Rejected" : "Pending";
 }
 function attsModal(rows2, id) {
   const row2 = rows2.find((r) => (r.rowKey || r.id) === id);
@@ -10373,12 +10514,16 @@ var visitsLogPage = (() => {
     };
     drawTable();
   }
-  const titles = ["Doctor", "Date", "Time", "Area", "Employee", "Status", "Type", "Risk"];
+  const titles = ["Doctor", "Specialty", "Date", "Time", "Area", "Brick", "Employee", "Status", "Type", "Risk"];
   const visitLocation = (v) => ({ matched: "Matches reference", reference: "Reference location", mismatch: "Outside reference area" })[v.locationStatus] || "No location";
   const locationText = (v) => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" \xB7 ");
   const riskText = (v) => ({ suspect: "Suspected", check: "Needs review", unknown: "No detailed data", ok: "No flag" })[v._risk?.level] || "No flag";
   const reviewText = (v) => ({ approved: "Approved", rejected: "Rejected", confirmed: "Confirmed" })[v.review?.status] || "\u2014";
-  const visitValues = (v) => [stripDr(v.doctorName), fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area, v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", riskText(v)];
+  const docOf = (v) => (v && (state.doctors.get(v.doctorId) || [...state.doctors.values()].find((d) => S6(d.name) === S6(v.doctorName)))) || null;
+  const visitValues = (v) => {
+    const d = docOf(v);
+    return [stripDr(v.doctorName), (d && d.specialty) || "", fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area || (d && d.area) || "", (d && d.brick) || "", v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", riskText(v)];
+  };
   const openRow = (v, target) => {
     if (v) openMapVisitDetails(v, visitSequence(rows2, v), target);
   };
@@ -10546,22 +10691,32 @@ var visitsLogPage = (() => {
   };
 })();
 var movementPage = (() => {
-  let host = null, map2 = null, rows2 = [], rep = "", day = todayKey2(), loaded2 = false;
+  let host = null, map2 = null, rows2 = [], rep = "", day = todayKey2(), loaded2 = false, loadError = null;
   const COLORS2 = ["#1755af", "#0f7b6c", "#a2318a", "#b35a00", "#3f3fa8", "#8a6d00"];
+  const decorate = (v) => ({ ...v, _risk: v._risk || riskForVisit(v, state.visits || [], state.doctors.get(v.doctorId)?.refLocation) });
   async function load2() {
     loaded2 = false;
     draw3();
+    let err2 = null;
     try {
-      rows2 = (await visitsRange(day, day)).filter(accessibleVisit).map((v) => ({ ...v, _risk: v._risk || riskForVisit(v, state.visits || [], state.doctors.get(v.doctorId)?.refLocation) }));
+      rows2 = (await visitsRange(day, day)).filter(accessibleVisit).map(decorate);
     } catch (e) {
+      err2 = e;
       rows2 = [];
     }
+    // 6.158: the day query can fail (or come back empty while the visits are already in
+    // memory). Fall back to the visits loaded for the app so the screen is never blank.
+    if (!rows2.length) {
+      const local = (state.visits || []).filter((v) => S5(v.dayKey) === S5(day) && accessibleVisit(v));
+      if (local.length) rows2 = local.map(decorate);
+    }
+    loadError = err2 && !rows2.length ? err2 : null;
     loaded2 = true;
     draw3();
   }
   const groups = () => {
     const m = /* @__PURE__ */ new Map();
-    rows2.filter((v) => gpsPoint(v) && (!rep || v.repId === rep)).forEach((v) => {
+    rows2.filter((v) => gpsPoint(v) && (!rep || S5(v.repId) === S5(rep))).forEach((v) => {
       const k = S6(v.repId) || S6(v.repName);
       if (!m.has(k)) m.set(k, { name: S6(v.repName) || "\u2014", pts: [] });
       m.get(k).pts.push(v);
@@ -10615,6 +10770,7 @@ var movementPage = (() => {
         { n: withGps.length, l: "With GPS", i: "bi-broadcast" },
         { n: km ? km.toFixed(1) : "0", l: "Distance (km)", i: "bi-signpost-split" }
       ])}
+      ${loadError ? `<div class="alert alert-warning py-2 small">The visits could not be loaded (${esc(errText(loadError))}). Showing what is already on this device.</div>` : ""}
       <div class="lvcard">
         <div class="lvfilters">
           <div><span class="lvhint">Date</span><input type="date" id="m-day" style="width:138px" value="${esc(day)}"></div>
@@ -12766,7 +12922,7 @@ function ffPeoplePage(kind) {
             mgrUid.set(r.id, u);
           }
         }
-        const devs = kind === "reps" ? deviceHistory(state.visits || []) : /* @__PURE__ */ new Map();
+        const devs = kind === "managers" ? /* @__PURE__ */ new Map() : deviceHistory(state.visits || []);
         const teams = ff.teams.map((t3) => t3.name).filter(Boolean);
         const mgrs = currentManagerProfiles(ff.managers.map((m) => ({ ...m, uid: m.id, role: "manager" }))).map((m) => m.name);
         const repOf = (r) => {
@@ -12808,8 +12964,23 @@ function ffPeoplePage(kind) {
           })()}</td>
                 <td>${esc(r.hiredAt || "\u2014")}</td>
                 <td>${(() => {
-            const v = (state.branding?.leaveBalances || {})[r.code];
-            return v === void 0 || v === null || v === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code">${esc(String(v))}</span>`;
+            const map2 = state.branding?.leaveBalances || {};
+            const cands = [r.code, displayCode(r.code), normCode(r.code), String(r.code || "").toUpperCase()].filter(Boolean);
+            let val3;
+            for (const c of cands) {
+              const hit = map2[c];
+              if (hit !== void 0 && hit !== null && hit !== "") {
+                val3 = hit;
+                break;
+              }
+            }
+            if (val3 === void 0) {
+              const rs2 = state.branding?.roleSettings || {};
+              const role2 = isMgr || /manager/i.test(S6(r.role) + " " + S6(r.title)) ? rs2.manager : rs2.rep;
+              const n2 = Number(role2 && role2.leaveBalance);
+              if (Number.isFinite(n2) && n2 > 0) val3 = n2;
+            }
+            return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code">${esc(String(val3))}</span>`;
           })()}</td>
                 <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details, password and stop"><i class="bi bi-key"></i> Login</button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
@@ -13309,6 +13480,7 @@ var list2 = () => [...state.doctors.values()].map((d) => {
     repName,
     repCode,
     empId,
+    manager: mgrByEmp.get(String(empId || "")) || d.manager || "",
     repKey: empId ? "emp:" + empId : "",
     area: d.area || "",
     governorate: d.governorate || "",
@@ -13317,7 +13489,14 @@ var list2 = () => [...state.doctors.values()].map((d) => {
     frequency: d.frequency || ""
   };
 }).sort((a, b) => a.name.localeCompare(b.name, "en"));
-var q = { text: "", type: "", area: "", rep: "" };
+var mgrByEmp = (() => {
+  const m = /* @__PURE__ */ new Map();
+  (repsList() || []).forEach((e) => {
+    if (e && e.empId) m.set(String(e.empId), String(e.manager || ""));
+  });
+  return m;
+})();
+var q = { text: "", type: "", area: "", rep: "", mgr: "" };
 var rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.repName || ""];
 var exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, (r.repName || "") + (r.repCode ? ` (${r.repCode})` : "")];
 var dash_page_customers_default = {
@@ -13351,6 +13530,8 @@ var dash_page_customers_default = {
         if (e) counts.set(String(e.empId), (counts.get(String(e.empId)) || 0) + 1);
         else oldCount += 1;
       });
+      const mgrNames = [...new Set(emps.map((e) => String(e.manager || "").trim()).filter(Boolean))].sort();
+      const mgrItems = mgrNames.map((n2) => ({ v: n2, label: n2 }));
       const repItems = emps.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
         v: "emp:" + e.empId,
         label: e.name || "",
@@ -13367,7 +13548,8 @@ var dash_page_customers_default = {
         const id = String(q.rep.slice(4));
         return !!(r.empId && String(r.empId) === id);
       };
-      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r));
+      const matchMgr = (r) => !q.mgr || String(r.manager || "") === String(q.mgr);
+      shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r) && matchMgr(r));
       const LIMIT = 400;
       const rowHtml = (r) => `<tr data-q="${esc(rowVals(r).join(" "))}">
               ${bulkCell(esc(r.id))}
@@ -13380,7 +13562,7 @@ var dash_page_customers_default = {
               <td>${esc(r.address || "\u2014")}</td>
               <td>${esc(r.frequency || "\u2014")}</td>
               <td>${r.repName ? `${esc(r.repName)} <span class="ff-code">${esc(r.repCode)}</span>` : '<span class="text-secondary">Unassigned</span>'}</td>
-              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
             </tr>`;
       host.innerHTML = pageHead(
@@ -13397,8 +13579,9 @@ var dash_page_customers_default = {
               <span class="text-secondary small ms-auto" id="cu-count"></span>
             </div>
             <div class="lvfilters">
-              <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t3) => `<option ${q.type === t3 ? "selected" : ""}>${esc(t3)}</option>`).join("")}</select>
-              <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
+              ${picker({ id: "cu-type", cls: "cu-type-pk", items: types.map((t3) => ({ v: t3, label: t3 })), value: q.type, allLabel: "All types", placeholder: "Search type" })}
+              ${picker({ id: "cu-area", cls: "cu-area-pk", items: areas.map((a) => ({ v: a, label: a })), value: q.area, allLabel: "All areas", placeholder: "Search area" })}
+              ${picker({ id: "cu-mgr", cls: "cu-mgr-pk", items: mgrItems, value: q.mgr, allLabel: "All managers", placeholder: "Search manager" })}
               ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
             </div>
             ${bulkBar()}
@@ -13428,20 +13611,46 @@ var dash_page_customers_default = {
         renderRows();
       };
       renderRows();
-      $("#cu-type", host).onchange = (e) => {
-        q.type = e.target.value;
+      bindPicker(host, "cu-type", (v) => {
+        q.type = v || "";
         draw3();
-      };
-      $("#cu-area", host).onchange = (e) => {
-        q.area = e.target.value;
+      });
+      bindPicker(host, "cu-area", (v) => {
+        q.area = v || "";
         draw3();
-      };
+      });
+      bindPicker(host, "cu-mgr", (v) => {
+        q.mgr = v || "";
+        draw3();
+      });
       bindPicker(host, "cu-rep", (v) => {
         q.rep = v || "";
         setRepBand(host, repOf(q.rep));
         draw3();
       });
+      const doctorDetails = (r) => {
+        if (!r) return;
+        const visits = (state.visits || []).filter((v) => S6(v.doctorId) === S6(r.id) || S6(v.doctorName) === S6(r.name));
+        const last = visits.slice().sort((a, b) => S6(b.dayKey).localeCompare(S6(a.dayKey)))[0];
+        const pairs = [
+          ["Type", r.type],
+          ["Specialty", (r.specialties && r.specialties.length ? r.specialties.join(", ") : r.specialty) || ""],
+          ["Area", r.area],
+          ["Governorate", r.governorate],
+          ["Brick", r.brick],
+          ["Address", r.address],
+          ["Frequency", r.frequency],
+          ["Assigned to", r.repName ? `${r.repName}${r.repCode ? ` (${r.repCode})` : ""}` : "Unassigned"],
+          ["Manager", r.manager || ""],
+          ["Visits recorded", String(visits.length)],
+          ["Last visit", last ? `${fmtDay2(last.dayKey)} \xB7 ${fmtTime(visitTime(last))}` : ""]
+        ];
+        modal(esc(r.name || "Doctor"), `<div class="rq-head"><b>${esc(r.name || "")}</b></div><dl class="row rq-dl">${pairs.filter(([, v]) => v != null && v !== "" && v !== "\u2014").map(([k, v]) => `<dt class="col-5">${esc(k)}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl><div class="lvtrial rq-history"><div class="lvsec">History</div><div class="rq-nohist">No history yet.</div></div>`, { size: "modal-lg", footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+      };
       function wireRows() {
+        host.querySelectorAll("[data-viewdoc]").forEach((b) => {
+          b.onclick = () => doctorDetails(shown.find((r) => r.id === b.getAttribute("data-viewdoc")));
+        });
         host.querySelectorAll("[data-edit]").forEach((b) => {
           b.onclick = () => form3(draw3, shown.find((r) => r.id === b.getAttribute("data-edit")));
         });
@@ -13470,7 +13679,7 @@ var dash_page_customers_default = {
         const v = norm8(q.text);
         return shown.filter((r) => v === "" || norm8(rowVals(r).join(" ")).indexOf(v) >= 0).map(exportVals);
       };
-      $("#cu-exp", host).onclick = () => exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
+      $("#cu-exp", host).onclick = () => exportParts({ dir: "ltr", filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
       async function doBulkDelete(ids) {
         const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
         if (!ok) {
@@ -14184,8 +14393,25 @@ var approvalsPageObj = (() => {
   const metaOf = (k) => KINDS.find((x3) => x3.k === k) || KINDS[0];
   const load = async () => {
     try {
-      const lists = await Promise.all(["leave", "timeoff", "expense", "carexpense", "crequest", "event"].map((k) => loadKind(k).catch(() => [])));
-      all = lists.flat().filter((r) => lvStKey(r) === "pending");
+      const kinds = ["leave", "timeoff", "expense", "carexpense", "crequest", "event"];
+      const lists = await Promise.all(kinds.map((k) => loadKind(k).catch(() => [])));
+      const seen = new Set();
+      const merged = [];
+      const add = (r) => {
+        const key = r.rowKey || `${r.source || ""}/${r.id || ""}`;
+        if (key && seen.has(key)) return;
+        if (key) seen.add(key);
+        merged.push(r);
+      };
+      lists.flat().forEach(add);
+      // 6.158: a per-kind query can come back empty (missing index or an old record with
+      // no kind). Read the whole collection once and bucket it here so no tab stays empty.
+      const short = lists.some((l) => !l.length);
+      if (short || !merged.length) {
+        const every = await managerRequestRowsAll(COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" }).catch(() => []);
+        every.forEach(add);
+      }
+      all = merged.filter((r) => lvStKey(r) === "pending");
       err = null;
     } catch (e) {
       err = e;
@@ -14200,7 +14426,8 @@ var approvalsPageObj = (() => {
     return esc(fmtDay2(r.date));
   };
   const whoOf = (r) => r.employeeName || r.customerName || "\u2014";
-  const rowsFor = (k) => all.filter((r) => k === "all" || r.kind === k).filter((r) => !q2 || `${S5(r.employeeName)} ${S5(r.customerName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.title)}`.toLowerCase().includes(q2));
+  const hay = (r) => [r.employeeName, r.customerName, r.code, r.type, r.leaveType, r.title, r.status, lvStatusWord(r), r.from, r.to, r.date, r.eventDate, r.targetDate, r.description, r.area, r.amount].map((v) => S5(v)).join(" ").toLowerCase();
+  const rowsFor = (k) => all.filter((r) => k === "all" || reqKindOf(r) === k).filter((r) => !q2 || hay(r).includes(q2));
   function draw() {
     if (!host || !host.isConnected) return;
     const counts = {};
@@ -14218,10 +14445,26 @@ var approvalsPageObj = (() => {
     lvWireIcons(host, () => load(), "apv");
     wireReport(host, "apv", { title: "My Approvals", name: "Approvals", filename: `approvals-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${list3.length} pending`] });
     const s2 = $("[data-lvsearch]", host);
-    if (s2) s2.oninput = () => {
-      q2 = s2.value.trim().toLowerCase();
-      draw();
-    };
+    if (s2) {
+      s2.value = q2;
+      s2.oninput = () => {
+        q2 = s2.value.trim().toLowerCase();
+        const pos = s2.selectionStart;
+        draw();
+        try {
+          autoBottomSearch(host);
+        } catch (e) {
+        }
+        const again = $("[data-lvsearch]", host);
+        if (again) {
+          again.focus();
+          try {
+            again.setSelectionRange(pos, pos);
+          } catch (e) {
+          }
+        }
+      };
+    }
     $$("[data-apvtab]", host).forEach((b) => {
       b.onclick = () => {
         tab = b.dataset.apvtab;
@@ -14438,7 +14681,7 @@ var calendarPageObj = (() => {
     const repIni = repObj ? S5(repObj.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() : "";
     const weeks = [];
     for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
-    const bar = (lab, ic, cls, n) => `<div class="c2-bar ${cls}"><i class="bi ${ic}"></i>${lab}${n ? `<span>${n} visit${n === 1 ? "" : "s"}</span>` : "<span></span>"}</div>`;
+    const bar = (lab, ic, cls, n, tip) => `<div class="c2-bar ${cls}"${tip ? ` title="${esc(tip)}"` : ""}><i class="bi ${ic}"></i>${lab}${n ? `<span>${n} visit${n === 1 ? "" : "s"}</span>` : "<span></span>"}</div>`;
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The calendar could not load leaves and time off. Visits still show.</div>` : ""}
       ${lvHeader("Calendar", "", "")}
@@ -14480,8 +14723,10 @@ var calendarPageObj = (() => {
     const lvRow = lvMine.find((r) => inSpan(r, key));
     const toRow = toMine.find((r) => inSpan(r, key));
     const bars = [];
-    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv"));
-    if (toRow) bars.push(bar("Time off", "bi-hourglass-split", "to"));
+    const span = (r) => `${fmtDay2(r.from)}${S5(r.to) && S5(r.to) !== S5(r.from) ? " \u2192 " + fmtDay2(r.to) : ""}${S5(r.startShift) ? " \xB7 " + S5(r.startShift) : ""}${S5(r.endShift) ? " \u2192 " + S5(r.endShift) : ""}`;
+    const who = (r) => r.employeeName || (state.reps.get(r.repId) || {}).name || "";
+    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv", 0, `${S5(lvRow.type) || "Leave"} \xB7 ${who(lvRow)} \xB7 ${span(lvRow)} \xB7 ${lvStatusWord(lvRow)}`));
+    if (toRow) bars.push(bar(esc(S5(toRow.type || toRow.timeOffType) || "Time off"), "bi-hourglass-split", "to", 0, `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${who(toRow)} \xB7 ${span(toRow)} \xB7 ${lvStatusWord(toRow)}`));
     if (weekend) bars.push(bar("Weekend", "bi-sun-fill", "wk"));
     else {
       bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am));
@@ -14891,6 +15136,10 @@ function go() {
     translateTree($("#page"));
     try {
       autoReport($("#page"), k);
+    } catch (e) {
+    }
+    try {
+      autoBottomSearch($("#page"));
     } catch (e) {
     }
     translateTree($(".tb"));
