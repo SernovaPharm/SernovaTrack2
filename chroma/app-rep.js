@@ -1323,7 +1323,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.211";
+var APP_BUILD = "6.203";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3838,7 +3838,8 @@ function confirmBox(message, okText = "Confirm", danger = false) {
   });
 }
 function skeleton(n = 4) {
-  return Array.from({ length: n }, () => '<div class="skel"></div>').join("");
+  // v6.203: مفيش بلوكات فاضية — الشاشة بتيجي من الكاش فورًا، والانترو بيغطي أول مرة على الجهاز
+  return "";
 }
 function empty(icon, text2) {
   return `<div class="empty"><i class="bi ${icon}"></i>${text2}</div>`;
@@ -7133,6 +7134,33 @@ window.addEventListener("pt-perms", () => {
 watchSections(() => {
   if (signedIn) renderShell();
 });
+var viewSaveT = null;
+function armViewSave() {
+  try {
+    var v = document.getElementById("view");
+    if (!v) return;
+    if (!window.__stViewObs) {
+      window.__stViewObs = new MutationObserver(function () {
+        clearTimeout(viewSaveT);
+        viewSaveT = setTimeout(saveViewNow, 700);
+      });
+    }
+    window.__stViewObs.disconnect();
+    window.__stViewObs.observe(v, { childList: true, subtree: true, characterData: true });
+  } catch (e) {
+  }
+}
+function saveViewNow() {
+  try {
+    var v = document.getElementById("view");
+    if (!v || !signedIn) return;
+    if (v.querySelector(".skel,.skcard,.spinner-border")) return;
+    var h = v.innerHTML;
+    if (!h || h.length > 18e4) return;
+    localStorage.setItem("st-view-v1", JSON.stringify({ h, tab, t: Date.now() }));
+  } catch (e) {
+  }
+}
 function saveShell() {
   try {
     const top = $(".topbar"), nav = $(".bnav");
@@ -7243,6 +7271,8 @@ function renderShell() {
   };
   paintSyncStatus();
   saveShell();
+  armViewSave();
+  setTimeout(saveViewNow, 900);
   $("#bell").onclick = openNotifs;
   updateBell();
   $$(".bnav button").forEach((b) => b.onclick = () => {
@@ -7630,6 +7660,15 @@ watchAuth(
     renderLogin(authErrorText(e));
   }
 );
+// v6.203: أول مرة على الجهاز (مفيش كاش) — شاشة الدخول بتظهر فورًا بدل ما نستنى Firebase يرد
+try {
+  if (!localStorage.getItem("st-shell-v1") && !localStorage.getItem("st-bio-v1")) {
+    state.branding = brandNow();
+    renderLogin();
+  }
+} catch (e) {
+}
+
 document.addEventListener("click", (e) => {
   const ps = e.target.closest("[data-pushsync]");
   if (ps) {

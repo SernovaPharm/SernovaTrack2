@@ -4,7 +4,7 @@
 <script>
 /* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.211";
+  var BUILD = "6.203";
   try {
     fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var there = String((j && (j.v || j.build || j.version)) || "");
@@ -42,67 +42,160 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Sernova</title>
+  <style id="cx-boot-css">
+  html{background:#141534}
+  html:not(.ui-ready) #app{visibility:hidden}
+  #chroma-boot{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;overflow:hidden;
+    background:radial-gradient(120% 90% at 50% 30%,#2A2B66 0%,#171838 44%,#0A0B1E 100%);
+    color:#F4F2FF;transition:opacity .22s ease,visibility .22s ease}
+  html[data-theme=light] #chroma-boot{background:radial-gradient(120% 90% at 50% 30%,#FFFFFF 0%,#EFF2FE 44%,#DDE3F6 100%);color:#171A38}
+  #chroma-boot::after{content:"";position:absolute;inset:-20%;pointer-events:none;
+    background:radial-gradient(38% 30% at 50% 34%,rgba(138,132,255,.22),transparent 70%)}
+  html[data-theme=light] #chroma-boot::after{background:radial-gradient(38% 30% at 50% 34%,rgba(126,116,230,.14),transparent 70%)}
+  #chroma-boot.cx-gone{opacity:0;visibility:hidden;pointer-events:none}
+  .cx-stage{position:relative;display:flex;flex-direction:column;align-items:center;transform:translateY(-6px) scale(1.14)}
+  .cx-mark{position:relative;width:96px;height:96px;display:flex;align-items:center;justify-content:center}
+  .cx-logo{position:relative;width:96px;height:96px;border-radius:27px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 18px 44px rgba(4,5,20,.55),0 0 0 1px rgba(190,200,255,.28);
+    animation:cxLogo .34s cubic-bezier(.2,.8,.2,1) both}
+  html[data-theme=light] .cx-logo{box-shadow:inset 0 1px 0 #fff,0 16px 34px rgba(90,100,170,.28),0 0 0 1px rgba(160,170,225,.4)}
+  .cx-sheen{position:absolute;inset:-10px;border-radius:34px;pointer-events:none;opacity:0;
+    background:conic-gradient(from 0deg,rgba(201,214,255,0),rgba(201,214,255,.55),rgba(138,132,255,0) 42%,rgba(138,132,255,0));
+    filter:blur(6px);animation:cxSheen .9s .08s linear both}
+  .cx-glow{position:absolute;inset:-8px;border-radius:30px;pointer-events:none;opacity:0;
+    background:radial-gradient(circle,rgba(138,132,255,.55),rgba(138,132,255,0) 70%);
+    animation:cxGlow .8s .06s ease-out both}
+  .cx-word{display:flex;margin-top:18px;font-weight:800;font-size:1.9rem;letter-spacing:.4px;line-height:1;
+    font-family:'Cairo',system-ui,sans-serif;
+    background:linear-gradient(150deg,#FFFFFF 0%,#DCE6FF 46%,#B4C9FF 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  html[data-theme=light] .cx-word{background:linear-gradient(150deg,#2A2D5C 0%,#4A45A8 60%,#6F63D6 100%);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .cx-word span{display:inline-block;opacity:0;animation:cxLet .30s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(.08s + var(--i)*.038s)}
+  .cx-track{position:relative;width:172px;height:34px;margin-top:12px;display:flex;align-items:center;justify-content:center}
+  .cx-route{position:absolute;left:0;top:5px;width:172px;height:24px;overflow:visible}
+  .cx-route path{fill:none;stroke:url(#cxLine);stroke-width:2.2;stroke-linecap:round;stroke-dasharray:230;stroke-dashoffset:230;
+    animation:cxDraw .4s .30s cubic-bezier(.4,0,.2,1) forwards;filter:drop-shadow(0 0 4px rgba(138,132,255,.45))}
+  .cx-pin{position:absolute;left:159px;top:-8px;width:22px;height:30px;opacity:0;
+    filter:drop-shadow(0 6px 10px rgba(4,5,20,.5));animation:cxPin .34s .40s cubic-bezier(.2,.9,.3,1.35) both}
+  .cx-ping{position:absolute;left:162px;top:14px;width:16px;height:16px;border-radius:50%;
+    border:2px solid rgba(201,214,255,.9);opacity:0;animation:cxPing .8s .52s ease-out forwards}
+  .cx-ping2{animation-delay:.64s}
+  .cx-sub{margin-top:4px;font-size:.82rem;letter-spacing:5px;text-transform:uppercase;color:#B9BEF0;opacity:0;
+    font-family:'Cairo',system-ui,sans-serif;animation:cxLet .34s .50s ease both}
+  html[data-theme=light] .cx-sub{color:#6B72A0}
+  @keyframes cxLogo{from{opacity:0;transform:scale(.86)}to{opacity:1;transform:none}}
+  @keyframes cxGlow{0%{opacity:0;transform:scale(.7)}35%{opacity:1}100%{opacity:0;transform:scale(1.35)}}
+  @keyframes cxSheen{0%{opacity:0;transform:rotate(0deg)}30%{opacity:.9}100%{opacity:0;transform:rotate(300deg)}}
+  @keyframes cxLet{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+  @keyframes cxDraw{to{stroke-dashoffset:0}}
+  @keyframes cxPin{0%{opacity:0;transform:translateY(-22px) scale(.82)}60%{opacity:1;transform:translateY(3px) scale(1.04)}100%{opacity:1;transform:none}}
+  @keyframes cxPing{0%{opacity:.9;transform:scale(.4)}70%{opacity:.35}100%{opacity:0;transform:scale(2.6)}}
+  @media(prefers-reduced-motion:reduce){#chroma-boot *{animation:none!important;opacity:1!important;transform:none!important;stroke-dashoffset:0!important}}
+  html[data-theme=light] #chroma-boot{background:#F1F3F7}
+  </style>
+  <script>
+  // v6.203: الواجهة مش بتستنى الـCSS — بنخفي الشاشة لحد ما ستايل التطبيق يوصل
+  var __stN = 0, __stDone = false;
+  function stCSS() { __stN++; if (__stN >= 5) stUiReady(); }
+  function stUiReady() {
+    if (__stDone) return; __stDone = true;
+    document.documentElement.classList.add("ui-ready");
+    try { if (window.__stPaint) window.__stPaint(); } catch (e) {}
+  }
+  setTimeout(stUiReady, 2200);
+  </script>
+
   <meta name="apple-mobile-web-app-title" content="Sernova">
   <link rel="manifest" href="rep.webmanifest?v=8">
   <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon-180-v8.png">
   <link rel="icon" href="favicon-32-v8.png">
   <!-- v2.99: الخطوط بتتحمّل من غير ما توقف رسم الشاشة (الفتح بقى أسرع) -->
-  <link href="./vendor/fonts/cairo_amiri.css?v=6.211" rel="stylesheet" media="print" onload="this.media='all'">
-  <noscript><link href="./vendor/fonts/cairo_amiri.css?v=6.211" rel="stylesheet"></noscript>
-  <link href="./vendor/cdn/bootstrap.min.css?v=6.211" rel="stylesheet">
-  <link href="./vendor/cdn/bootstrap-icons.min.css?v=6.211" rel="stylesheet">
-  <link href="./shared-theme.css?v=6.211" rel="stylesheet">
-  <link href="./rep.css?v=6.211" rel="stylesheet">
-  <link href="./chroma.css?v=6.211" rel="stylesheet">
+  <link href="./vendor/fonts/cairo_amiri.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="./vendor/fonts/cairo_amiri.css?v=6.203" rel="stylesheet"></noscript>
+  <link href="./vendor/cdn/bootstrap.min.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all';stCSS()">
+  <link href="./vendor/cdn/bootstrap-icons.min.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all';stCSS()">
+  <link href="./shared-theme.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all';stCSS()">
+  <link href="./rep.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all';stCSS()">
+  <link href="./chroma.css?v=6.203" rel="stylesheet" media="print" onload="this.media='all';stCSS()">
 </head>
 <body>
   <div id="app"></div>
   <!-- Chroma boot: نفس انترو التطبيق الحالي (لوجو + حروف + خط المسار والدبوس) بألوان كروما الزجاجية -->
   <div id="chroma-boot" role="status" aria-label="Sernova">
-    <div class="cb-stage">
-      <div class="cb-mark">
-        <span class="cb-sheen" aria-hidden="true"></span>
-        <img class="cb-logo" src="./icon-192-v8.png" alt="">
-        <span class="cb-glow" aria-hidden="true"></span>
+    <div class="cx-stage">
+      <div class="cx-mark">
+        <span class="cx-sheen" aria-hidden="true"></span>
+        <img class="cx-logo" src="data:image/png;base64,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" alt="">
+        <span class="cx-glow" aria-hidden="true"></span>
       </div>
-      <div class="cb-word" aria-hidden="true"><span style="--i:0">S</span><span style="--i:1">e</span><span style="--i:2">r</span><span style="--i:3">n</span><span style="--i:4">o</span><span style="--i:5">v</span><span style="--i:6">a</span></div>
-      <div class="cb-track" aria-hidden="true">
-        <svg class="cb-route" viewBox="0 0 172 24"><defs><linearGradient id="cbLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7C74F0"/><stop offset="1" stop-color="#C9D6FF"/></linearGradient></defs><path d="M2 17 C 44 17, 52 7, 86 7 S 128 17, 170 17"/></svg>
-        <svg class="cb-pin" viewBox="0 0 24 32"><path d="M12 1C6.5 1 2 5.6 2 11.2 2 19 12 31 12 31s10-12 10-19.8C22 5.6 17.5 1 12 1z" fill="url(#cbPinG)"/><circle cx="12" cy="11" r="3.5" fill="#14153A"/><defs><linearGradient id="cbPinG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#DCE6FF"/><stop offset="1" stop-color="#8A84FF"/></linearGradient></defs></svg>
-        <span class="cb-ping" aria-hidden="true"></span><span class="cb-ping cb-ping2" aria-hidden="true"></span>
+      <div class="cx-word" aria-hidden="true"><span style="--i:0">S</span><span style="--i:1">e</span><span style="--i:2">r</span><span style="--i:3">n</span><span style="--i:4">o</span><span style="--i:5">v</span><span style="--i:6">a</span></div>
+      <div class="cx-track" aria-hidden="true">
+        <svg class="cx-route" viewBox="0 0 172 24"><defs><linearGradient id="cxLine" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7C74F0"/><stop offset="1" stop-color="#C9D6FF"/></linearGradient></defs><path d="M2 17 C 44 17, 52 7, 86 7 S 128 17, 170 17"/></svg>
+        <svg class="cx-pin" viewBox="0 0 24 32"><path d="M12 1C6.5 1 2 5.6 2 11.2 2 19 12 31 12 31s10-12 10-19.8C22 5.6 17.5 1 12 1z" fill="url(#cxPinG)"/><circle cx="12" cy="11" r="3.5" fill="#14153A"/><defs><linearGradient id="cxPinG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#DCE6FF"/><stop offset="1" stop-color="#8A84FF"/></linearGradient></defs></svg>
+        <span class="cx-ping"></span><span class="cx-ping cx-ping2"></span>
       </div>
-      <div class="cb-sub" aria-hidden="true">Track</div>
+      <div class="cx-sub" aria-hidden="true">Track</div>
     </div>
   </div>
   <script>
-  // انترو كروما: يقفل بعد ما الحركة تخلص (أو فورًا لو المستخدم طالب تقليل الحركة)
+  // v6.203: الانترو بيمشي أول ما الشاشة الحقيقية بقت جاهزة — مش بيستنى وقت ثابت
   (function () {
     var el = document.getElementById("chroma-boot");
     if (!el) return;
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    var hold = reduce ? 350 : 1780;
+    var t0 = Date.now(), minHold = reduce ? 250 : 620;
+    function viewOk() {
+      var app = document.getElementById("app");
+      if (!app) return false;
+      if (app.querySelector(".login,.lock,.lockwrap")) return true;
+      if (!app.querySelector(".topbar")) return false;
+      var v = app.querySelector("#view");
+      return !!(v && (v.textContent || "").replace(/\s+/g, "").length > 15);
+    }
+    function done() {
+      if (!document.documentElement.classList.contains("ui-ready")) return false;
+      if (!viewOk()) return false;
+      if (Date.now() - t0 < minHold) return false;
+      el.classList.add("cx-gone");
+      setTimeout(function () { try { el.remove(); } catch (e) {} }, 280);
+      return true;
+    }
+    window.__stPaint = done;
+    var iv = setInterval(function () { if (done()) clearInterval(iv); }, 60);
     setTimeout(function () {
-      el.classList.add("cb-gone");
-      setTimeout(function () { el.remove(); }, reduce ? 120 : 340);
-    }, hold);
+      if (el.classList.contains("cx-gone")) return;
+      var sub = el.querySelector(".cx-sub");
+      if (sub) sub.textContent = "Still opening";
+      if (!el.querySelector("#cx-reload")) {
+        var b = document.createElement("button");
+        b.id = "cx-reload";
+        b.textContent = "Reload";
+        b.style.cssText = "margin-top:16px;background:#8A84FF;color:#14153A;border:0;border-radius:10px;padding:9px 18px;font:700 14px/1 'Cairo',system-ui,sans-serif;cursor:pointer";
+        b.onclick = function () { location.reload(); };
+        (el.querySelector(".cx-stage") || el).appendChild(b);
+      }
+    }, 8000);
   })();
   </script>
   <script>
   // v6.39: بنرسم هيكل الشاشة من الكاش قبل تحميل أي ملف — التطبيق بيفتح على طول
   (function () {
     try {
+      // v6.203: لو الجهاز عليه قفل بصمة/رقم، مش بنعرض شاشة محفوظة
+      if (localStorage.getItem("st-bio-v1")) return;
       var raw = localStorage.getItem("st-shell-v1"); if (!raw) return;
       var c = JSON.parse(raw); if (!c || !c.h || c.k !== "app") return;
       if (Date.now() - (Number(c.t) || 0) > 2592000000) return;
       var app = document.getElementById("app"); if (!app) return;
-      app.innerHTML = c.h + '<div class="content"><div class="sh-view"><div class="sh-card"></div><div class="sh-card"></div><div class="sh-card"></div></div></div>';
+      var vh = "";
+      try { var vraw = localStorage.getItem("st-view-v1"); var vc = vraw ? JSON.parse(vraw) : null; if (vc && vc.h && Date.now() - (Number(vc.t) || 0) < 2592000000) vh = vc.h; } catch (e2) {}
+      app.innerHTML = c.h + '<div class="content"><div id="view">' + vh + '</div></div>';
     } catch (e) {}
   })();
   </script>
   <div id="toasts" class="toast-stack"></div>
   <div id="sheet-root"></div>
-  <script src="./vendor/cdn/bootstrap.bundle.min.js?v=6.211"></script>
-  <script type="module" src="./app-rep.js?v=6.211"></script>
+  <script defer src="./vendor/cdn/bootstrap.bundle.min.js?v=6.203"></script>
+  <script type="module" src="./app-rep.js?v=6.203"></script>
   <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية
@@ -110,7 +203,9 @@
     var app = document.getElementById("app");
     var empty = !app || app.children.length === 0 || (app.innerText || "").trim().length < 2;
     // v5.3: شاشة التحميل نفسها مش «محتوى» — لو لسه واقفين عليها بعد ١٢ ثانية بنقولها ونعطي زرار
-    var stuck = !empty && !!(document.getElementById("chroma-boot") || document.querySelector("#app .boot") || document.getElementById("boot-txt"));
+    var sp = document.getElementById("chroma-boot");
+    if (sp && !sp.classList.contains("cx-gone")) return; // الانترو لسه شغال — هو اللي بيتعامل مع الوقفة
+    var stuck = false;
     if ((!empty && !stuck) || window.__bootOk) return;
     if (stuck) {
       var t = document.getElementById("boot-txt");
