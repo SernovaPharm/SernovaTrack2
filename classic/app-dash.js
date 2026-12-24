@@ -6130,6 +6130,7 @@ function drawToday(host, t3, visitsSrc) {
       <div class="ow-chips"><span class="ow-pill ow-p-${kc} sm">${esc(kind)}</span>${ls.label ? `<span class="ow-pill ow-p-${lc} sm">${esc(ls.label)}</span>` : ""}</div></div>`;
   }).join("") : `<div class="empty"><i class="bi bi-calendar-check"></i>No visits recorded today</div>`;
 }
+var ovFilter = { mgr: "" };
 var dash_page_overview_default = {
   title: "Overview",
   render(host) {
@@ -6168,92 +6169,77 @@ var dash_page_overview_default = {
     const ttl = single && f.from === t3 ? "Today" : "Period";
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
-    host.innerHTML = pageHead("Performance summary", "Overview of reps and visits \xB7 " + (single && f.from === t3 ? "Today" : "In selected period"), `<div class="d-flex gap-2 no-print"><button class="btn btn-soft no-print" id="ov-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button><button class="btn btn-soft" id="ov-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="ov-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div>`) + filterBar({ reps, areas: areasList(), f }) + `
-      <div class="row g-3 mb-3">
-        ${kpi("bi-people", reps.filter((r) => !f.rep || r.id === f.rep).length, "Total reps", "", "reps")}
-        ${kpi("bi-person-check", S7.activeReps, `Active reps \xB7 ${lbl}`, "ok", "activeReps")}
-        ${kpi("bi-person-vcard", [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).length, "Total registered doctors", "", "doctors")}
-        ${kpi("bi-calendar-check", S7.planned, `Planned visits \xB7 ${lbl}`, "", "planned")}
-        ${kpi("bi-file-earmark-text", S7.drafts, "Draft plan items", "gd", "planned")}
-        ${kpi("bi-check2-circle", S7.visitsCount, `Completed visits \xB7 ${lbl}`, "ok", "executed")}
-        ${kpi("bi-alarm", S7.overdue.length, "Late visits", "bad", "overdue")}
-        ${kpi("bi-speedometer2", S7.rate + "%", "Plan completion rate", "gd", "rate")}
-        ${kpi("bi-geo-alt", S7.mismatch, "Location-mismatch visits", "bad", "mismatch")}
+    const repsInScope = reps.filter((r) => !f.rep || r.id === f.rep);
+    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).length;
+    const rangeIsToday = f.from === t3 && f.to === t3;
+    const suffix = rangeIsToday ? " \xB7 Today" : "";
+    const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
+    const mgrList = state.managers || [];
+    const mgrName = ovFilter.mgr ? (mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).name || "All" : "All";
+    const repOptions = reps.filter((r) => !ovFilter.mgr || S5(managerValue(mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {})) === "" || S5(r.managerId) === S5(ovFilter.mgr) || S5(r.managerCode) === S5((mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).code));
+    const cards2 = [
+      { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
+      { n: 2, c: "i-green", i: "bi-person-check-fill", v: S7.activeReps, l: "Active reps" + suffix, s: "reps with at least one visit" },
+      { n: 3, c: "i-blue", i: "bi-journal-medical", v: doctorsCount, l: "Total registered doctors", s: "all doctors on the system" },
+      { n: 4, c: "i-gold", i: "bi-calendar-check", v: S7.planned, l: "Planned visits" + suffix, s: "from the approved plans" },
+      { n: 5, c: "i-green", i: "bi-check2-circle", v: S7.visitsCount, l: "Completed visits" + suffix, s: "recorded in the selected range" },
+      { n: 6, c: "i-red", i: "bi-geo", v: S7.mismatch, l: "Location-mismatch visits", s: "recorded away from the clinic" },
+      { n: 7, c: "i-gold", i: "bi-plus-circle", v: unplanned, l: "Unplanned visits", s: "visits with no plan for the day" }
+    ];
+    host.innerHTML = pageHead("Overview", "", "") + `
+      <div class="ov2-filters">
+        <div class="f"><label>Manager</label><select id="ov-mgr"><option value="">All managers</option>${mgrList.map((m) => `<option value="${esc(S5(managerValue(m)))}" ${S5(ovFilter.mgr) === S5(managerValue(m)) ? "selected" : ""}>${esc(m.name || "")}</option>`).join("")}</select></div>
+        <div class="f"><label>Rep</label><select id="ov-rep"><option value="">All reps</option>${repOptions.map((r) => `<option value="${esc(S5(r.id))}" ${S5(f.rep) === S5(r.id) ? "selected" : ""}>${esc(r.name || "")}${r.code ? ` \xB7 ${esc(r.code)}` : ""}</option>`).join("")}</select></div>
+        <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
+        <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
+        <div class="quick" id="ov-quick"><button type="button" data-q="today" class="${rangeIsToday ? "on" : ""}">Today</button><button type="button" data-q="week">Week</button><button type="button" data-q="month">Month</button></div>
       </div>
-      <div class="row g-3">
-        <div class="col-lg-7"><div class="card-x"><h6>Daily visit completion rate</h6><div class="chartbox"><canvas id="c1"></canvas></div></div></div>
-        <div class="col-lg-5"><div class="card-x"><h6>Visits by area</h6><div class="chartbox"><canvas id="c3"></canvas></div></div></div>
-        <div class="col-lg-6"><div class="card-x ow"><div class="ow-h"><h6>Doctors needing a visit <span class="badge-soft b-gold" id="nd-cnt">0</span></h6>
-          <div class="ow-ctl"><span>No visit for more than</span><input type="number" id="nd-n" min="1" max="60" value="${needDays()}" class="form-control"><span>days</span>
-            <button type="button" class="ow-chip" data-d="7">7</button><button type="button" class="ow-chip" data-d="14">14</button><button type="button" class="ow-chip" data-d="30">30</button></div></div>
-          <div id="nd-list" class="ow-list"></div></div></div>
-        <div class="col-lg-6"><div class="card-x ow"><div class="ow-h"><h6>${ttl} visits for reps <span class="badge-soft b-gold" id="ac-cnt">0</span></h6><div class="ow-sum"><span class="ow-sort"><i class="bi bi-sort-down"></i>Newest first</span></div></div>
-          <div id="ac-list" class="ow-list"></div></div></div>
+      <div class="ov2-scope">
+        <span>Manager <b>${esc(mgrName)}</b></span>
+        <span>Reps <b>${repsInScope.length}</b></span>
+        <span>Doctors <b>${doctorsCount}</b></span>
+        <span>${esc(f.from)} &rarr; ${esc(f.to)}</span>
+      </div>
+      <div class="ov2-cards">
+        ${cards2.map((c) => `<div class="ov2-card"><span class="n">${c.n}</span><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
       </div>`;
-    bindFilters(host, f, () => this.render(host), t3, weekStartOf);
-    host.querySelectorAll("[data-kpi]").forEach((el) => {
-      el.onclick = () => openKpi(el.dataset.kpi, { S: S7, f, reps, t: t3 });
-      el.onkeydown = (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openKpi(el.dataset.kpi, { S: S7, f, reps, t: t3 });
-        }
+    const repaint = () => {
+      try {
+        self.render(host);
+      } catch (e) {
+      }
+    };
+    const mgrSel = $("#ov-mgr", host);
+    if (mgrSel) mgrSel.onchange = () => {
+      ovFilter.mgr = mgrSel.value;
+      f.rep = "";
+      repaint();
+    };
+    const repSel = $("#ov-rep", host);
+    if (repSel) repSel.onchange = () => {
+      f.rep = repSel.value;
+      repaint();
+    };
+    const fromIn = $("#ov-from", host), toIn = $("#ov-to", host);
+    if (fromIn) fromIn.onchange = () => {
+      f.from = fromIn.value || f.from;
+      if (f.to < f.from) f.to = f.from;
+      repaint();
+    };
+    if (toIn) toIn.onchange = () => {
+      f.to = toIn.value || f.to;
+      if (f.to < f.from) f.from = f.to;
+      repaint();
+    };
+    $$("#ov-quick [data-q]", host).forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.q;
+        const now = today();
+        f.from = k === "today" ? now : k === "week" ? weekStartOf(now) : now.slice(0, 8) + "01";
+        f.to = now;
+        repaint();
       };
     });
-    let days = single ? dateRange(addDays(f.to, -13), f.to) : dateRange(f.from, f.to);
-    if (days.length > 62) days = days.slice(-62);
-    const ds = dailySeries(plansSrc, visitsSrc, days, t3, f);
-    const lab = days.map(fmtShortDate);
-    chart("c1", {
-      type: "line",
-      data: { labels: lab, datasets: [
-        { label: t("Completion %"), data: ds.map((x3) => x3.rate), borderColor: COLORS.gold, backgroundColor: "rgba(201,162,75,.18)", fill: true, tension: 0.35, yAxisID: "y" },
-        { label: t("Done"), data: ds.map((x3) => x3.executed), type: "bar", backgroundColor: COLORS.navy2, yAxisID: "y1" },
-        { label: t("Planned"), data: ds.map((x3) => x3.planned), type: "bar", backgroundColor: COLORS.gold2, yAxisID: "y1" }
-      ] },
-      options: { scales: { y: { min: 0, max: 100, position: "right" }, y1: { position: "left", grid: { display: false }, beginAtZero: true } } }
-    });
-    const R = byRep(reps, plansSrc, visitsSrc, f.from, f.to, t3, f);
-    const A = byArea(S7.visits);
-    chart("c3", { type: "bar", data: { labels: A.map((x3) => x3[0]), datasets: [{ label: "Visits count", data: A.map((x3) => x3[1]), backgroundColor: COLORS.gold }] } });
-    const wk = weekStartOf(t3), mo = t3.slice(0, 8) + "01";
-    const W = reps.filter((r) => !f.rep || r.id === f.rep).map((r) => ({ n: r.name, w: state.visits.filter((v) => repMatches(r, v) && v.dayKey >= wk).length, m: state.visits.filter((v) => repMatches(r, v) && v.dayKey >= mo).length }));
-    drawNeed(host, t3, visitsSrc);
-    drawToday(host, t3, visitsSrc);
-    const ndIn = host.querySelector("#nd-n");
-    const setN = (n) => {
-      n = Math.max(1, Math.min(60, parseInt(n, 10) || 14));
-      localStorage.setItem("pt-need-days", String(n));
-      ndIn.value = n;
-      drawNeed(host, t3);
-    };
-    ndIn.onchange = () => setN(ndIn.value);
-    ndIn.oninput = () => {
-      if (ndIn.value) setN(ndIn.value);
-    };
-    host.querySelectorAll(".ow-chip").forEach((b) => b.onclick = () => setN(b.dataset.d));
-    const parts = () => [
-      { name: "Card summary", headers: ["Item", "Value"], rows: [
-        ["Total reps", reps.filter((r) => !f.rep || r.id === f.rep).length],
-        ["Active reps", S7.activeReps],
-        ["Total registered doctors", [...state.doctors.values()].filter((d) => (!f.rep || d.repId === f.rep) && (!f.area || d.area === f.area)).length],
-        ["Planned visits", S7.planned],
-        ["Draft plan items", S7.drafts],
-        ["Completed visits", S7.visitsCount],
-        ["of them from plan items", S7.plannedDone],
-        ["Due items", S7.due],
-        ["Late visits", S7.overdue.length],
-        ["Plan completion rate", S7.rate + "%"],
-        ["Location-mismatch visits", S7.mismatch]
-      ] },
-      { name: "Daily performance", headers: ["Today", "Planned", "Done", "Completion %", "Total visits"], rows: ds.map((x3) => [x3.day, x3.planned, x3.executed, x3.rate, x3.visits]) },
-      { name: "Rep performance", headers: ["Rep", "Planned", "Due", "Done", "Completion %", "Total visits", "Late", "Mismatch"], rows: R.map((x3) => [x3.rep.name, x3.planned, x3.due, x3.executed, x3.rate, x3.visits, x3.overdue, x3.mismatch]) },
-      { name: "Visits by area", headers: ["Area", "Visits count"], rows: A.map((a) => [a[0], a[1]]) }
-    ];
-    const meta = [periodLine(f.from, f.to), f.rep ? state.reps.get(f.rep)?.name || f.rep : "", f.area || ""].filter(Boolean);
-    host.querySelector("#ov-img").onclick = () => openReportImage({ title: "Performance summary", sub: "Overview of reps and visits", meta, parts: parts(), brand: state.branding, filename: `performance-summary-${f.from}.png` });
-    host.querySelector("#ov-print").onclick = () => printReport({ title: "Performance summary", sub: L("Overview of reps and visits", "Overview of reps and visits"), meta, parts: parts(), brand: state.branding });
-    host.querySelector("#ov-xls").onclick = () => exportParts({ filename: `${L("performance-summary", "performance-summary")}-${f.from}.xlsx`, parts: parts() });
   },
   destroy: destroyCharts
 };
@@ -6275,7 +6261,7 @@ var dash_page_reps_default = {
       return;
     }
     const t3 = today(), mo = t3.slice(0, 8) + "01";
-    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="r-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><input id="r-q" class="form-control lvsearch mb-3" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026"><div id="r-tbl"></div></div>`;
+    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="r-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><div class="lvfilters"><input id="r-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026"></div><div id="r-tbl"></div></div>`;
     const rows2 = repsList().map((r) => {
       const s = summarize(state.plans, state.visits, mo, t3, t3, { rep: r.id });
       return { r, rate: s.rate, visits: s.visits.length };
@@ -6310,6 +6296,8 @@ var dash_page_reps_default = {
     });
     $("#r-print", host).onclick = () => printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t3}`, `Month to ${t3}`)], parts: [rPart()], brand: state.branding });
     $("#r-xls", host).onclick = () => exportParts({ filename: `${L("Reps", "reps")}-${t3}.xlsx`, parts: [rPart()] });
+    const rImg = $("#r-img", host);
+    if (rImg) rImg.onclick = () => openReportImage({ title: "Reps", sub: `${state.reps.size} reps`, meta: [t3], parts: [rPart()], brand: state.branding, filename: `reps-${t3}.png` });
     if ($("#r-add", host)) $("#r-add", host).onclick = () => {
       location.hash = "#/rep-new";
     };
@@ -7950,7 +7938,7 @@ var dash_page_settings_default = {
       return rv(role, "leaveBalance");
     };
     host.dataset.built = "1";
-    host.innerHTML = `<div class="row g-3">
+    host.innerHTML = pageHead("Settings", "", "") + `<div class="row g-3">
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Company identity</h6>
         <p class="small text-secondary mb-3">Shown on the login screens, the top of the app and printed reports.</p>
@@ -8542,20 +8530,19 @@ function drawList(host, arg) {
   const approved = list3.filter((x3) => S4(x3.plan?.status) === "approved").length;
   const waiting = list3.filter((x3) => S4(x3.plan?.status) === "submitted").length;
   const missing = list3.length - withPlan.length;
-  host.innerHTML = `
+  host.innerHTML = pageHead("Visits Plans", "", `${reportButtons("bp")}`) + `
   ${loadErr ? `<div class="alert alert-warning py-2 small d-flex align-items-center justify-content-between gap-2"><span>This week's plans could not be loaded. Check the connection and try again.</span><button class="btn btn-soft btn-sm" id="bp-retry">Try again</button></div>` : ""}
-  <div class="row g-3 mb-3">
-    <div class="col-6 col-lg-3"><div class="kpi"><div class="ic"><i class="bi bi-calendar-week"></i></div><div><b>${withPlan.length}</b><span>Plans this week</span></div></div></div>
-    <div class="col-6 col-lg-3"><div class="kpi ok"><div class="ic"><i class="bi bi-check2-circle"></i></div><div><b>${approved}</b><span>Approved</span></div></div></div>
-    <div class="col-6 col-lg-3"><div class="kpi gd"><div class="ic"><i class="bi bi-hourglass-split"></i></div><div><b>${waiting}</b><span>Awaiting approval</span></div></div></div>
-    <div class="col-6 col-lg-3"><div class="kpi bad"><div class="ic"><i class="bi bi-exclamation-circle"></i></div><div><b>${missing}</b><span>No plan yet</span></div></div></div>
-  </div>
   <div class="card-x">
     <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
       ${shellButtons()}
       <button class="btn btn-soft btn-sm" id="bp-approve-days" disabled title="Tick the days you approve, then press here"><i class="bi bi-check2-square ms-1"></i> Approve selected days</button>
-      ${reportButtons("bp")}
-      <span class="small text-secondary">${approved} of ${list3.length} plans approved</span>
+      <span class="lvhint ms-auto">${approved} of ${list3.length} plans approved</span>
+    </div>
+    <div class="lvkpis">
+      <div class="lvkpi"><span class="ic"><i class="bi bi-calendar-week"></i></span><div><b>${withPlan.length}</b><span>Plans this week</span></div></div>
+      <div class="lvkpi ok"><span class="ic"><i class="bi bi-check2-circle"></i></span><div><b>${approved}</b><span>Approved</span></div></div>
+      <div class="lvkpi gd"><span class="ic"><i class="bi bi-hourglass-split"></i></span><div><b>${waiting}</b><span>Awaiting approval</span></div></div>
+      <div class="lvkpi bad"><span class="ic"><i class="bi bi-exclamation-circle"></i></span><div><b>${missing}</b><span>No plan yet</span></div></div>
     </div>
     <div id="bp-tbl"></div>
   </div>`;
@@ -8597,7 +8584,7 @@ function drawList(host, arg) {
     { t: "Submitted at", render: (x3) => esc(fmtDT(x3.plan?.submittedAt)), val: (x3) => toDate(x3.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
-  dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50 });
+  dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50, searchPlaceholder: "Search name, code or anything\u2026" });
   const bulk = $("#bp-approve-days", host);
   if (bulk) {
     bulk.disabled = false;
@@ -8727,6 +8714,35 @@ async function drawPlan(host, empId) {
   const pending2 = pendingDays(plan);
   const total = visitsOf(plan);
   const st4 = stOf(plan);
+  const shOf = (v) => /^p/i.test(S4(v.shift)) ? "PM" : "AM";
+  const halfHtml = (sh) => {
+    const list3 = selList.filter((v) => shOf(v) === sh);
+    const dayAppr = (plan?.approvedDays || []).includes(selKey);
+    const apprIds = plan?.approvedVisits?.[selKey] || [];
+    const isOk = (v) => dayAppr || apprIds.includes(S4(v.doctorId));
+    const okAll = list3.length > 0 && list3.every(isOk);
+    const anyNo = rejectedDays.has(selKey) || list3.some((v) => rejectedVisits.has(S4(v.doctorId)));
+    const kind = !list3.length ? "none" : okAll ? "approved" : anyNo ? "returned" : "wait";
+    const chip = kind === "approved" ? '<span class="badge-soft b-success">Approved</span>' : kind === "returned" ? '<span class="badge-soft b-danger">Returned for editing</span>' : kind === "none" ? '<span class="badge-soft b-secondary">No visits</span>' : '<span class="badge-soft b-gold">Waiting approval</span>';
+    const sh2 = shiftOf(plan, selDate, selKey)[sh] || {};
+    const stTime = S4(sh2.startTime) || "";
+    const stPoint = startPointOf(plan, selDate, selKey, sh);
+    const acts = canDecide && list3.length ? `<span class="pl-shacts"><button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button><button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return the ${sh} visits"><i class="bi bi-x-lg"></i> Return</button></span>` : "";
+    const rows5 = list3.map((v, i) => {
+      const meta = [specOf(v), S4(v.area)].filter(Boolean).join(" \xB7 ");
+      return `<div class="pl-v"><span class="pl-n">${i + 1}</span><span class="pl-vn"><b>${esc(v.doctorName || v.name || "")}</b><small>${esc(meta || "\u2014")}</small></span>${isOk(v) ? '<span class="badge-soft b-success">Approved</span>' : '<span class="badge-soft b-gold">Pending</span>'}</div>`;
+    }).join("");
+    return `<div class="pl-half ${sh.toLowerCase()}">
+      <div class="pl-sh">
+        <span class="ttl"><i class="bi ${sh === "AM" ? "bi-sunrise" : "bi-sunset"}"></i> ${sh}</span>
+        <span class="pl-chip">${list3.length} visit${list3.length === 1 ? "" : "s"}</span>
+        ${chip}
+        ${acts}
+      </div>
+      <div class="pl-start"><i class="bi bi-geo-alt"></i> Start <b>${esc(stTime || "\u2014")}</b> \xB7 ${esc(stPoint || "no start point")}</div>
+      ${rows5 || '<div class="pl-empty">No visits planned in this shift</div>'}
+    </div>`;
+  };
   const selecting = S4(plan?.status) === "submitted";
   const approvalFields = (key) => {
     const list3 = dayOf(plan, key);
@@ -8764,58 +8780,45 @@ async function drawPlan(host, empId) {
   </div>
 
   <div class="card-x">
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-      <div class="d-flex align-items-center gap-2">
-        <button class="btn btn-soft btn-sm" data-bpwk="-1" title="Previous week" aria-label="Previous week"><i class="bi bi-chevron-left"></i></button>
-        <b class="plan-wk">${esc(fmtShortDate(ws2))} \u2013 ${esc(fmtShortDate(addDays(ws2, 6)))}</b>
-        <button class="btn btn-soft btn-sm" data-bpwk="1" title="Next week" aria-label="Next week"><i class="bi bi-chevron-right"></i></button>
-        <button class="btn btn-soft btn-sm" data-bpwk="0">This week</button>
-      </div>
-      <span class="hint">${plan ? "Week plan" : "No plan sent for this week"}</span>
-    </div>
-    <div class="bp-strip">${DAYS.map((d, i) => {
-    const dk = planDayKey(ws2, i), st22 = dayStatus(d.key), n = (dayOf(plan, d.key) || []).length;
-    return `<button type="button" class="bp-day${d.key === selKey ? " on" : ""}" data-selday="${esc(d.key)}">
-        <span class="bp-dn">${esc((DAY_EN[d.key] || d.key).slice(0, 3).toUpperCase())}</span>
-        <span class="bp-dd">${esc(dk.slice(8))}</span>
-        <span class="bp-dot ${st22 ? st22.c : "b-secondary"}${n ? "" : " off"}"></span></button>`;
+    <div class="pl-cardhead">
+      <div class="pl-week">${DAYS.map((d, i) => {
+    const dk = planDayKey(ws2, i), st5 = dayStatus(d.key), n = (dayOf(plan, d.key) || []).length;
+    const dc = !st5 ? "none" : st5.c === "b-success" ? "ok" : st5.c === "b-danger" ? "bad" : "wait";
+    return `<button type="button" class="pl-day${d.key === selKey ? " on" : ""}" data-selday="${esc(d.key)}" title="${esc((DAY_EN[d.key] || d.key))} ${esc(dk)}">
+        <span class="d1">${esc((DAY_EN[d.key] || d.key).slice(0, 3).toUpperCase())}</span>
+        <span class="d2">${esc(dk.slice(8))}</span>
+        <span class="d3"><i class="pl-dot ${dc}"></i>${n || "\u2014"}</span></button>`;
   }).join("")}</div>
-    ${(() => {
-    const st22 = dayStatus(selKey);
-    if (!st22) return "";
-    return `<table class="table table-sm plan-days-tbl bp-dtbl mb-3"><thead><tr><th>Day</th><th>Status</th><th>Visits count</th><th>Submitted at</th>${canDecide ? '<th class="text-end">Approve or reject</th>' : ""}</tr></thead><tbody>
-        <tr><td data-l="Day"><b>${esc(DAY_EN[selKey] || selKey)}</b> <small class="text-secondary">${esc(fmtShortDate(selDate))}</small></td>
-        <td data-l="Status"><span class="badge-soft ${st22.c}">${st22.t}</span></td><td data-l="Visits count">${selList.length}</td><td data-l="Submitted at">${esc(fmtDT(plan?.submittedAt))}</td>
-        ${canDecide ? `<td class="text-end bp-act"><div class="plan-mini"><button class="btn btn-gold btn-sm" data-dayok="${esc(selKey)}"><i class="bi bi-check2"></i> Approve</button><button class="btn btn-soft btn-sm text-danger" data-dayno="${esc(selKey)}"><i class="bi bi-x"></i> Reject</button></div><div class="plan-mini mt-1"><button class="btn btn-soft btn-sm" data-dayshift="AM|ok" title="Approve the AM visits of this day"><i class="bi bi-sunrise"></i> AM</button><button class="btn btn-soft btn-sm" data-dayshift="PM|ok" title="Approve the PM visits of this day"><i class="bi bi-sunset"></i> PM</button><button class="btn btn-soft btn-sm text-danger" data-dayshift="AM|no" title="Return the AM visits"><i class="bi bi-x"></i> AM</button><button class="btn btn-soft btn-sm text-danger" data-dayshift="PM|no" title="Return the PM visits"><i class="bi bi-x"></i> PM</button></div></td>` : ""}</tr>
-      </tbody></table>`;
-  })()}
-    <div data-review-day="${esc(selKey)}">
-      <div class="bp-dayh">
-        <h6 class="mb-0">Visits ${esc(DAY_EN[selKey] || selKey)}</h6>
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-          ${dayStatus(selKey) ? `<span class="badge-soft ${dayStatus(selKey).c}">${dayStatus(selKey).t}</span>` : `<span class="badge-soft b-secondary">No visits</span>`}
-        </div>
-      </div>
-      <div class="bp-visits">
-        ${selList.length ? selList.map((x3, n) => {
-    const appr = (plan?.approvedDays || []).includes(selKey) || (plan?.approvedVisits?.[selKey] || []).includes(S4(x3.doctorId));
-    const meta = [specOf(x3), S4(x3.area)].filter(Boolean).join(" \xB7 ");
-    return `<div class="bp-v">
-            <span class="bp-n">${n + 1}</span>
-            <div class="bp-vb"><b>${esc(x3.doctorName || x3.name || "")}</b><div class="bp-vm">${esc(meta || "\u2014")}</div></div>
-            ${appr ? `<span class="bp-vok" title="Approved"><i class="bi bi-check2"></i></span>` : ""}
-            <span class="bp-sh">${esc(x3.shift || "")}</span>
-          </div>`;
-  }).join("") : `<div class="bp-empty">No visits planned for this day</div>`}
+      <div class="pl-acts">
+        <button class="pl-ib" data-bpwk="-1" title="Previous week" aria-label="Previous week"><i class="bi bi-chevron-left"></i></button>
+        <button class="pl-ib" data-bpwk="1" title="Next week" aria-label="Next week"><i class="bi bi-chevron-right"></i></button>
+        <button class="pl-ib" data-bpwk="0" title="This week" aria-label="This week"><i class="bi bi-calendar-week"></i></button>
       </div>
     </div>
-    <div class="bp-starts">${["AM", "PM"].map((sh) => {
-    const stTime = (shiftOf(plan, selDate, selKey)[sh] || {}).startTime || "";
-    const stPoint = startPointOf(plan, selDate, selKey, sh);
-    return `<div class="bp-start"><div class="bp-start-h"><b>${sh} day start</b></div>
-        <div class="bp-lb">Start time</div><div class="bp-val">${esc(stTime || "\u2014")}</div>
-        <div class="bp-lb">Start point</div><div class="bp-val">${esc(stPoint || "\u2014")}</div></div>`;
-  }).join("")}</div>
+
+    <div class="pl-daybar">
+      <i class="pl-dot ${(() => {
+    const st5 = dayStatus(selKey);
+    return !st5 ? "none" : st5.c === "b-success" ? "ok" : st5.c === "b-danger" ? "bad" : "wait";
+  })()}"></i>
+      <span class="pl-dayt">${esc(DAY_EN[selKey] || selKey)} ${esc(fmtShortDate(selDate))}</span>
+      <span class="pl-daym">${selList.length} visits${selList.length ? ` \xB7 AM ${selList.filter((v) => shOf(v) === "AM").length} \xB7 PM ${selList.filter((v) => shOf(v) === "PM").length}` : ""}</span>
+      ${dayStatus(selKey) ? `<span class="badge-soft ${dayStatus(selKey).c} ms-auto">${dayStatus(selKey).t}</span>` : `<span class="badge-soft b-secondary ms-auto">No visits</span>`}
+    </div>
+
+    <div class="pl-split" data-review-day="${esc(selKey)}">
+      ${halfHtml("PM")}
+      <div class="pl-div"></div>
+      ${halfHtml("AM")}
+    </div>
+
+    <div class="pl-foot">
+      <span class="pl-chip">1 day selected \xB7 ${selList.length} visits</span>
+      <span class="pl-gap"></span>
+      ${canDecide && selList.length ? `<button type="button" class="pl-sb undo" data-dayclear="1" title="Clear the approval of this day"><i class="bi bi-arrow-counterclockwise"></i> Clear this day</button>
+      <button type="button" class="pl-sb no" data-dayno="${esc(selKey)}"><i class="bi bi-x-lg"></i> Return for editing</button>
+      <button type="button" class="pl-sb ok" data-dayok="${esc(selKey)}"><i class="bi bi-check2-all"></i> Approve whole day</button>` : ""}
+    </div>
   </div>`;
   $("[data-back]", host)?.addEventListener("click", () => {
     location.hash = "#/b-plans";
@@ -8858,6 +8861,34 @@ async function drawPlan(host, empId) {
       if (rep) await notifyRep(S4(rep.id), res.all ? `The manager approved your whole plan for week ${ws2}.` : `The manager approved ${res.approved} of ${res.total} visits in your plan for week ${ws2}.`, "plan").catch(() => {
       });
       toast2(res.all ? "Whole plan approved" : `${res.approved} of ${res.total} visits approved`, "ok");
+    } catch (x3) {
+      toast2(x3.message || String(x3), "err");
+    }
+    busy2 = false;
+    await reload(host);
+  };
+  const doUnapprove = async (visits = [], label = "Clear approval") => {
+    if (!plan) return;
+    if (!visits.length) return toast2("Nothing approved on this day yet", "err");
+    if (!await confirmBox(`${label}? Those visits go back to waiting for approval.`, label)) return;
+    busy2 = true;
+    try {
+      const next = { ...(plan.approvedVisits || {}) };
+      let touched = 0;
+      visits.forEach((k) => {
+        const [dk, did] = String(k).split("|");
+        const before = next[dk] || [];
+        const after = before.filter((x3) => x3 !== did);
+        if (after.length !== before.length) touched++;
+        if (after.length) next[dk] = after;
+        else delete next[dk];
+      });
+      if (!touched) return toast2("Nothing approved on this day yet", "err");
+      const anyLeft = Object.keys(next).length > 0;
+      const patch = { approvedVisits: anyLeft ? next : null, status: anyLeft ? plan.status : "submitted" };
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { ...patch, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+      plans.set(S4(rep?.id || plan.repId), { ...plan, ...patch });
+      toast2("Approval cleared", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err");
     }
@@ -8977,6 +9008,12 @@ async function drawPlan(host, empId) {
       if (!ids.length) return toast2(`No ${sh} visits on this day`, "err");
       if (act === "ok") return doApprove([], ids, `Approve the ${sh} visits`);
       return doReject([], ids, `Return the ${sh} visits`);
+    };
+  });
+  $$("[data-dayclear]", host).forEach((b) => {
+    b.onclick = () => {
+      const ids = (dayOf(plan, selKey) || []).map((x3) => `${selKey}|${S4(x3.doctorId)}`);
+      return doUnapprove(ids, "Clear this day's approval");
     };
   });
   $$("[data-vno]", host).forEach((b) => {
@@ -9176,8 +9213,15 @@ onFF(() => LIVE.forEach((f4) => {
    Used by: Leaves, Time off, Expenses, Car expenses, Customer requests, Events.
    ===================================================================== */
 var lvS = (v) => String(v == null ? "" : v).trim();
+var lvStKey = (r) => {
+  const v = lvS(r && r.status).toLowerCase();
+  if (!v || v === "pending" || v === "submitted" || v === "waiting" || v === "wait" || v === "new") return "pending";
+  if (v === "approved" || v === "accepted" || v === "ok") return "approved";
+  if (v === "rejected" || v === "declined" || v === "returned" || v === "refused") return "rejected";
+  return v;
+};
 var LV_STATUS = (r) => {
-  const s = lvS(r && r.status);
+  const s = lvStKey(r);
   if (s === "approved") return { t: "Approved", c: "lv-ok" };
   if (s === "rejected") return { t: "Rejected", c: "lv-bad" };
   return { t: "Pending", c: "lv-gold" };
@@ -9198,10 +9242,10 @@ function lvHeader(title, searchPlaceholder, extra = "") {
     ${extra}
   </div>`;
 }
-function lvWireIcons(host, onReload) {
+function lvWireIcons(host, onReload, id = "lv") {
   const box = $("[data-lvicons]", host);
   if (!box) return;
-  box.innerHTML = reportButtons("lv") + `<button type="button" class="btn btn-soft no-print" data-lvreload title="Reload the records" aria-label="Reload the records" style="padding-inline:10px"><i class="bi bi-arrow-clockwise"></i></button>`;
+  box.innerHTML = reportButtons(id) + `<button type="button" class="btn btn-soft no-print" data-lvreload title="Reload the records" aria-label="Reload the records" style="padding-inline:10px"><i class="bi bi-arrow-clockwise"></i></button>`;
   const b = $("[data-lvreload]", host);
   if (b && onReload) b.onclick = () => {
     b.disabled = true;
@@ -9223,7 +9267,7 @@ function lvWireCombo(host, id, items, onPick) {
   const paint = () => {
     const q = lvS(input.value).toLowerCase();
     const hits = items.filter((it) => !q || `${it.label} ${it.code || ""}`.toLowerCase().includes(q));
-    list.innerHTML = `<div class="lvcbx-hd">${hits.length} of ${items.length}${q ? ` \xB7 matching \u201C${esc(input.value)}\u201D` : ""}</div>` +
+    list.innerHTML = `<div class="lvcbx-hd">${q ? `${hits.length} match${hits.length === 1 ? "" : "es"}` : `${items.length} item${items.length === 1 ? "" : "s"}`}</div>` +
       (hits.length ? hits.map((it) => `<button type="button" class="lvcbx-it${it.v === value ? " on" : ""}" data-v="${esc(it.v)}"><b>${esc(it.label)}</b><span>${esc(it.code || "")}</span></button>`).join("") : `<div class="lvcbx-it empty">No matches.</div>`);
   };
   const open = () => {
@@ -9250,6 +9294,10 @@ function lvWireCombo(host, id, items, onPick) {
     onPick(value);
   };
   close();
+}
+function lvEmptyFiltered(rows2, noun) {
+  const total = Array.isArray(rows2) ? rows2.length : 0;
+  return `<div class="lv-empty"><div><i class="bi bi-funnel"></i> No ${noun || "records"} match these filters.${total ? ` <span class="lvhint">(${total} in total)</span>` : ""}</div><button type="button" class="btn btn-soft btn-sm" data-lvreset>Clear filters</button></div>`;
 }
 function lvPills(items) {
   return `<div class="lvkpis">${items.map((it) => `<div class="lvkpi${it.k ? " " + it.k : ""}"><div class="ic"><i class="bi ${it.i}"></i></div><div><b>${esc(String(it.n))}</b><span>${esc(it.l)}</span></div></div>`).join("")}</div>`;
@@ -9489,13 +9537,21 @@ function makePage(kind) {
     return true;
   };
   const matchQ = (r) => !q2 || `${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.description)}`.toLowerCase().includes(q2);
-  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!typeF || S5(r.type) === typeF) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!typeF || S5(r.type) === typeF) && (!stF || lvStKey(r) === stF));
+  const isMgrRow = (r) => {
+    const e = rowEmp(r) || {};
+    return e.role === "manager" || e.isManager === true || /manager/i.test(S5(e.title));
+  };
   function allowOf(r) {
     if (!isLeave) return null;
-    return allowanceFor();
+    const pol = state.leavePolicy || {};
+    const raw = isMgrRow(r) ? pol.managerDays != null ? pol.managerDays : pol.repDays : pol.repDays;
+    const num = Number(raw);
+    return Number.isFinite(num) && num > 0 ? num : null;
   }
   function takenFor(r) {
-    return takenOf(rows2, r.code, yearOf(r.from));
+    if (!isLeave) return 0;
+    return rows2.filter((x3) => x3.kind === "leave" && S5(x3.status) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && nc2(x3.code) === nc2(r.code) && yearOf(x3.from) === yearOf(r.from)).reduce((t2, x3) => t2 + daysBetween(x3.from, x3.to || x3.from), 0);
   }
   function openRow(r) {
     const emp = rowEmp(r) || {};
@@ -9505,13 +9561,9 @@ function makePage(kind) {
     const when = isLeave
       ? [["From", `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : ""}`], ["To", `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : ""}`]]
       : [["Date", esc(fmtDay(r.from))], ["Time", r.startTime || r.endTime ? `${esc(fmtClock(r.startTime) || "\u2014")} \u2013 ${esc(fmtClock(r.endTime) || "\u2014")}` : ""]];
-    const a = allowOf(r), tk = takenFor(r);
-    const balRows = isLeave
-      ? [["Balance", a == null ? "\u2014" : `${a} days`], ["Taken", `${tk} days`], ["Remaining", a == null ? "\u2014" : `${Math.max(0, a - tk)} days`]]
-      : [];
     lvDrawerOpen(
       lvDrawerHead(ini, nm, sub, r.type || (isLeave ? "Leave" : "Time off"), lvPill(r)) +
-      lvRows(when.concat(balRows, [
+      lvRows(when.concat([
         ["Days", r.days ? String(r.days) : ""],
         ["Description", esc(r.description || "")],
         ["Attachment", Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : ""]
@@ -9593,7 +9645,17 @@ function makePage(kind) {
       { n: onToday, l: isLeave ? "On leave today" : "Out of territory today", i: "bi-geo-alt" }
     ]);
     if (!list3.length) {
-      body.innerHTML = empty("bi-inbox", "No requests match these filters.");
+      body.innerHTML = lvEmptyFiltered(rows2, "requests");
+      const rb = $("[data-lvreset]", body);
+      if (rb) rb.onclick = () => {
+        q2 = "";
+        stF = "";
+        typeF = "";
+        empF = "";
+        fromF = "";
+        toF = "";
+        draw3();
+      };
       return;
     }
     const cols = [
@@ -10054,23 +10116,23 @@ var visitsLogPage = (() => {
       map2 = null;
     }
     host.innerHTML = `
+      ${lvHeader("Visits Log", "Search name, code or anything\u2026", "")}
       ${repBand(rep ? [...state.reps.values()].find((x3) => S5(x3.id) === S5(rep)) : null)}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-          <div class="d-flex align-items-end gap-2 flex-wrap">
-            <div><label class="hint d-block">Rep</label><div id="v-picker"></div></div>
-            <div><label class="hint d-block">Area</label><div id="v-area-pick"></div></div>
-            <div><label class="hint d-block" for="v-from">From date</label><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
-            <div><label class="hint d-block" for="v-to">To date</label><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
-            <div><label class="hint d-block" for="v-quick">Quick range</label><select class="form-select form-select-sm" id="v-quick">${[["", "Custom"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${v === quick ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-            <div><label class="hint d-block" for="v-loc">Location status</label><select class="form-select form-select-sm" id="v-loc"><option value="">All</option><option value="reference">Reference location</option><option value="matched">Matches reference</option><option value="mismatch">Outside reference area</option><option value="missing">No location</option></select></div>
-            <div><label class="hint d-block" for="v-risk">Location risk</label><select class="form-select form-select-sm" id="v-risk"><option value="">All</option><option value="flagged">Flagged only</option><option value="suspect">Suspected</option><option value="check">Needs review</option><option value="unknown">No detailed data</option></select></div>
-            <div><label class="hint d-block" for="v-type">Visit type</label><select class="form-select form-select-sm" id="v-type"><option value="">All</option><option value="single">Single</option><option value="double">Double</option></select></div>
-            <div><label class="hint d-block">Accompanying manager</label><div id="v-manager-pick"></div></div>
+          <div class="lvfilters">
+            <div><span class="lvhint">Rep</span><div id="v-picker"></div></div>
+            <div><span class="lvhint">Area</span><div id="v-area-pick"></div></div>
+            <div><span class="lvhint">From date</span><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
+            <div><span class="lvhint">To date</span><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
+            <div><span class="lvhint">Quick range</span><select class="form-select form-select-sm" id="v-quick">${[["", "Custom"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${v === quick ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+            <div><span class="lvhint">Location status</span><select class="form-select form-select-sm" id="v-loc"><option value="">All</option><option value="reference">Reference location</option><option value="matched">Matches reference</option><option value="mismatch">Outside reference area</option><option value="missing">No location</option></select></div>
+            <div><span class="lvhint">Location risk</span><select class="form-select form-select-sm" id="v-risk"><option value="">All</option><option value="flagged">Flagged only</option><option value="suspect">Suspected</option><option value="check">Needs review</option><option value="unknown">No detailed data</option></select></div>
+            <div><span class="lvhint">Visit type</span><select class="form-select form-select-sm" id="v-type"><option value="">All</option><option value="single">Single</option><option value="double">Double</option></select></div>
+            <div><span class="lvhint">Accompanying manager</span><div id="v-manager-pick"></div></div>
           </div>
         </div>
-        <label class="hint d-block" for="v-q">Search (doctor / notes / product)</label><input class="form-control form-control-sm mb-3" id="v-q" value="${esc(q2)}">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2"><h6 id="v-title" class="mb-0">Visits Log</h6><div class="d-flex gap-2">
+        <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 mb-2"><div class="d-flex gap-2">
           ${can2("actions", "print") ? '<button class="btn btn-soft btn-sm" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>' : ""}
           ${can2("actions", "export") ? '<button class="btn btn-soft btn-sm" id="v-export" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>' : ""}
           <button class="btn btn-soft btn-sm" id="v-img" title="Report image" aria-label="Report image"><i class="bi bi-image"></i></button></div></div>
@@ -10108,12 +10170,17 @@ var visitsLogPage = (() => {
         drawTable();
       };
     }
-    $("#v-q", host).oninput = (e) => {
-      q2 = e.target.value;
-      drawTable();
-    };
     const imgBtn = $("#v-img", host);
     if (imgBtn) imgBtn.onclick = () => openReportImage({ title: "Visits Log", meta: [`${visibleRows.length} visits`], parts: [visitExport(visibleRows)], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5, 6, 4, 7, 8, 6, 6, 7, 10, 5, 5, 5, 7, 5, 14], filename: `visits-${to || todayKey2()}.png` });
+    const hq = $("[data-lvsearch]", host);
+    if (hq) {
+      hq.id = "v-q";
+      hq.value = q2;
+      hq.oninput = () => {
+        q2 = hq.value;
+        drawTable();
+      };
+    }
     const print = $("#v-print", host), excel = $("#v-export", host);
     if (print) print.onclick = () => {
       const part = visitExport(visibleRows);
@@ -10126,20 +10193,7 @@ var visitsLogPage = (() => {
         toast2("Could not export visits. Try again.", "err");
       }
     };
-    $("#v-track-day", host).onchange = (e) => {
-      mapDay = e.target.value || todayKey2();
-      e.target.value = mapDay;
-      paintMap();
-    };
-    $("#v-track-rep", host).onchange = (e) => {
-      mapRep = e.target.value;
-      rep = mapRep;
-      if (repPicker) repPicker.value = rep;
-      drawTable();
-      paintMap();
-    };
     drawTable();
-    paintMap();
   }
   const titles = ["Doctor", "Date", "Time", "Area", "Employee", "Status", "Type", "Risk"];
   const visitLocation = (v) => ({ matched: "Matches reference", reference: "Reference location", mismatch: "Outside reference area" })[v.locationStatus] || "No location";
@@ -10221,7 +10275,8 @@ var visitsLogPage = (() => {
       const btn = $(selector, host);
       if (btn) btn.disabled = !visibleRows.length;
     }
-    $("#v-title", host).textContent = `Visits Log (${visibleRows.length})`;
+    const vtitle = $("#v-title", host);
+    if (vtitle) vtitle.textContent = `Visits Log (${visibleRows.length})`;
     if (!loaded2) {
       tbl.innerHTML = skeleton(2);
       return;
@@ -10233,7 +10288,10 @@ var visitsLogPage = (() => {
     const allowDelete = state.me?.role === "manager";
     const cols2 = titles.map((t3, i) => ({ t: t3, render: (v) => {
       const value = visitValues(v)[i];
-      if (t3 === "Doctor") return `<span class="nm2">${esc(value || "\u2014")}</span>`;
+      if (t3 === "Doctor") {
+        const fk = ["suspect"].includes(v._risk && v._risk.level);
+        return `<span class="nm2">${esc(value || "\u2014")}${fk ? ' <i class="fgps" title="Fake GPS detected" aria-label="Fake GPS detected"></i>' : ""}</span>`;
+      }
       if (t3 === "Risk" && ["suspect", "check"].includes(v._risk.level)) {
         const app2 = fakeAppOf(v), prov = fakeProviderOf(v), why = riskWhy(v._risk, v);
         return `<span class="badge-soft ${v._risk.level === "suspect" ? "b-danger" : "b-gold"}">${esc(value)}</span>${app2 ? `<div class="risk-app"><i class="bi bi-phone"></i> ${esc(app2)}</div>` : ""}${prov ? `<div class="risk-app">${esc(prov)}</div>` : ""}${why ? `<div class="risk-why">${esc(why)}</div>` : ""}`;
@@ -10335,79 +10393,80 @@ var movementPage = (() => {
   const dist = (pts) => pts.length > 1 ? pts.reduce((n, v, i) => i ? n + haversine(pts[i - 1].lat, pts[i - 1].lng, v.lat, v.lng) / 1e3 : 0, 0) : 0;
   function draw3() {
     if (!host) return;
-    const gs = loaded2 ? groups() : [];
-    const all = gs.flatMap((g) => g.pts).sort(chronological);
-    const colorForRep2 = (rid) => {
-      const i = gs.findIndex((g) => String(g.pts[0]?.repId || "") === String(rid || ""));
-      return COLORS2[(i < 0 ? 0 : i) % COLORS2.length];
+    const list3 = rows2.filter((v) => !rep || S5(v.repId) === S5(rep)).slice().sort((a, b) => (S5(a.repName) || "").localeCompare(S5(b.repName) || "") || (visitTime(a)?.getTime() || 0) - (visitTime(b)?.getTime() || 0));
+    const people = [...new Set(rows2.map((v) => S5(v.repId)).filter(Boolean))];
+    const withGps = list3.filter((v) => gpsPoint(v));
+    const km = (() => {
+      const byRep = new Map();
+      withGps.forEach((v) => {
+        const k = S5(v.repId);
+        if (!byRep.has(k)) byRep.set(k, []);
+        byRep.get(k).push(v);
+      });
+      let t2 = 0;
+      byRep.forEach((pts) => {
+        pts.sort(chronological);
+        for (let i = 1; i < pts.length; i++) t2 += haversine(pts[i - 1].lat, pts[i - 1].lng, pts[i].lat, pts[i].lng) / 1e3;
+      });
+      return t2;
+    })();
+    const prevOf = (v, i) => {
+      const same = list3.filter((x3) => S5(x3.repId) === S5(v.repId) && gpsPoint(x3));
+      const j = same.indexOf(v);
+      if (j <= 0) return null;
+      const prev = same[j - 1];
+      return haversine(prev.lat, prev.lng, v.lat, v.lng) / 1e3;
     };
     host.innerHTML = `
       ${repBand(repOf(rep))}
-      <div class="card-x">
-        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
-          <div class="d-flex align-items-end gap-2 flex-wrap">
-            <div><label class="hint d-block">Date</label><input class="form-control form-control-sm" type="date" id="m-day" value="${esc(day)}"></div>
-            <div><label class="hint d-block">Employee</label>${picker({ id: "m-rep", value: rep, allLabel: "All employees", placeholder: "Search employee", items: trackingPeople(rows2).map((e) => ({ v: e.id, label: e.name || e.code || e.id, sub: e.code || "" })) })}</div>
-          </div>
-          <div class="d-flex align-items-center gap-2 flex-wrap">
-            <div class="stat-line"><span>Points <b>${all.length}</b></span><span>First <b>${all.length ? esc(fmtTime(all[0].deviceTime)) : "\u2014"}</b></span><span>Last <b>${all.length ? esc(fmtTime(all[all.length - 1].deviceTime)) : "\u2014"}</b></span><span>Distance <b>${gs.length ? gs.reduce((n, g) => n + dist(g.pts), 0).toFixed(1) + " km" : "\u2014"}</b></span></div>
-            ${reportButtons("mv")}
-          </div>
+      ${lvHeader("Movement Log", "Employee / doctor / area", "")}
+      <div class="lvcard">
+        <div class="lvfilters">
+          <div><span class="lvhint">Date</span><input type="date" id="m-day" style="width:138px" value="${esc(day)}"></div>
+          ${lvCombo("m-emp", "Employee", 230)}
         </div>
-        <div class="row g-3">
-          <div class="col-12"><div class="mv-list">${!loaded2 ? skeleton(2) : !gs.length ? empty("bi-signpost-split", "No points for this day.") : gs.map((g, gi) => `
-            <div class="mv-rep"><span class="mv-dot" style="background:${COLORS2[gi % COLORS2.length]}"></span><b>${esc(g.name)}</b><small>${g.pts.length} points \xB7 ${dist(g.pts).toFixed(1)} km</small></div>
-            ${g.pts.map((v, i) => {
-      const prev = i ? g.pts[i - 1] : null;
-      const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 6e4) : null;
-      const vApp = fakeAppOf(v), vProv = fakeProviderOf(v), vWhy = riskWhy(v._risk, v);
-      return `<div class="mv-item"><span class="mv-n" style="background:${COLORS2[gi % COLORS2.length]}">${i + 1}</span><div class="mv-t"><b>${esc(fmtTime(visitTime(v)))}</b><small>${esc(stripDr(v.doctorName) || "\u2014")} \xB7 ${esc(v.area || "\u2014")}</small>${v._risk?.level === "suspect" ? `<small class="mv-risk"><i class="bi bi-exclamation-triangle-fill"></i> Flagged${vApp ? ` \xB7 App: ${esc(vApp)}` : ""}${vProv ? ` \xB7 ${esc(vProv)}` : ""}${vWhy ? `<span class="mv-why">${esc(vWhy)}</span>` : ""}</small>` : ""}</div><span class="hint">${leg != null ? `+${leg} min` : "start"}</span>${isAdmin2() ? `<span class="mv-act"><button class="btn btn-soft btn-sm text-danger" data-mvdel="${esc(v.id)}" title="Delete this point"><i class="bi bi-trash"></i></button></span>` : ""}</div>`;
-    }).join("")}`).join("")}</div></div>
-        </div>
+        ${lvPills([
+          { n: list3.length, l: "Points", i: "bi-geo" },
+          { n: people.length, l: "Employees", i: "bi-person-badge" },
+          { n: withGps.length, l: "With GPS", i: "bi-broadcast" },
+          { n: km ? km.toFixed(1) : "0", l: "Distance (km)", i: "bi-signpost-split" }
+        ])}
+        <div id="m-body"></div>
       </div>`;
-    wireReport(host, "mv", {
-      title: "Movement Log",
-      name: "Movement Log",
-      filename: `movement-${day}.xlsx`,
-      meta: () => [day, rep ? trackingPeople(rows2).find((e) => e.id === rep)?.name || "" : "All employees"],
-      getPart: () => ({
-        name: "Movement Log",
-        headers: ["Employee", "#", "Time", "Doctor", "Area", "Minutes from previous"],
-        rows: gs.flatMap((g) => g.pts.map((v, i) => {
-          const prev = i ? g.pts[i - 1] : null;
-          const leg = prev && visitTime(v) && visitTime(prev) ? Math.round((visitTime(v) - visitTime(prev)) / 6e4) : "";
-          return [g.name, i + 1, fmtTime(visitTime(v)), stripDr(v.doctorName) || "", v.area || "", leg];
-        }))
-      })
-    });
-    $("#m-day", host).onchange = (e) => {
-      day = e.target.value;
-      load2();
-    };
-    bindPicker(host, "m-rep", (v) => {
+    lvWireIcons(host, () => load2(), "mv");
+    wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${to || todayKey2()}.xlsx`, meta: () => [`${to || todayKey2()}`, "Movement points"] });
+    lvWireCombo(host, "m-emp", [{ v: "", label: "All employees" }].concat(trackingPeople(rows2).map((e) => ({ v: e.id, label: e.name || e.code || e.id, code: e.code || "" }))), (v) => {
       rep = v;
       draw3();
     });
-    $$("[data-mvdel]", host).forEach((b) => {
-      b.onclick = async (ev) => {
-        ev.stopPropagation();
-        const v = rows2.find((x3) => x3.id === b.dataset.mvdel);
-        if (!v) return;
-        if (!await confirmBox(`Delete the point at ${esc(fmtTime(visitTime(v)))} (${esc(stripDr(v.doctorName) || "\u2014")})? The visit itself is deleted.`, "Delete", true)) return;
-        try {
-          await deleteVisit(v.id);
-          toast2("Point deleted", "ok");
-          load2();
-        } catch (x3) {
-          toast2(x3.message || String(x3), "err");
-        }
-      };
-    });
-    if (map2) {
-      map2.remove();
-      map2 = null;
+    const d = $("#m-day", host);
+    if (d) d.onchange = (e) => {
+      day = e.target.value;
+      load2();
+    };
+    const body = $("#m-body", host);
+    if (!loaded2) {
+      body.innerHTML = skeleton(2);
+      return;
     }
-    if (!loaded2) return;
+    if (!list3.length) {
+      body.innerHTML = empty("bi-signpost-split", "No movement recorded for this day.");
+      return;
+    }
+    const cols = [
+      { t: "Employee", cell: (v) => `<span class="nm2">${esc(v.repName || "\u2014")}</span><span class="sub2">${esc(nc3(v.repCode) || "")}</span>` },
+      { t: "Date", cls: "g", cell: (v) => esc(fmtDay2(v.dayKey)) },
+      { t: "Time", cls: "g", cell: (v) => esc(fmtTime(visitTime(v))) },
+      { t: "Doctor", cls: "g", cell: (v) => esc(stripDr(v.doctorName) || "\u2014") },
+      { t: "Area", cls: "g", cell: (v) => esc(v.area || "\u2014") },
+      { t: "Place", cls: "g", cell: (v) => esc(v.address || state.doctors.get(v.doctorId)?.address || (gpsPoint(v) ? "Recorded point" : "\u2014")) },
+      { t: "Distance", cls: "g", cell: (v, i) => {
+        const k = prevOf(v);
+        return k == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${k.toFixed(1)}</span> <span class="lvhint">km</span>`;
+      } },
+      { t: "GPS", cls: "g", cell: (v) => Number.isFinite(v.accuracy) ? `${Math.round(v.accuracy)} m` : `<span class="num zero">\u2014</span>` }
+    ];
+    body.innerHTML = lvTable(cols, list3.map((v, i) => ({ ...v, __key: String(i) })));
   }
   async function drawMap(gs, el) {
     try {
@@ -10474,7 +10533,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     return true;
   };
   const matchQ = (r) => !q2 || `${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.description)} ${carPlace(r, "from")} ${carPlace(r, "to")}`.toLowerCase().includes(q2);
-  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
   const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
   function openRow(r) {
@@ -10555,7 +10614,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     const pend = list3.filter((r) => LV_STATUS(r).t === "Pending").length;
     const app2 = list3.filter((r) => LV_STATUS(r).t === "Approved").length;
     const rej = list3.filter((r) => LV_STATUS(r).t === "Rejected").length;
-    const total = list3.filter((r) => S5(r.status) === "approved").reduce((n, r) => n + num4(r.amount), 0);
+    const total = list3.filter((r) => lvStKey(r) === "approved").reduce((n, r) => n + num4(r.amount), 0);
     pills.innerHTML = lvPills([
       { n: pend, l: "Pending approval", i: "bi-hourglass-split", k: "gd" },
       { n: app2, l: "Approved", i: "bi-check2-circle", k: "ok" },
@@ -10563,7 +10622,17 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
       { n: num4(total).toLocaleString("en-US"), l: totals || "Approved total (EGP)", i: "bi-cash-coin" }
     ]);
     if (!list3.length) {
-      body.innerHTML = empty("bi-wallet2", "No records match these filters.");
+      body.innerHTML = lvEmptyFiltered(rows2, "records");
+      const rb = $("[data-lvreset]", body);
+      if (rb) rb.onclick = () => {
+        q2 = "";
+        stF = "";
+        empF = "";
+        typeF = "";
+        fromF = "";
+        toF = "";
+        draw3();
+      };
       return;
     }
     const acts = (r) => {
@@ -10836,7 +10905,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     return true;
   };
   const matchQ = (r) => !q2 || `${S5(r.customerName)} ${S5(r.title)} ${S5(r.employeeName)} ${S5(r.code)} ${S5(r.type)} ${S5(r.venue)} ${S5(r.mobile)}`.toLowerCase().includes(q2);
-  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || (stF === "pending" ? !r.status || S5(r.status) === "pending" : S5(r.status) === stF)));
+  const filtered = () => rows2.filter((r) => matchEmp(r) && matchDates(r) && matchQ(r) && (!stF || lvStKey(r) === stF));
   const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" })));
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
   const revOf = (r) => r.revenue == null || r.revenue === "" || !Number.isFinite(Number(r.revenue)) ? null : Number(r.revenue);
@@ -10923,7 +10992,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     const pend = list3.filter((r) => LV_STATUS(r).t === "Pending").length;
     const app2 = list3.filter((r) => LV_STATUS(r).t === "Approved").length;
     const rej = list3.filter((r) => LV_STATUS(r).t === "Rejected").length;
-    const total = list3.filter((r) => S5(r.status) === "approved").reduce((n, r) => n + num4(r.amount), 0);
+    const total = list3.filter((r) => lvStKey(r) === "approved").reduce((n, r) => n + num4(r.amount), 0);
     pills.innerHTML = lvPills([
       { n: pend, l: "Pending approval", i: "bi-hourglass-split", k: "gd" },
       { n: app2, l: "Approved", i: "bi-check2-circle", k: "ok" },
@@ -10931,7 +11000,16 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       { n: num4(total).toLocaleString("en-US"), l: "Approved total (EGP)", i: "bi-cash-coin" }
     ]);
     if (!list3.length) {
-      body.innerHTML = empty(isEvent ? "bi-calendar2-event" : "bi-inbox", "No records match these filters.");
+      body.innerHTML = lvEmptyFiltered(rows2, "records");
+      const rb = $("[data-lvreset]", body);
+      if (rb) rb.onclick = () => {
+        q2 = "";
+        stF = "";
+        empF = "";
+        fromF = "";
+        toF = "";
+        draw3();
+      };
       return;
     }
     const acts = (r) => {
@@ -11854,9 +11932,9 @@ var dash_page_ffproducts_default = {
         "",
         `${reportButtons("ffp")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>`
       ) + `<div class="card-x">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <div class="lvfilters">
               <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
-              <span class="text-secondary small ms-auto">${rows2.length} product${rows2.length === 1 ? "" : "s"}</span>
+              <span class="lvhint ms-auto">${rows2.length} product${rows2.length === 1 ? "" : "s"}</span>
             </div>
             ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr><th class="bulk-td"></th><th>Name</th><th class="text-end">Price (EGP)</th><th></th></tr></thead>
@@ -12004,9 +12082,9 @@ var dash_page_ffteams_default = {
         "",
         `${reportButtons("fft")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`
       ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <div class="lvfilters">
               <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
-              <span class="text-secondary small ms-auto">${rows2.length} team${rows2.length === 1 ? "" : "s"}</span>
+              <span class="lvhint ms-auto">${rows2.length} team${rows2.length === 1 ? "" : "s"}</span>
             </div>
             ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
@@ -12493,9 +12571,9 @@ function ffPeoplePage(kind) {
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
           `${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
-              <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+              <div class="lvfilters">
                 <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
-                <span class="text-secondary small ms-auto">${rows2.length} record${rows2.length === 1 ? "" : "s"}</span>
+                <span class="lvhint ms-auto">${rows2.length} record${rows2.length === 1 ? "" : "s"}</span>
               </div>
               ${bulkBar()}
               <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr>
@@ -12894,17 +12972,9 @@ var dash_page_applog_default = {
     const people = new Set(rows2.map((r) => String(r.uid || r.name || ""))).size;
     const today2 = rows2.filter((r) => r._ts >= (/* @__PURE__ */ new Date()).setHours(0, 0, 0, 0)).length;
     const last2 = rows2[0];
-    host.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-        <div><h6 class="mb-1">App sign-ins</h6>
-        <p class="small text-secondary mb-0">Every sign-in is recorded here by the app itself: who, when, from which phone, the Android version and the app version. Last 500 sign-ins.</p>
-        ${last2 && last2._ts ? `<div class="small text-secondary mt-1">Last sign-in: <b><bdi>${esc(last2.name || "\u2014")}</bdi></b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}</div>
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-          <span class="badge-soft b-gold" id="al-n">${rows2.length} sign-ins</span>
-          <span class="badge-soft b-navy" id="al-today">${today2} today</span>
-          <span class="badge-soft b-secondary" id="al-people">${people} people</span>
-          ${reportButtons("apl")}</div></div></div>
-
-      <div class="card-x mt-3"><div class="d-flex flex-wrap gap-2 align-items-end mb-3 no-print">
+    host.innerHTML = pageHead("App sign-ins", "", `<span class="badge-soft b-gold" id="al-n">${rows2.length} sign-ins</span><span class="badge-soft b-navy" id="al-today">${today2} today</span><span class="badge-soft b-secondary" id="al-people">${people} people</span>${reportButtons("apl")}`)
+      + `${last2 && last2._ts ? `<div class="lvhint mb-2">Last sign-in: <b>${esc(last2.name || "\u2014")}</b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}`
+      + `<div class="card-x"><div class="lvfilters no-print">
         <div style="flex:2;min-width:220px"><label class="small text-secondary">Search (name / code / phone)</label><input id="al-q" class="form-control" placeholder="Type a name, code or phone model" value="${esc(x2.q)}"></div>
         <div><label class="small text-secondary">Period</label><select id="al-period" class="form-select">
           <option value="all" ${x2.period === "all" ? "selected" : ""}>All</option>
@@ -13110,13 +13180,14 @@ var dash_page_customers_default = {
         `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-tpl" title="Ready Excel template" aria-label="Ready Excel template" style="padding-inline:10px"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i></button>
-         <button class="btn btn-soft" id="cu-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>`
+         <button class="btn btn-soft" id="cu-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>
+         <button class="btn btn-soft" id="cu-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>`
       ) + `<div id="rep-band">${repBand(repOf(q.rep))}</div><div class="card-x">
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <div class="lvfilters">
               <input class="form-control lvsearch ff-q" id="cu-q" type="search" placeholder="Search name, code or anything\u2026" value="${esc(q.text)}">
               <span class="text-secondary small ms-auto" id="cu-count"></span>
             </div>
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+            <div class="lvfilters">
               <select class="form-select" id="cu-type" style="max-width:190px"><option value="">All types</option>${types.map((t3) => `<option ${q.type === t3 ? "selected" : ""}>${esc(t3)}</option>`).join("")}</select>
               <select class="form-select" id="cu-area" style="max-width:190px"><option value="">All areas</option>${areas.map((a) => `<option ${q.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select>
               ${picker({ id: "cu-rep", cls: "cu-rep-pk", items: repItems, value: q.rep, allLabel: "All reps", placeholder: "Search rep name or code" })}
@@ -13221,6 +13292,12 @@ var dash_page_customers_default = {
         draw3();
       }
       wireBulk(host, doBulkDelete);
+      const cuImg = $("#cu-img", host);
+      if (cuImg) cuImg.onclick = () => {
+        const rows2 = dataRows();
+        if (!rows2.length) return toast2("Nothing to export on this screen yet.", "inf");
+        openReportImage({ title: "Doctors", sub: `${rows2.length} records`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, filename: `doctors-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.png` });
+      };
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
         printReport({ title: "Doctors", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
@@ -13578,7 +13655,7 @@ function readForm(host) {
 }
 function paint(host) {
   const u = userOf(), p = permsOf(st3.uid), n = restrictedCount(p);
-  host.innerHTML = `<div class="card-x"><div class="pm-top">
+  host.innerHTML = pageHead("Permissions", "", "") + `<div class="card-x"><div class="pm-top">
       <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} \u2014 ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
@@ -13899,7 +13976,7 @@ var approvalsPageObj = (() => {
   const load = async () => {
     try {
       const lists = await Promise.all(["leave", "timeoff", "expense", "carexpense", "crequest", "event"].map((k) => loadKind(k).catch(() => [])));
-      all = lists.flat().filter((r) => !r.status || S5(r.status) === "pending");
+      all = lists.flat().filter((r) => lvStKey(r) === "pending");
       err = null;
     } catch (e) {
       err = e;
@@ -13929,7 +14006,8 @@ var approvalsPageObj = (() => {
       <div class="lvcard">
         <div id="apv-body"></div>
       </div>`;
-    lvWireIcons(host, () => load());
+    lvWireIcons(host, () => load(), "apv");
+    wireReport(host, "apv", { title: "My Approvals", name: "Approvals", filename: `approvals-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${list3.length} pending`] });
     const s2 = $("[data-lvsearch]", host);
     if (s2) s2.oninput = () => {
       q2 = s2.value.trim().toLowerCase();
@@ -14001,21 +14079,17 @@ var approvalsPageObj = (() => {
   };
 })();
 
-/* ---------------- Calendar ---------------- */
+/* ---------------- Calendar (month view) ---------------- */
 var calendarPageObj = (() => {
-  let host = null, loaded2 = false, err = null, ws = weekStartOf(), visits = [], leaves = [], toffs = [], busy2 = false;
-  const DAY_LABEL = { sat: "Sat", sun: "Sun", mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri" };
-  const addDays2 = (d, n) => {
-    const x3 = new Date(d);
-    x3.setDate(x3.getDate() + n);
-    return x3;
-  };
-  const dayKey = (d) => d.toISOString().slice(0, 10);
+  let host = null, loaded2 = false, err = null, month = "", rep = "", leaves = [], toffs = [], unwatch = null;
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const monthOf = (k) => (S5(k) || iso(new Date())).slice(0, 7);
   const load = async () => {
     try {
       const [lv, to] = await Promise.all([loadKind("leave").catch(() => []), loadKind("timeoff").catch(() => [])]);
-      leaves = lv.filter((r) => S5(r.status) === "approved");
-      toffs = to.filter((r) => S5(r.status) === "approved");
+      leaves = lv.filter((r) => lvStKey(r) === "approved");
+      toffs = to.filter((r) => lvStKey(r) === "approved");
       err = null;
     } catch (e) {
       err = e;
@@ -14023,67 +14097,144 @@ var calendarPageObj = (() => {
     loaded2 = true;
     draw();
   };
-  const days = () => Array.from({ length: 7 }, (_, i) => addDays2(ws, i));
+  const repRows = () => [...state.reps.values()];
+  const matchRep = (r) => !rep || S5(r.employeeId) === S5(rep) || S5(r.repId) === S5(rep) || (() => {
+    const e = repRows().find((x3) => S5(x3.id) === S5(rep));
+    return e && nc3(e.code) && nc3(e.code) === nc3(r.code);
+  })();
   const inSpan = (r, key) => {
     const f = S5(r.from), t2 = S5(r.to || r.from);
     return f && f <= key && t2 >= key;
   };
+  const daysInMonth = () => {
+    const [y, m] = (month || monthOf(iso(new Date()))).split("-").map(Number);
+    const first = new Date(y, m - 1, 1);
+    const count = new Date(y, m, 0).getDate();
+    const lead = first.getDay();
+    const cells = [];
+    for (let i = 0; i < lead; i++) cells.push(null);
+    for (let d = 1; d <= count; d++) cells.push(new Date(y, m - 1, d));
+    while (cells.length % 7) cells.push(null);
+    return cells;
+  };
   function draw() {
     if (!host || !host.isConnected) return;
-    const dd = days();
-    const today2 = dayKey(new Date());
+    if (!month) month = monthOf(iso(new Date()));
+    const cells = daysInMonth();
+    const today2 = iso(new Date());
+    const mine = (state.visits || []).filter((v) => S5(v.dayKey).slice(0, 7) === month && (!rep || S5(v.repId) === S5(rep)));
+    const lvMine = leaves.filter((r) => matchRep(r) && S5(r.from).slice(0, 7) <= month && S5(r.to || r.from).slice(0, 7) >= month);
+    const toMine = toffs.filter((r) => matchRep(r) && S5(r.from).slice(0, 7) <= month && S5(r.to || r.from).slice(0, 7) >= month);
+    const totalVisits = mine.length;
+    const [yy, mm] = month.split("-").map(Number);
+    const lastDay = new Date(yy, mm, 0).getDate();
+    const fromK = `${month}-01`, toK = `${month}-${String(lastDay).padStart(2, "0")}`;
+    const plansArr = [...state.plans.values()];
+    const doneSet = doneKeySet(state.visits || []);
+    const due = plannedIn(plansArr, fromK, toK, { rep }).filter((i) => i.dayKey <= today2);
+    const openN = due.filter((i) => !isDone(i, doneSet)).length;
+    const doneN = visitsIn(state.visits || [], fromK, toK, { rep }).length;
+    const repObj = rep ? repRows().find((x3) => S5(x3.id) === S5(rep)) || null : null;
+    const repIni = repObj ? S5(repObj.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() : "";
+    const weeks = [];
+    for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
+    const bar = (lab, ic, cls, n) => `<div class="c2-bar ${cls}"><i class="bi ${ic}"></i>${lab}${n ? `<span>${n} visit${n === 1 ? "" : "s"}</span>` : "<span></span>"}</div>`;
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The calendar could not load leaves and time off. Visits still show.</div>` : ""}
-      ${lvHeader("Calendar", "Doctor / rep / area", "")}
+      ${lvHeader("Calendar", "", "")}
       <div class="lvcard">
-        <div class="cal-nav">
-          <button type="button" class="btn btn-soft btn-sm" data-calwk="-1" title="Previous week" aria-label="Previous week"><i class="bi bi-chevron-left"></i></button>
-          <b>${esc(fmtShortDate(ws))} \u2013 ${esc(fmtShortDate(addDays2(ws, 6)))}</b>
-          <button type="button" class="btn btn-soft btn-sm" data-calwk="1" title="Next week" aria-label="Next week"><i class="bi bi-chevron-right"></i></button>
-          <button type="button" class="btn btn-soft btn-sm" data-calwk="0">This week</button>
-          <div class="cal-legend"><span><i class="d ok"></i>Visits done</span><span><i class="d bad"></i>No visits</span><span><i class="d leave"></i>Leave</span><span><i class="d off"></i>Time off</span><span><i class="d wk"></i>Weekend</span></div>
+        <div class="lvfilters">
+          <div><span class="lvhint">Month</span><input type="month" id="cal-month" value="${esc(month)}" style="width:150px"></div>
+          ${lvCombo("cal-rep", "Employee", 230)}
+          <div class="cal-quick"><button type="button" class="btn btn-soft btn-sm" data-calstep="0">This month</button></div>
         </div>
-        <div class="cal-grid">
-          ${dd.map((d) => {
-            const key = dayKey(d);
-            const wd = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"][d.getDay()];
-            const weekend = wd === "thu" || wd === "fri";
-            const dayVisits = (state.visits || []).filter((v) => S5(v.dayKey) === key);
-            const am = dayVisits.filter((v) => S5(v.shift) === "AM" || !S5(v.shift));
-            const pm = dayVisits.filter((v) => S5(v.shift) === "PM");
-            const onLeave = leaves.some((r) => inSpan(r, key));
-            const onOff = toffs.some((r) => inSpan(r, key));
-            const bar = (n, lab) => {
-              const cls = onLeave ? "leave" : onOff && !n ? "off" : n ? "ok" : "bad";
-              return `<div class="cal-bar ${cls}" title="${lab}: ${n} visits"><span>${lab}</span><b>${n}</b></div>`;
-            };
-            return `<div class="cal-day${weekend ? " weekend" : ""}${key === today2 ? " today" : ""}">
-              <div class="cal-dh">${weekend ? `<i class="bi bi-brightness-high"></i>` : ""}<span>${esc(DAY_LABEL[wd])}</span><b>${esc(key.slice(8))}</b></div>
-              ${bar(am.length, "AM")}
-              ${bar(pm.length, "PM")}
-            </div>`;
-          }).join("")}
+
+        <div class="c2-top wk1">
+          <div class="c2-rep">
+            <span class="av">${esc(repIni || "ALL")}</span>
+            <div><b>${esc(repObj ? repObj.name || "" : "All employees")}</b><small>${esc(repObj ? [repObj.code, repObj.area].filter(Boolean).join(" \xB7 ") : `${repRows().length} employees`)}</small></div>
+            <span class="pl-chip">${esc(repObj ? "Rep" : "All")}</span>
+          </div>
+          <div class="c2-nav">
+            <button type="button" class="c2-nb" data-calstep="-1" title="Previous month" aria-label="Previous month"><i class="bi bi-chevron-left"></i></button>
+            <span class="c2-mo">${esc(new Date(yy, mm - 1, 1).toLocaleDateString("en-GB", { month: "long" }))} <b>${yy}</b></span>
+            <button type="button" class="c2-nb" data-calstep="1" title="Next month" aria-label="Next month"><i class="bi bi-chevron-right"></i></button>
+          </div>
+          <span class="c2-k g"><i class="bi bi-check2-circle"></i> ${doneN} visits done</span>
+          <span class="c2-k r"><i class="bi bi-hourglass-split"></i> ${openN} still open</span>
+          <span class="pl-gap"></span>
+          <span class="c2-k"><i class="bi bi-suitcase2"></i> ${lvMine.length} leave</span>
+          <span class="c2-k"><i class="bi bi-clock-history"></i> ${toMine.length} time off</span>
+        </div>
+
+        <div class="c2-grid">
+          ${WD.map((w) => `<div class="c2-dow">${w}</div>`).join("")}
+          ${weeks.map((wk) => `<div class="c2-week"><div class="c2-wk">${esc(iso(wk.find((d) => d) || new Date()).slice(0, 10))}</div>${wk.map((d) => {
+    if (!d) return `<div class="c2-cell out"></div>`;
+    const key = iso(d);
+    const weekend = d.getDay() === 4 || d.getDay() === 5;
+    const dv = mine.filter((v) => S5(v.dayKey) === key);
+    const am = dv.filter((v) => S5(v.shift) !== "PM").length;
+    const pm = dv.filter((v) => S5(v.shift) === "PM").length;
+    const lvRow = lvMine.find((r) => inSpan(r, key));
+    const toRow = toMine.find((r) => inSpan(r, key));
+    const bars = [];
+    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv"));
+    if (toRow) bars.push(bar("Time off", "bi-hourglass-split", "to"));
+    if (weekend) bars.push(bar("Weekend", "bi-sun-fill", "wk"));
+    else {
+      bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am));
+      bars.push(bar("PM", pm ? "bi-check2" : "bi-dash-lg", pm ? "ok" : "no", pm));
+    }
+    return `<div class="c2-cell${weekend ? " we" : ""}${key === today2 ? " today" : ""}">
+      <div class="c2-dn"><span class="c2-dwl">${esc(WD[d.getDay()])}</span>${d.getDate()}${weekend ? '<span class="c2-wbadge">Weekend</span>' : ""}</div>
+      <div class="c2-bars">${bars.join("")}</div>
+    </div>`;
+  }).join("")}</div>`).join("")}
         </div>
       </div>`;
-    lvWireIcons(host, () => load());
-    $$("[data-calwk]", host).forEach((b) => {
+    wireReport(host, "cal", {
+      title: "Calendar",
+      name: "Calendar",
+      filename: `calendar-${month}.xlsx`,
+      meta: () => [`Month ${month}`, `${doneN} visits done`, `${openN} still open`]
+    });
+    lvWireIcons(host, () => load(), "cal");
+    const mi = $("#cal-month", host);
+    if (mi) mi.onchange = () => {
+      month = mi.value || month;
+      draw();
+    };
+    lvWireCombo(host, "cal-rep", [{ v: "", label: "All employees" }].concat(repRows().slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc3(e.code) || "" }))), (v) => {
+      rep = v;
+      draw();
+    });
+    $$("[data-calstep]", host).forEach((b) => {
       b.onclick = () => {
-        const n = Number(b.dataset.calwk);
-        ws = n === 0 ? weekStartOf() : addDays2(ws, n * 7);
+        const n = Number(b.dataset.calstep);
+        const [y, m] = month.split("-").map(Number);
+        const d = new Date(y, m - 1 + n, 1);
+        month = iso(d).slice(0, 7);
         draw();
       };
     });
-    if (!loaded2) return;
   }
   return {
     title: "Calendar",
     render(h) {
       host = h;
+      if (!unwatch) unwatch = watchRequests(() => {
+        if (host && host.isConnected) load();
+      }, reqScope());
       draw();
       load();
     },
     destroy() {
       host = null;
+      if (unwatch) {
+        unwatch();
+        unwatch = null;
+      }
     }
   };
 })();
