@@ -1,11 +1,11 @@
-import { ensureLeaflet } from "./shared-libs.js";
-import { setupMapStyle } from "./shared-map-style.js";
-import { namedRepMarker } from "./shared-visit-tracking.js";
-import { state, can } from "./dash-data.js";
-import { modal, toast } from "./dash-ui.js";
-import { esc, toDate, validDayKey, stripDr, mapsLink } from "./shared-utils.js";
-import { exportParts, printReport } from "./shared-reportkit.js";
-import { visitSource, riskForVisit, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js";
+import { ensureLeaflet } from "./shared-libs.js?v=6.177";
+import { setupMapStyle } from "./shared-map-style.js?v=6.177";
+import { namedRepMarker } from "./shared-visit-tracking.js?v=6.177";
+import { state, can } from "./dash-data.js?v=6.177";
+import { modal, toast } from "./dash-ui.js?v=6.177";
+import { esc, toDate, validDayKey, stripDr, mapsLink } from "./shared-utils.js?v=6.177";
+import { exportParts, printReport } from "./shared-reportkit.js?v=6.177";
+import { visitSource, riskForVisit, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js?v=6.177";
 
 const kinds = { planned: "Planned", unplanned: "Unplanned", late: "Late planned visit" };
 const locations = { matched: "Matches reference", mismatch: "Outside reference area", reference: "Reference point recorded", missing: "No location recorded" };

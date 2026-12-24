@@ -7,8 +7,12 @@
 <!-- 6.173: صفحة تحويل صغيرة جدًا — مفيش أي bundle هنا. اللينك القديم بيفضل شغال للأبد. -->
 <script>
 (function () {
-  var q = location.search || "";
-  location.replace("chroma/rep2.html" + q + (location.hash || ""));
+  // 6.177: v/t بيستبدلوا مش يتراكموا — كان اللينك بيطوّل كل تحديث (?v=6.173&t=..&v=6.176&t=..)
+  var p = new URLSearchParams(location.search || "");
+  p.delete("v");
+  p.delete("t");
+  var q = p.toString();
+  location.replace("chroma/rep2.html" + (q ? "?" + q : "") + (location.hash || ""));
 })();
 </script>
 <meta http-equiv="refresh" content="0;url=chroma/rep2.html">

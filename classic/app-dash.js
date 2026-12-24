@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.176";
+var APP_BUILD = "6.177";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5066,75 +5066,39 @@ var pageHead = (title, sub = "", actions = "") => `<div class="ph"><div><h2>${ti
 var ini = (n) => (n || "?").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("");
 var whoRepT = (name, sub = "") => `<span class="who who-rep"><span class="kd-av kd-av-rep" data-nt>${esc(ini(name))}</span><span class="who-t"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></span>`;
 var whoDocT = (name, sub = "") => `<span class="who who-doc"><span class="kd-av kd-av-doc" data-nt>${esc(ini(name))}</span><span class="who-t"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></span>`;
+// 6.177: كل ليستة اختيار بقت ليستة أسماء ظاهرة + خانة بحث فوقها (مش مربع بيفتح)
 function picker({ id, items, value = "", placeholder = "Type to search", allLabel = "", cls = "" }) {
   placeholder = t(placeholder);
   allLabel = allLabel ? t(allLabel) : "";
-  const cur2 = items.find((x3) => x3.v === value);
-  const label = cur2 ? cur2.label : !value ? allLabel : "";
-  return `<div class="pk ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
-    <input type="hidden" id="${id}" value="${esc(value)}">
-    <button type="button" class="pk-btn" aria-haspopup="listbox" aria-expanded="false">
-      <span class="pk-cur${label ? "" : " ph"}">${esc(label || placeholder)}</span>
-      <span class="pk-x${value ? "" : " hide"}" role="button" tabindex="0" title="Clear this filter" aria-label="Clear this filter"><i class="bi bi-x-lg" aria-hidden="true"></i></span>
-      <i class="bi bi-chevron-down pk-cv" aria-hidden="true"></i>
-    </button>
-    <div class="pk-pop" hidden>
-      <div class="pk-search"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="pk-q" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}"></div>
-      <div class="pk-list" role="listbox">
-        ${allLabel ? `<button type="button" class="pk-i" data-v="" role="option"><span class="pk-t"><span class="pk-nm">${esc(allLabel)}</span></span></button>` : ""}
-        ${items.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("")}
-      </div>
+  const rows = (allLabel ? [{ v: "", label: allLabel, sub: "" }] : []).concat(items);
+  const sel = String(value == null ? "" : value);
+  return `<div class="pk pk-inline ${cls}" data-pk="${id}" data-ph="${esc(placeholder)}">
+    <input type="hidden" id="${id}" value="${esc(sel)}">
+    <div class="pk-search"><i class="s-ic" aria-hidden="true">${SVG_SEARCH}</i><input type="text" class="pk-q" placeholder="${esc(placeholder)}" autocomplete="off" aria-label="${esc(placeholder)}" dir="auto"><span class="pk-x${sel ? "" : " hide"}" role="button" tabindex="0" title="Clear this filter" aria-label="Clear this filter"><i class="bi bi-x-lg" aria-hidden="true"></i></span></div>
+    <div class="pk-list" role="listbox" aria-label="${esc(placeholder)}">
+      ${rows.map((x3) => `<button type="button" class="pk-i${String(x3.v) === sel ? " on" : ""}" data-v="${esc(x3.v)}" role="option" aria-selected="${String(x3.v) === sel ? "true" : "false"}"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span><i class="bi bi-check2 pk-ck" aria-hidden="true"></i></button>`).join("")}
     </div></div>`;
 }
 function bindPicker(root, id, onChange) {
   const box = root.querySelector(`[data-pk="${id}"]`);
   if (!box) return null;
-  const hid = box.querySelector(`#${id}`), btn = box.querySelector(".pk-btn"), curEl = box.querySelector(".pk-cur"), pop = box.querySelector(".pk-pop"), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list");
-  const items = [...list3.querySelectorAll(".pk-i")];
+  const hid = box.querySelector(`#${id}`), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list"), xEl = box.querySelector(".pk-x");
+  if (!hid || !list3) return null;
   const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
-  const ph = box.dataset.ph || "";
-  let idx = -1;
-  const labelOf = (v) => {
-    const it = items.find((x3) => x3.dataset.v === String(v));
-    return it ? it.querySelector(".pk-nm").textContent : "";
-  };
-  const xEl = box.querySelector(".pk-x");
-  const paint2 = () => {
-    const l = labelOf(hid.value);
-    curEl.textContent = l || ph;
-    curEl.classList.toggle("ph", !l);
+  const items = () => [...list3.querySelectorAll(".pk-i")];
+  const mark = () => {
+    const v = String(hid.value || "");
+    items().forEach((it) => {
+      const on = String(it.dataset.v) === v;
+      it.classList.toggle("on", on);
+      it.setAttribute("aria-selected", on ? "true" : "false");
+    });
     if (xEl) xEl.classList.toggle("hide", !hid.value);
   };
-  if (xEl) {
-    const doClear = (ev) => {
-      ev.preventDefault();
-      ev.stopPropagation();
-      if (!hid.value) return;
-      hid.value = "";
-      paint2();
-      onChange("");
-      setTimeout(() => {
-        btn.click();
-        const q3 = box.querySelector(".pk-q");
-        if (q3) q3.focus();
-      }, 0);
-    };
-    xEl.onclick = doClear;
-    xEl.onkeydown = (ev) => {
-      if (ev.key === "Enter" || ev.key === " ") doClear(ev);
-    };
-  }
-  const close = () => {
-    pop.hidden = true;
-    box.classList.remove("on");
-    btn.setAttribute("aria-expanded", "false");
-    idx = -1;
-    items.forEach((x3) => x3.classList.remove("on"));
-  };
   const filter = () => {
-    const s = norm8(q2.value);
+    const s = norm8(q2 && q2.value || "");
     let n = 0;
-    items.forEach((it) => {
+    items().forEach((it) => {
       const ok = !s || norm8(it.textContent).includes(s) || norm8(t(it.textContent)).includes(s);
       it.hidden = !ok;
       if (ok) n++;
@@ -5148,74 +5112,39 @@ function bindPicker(root, id, onChange) {
         list3.appendChild(emp);
       }
     } else if (emp) emp.remove();
-    list3.scrollTop = 0;
-  };
-  const open = () => {
-    pop.hidden = false;
-    box.classList.add("on");
-    btn.setAttribute("aria-expanded", "true");
-    q2.value = "";
-    filter();
-    setTimeout(() => {
-      try {
-        q2.focus({ preventScroll: true });
-      } catch (e) {
-        q2.focus();
-      }
-    }, 0);
-  };
-  const setVal = (v) => {
-    hid.value = v;
-    paint2();
   };
   const choose = (it) => {
-    setVal(it.dataset.v);
-    close();
+    hid.value = it.dataset.v;
+    mark();
     onChange && onChange(it.dataset.v);
   };
-  btn.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    pop.hidden ? open() : close();
-  });
-  q2.addEventListener("input", filter);
-  q2.addEventListener("keydown", (e) => {
-    const vis = items.filter((x3) => !x3.hidden);
-    if (e.key === "Escape") {
-      close();
-      btn.focus();
-      return;
-    }
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      idx = Math.max(0, Math.min(vis.length - 1, idx + (e.key === "ArrowDown" ? 1 : -1)));
-      vis.forEach((x3, i) => x3.classList.toggle("on", i === idx));
-      if (vis[idx]) vis[idx].scrollIntoView({ block: "nearest" });
-      return;
-    }
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const pick = vis[idx >= 0 ? idx : 0];
-      if (pick) choose(pick);
-    }
-  });
-  items.forEach((it) => it.addEventListener("click", (e) => {
+  items().forEach((it) => it.addEventListener("click", (e) => {
     e.preventDefault();
     choose(it);
   }));
-  const onDoc = (e) => {
-    if (!box.isConnected) {
-      document.removeEventListener("mousedown", onDoc);
-      return;
-    }
-    if (!pop.hidden && !box.contains(e.target)) close();
-  };
-  document.addEventListener("mousedown", onDoc);
-  setVal(hid.value);
+  if (q2) q2.addEventListener("input", filter);
+  if (xEl) {
+    const doClear = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (!hid.value) return;
+      hid.value = "";
+      mark();
+      filter();
+      onChange && onChange("");
+    };
+    xEl.onclick = doClear;
+    xEl.onkeydown = (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") doClear(ev);
+    };
+  }
+  filter();
+  mark();
   return { get value() {
     return hid.value;
   }, set value(v) {
-    setVal(v);
+    hid.value = v;
+    mark();
   } };
 }
 
@@ -6356,6 +6285,23 @@ var ovFilter = { mgr: "" };
 var dash_page_overview_default = {
   title: "Overview",
   render(host) {
+    // 6.177: أي خطأ في الرسم يظهر كارت واضح بدل صفحة فاضية — والصفحة تفضل فيها سايدبار وهيدر
+    try {
+      dash_page_overview_default.renderInner(host);
+    } catch (e) {
+      console.error("Overview render failed:", e);
+      try {
+        const msg = String(e && e.message || e || "unknown error");
+        host.innerHTML = pageHead("Overview", "", "") + `<div class="ov2-cards"><div class="ov2-card ov-err"><div class="ic i-red"><i class="bi bi-exclamation-triangle"></i></div><div class="v">!</div><div class="l">This screen could not be drawn</div><div class="sub">${esc(msg)}</div></div></div>`;
+      } catch (e2) {
+        try {
+          host.innerHTML = `<div class="card-x"><div class="text-danger p-3">Overview failed: ${esc(String(e && e.message || e))}</div></div>`;
+        } catch (e3) {
+        }
+      }
+    }
+  },
+  renderInner(host) {
     const self = this;
     if (!isReady("reps", "doctors", "plans", "visits")) {
       host.innerHTML = skeleton(8);
@@ -6384,8 +6330,11 @@ var dash_page_overview_default = {
       }
       return;
     }
-    const visitsSrc = rangeKey === rk && rangeVisits ? rangeVisits : state.visits;
-    const plansSrc = rangeKey === rk && rangePlans ? rangePlans : state.plans;
+    // 6.177: state.plans خريطة (Map) مش مصفوفة — plansSrc.filter() كان بيرمي
+    // "TypeError: plansSrc.filter is not a function" في كل رسم، فالشاشة كانت تطلع فاضية.
+    const asList = (v) => Array.isArray(v) ? v : v && typeof v.values === "function" ? [...v.values()] : [];
+    const visitsSrc = asList(rangeKey === rk && rangeVisits ? rangeVisits : state.visits);
+    const plansSrc = asList(rangeKey === rk && rangePlans ? rangePlans : state.plans);
     const t3 = today(), single = f.from === f.to;
     const lbl = single && f.from === t3 ? "Today" : "In period";
     const ttl = single && f.from === t3 ? "Today" : "Period";
@@ -6413,7 +6362,6 @@ var dash_page_overview_default = {
     const visitsScoped = mgrScopeSet ? visitsSrc.filter(inMgrScope) : visitsSrc;
     const plansScoped = mgrScopeSet ? plansSrc.filter(inMgrScope) : plansSrc;
     const S7 = summarize(plansScoped, visitsScoped, f.from, f.to, t3, f);
-    const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
     const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d) && inMgrScope(d)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
@@ -6447,6 +6395,7 @@ var dash_page_overview_default = {
       return repManagerMatch(r, mgrObj);
     });
     const repOptions = ovFilter.mgr && mgrObj ? scopedReps : reps;
+    const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
     if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
     const cards2 = [
       { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
@@ -11406,7 +11355,7 @@ function expenseForm(kind, onDone, row2) {
         <div class="col-12 col-md-6"><label class="form-label small">To</label><div class="input-group"><input class="form-control" id="x-to" placeholder="Safaga clinic"><button class="btn btn-soft" type="button" id="x-to-pick"><i class="bi bi-geo-alt ms-1"></i> Pick on map</button></div><div class="ff-hint" id="x-to-pt">No point picked yet</div></div>` : `
         <div class="col-6 col-md-3"><label class="form-label small">Type *</label><select class="form-select" id="x-type"><option>Meal</option><option>Public transport</option><option>Misc.</option></select></div>
         <div class="col-6 col-md-3"><label class="form-label small">Amount (EGP) *</label><input class="form-control" type="number" min="0" step="0.01" id="x-amount"></div>`}
-      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="600"></textarea></div>
+      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" dir="auto" id="x-desc" rows="2" maxlength="600"></textarea></div>
       <div class="col-12">${filesHtml2("Attachment")}</div>
     </div>`;
   modal(`${row2 ? "Edit" : "Add"} ${isCar ? "car expense" : "expense"}`, body, {
@@ -11769,13 +11718,13 @@ function requestForm(onDone, row2) {
     ${empBlock()}
     <div class="form-sec">Customer request</div>
     <div class="row g-2">
-      <div class="col-12 col-md-6"><label class="form-label small">Customer name *</label><input class="form-control" id="x-cust"></div>
+      <div class="col-12 col-md-6"><label class="form-label small">Customer name *</label><input class="form-control" id="x-cust" dir="auto"></div>
       <div class="col-6 col-md-3"><label class="form-label small">Mobile</label><input class="form-control" id="x-mobile" inputmode="tel"></div>
       <div class="col-6 col-md-3"><label class="form-label small">Date *</label><input class="form-control" type="date" id="x-date" value="${todayKey2()}"></div>
       <div class="col-6 col-md-4"><label class="form-label small">Type *</label><select class="form-select" id="x-type">${REQ_TYPES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select></div>
       <div class="col-6 col-md-4"><label class="form-label small">Target date</label><input class="form-control" type="date" id="x-target"></div>
       <div class="col-12 col-md-4"><label class="form-label small">Budgetary cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-cost"></div>
-      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
+      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" dir="auto" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml2()}</div>
     </div>`;
   modal(`${row2 ? "Edit" : "Add"} customer request`, body, {
@@ -11849,7 +11798,7 @@ function eventForm(onDone, row2) {
       <div class="col-6 col-md-4"><label class="form-label small">Total cost (EGP)</label><input class="form-control" type="number" min="0" step="0.01" id="x-total" readonly></div>
       <div class="col-12 col-md-4"><label class="form-label small"># invitees</label><input class="form-control" id="x-count" readonly value="0"></div>
       <div class="col-12">${doctorPickerHtml("x-inv")}</div>
-      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" id="x-desc" rows="2" maxlength="800"></textarea></div>
+      <div class="col-12"><label class="form-label small">Description</label><textarea class="form-control" dir="auto" id="x-desc" rows="2" maxlength="800"></textarea></div>
       <div class="col-12">${filesHtml2()}</div>
     </div>`;
   modal(`${row2 ? "Edit" : "Add"} event`, body, {
@@ -13829,7 +13778,24 @@ var dash_page_customers_default = {
         const id = String(q.rep.slice(4));
         return !!(r.empId && String(r.empId) === id);
       };
-      const matchMgr = (r) => !q.mgr || String(r.manager || "") === String(q.mgr);
+      // 6.177: الدكتور مش شايل اسم المدير — بنربطه بمدير مندوبه. قبل كده أي اختيار مدير كان بيفضي الجدول.
+      const mgrRepIds = /* @__PURE__ */ new Set();
+      const mgrRepNames = /* @__PURE__ */ new Set();
+      if (q.mgr) {
+        emps.forEach((e) => {
+          if (String(e.manager || "").trim() !== String(q.mgr)) return;
+          if (e.empId) mgrRepIds.add(String(e.empId));
+          [e.name, e.code].filter(Boolean).forEach((v2) => mgrRepNames.add(String(v2)));
+        });
+      }
+      const matchMgr = (r) => {
+        if (!q.mgr) return true;
+        if (String(r.manager || "").trim() === String(q.mgr)) return true;
+        if (r.empId && mgrRepIds.has(String(r.empId))) return true;
+        if (r.repName && mgrRepNames.has(String(r.repName))) return true;
+        if (r.repCode && mgrRepNames.has(String(r.repCode))) return true;
+        return false;
+      };
       shown = all.filter((r) => (!q.type || r.type === q.type) && (!q.area || r.area === q.area) && matchRep(r) && matchMgr(r));
       const LIMIT = 400;
       const rowHtml = (r) => `<tr data-q="${esc(rowVals(r).join(" "))}">

@@ -1,12 +1,12 @@
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js";
-import { dateLoc } from "./shared-i18n.js";
-import { printReport as kitPrint, periodLine } from "./shared-reportkit.js";
-import { state, visitsRange, plansRange, can } from "./dash-data.js";
-import { plannedIn, doneKeySet, isDone, dateRange, summarize, byRep } from "./dash-analytics.js";
-import { $, dataTable, exportXlsx, skeleton, empty, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js";
-import { esc, fmtShortDate, fmtTime, fmtDist, weekStartOf, addDays, pct, toDate, S } from "./shared-utils.js";
-import { LOC_STATUS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js";
-import { repsList, areasList, today, isReady, repOk } from "./dash-common.js";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.177";
+import { dateLoc } from "./shared-i18n.js?v=6.177";
+import { printReport as kitPrint, periodLine } from "./shared-reportkit.js?v=6.177";
+import { state, visitsRange, plansRange, can } from "./dash-data.js?v=6.177";
+import { plannedIn, doneKeySet, isDone, dateRange, summarize, byRep } from "./dash-analytics.js?v=6.177";
+import { $, dataTable, exportXlsx, skeleton, empty, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.177";
+import { esc, fmtShortDate, fmtTime, fmtDist, weekStartOf, addDays, pct, toDate, S } from "./shared-utils.js?v=6.177";
+import { LOC_STATUS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js?v=6.177";
+import { repsList, areasList, today, isReady, repOk } from "./dash-common.js?v=6.177";
 
 const TYPES = {
   daily: "Daily report", weekly: "Weekly report", monthly: "Monthly report", rep: "Rep performance report", area: "Area performance report",

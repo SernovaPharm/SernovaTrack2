@@ -77,13 +77,50 @@ for (const [what, got, want] of checks) {
 }
 if (bad) process.exit(1);
 // --- HTML: guard build constant, asset queries and the app-build meta ---
+// 6.177: كل ملف محلي (js/css) بيتحمّل بـ ?v=BUILD — بما فيها أي رابط ناقص، وأي modulepreload
+// لملف مش موجود بيتشال عشان ما يبقاش فيه 404 صامت بيبطّأ الفتح.
 const htmlFiles = ["index.html", "dashboard.html", "rep.html", "classic/dashboard.html", "classic/dashboard2.html", "classic/rep.html", "chroma/rep.html", "chroma/rep2.html"].filter((f) => fs.existsSync(f));
+const missingAssets = [];
+let droppedLinks = 0;
+const dirOf = (f) => (f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : ".");
 for (const f of htmlFiles) {
   let h = fs.readFileSync(f, "utf8");
+  const dir = dirOf(f);
+  h = h.split("\n").filter((line) => {
+    if (!(line.includes('rel="modulepreload"') && line.includes("<link"))) return true;
+    const m = line.match(/href="([^"]+)"/);
+    if (!m) return true;
+    const file = m[1].split("?")[0].replace(/^\.\//, "");
+    if (fs.existsSync(`${dir}/${file}`)) return true;
+    droppedLinks++;
+    return false;
+  }).join("\n");
   h = h.replace(/var BUILD = "[^"]*";/g, `var BUILD = "${v}";`);
-  h = h.replace(/[?]v=[0-9]+[.][0-9]+/g, `?v=${v}`);
+  h = h.replace(/(href|src)="\.\/([^"?]+\.(?:css|js|json|webmanifest))[^"]*"/g, (m0, attr, file) => {
+    if (!fs.existsSync(`${dir}/${file}`)) {
+      missingAssets.push(`${f} -> ${file}`);
+      return m0;
+    }
+    return `${attr}="./${file}?v=${v}"`;
+  });
   h = h.replace(/<meta name="app-build" content="[^"]*">/g, `<meta name="app-build" content="${v}">`);
   fs.writeFileSync(f, h);
 }
-console.log(`BUILD: html build stamps set to ${v} (${htmlFiles.length} files)`);
+console.log(`BUILD: html build stamps set to ${v} (${htmlFiles.length} files, dropped ${droppedLinks} dead preloads)`);
+if (missingAssets.length) console.log(`BUILD: WARNING ${missingAssets.length} referenced assets are missing: ${missingAssets.slice(0, 8).join(", ")}`);
+
+// --- JS: أي import محلي بياخد نفس رقم النسخة ---
+const jsFiles = fs.readdirSync(".").filter((f) => f.endsWith(".js"));
+let importsStamped = 0;
+for (const f of jsFiles) {
+  let j = fs.readFileSync(f, "utf8");
+  const before = j;
+  j = j.replace(/from "\.\/([^"?]+\.js)(?:\?v=[^"]*)?"/g, (m0, file) => {
+    if (!fs.existsSync(`./${file}`)) return m0;
+    importsStamped++;
+    return `from "./${file}?v=${v}"`;
+  });
+  if (j !== before) fs.writeFileSync(f, j);
+}
+if (importsStamped) console.log(`BUILD: ${importsStamped} local module imports stamped with ?v=${v}`);
 console.log(`BUILD OK: version.json + sw.js in ${swFiles.length} app folders and shared-build.js are all ${v}`);

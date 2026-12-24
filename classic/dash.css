@@ -2134,33 +2134,27 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .side a.nl{position:relative;z-index:1}
 .side a.nl.active{background:transparent}
 
-/* ===== 6.175: الوضع الفاتح الدافي (من الفيديو) ===== */
-html[data-theme="light"]{
-  --bg:#FBF1EA;--card:#FFFFFF;--soft:#FDF4EF;--line:#EADFD6;
-  --ink:#3A3A3A;--title:#232323;--mut:#8A817B;
-  --navy:#0F6B63;--navy2:#12796F;--gold:#0F6B63;--gold2:#12796F;--ok:#0F6B63;--bad:#C2453A;
-}
-html[data-theme="light"] body{background:var(--bg);color:var(--ink)}
-html[data-theme="light"] .tb{background:rgba(251,241,234,.92);border-color:var(--line)}
-html[data-theme="light"] .side{background:#fff;border-color:var(--line)}
-html[data-theme="light"] .side a.nl{color:#5b5b5b}
-html[data-theme="light"] .side a.nl i{color:#9a918b}
-html[data-theme="light"] .side a.nl.active{color:#0F6B63}
-html[data-theme="light"] .side a.nl.active i{color:#0F6B63}
-html[data-theme="light"] .nl-ind{background:rgba(15,107,99,.12);border-color:rgba(15,107,99,.26)}
-html[data-theme="light"] .card-x,
-html[data-theme="light"] .lvcard,
-html[data-theme="light"] .ov2-card,
-html[data-theme="light"] .ov2-filters{background:#fff;border-color:var(--line);border-radius:16px;box-shadow:0 6px 20px rgba(190,140,110,.12)}
-html[data-theme="light"] .ov2-card:nth-child(2),
-html[data-theme="light"] .ov2-card:nth-child(5){background:#F7C9B4;border-color:#EFBBA4}
-html[data-theme="light"] .ov2-card:nth-child(7){background:#17181A;border-color:#17181A}
-html[data-theme="light"] .ov2-card:nth-child(7) .v,
-html[data-theme="light"] .ov2-card:nth-child(7) .l{color:#fff}
-html[data-theme="light"] .ov2-card:nth-child(7) .sub{color:#b9b3ae}
-html[data-theme="light"] .btn-gold{background:var(--navy);border-color:var(--navy);color:#fff}
-html[data-theme="light"] .btn-gold:hover{background:#0B574F;border-color:#0B574F;color:#fff}
-html[data-theme="light"] .badge-soft.b-gold{background:rgba(15,107,99,.12);color:#0F6B63}
-html[data-theme="light"] .lvkpi{background:#fff;border-color:var(--line);border-radius:16px}
-html[data-theme="light"] .lvkpi:nth-child(2){background:#FAD9C8;border-color:#F1C6B2}
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
+
+/* ===== 6.177: ليستة اختيار بأسماء ظاهرة + بحث فوقها (بدل المربع اللي بيفتح) ===== */
+.pk-inline{display:block;width:100%}
+.pk-inline .pk-search{display:flex;align-items:center;gap:6px;background:rgba(127,127,127,.10);border:1px solid var(--line);border-radius:10px;padding:5px 8px;margin-bottom:6px}
+.pk-inline .pk-search .s-ic{opacity:.55;font-size:13px;display:inline-flex}
+.pk-inline .pk-search .pk-q{flex:1;min-width:0;border:0;background:transparent;color:inherit;outline:0;font-size:13px;padding:2px 0}
+.pk-inline .pk-x{cursor:pointer;opacity:.55;font-size:12px;padding:2px 4px;border-radius:6px}
+.pk-inline .pk-x:hover{opacity:1;background:rgba(201,162,75,.18)}
+.pk-inline .pk-x.hide{display:none}
+.pk-inline .pk-list{max-height:212px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px}
+.pk-inline .pk-i{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;color:inherit;text-align:start;padding:7px 8px;border-radius:8px;font-size:13px;cursor:pointer}
+.pk-inline .pk-i:hover{background:rgba(127,127,127,.10)}
+.pk-inline .pk-i.on{background:rgba(201,162,75,.18);font-weight:700}
+.pk-inline .pk-t{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.pk-inline .pk-t .pk-nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pk-inline .pk-t small{opacity:.6;font-size:11px}
+.pk-inline .pk-ck{margin-inline-start:auto;opacity:0;color:var(--gold)}
+.pk-inline .pk-i.on .pk-ck{opacity:1}
+.pk-inline .pk-emp{padding:8px;opacity:.6;font-size:12px}
+/* النصوص العربية في الخانات والتفاصيل تتعرض في اتجاهها الصح */
+input.form-control,textarea.form-control,select.form-select{unicode-bidi:plaintext}
+.form-control[dir="auto"],textarea.form-control[dir="auto"]{unicode-bidi:plaintext;text-align:start}
+.rq-dl dd,.rq-head b,.rq-att{unicode-bidi:plaintext;text-align:start}
