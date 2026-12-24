@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.164";
+var APP_BUILD = "6.165";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5211,6 +5211,34 @@ function bindPicker(root, id, onChange) {
 // dash-common.js
 var L = (ar, en2) => isEn() ? en2 : ar;
 var today = () => dayKeyOf();
+// 6.165: ربط الريب بالمدير. كل الاستراتيجيات بالترتيب: managerId -> managerCode -> اسم المدير
+// -> team -> repIds/reps في سجل المدير. مفيش أي fallback لكل الريبس.
+var mgrKeyOf = (v) => S5(v).trim().toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627").replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\s+/g, " ");
+var mgrKeysOf = (m) => {
+  if (!m) return [];
+  return [m.id, m.uid, m.userId, m.accountId, m.code, typeof managerValue === "function" ? managerValue(m) : "", m.name, m.nameEn].filter(Boolean).map(mgrKeyOf);
+};
+var repManagerMatch = (r, m) => {
+  if (!r || !m) return false;
+  const keys = new Set(mgrKeysOf(m));
+  const ids = [].concat(m.repIds || [], m.reps || [], m.teamReps || []).map((x3) => S5(x3 && (x3.id || x3.code || x3.uid) || x3)).filter(Boolean);
+  const inList = () => ids.some((v) => S5(v) === S5(r.id) || S5(v) === S5(r.code) || S5(v) === S5(r.empId) || S5(v) === S5(r.accountId));
+  // بالترتيب: أول حقل موجود في سجل الموظف هو اللي بيحكم، مش كلهم مع بعض
+  const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
+  if (idKey) return keys.has(mgrKeyOf(idKey));
+  if (S5(r.managerCode)) return !!(m.code && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
+  if (S5(r.manager)) return !!(m.name && mgrKeyOf(r.manager) === mgrKeyOf(m.name));
+  if (S5(r.team) && S5(m.team)) return mgrKeyOf(r.team) === mgrKeyOf(m.team);
+  return inList();
+};
+var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
+var mgrNameForRep = (r, managers) => {
+  if (!r) return "";
+  if (S5(r.manager)) return S5(r.manager);
+  const list3 = managers || [];
+  const hit = list3.find((m) => repManagerMatch(r, m));
+  return hit ? S5(hit.name) : "";
+};
 var repsList = () => {
   const norm8 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
   const accounts = [...state.reps.values()];
@@ -6325,7 +6353,7 @@ var dash_page_overview_default = {
     const ttl = single && f.from === t3 ? "Today" : "Period";
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
-    const repsInScope = (ovFilter.mgr && mgrObj && scopedReps.length ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
+    const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
     const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
@@ -6338,16 +6366,9 @@ var dash_page_overview_default = {
       const ids = [].concat(m && m.repIds || [], m && m.reps || [], m && m.teamReps || []).map((x3) => S5(x3 && (x3.id || x3.code) || x3)).filter(Boolean);
       return ids;
     };
-    const scopedReps = !ovFilter.mgr || !mgrObj ? reps : reps.filter((r) => {
-      const byId = S5(r.managerId) && (S5(r.managerId) === S5(ovFilter.mgr) || S5(r.managerId) === S5(managerValue(mgrObj)));
-      const byCode = S5(r.managerCode) && S5(mgrObj.code) && S5(r.managerCode) === S5(mgrObj.code);
-      const byName = S5(r.manager) && S5(mgrObj.name) && nz(r.manager) === nz(mgrObj.name);
-      const byTeam = S5(mgrObj.team) && S5(r.team) && nz(r.team) === nz(mgrObj.team);
-      const listed = mgrReps(mgrObj).some((v) => S5(v) === S5(r.id) || S5(v) === S5(r.code) || S5(v) === S5(r.empId));
-      return !!(byId || byCode || byName || byTeam || listed);
-    });
-    // if nothing matched, keep the list usable instead of leaving it empty
-    const repOptions = ovFilter.mgr && mgrObj && scopedReps.length ? scopedReps : ovFilter.mgr && mgrObj ? reps : reps;
+    // 6.165: مناديب المدير المختار بس. اللي مالوش مدير ما يظهرش تحت أي مدير.
+    const scopedReps = !ovFilter.mgr || !mgrObj ? reps : reps.filter((r) => repManagerMatch(r, mgrObj));
+    const repOptions = ovFilter.mgr && mgrObj ? scopedReps : reps;
     if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
     const cards2 = [
       { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
@@ -6366,6 +6387,7 @@ var dash_page_overview_default = {
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
         <div class="quick" id="ov-quick"><button type="button" data-q="today" class="${rangeIsToday ? "on" : ""}">Today</button><button type="button" data-q="week">Week</button><button type="button" data-q="month">Month</button></div>
       </div>
+      ${ovFilter.mgr && mgrObj && !scopedReps.length ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> No rep is linked to <b>${esc(mgrName)}</b> in the data. Link the reps from Employees, or pick another manager.</div>` : ""}
       <div class="ov2-scope">
         <span>Manager <b>${esc(mgrName)}</b></span>
         <span>Reps <b>${repsInScope.length}</b></span>
@@ -12997,7 +13019,12 @@ function ffPeoplePage(kind) {
           label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
           `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
-        ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
+        ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
+          + (!isMgr ? (() => {
+            const miss = rows2.filter((r) => !mgrNameForRep(r, ff.managers || [])).length;
+            return miss ? `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> <b>${miss}</b> employee${miss === 1 ? "" : "s"} without a manager \u2014 they will not appear under any manager in Overview.</div>` : "";
+          })() : "")
+          + `<div class="card-x">
               <div class="lvfilters">
                 <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
                 <span class="lvhint ms-auto">${rows2.length} record${rows2.length === 1 ? "" : "s"}</span>
@@ -13015,7 +13042,10 @@ function ffPeoplePage(kind) {
                 <td><span class="ff-code">${esc(displayCode(r.code))}</span></td>
                 <td><span class="ff-tag">${esc(r.title)}</span></td>
                 <td>${esc(r.team || "\u2014")}</td>${isMgr ? "" : `
-                <td>${esc(r.manager || "\u2014")}</td>`}
+                <td>${(() => {
+            const nm = mgrNameForRep(r, ff.managers || []);
+            return nm ? `<span class="ff-tag">${esc(nm)}</span>` : `<span class="badge-soft b-danger" title="No manager is linked to this employee">no manager</span>`;
+          })()}</td>`}
                 <td>${esc(r.area || "\u2014")}</td>
                 <td>${(() => {
             const dh = devs.get((repOf(r) || {}).id) || devs.get(r.id) || [];
