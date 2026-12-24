@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.168";
+var APP_BUILD = "6.169";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5221,6 +5221,25 @@ var L = (ar, en2) => isEn() ? en2 : ar;
 var today = () => dayKeyOf();
 // 6.165: ربط الريب بالمدير. كل الاستراتيجيات بالترتيب: managerId -> managerCode -> اسم المدير
 // -> team -> repIds/reps في سجل المدير. مفيش أي fallback لكل الريبس.
+// 6.169: الرصيد الافتراضي للدور (مندوب/مدير) لو الموظف مالوش رصيد مخصص
+var leaveDefaultDays = (isManagerRow) => {
+  const pick = (o) => {
+    if (!o) return null;
+    for (const k of ["leaveBalance", "leaveBalanceDays", "leaveDays", "days", "balance"]) {
+      const n = Number(o[k]);
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return null;
+  };
+  const rs = state.branding && state.branding.roleSettings || {};
+  let n = pick(isManagerRow ? rs.manager : rs.rep);
+  if (n == null) {
+    const lp = state.leavePolicy || {};
+    const m = Number(isManagerRow ? lp.managerDays : lp.repDays);
+    if (Number.isFinite(m) && m > 0) n = m;
+  }
+  return n;
+};
 var mgrKeyOf = (v) => S5(v).trim().toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627").replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\s+/g, " ");
 var mgrKeysOf = (m) => {
   if (!m) return [];
@@ -13069,7 +13088,8 @@ function ffPeoplePage(kind) {
           `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + (!isMgr ? (() => {
-            const unlinked = rows2.filter((r) => !S5(r.managerId) && !S5(r.managerCode));
+            const mgrList7 = currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })));
+            const unlinked = rows2.filter((r) => !mgrNameForRep(r, mgrList7));
             if (!unlinked.length) return "";
             return `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> <b>${unlinked.length}</b> employee${unlinked.length === 1 ? "" : "s"} without a manager \u2014 link them from the Manager button on the manager's row (or the Manager field when editing the employee).</div>`;
           })() : "")
@@ -13093,7 +13113,9 @@ function ffPeoplePage(kind) {
                 <td>${esc(r.team || "\u2014")}</td>${isMgr ? "" : `
                 <td>${(() => {
             const nm = mgrNameForRep(r, ff.managers || []);
-            return nm ? `<span class="ff-tag">${esc(nm)}</span>` : `<span class="badge-soft b-danger" title="No manager is linked to this employee">no manager</span>`;
+            if (!nm) return `<span class="badge-soft b-danger" title="No manager is linked to this employee">no manager</span>`;
+            const linked = !!(S5(r.managerId) || S5(r.managerCode));
+            return `<span class="ff-tag">${esc(nm)}</span>${linked ? "" : ` <span class="badge-soft b-gold" title="The name is written in the record but not linked by id. Pick the manager from the list so he appears under him in Overview.">not linked</span>`}`;
           })()}</td>`}
                 <td>${esc(r.area || "\u2014")}</td>
                 <td>${(() => {
@@ -13115,13 +13137,15 @@ function ffPeoplePage(kind) {
                 break;
               }
             }
+            let isDefault = false;
             if (val3 === void 0) {
-              const rs2 = state.branding?.roleSettings || {};
-              const role2 = isMgr || /manager/i.test(S6(r.role) + " " + S6(r.title)) ? rs2.manager : rs2.rep;
-              const n2 = Number(role2 && role2.leaveBalance);
-              if (Number.isFinite(n2) && n2 > 0) val3 = n2;
+              const def = leaveDefaultDays(isMgr || /manager/i.test(S6(r.role) + " " + S6(r.title)));
+              if (def != null) {
+                val3 = def;
+                isDefault = true;
+              }
             }
-            return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code">${esc(String(val3))}</span>`;
+            return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}"${isDefault ? ' title="Default balance from the settings (no balance set for this employee)"' : ""}>${esc(String(val3))}</span>`;
           })()}</td>
                 <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details, password and stop"><i class="bi bi-key"></i> Login</button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
@@ -15140,6 +15164,7 @@ function renderShell() {
     <div class="backdrop" id="bd"></div>
     <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
       <div class="tb-tools">
+        <span class="tb-ver" title="App version">v${esc(APP_BUILD)}</span>
         <button class="btn btn-soft" id="theme-btn" type="button" aria-pressed="false" title="Dark mode"><i class="bi bi-moon-stars"></i></button>
         <button class="btn btn-soft" id="bell" title="Phone notifications"><i class="bi bi-bell"></i></button>
         <div class="tb-acct"><span class="tb-mail" title="${esc(shownId)}">${esc(shownId)}</span><button class="btn btn-soft btn-sm" id="out" title="Sign out"><i class="bi bi-box-arrow-left"></i><span class="tb-out-t">Sign out</span></button></div>

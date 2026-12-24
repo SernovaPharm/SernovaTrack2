@@ -2115,3 +2115,7 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .mv-mapcol .tracking-path-outline{stroke-width:11 !important;opacity:.95 !important}
 .mv-mapcol .tracking-arrow-icon{opacity:.95}
 .mv-split .mv-listcol table.lvt td,.mv-split .mv-listcol table.lvt th{padding-top:5px;padding-bottom:5px}
+
+/* 6.169 - version badge in the header */
+.tb-ver{display:inline-flex;align-items:center;height:26px;padding:0 8px;border-radius:999px;border:1px solid var(--line);background:var(--soft);color:var(--mut);font:700 11.5px/1 Cairo,system-ui,sans-serif;letter-spacing:.2px;direction:ltr;white-space:nowrap}
+.ff-code.ff-default{color:var(--mut);font-weight:600;border-bottom:1px dashed var(--line);cursor:help}
