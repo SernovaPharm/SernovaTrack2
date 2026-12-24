@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.165";
+var APP_BUILD = "6.168";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1548,9 +1548,17 @@ async function saveEmployee(kind, f4, id, opts = {}) {
     title: f4.title,
     team: f4.team,
     manager: f4.manager,
+    managerId: f4.managerId,
+    managerCode: f4.managerCode,
+    managerName: f4.managerName,
     area: f4.area,
     hiredAt: f4.hiredAt
   });
+  // 6.166: مسح المدير لازم يمسح الربط كمان، مش يسيب id قديم
+  if (kind === "employees" && f4.managerId === "") {
+    data.managerId = "";
+    data.managerCode = "";
+  }
   if (!data.name) throw new Error("Full name is required");
   if (!data.title) throw new Error("Job title is required");
   if (!data.hiredAt) throw new Error("Hiring date is required");
@@ -5216,28 +5224,31 @@ var today = () => dayKeyOf();
 var mgrKeyOf = (v) => S5(v).trim().toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[\u0623\u0625\u0622\u0671]/g, "\u0627").replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647").replace(/\s+/g, " ");
 var mgrKeysOf = (m) => {
   if (!m) return [];
-  return [m.id, m.uid, m.userId, m.accountId, m.code, typeof managerValue === "function" ? managerValue(m) : "", m.name, m.nameEn].filter(Boolean).map(mgrKeyOf);
+  return [m.loginUid, m.uid, m.id, m.userId, m.accountId, m.code, m.loginCode, typeof managerValue === "function" ? managerValue(m) : "", m.name, m.nameEn].filter(Boolean).map(mgrKeyOf);
 };
+// 6.166: الفلتر بيعتمد على managerId / managerCode بس.
+// الفريق مش بيحدد المدير (Garas و Metwaly في نفس فريق Karman)، والاسم النصي كمان مش دليل.
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
-  const keys = new Set(mgrKeysOf(m));
-  const ids = [].concat(m.repIds || [], m.reps || [], m.teamReps || []).map((x3) => S5(x3 && (x3.id || x3.code || x3.uid) || x3)).filter(Boolean);
-  const inList = () => ids.some((v) => S5(v) === S5(r.id) || S5(v) === S5(r.code) || S5(v) === S5(r.empId) || S5(v) === S5(r.accountId));
-  // بالترتيب: أول حقل موجود في سجل الموظف هو اللي بيحكم، مش كلهم مع بعض
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
-  if (idKey) return keys.has(mgrKeyOf(idKey));
-  if (S5(r.managerCode)) return !!(m.code && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  if (S5(r.manager)) return !!(m.name && mgrKeyOf(r.manager) === mgrKeyOf(m.name));
-  if (S5(r.team) && S5(m.team)) return mgrKeyOf(r.team) === mgrKeyOf(m.team);
-  return inList();
+  if (idKey && mgrKeysOf(m).includes(mgrKeyOf(idKey))) return true;
+  if (S5(r.managerCode) && S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code)) return true;
+  return false;
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
 var mgrNameForRep = (r, managers) => {
   if (!r) return "";
-  if (S5(r.manager)) return S5(r.manager);
   const list3 = managers || [];
   const hit = list3.find((m) => repManagerMatch(r, m));
-  return hit ? S5(hit.name) : "";
+  if (hit) return S5(hit.name);
+  return S5(r.managerName) || S5(r.manager);
+};
+// 6.166: ترحيل لطيف — الاسم النصي بيتحول لـmanagerId لو طابق مدير واحد بالظبط
+var mgrByName = (name, managers) => {
+  const k = mgrKeyOf(name);
+  if (!k) return null;
+  const hits = (managers || []).filter((m) => mgrKeyOf(m.name) === k);
+  return hits.length === 1 ? hits[0] : null;
 };
 var repsList = () => {
   const norm8 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
@@ -5254,7 +5265,7 @@ var repsList = () => {
       area: S(e.area || acc && acc.area || ""),
       team: S(e.team || ""),
       manager: S(e.manager || e.managerName || (acc && acc.manager) || ""),
-      managerId: S(e.managerId || e.managerUid || (acc && acc.managerId) || ""),
+      managerId: S(acc && acc.managerId || e.managerId || e.managerUid || ""),
       managerCode: S(e.managerCode || (acc && acc.managerCode) || ""),
       status: acc ? acc.status || "" : "no login",
       hasLogin: !!acc
@@ -5517,7 +5528,7 @@ function setupMapStyle(L2, map2, host, { onError = () => {
   sync();
 }
 var viewKey = (id) => `sernova-session-map-${id}`;
-function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.8116]) {
+function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.8116], opts = {}) {
   const sig = pins.map((p) => `${(+p[0]).toFixed(4)},${(+p[1]).toFixed(4)}`).join("|");
   let busy3 = false, moved = false;
   const fit = () => {
@@ -5535,8 +5546,9 @@ function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.
       busy3 = false;
     }, 450);
   };
+  // 6.168: Movement Log بيعمل fit في كل مرة — مفيش استرجاع لفيو قديم اتسحب بالماوس
   let saved = null;
-  try {
+  if (!opts.alwaysFit) try {
     saved = JSON.parse(sessionStorage.getItem(viewKey(id)));
   } catch {
   }
@@ -5555,7 +5567,7 @@ function setTrackingViewport(map2, id, pins, lastPoint, fallback = [27.2579, 33.
     if (!moved) fit();
   }, 300);
   map2.on("moveend", () => {
-    if (!moved) return;
+    if (!moved || opts.alwaysFit) return;
     try {
       const c = map2.getCenter();
       sessionStorage.setItem(viewKey(id), JSON.stringify({ sig, latLng: [c.lat, c.lng], zoom: map2.getZoom() }));
@@ -6367,7 +6379,24 @@ var dash_page_overview_default = {
       return ids;
     };
     // 6.165: مناديب المدير المختار بس. اللي مالوش مدير ما يظهرش تحت أي مدير.
-    const scopedReps = !ovFilter.mgr || !mgrObj ? reps : reps.filter((r) => repManagerMatch(r, mgrObj));
+    const mgrUid2 = S5(mgrObj && (mgrObj.loginUid || mgrObj.uid)) || (mgrObj && mgrObj.code ? S5(uidCache.get(String(mgrObj.code)) || "") : "");
+    if (mgrObj && !mgrUid2 && mgrObj.code) {
+      uidOf(mgrObj.code).then((u) => {
+        if (u && S5(ovFilter.mgr) === S5(managerValue(mgrObj))) {
+          try {
+            self.render(host);
+          } catch (e) {
+          }
+        }
+      }).catch(() => {
+      });
+    }
+    const mgrUidKeys = new Set([mgrUid2, S5(mgrObj && mgrObj.id), S5(mgrObj && mgrObj.uid), S5(mgrObj && mgrObj.code)].filter(Boolean).map(mgrKeyOf));
+    const scopedReps = !ovFilter.mgr || !mgrObj ? reps : reps.filter((r) => {
+      if (S5(r.managerId) && mgrUidKeys.has(mgrKeyOf(r.managerId))) return true;
+      if (S5(r.managerCode) && mgrObj.code && mgrKeyOf(r.managerCode) === mgrKeyOf(mgrObj.code)) return true;
+      return repManagerMatch(r, mgrObj);
+    });
     const repOptions = ovFilter.mgr && mgrObj ? scopedReps : reps;
     if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
     const cards2 = [
@@ -10940,12 +10969,31 @@ var movementPage = (() => {
       map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
       const latest = rep && state.visits.find((v) => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
       const view = all.map((v) => [v.lat, v.lng]);
-      if (!view.length) view.push([26.8206, 30.8025]);
-      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0]);
+      if (!view.length) {
+        // مفيش نقط: نسنتر على آخر موقع معروف للفريق، وإلا على منطقة العمل نفسها
+        const anyPt = (state.visits || []).filter((v) => gpsPoint(v) && accessibleVisit(v)).sort((a, b) => (visitTime(b)?.getTime() || 0) - (visitTime(a)?.getTime() || 0))[0];
+        view.push(anyPt ? [anyPt.lat, anyPt.lng] : [30.79, 31.0]);
+      }
       let track;
       setupMapStyle(L2, map2, host, { base: "street", draw: (appearance) => {
         track = drawTracking(L2, map2, all, { ...appearance, colorOf: () => "#1755af", rep: "none", names: false }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
       } });
+      // 6.168: الـfit بعد ما الدبابيس والخط اتضافوا وبعد ما الكونتينر ياخد مقاسه
+      const fitAll = () => {
+        try {
+          if (!map2 || !el.isConnected) return;
+          map2.invalidateSize();
+          if (view.length > 1) map2.fitBounds(L2.latLngBounds(view), { padding: [40, 40], maxZoom: 15 });
+          else map2.setView(view[0], 15);
+        } catch (e) {
+        }
+      };
+      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0], { alwaysFit: true });
+      requestAnimationFrame(() => {
+        fitAll();
+        setTimeout(fitAll, 120);
+        setTimeout(fitAll, 600);
+      });
       setTimeout(() => {
         try {
           map2 && map2.invalidateSize();
@@ -13021,8 +13069,9 @@ function ffPeoplePage(kind) {
           `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + (!isMgr ? (() => {
-            const miss = rows2.filter((r) => !mgrNameForRep(r, ff.managers || [])).length;
-            return miss ? `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> <b>${miss}</b> employee${miss === 1 ? "" : "s"} without a manager \u2014 they will not appear under any manager in Overview.</div>` : "";
+            const unlinked = rows2.filter((r) => !S5(r.managerId) && !S5(r.managerCode));
+            if (!unlinked.length) return "";
+            return `<div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> <b>${unlinked.length}</b> employee${unlinked.length === 1 ? "" : "s"} without a manager \u2014 link them from the Manager button on the manager's row (or the Manager field when editing the employee).</div>`;
           })() : "")
           + `<div class="card-x">
               <div class="lvfilters">
@@ -13273,7 +13322,7 @@ function ffPeoplePage(kind) {
           };
           setC(combos[0], row2.title);
           setC(combos[1], row2.team);
-          if (!isMgr) setC(combos[2], row2.manager);
+          if (!isMgr) setC(combos[2], mgrNameForRep(row2, currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })))));
           const d = w.querySelector(".ff-din");
           if (d) {
             d.value = row2.hiredAt || "";
@@ -13294,6 +13343,16 @@ function ffPeoplePage(kind) {
             area: val(w, "#ff-area"),
             hiredAt: w.querySelector(".ff-date").dataset.value || val(w, ".ff-din")
           };
+          // 6.166: المدير بيتخزن بالـid والكود والاسم، مش نص حر
+          if (!isMgr) {
+            const mgrName = S5(f4.manager).trim();
+            const mgrList4 = currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })));
+            const hit4 = mgrName ? mgrList4.find((m) => mgrKeyOf(m.name) === mgrKeyOf(mgrName)) : null;
+            f4.managerName = mgrName;
+            f4.managerId = hit4 ? S5(hit4.loginUid || hit4.uid || hit4.id) : "";
+            f4.managerCode = hit4 ? S5(hit4.code) : "";
+            if (mgrName && !hit4) toast2("That manager name does not match a manager record, so no link was saved. Pick the manager from the list.", "err", 8e3);
+          }
           if (!f4.name) {
             toast2("Full name is required", "err");
             b.disabled = false;
