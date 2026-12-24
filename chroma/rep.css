@@ -729,3 +729,10 @@ html[data-theme=light] .nb-card .nb-ic{background:rgba(201,162,75,.18);color:#8A
 @media(max-width:360px){.note-box.nb-card{width:calc(100vw - 36px)}.nb-card .nb-body{font-size:.82rem}}
 /* 6.118 — start point label stays on one line inside its field */
 .plan-shift .ps-start .plan-pick-btn{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.6;display:block}
+
+/* 6.163 - update pill (only when the server has a newer build) */
+.pt-upd-pill{position:fixed;top:10px;inset-inline-end:12px;z-index:9999;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:999px;font:600 12px/1 Cairo,system-ui,sans-serif;color:#1b1400;background:linear-gradient(180deg,#f0d78a,#d4af37);box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+.pt-upd-pill i{font-size:13px}
+.pt-upd-pill.on i{animation:ptspin 1s linear infinite}
+@keyframes ptspin{to{transform:rotate(360deg)}}
+.pt-upd-pill[hidden]{display:none}

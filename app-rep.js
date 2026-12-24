@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.102";
+var APP_BUILD = "6.163";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1287,6 +1287,37 @@ async function silentUpdate(build) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+// 6.163: زرار تحديث صغير بيظهر بس لما السيرفر عنده نسخة أحدث.
+var UPD_PILL = "";
+function showUpdatePill(v) {
+  try {
+    if (!v) return;
+    var el = document.getElementById("pt-upd-pill");
+    if (!el) {
+      el = document.createElement("button");
+      el.id = "pt-upd-pill";
+      el.type = "button";
+      el.className = "pt-upd-pill";
+      el.innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Update</span>';
+      el.title = "A newer version is available - tap to update now";
+      el.onclick = function () {
+        el.disabled = true;
+        el.classList.add("on");
+        try { forceRefresh(); } catch (e) {}
+      };
+      document.body.appendChild(el);
+    }
+    UPD_PILL = v;
+    el.dataset.v = v;
+    el.hidden = false;
+  } catch (e) {}
+}
+function hideUpdatePill() {
+  try {
+    var el = document.getElementById("pt-upd-pill");
+    if (el) el.hidden = true;
+  } catch (e) {}
+}
 async function forceRefresh() {
   busy = true;
   try {
@@ -1380,7 +1411,9 @@ async function apkCheck() {
   } catch (e) {
     return false;
   }
-  if (!b || !isNewer(b, APP_BUILD)) return false;
+  if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
+  if (!isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
   if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
     if (!deferFrom) deferFrom = Date.now();
@@ -1428,6 +1461,7 @@ async function checkNow(force) {
     return false;
   }
   if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
   if (readSS(GIVEUP) === b) return false;
   pokeSw(force);
   if (!isNewer(b, APP_BUILD)) {

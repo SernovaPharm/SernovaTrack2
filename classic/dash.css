@@ -2087,3 +2087,23 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .rq-history{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
 .rq-nohist{padding:6px 2px;font-size:.8rem;color:var(--mut)}
 .modal-body .lvtrial .lvsec:first-child{margin-top:2px}
+
+/* 6.163 - Movement Log empty day */
+.mvd-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:26px 16px;text-align:center;color:var(--mut)}
+.mvd-empty i{font-size:30px;color:var(--mut);opacity:.6}
+.mvd-empty b{color:var(--ink);font-size:14px}
+.mvd-empty span{font-size:12px;max-width:340px}
+.mvd-empty-act{display:flex;gap:8px;margin-top:8px}
+
+/* 6.163 - friendly page error instead of the raw exception */
+.pgfail{display:flex;align-items:flex-start;gap:12px;padding:18px;border:1px solid var(--bad,#c0392b);border-radius:12px;background:#fff5f5;color:#7a1c1c}
+.pgfail i{font-size:22px;color:#c0392b}
+.pgfail b{display:block;font-size:15px;margin-bottom:2px}
+.pgfail-sub{font-size:12.5px;color:#8a4b4b;margin-bottom:8px}
+
+/* 6.163 - update pill (only when the server has a newer build) */
+.pt-upd-pill{position:fixed;top:10px;inset-inline-end:12px;z-index:9999;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:999px;font:600 12px/1 Cairo,system-ui,sans-serif;color:#1b1400;background:linear-gradient(180deg,#f0d78a,#d4af37);box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+.pt-upd-pill i{font-size:13px}
+.pt-upd-pill.on i{animation:ptspin 1s linear infinite}
+@keyframes ptspin{to{transform:rotate(360deg)}}
+.pt-upd-pill[hidden]{display:none}

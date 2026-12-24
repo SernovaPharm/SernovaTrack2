@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.115";
+var APP_BUILD = "6.163";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -238,6 +238,37 @@ async function silentUpdate(build2) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+// 6.163: زرار تحديث صغير بيظهر بس لما السيرفر عنده نسخة أحدث.
+var UPD_PILL = "";
+function showUpdatePill(v) {
+  try {
+    if (!v) return;
+    var el = document.getElementById("pt-upd-pill");
+    if (!el) {
+      el = document.createElement("button");
+      el.id = "pt-upd-pill";
+      el.type = "button";
+      el.className = "pt-upd-pill";
+      el.innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Update</span>';
+      el.title = "A newer version is available - tap to update now";
+      el.onclick = function () {
+        el.disabled = true;
+        el.classList.add("on");
+        try { forceRefresh(); } catch (e) {}
+      };
+      document.body.appendChild(el);
+    }
+    UPD_PILL = v;
+    el.dataset.v = v;
+    el.hidden = false;
+  } catch (e) {}
+}
+function hideUpdatePill() {
+  try {
+    var el = document.getElementById("pt-upd-pill");
+    if (el) el.hidden = true;
+  } catch (e) {}
+}
 async function forceRefresh() {
   busy = true;
   try {
@@ -331,7 +362,9 @@ async function apkCheck() {
   } catch (e) {
     return false;
   }
-  if (!b || !isNewer(b, APP_BUILD)) return false;
+  if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
+  if (!isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
   if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
     if (!deferFrom) deferFrom = Date.now();
@@ -379,6 +412,7 @@ async function checkNow(force) {
     return false;
   }
   if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
   if (readSS(GIVEUP) === b) return false;
   pokeSw(force);
   if (!isNewer(b, APP_BUILD)) {
@@ -5191,6 +5225,9 @@ var repsList = () => {
       code: String(e.code || acc && acc.code || "").toUpperCase(),
       area: S(e.area || acc && acc.area || ""),
       team: S(e.team || ""),
+      manager: S(e.manager || e.managerName || (acc && acc.manager) || ""),
+      managerId: S(e.managerId || e.managerUid || (acc && acc.managerId) || ""),
+      managerCode: S(e.managerCode || (acc && acc.managerCode) || ""),
       status: acc ? acc.status || "" : "no login",
       hasLogin: !!acc
     };
@@ -6287,7 +6324,7 @@ var dash_page_overview_default = {
     const ttl = single && f.from === t3 ? "Today" : "Period";
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
-    const repsInScope = reps.filter((r) => !f.rep || r.id === f.rep);
+    const repsInScope = (ovFilter.mgr && mgrObj && scopedReps.length ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
     const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
@@ -6295,14 +6332,21 @@ var dash_page_overview_default = {
     const mgrList = state.managers || [];
     const mgrName = ovFilter.mgr ? (mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).name || "All" : "All";
     const mgrObj = mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || null;
-    const repOptions = reps.filter((r) => {
-      if (!ovFilter.mgr || !mgrObj) return true;
-      const byId = S5(r.managerId) && S5(r.managerId) === S5(ovFilter.mgr);
-      const byCode = S5(r.managerCode) && S5(r.managerCode) === S5(mgrObj.code);
-      const byName = S5(r.manager) && S5(r.manager) === S5(mgrObj.name);
-      const byTeam = mgrObj.team && S5(r.team) === S5(mgrObj.team);
-      return !!(byId || byCode || byName || byTeam);
+    const nz = (v) => S5(v).trim().toLowerCase().replace(/\s+/g, " ");
+    const mgrReps = (m) => {
+      const ids = [].concat(m && m.repIds || [], m && m.reps || [], m && m.teamReps || []).map((x3) => S5(x3 && (x3.id || x3.code) || x3)).filter(Boolean);
+      return ids;
+    };
+    const scopedReps = !ovFilter.mgr || !mgrObj ? reps : reps.filter((r) => {
+      const byId = S5(r.managerId) && (S5(r.managerId) === S5(ovFilter.mgr) || S5(r.managerId) === S5(managerValue(mgrObj)));
+      const byCode = S5(r.managerCode) && S5(mgrObj.code) && S5(r.managerCode) === S5(mgrObj.code);
+      const byName = S5(r.manager) && S5(mgrObj.name) && nz(r.manager) === nz(mgrObj.name);
+      const byTeam = S5(mgrObj.team) && S5(r.team) && nz(r.team) === nz(mgrObj.team);
+      const listed = mgrReps(mgrObj).some((v) => S5(v) === S5(r.id) || S5(v) === S5(r.code) || S5(v) === S5(r.empId));
+      return !!(byId || byCode || byName || byTeam || listed);
     });
+    // if nothing matched, keep the list usable instead of leaving it empty
+    const repOptions = ovFilter.mgr && mgrObj && scopedReps.length ? scopedReps : ovFilter.mgr && mgrObj ? reps : reps;
     if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
     const cards2 = [
       { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
@@ -6315,8 +6359,8 @@ var dash_page_overview_default = {
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
-        <div class="f"><label>Manager</label><select id="ov-mgr"><option value="">All managers</option>${mgrList.map((m) => `<option value="${esc(S5(managerValue(m)))}" ${S5(ovFilter.mgr) === S5(managerValue(m)) ? "selected" : ""}>${esc(m.name || "")}</option>`).join("")}</select></div>
-        <div class="f"><label>Rep</label><select id="ov-rep"><option value="">All reps</option>${repOptions.map((r) => `<option value="${esc(S5(r.id))}" ${S5(f.rep) === S5(r.id) ? "selected" : ""}>${esc(r.name || "")}${r.code ? ` \xB7 ${esc(r.code)}` : ""}</option>`).join("")}</select></div>
+        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
+        <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
         <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
         <div class="quick" id="ov-quick"><button type="button" data-q="today" class="${rangeIsToday ? "on" : ""}">Today</button><button type="button" data-q="week">Week</button><button type="button" data-q="month">Month</button></div>
@@ -6337,17 +6381,15 @@ var dash_page_overview_default = {
       } catch (e) {
       }
     };
-    const mgrSel = $("#ov-mgr", host);
-    if (mgrSel) mgrSel.onchange = () => {
-      ovFilter.mgr = mgrSel.value;
+    bindPicker(host, "ov-mgr", (v) => {
+      ovFilter.mgr = v || "";
       f.rep = "";
       repaint();
-    };
-    const repSel = $("#ov-rep", host);
-    if (repSel) repSel.onchange = () => {
-      f.rep = repSel.value;
+    });
+    bindPicker(host, "ov-rep", (v) => {
+      f.rep = v || "";
       repaint();
-    };
+    });
     const fromIn = $("#ov-from", host), toIn = $("#ov-to", host);
     if (fromIn) fromIn.onchange = () => {
       f.from = fromIn.value || f.from;
@@ -6812,31 +6854,31 @@ var dash_page_visits_default = {
     }
     const t3 = today();
     if (!state.managers.some((m) => managerValue(m) === x.manager)) x.manager = "";
-    const extra = `<div><label>Location status</label><select id="x-loc" class="form-select"><option value="">All</option>${["matched", "mismatch", "reference"].filter((k) => LOC_STATUS[k].label).map((k) => `<option value="${k}" ${x.loc === k ? "selected" : ""}>${LOC_STATUS[k].label}</option>`).join("")}</select></div>
-      <div><label>Location risk</label><select id="x-risk" class="form-select" style="${x.risk ? "border-color:var(--bad);color:var(--bad);font-weight:700" : ""}"><option value="">All</option><option value="flagged" ${x.risk === "flagged" ? "selected" : ""}>Visits with a questioned location</option><option value="suspect" ${x.risk === "suspect" ? "selected" : ""}>Questioned only</option><option value="check" ${x.risk === "check" ? "selected" : ""}>Needs review</option></select></div>
-      <div><label>Visit type</label><select id="x-kind" class="form-select"><option value="">All</option>${Object.entries(VISIT_KIND).map(([k, v]) => `<option value="${k}" ${x.kind === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-      <div><label>Single / Double</label><select id="x-vt" class="form-select"><option value="">All</option>${Object.entries(VISIT_TYPE).map(([k, v]) => `<option value="${k}" ${x.vt === k ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+    const extra = `<div><label>Location status</label>${picker({ id: "x-loc", value: x.loc, allLabel: "All location statuses", placeholder: "Search status", items: ["matched", "mismatch", "reference"].filter((k) => LOC_STATUS[k].label).map((k) => ({ v: k, label: LOC_STATUS[k].label })) })}</div>
+      <div><label>Location risk</label>${picker({ id: "x-risk", value: x.risk, allLabel: "All location risks", placeholder: "Search risk", items: [{ v: "flagged", label: "Visits with a questioned location" }, { v: "suspect", label: "Questioned only" }, { v: "check", label: "Needs review" }] })}</div>
+      <div><label>Visit type</label>${picker({ id: "x-kind", value: x.kind, allLabel: "All visit types", placeholder: "Search visit type", items: Object.entries(VISIT_KIND).map(([k, v]) => ({ v: k, label: v })) })}</div>
+      <div><label>Single / Double</label>${picker({ id: "x-vt", value: x.vt, allLabel: "Single and double", placeholder: "Search", items: Object.entries(VISIT_TYPE).map(([k, v]) => ({ v: k, label: v })) })}</div>
       <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
       <div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="v-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
     bindFilters(host, f2, () => this.render(host), t3, weekStartOf);
-    $("#x-loc", host).onchange = (e) => {
-      x.loc = e.target.value;
+    bindPicker(host, "x-loc", (v) => {
+      x.loc = v || "";
       draw3();
-    };
-    $("#x-risk", host).onchange = (e) => {
-      x.risk = e.target.value;
+    });
+    bindPicker(host, "x-risk", (v) => {
+      x.risk = v || "";
       draw3();
-    };
-    $("#x-kind", host).onchange = (e) => {
-      x.kind = e.target.value;
+    });
+    bindPicker(host, "x-kind", (v) => {
+      x.kind = v || "";
       draw3();
-    };
-    $("#x-vt", host).onchange = (e) => {
-      x.vt = e.target.value;
+    });
+    bindPicker(host, "x-vt", (v) => {
+      x.vt = v || "";
       draw3();
-    };
+    });
     bindPicker(host, "x-manager", (v) => {
       x.manager = v;
       draw3();
@@ -6847,6 +6889,8 @@ var dash_page_visits_default = {
     };
     const base = await visitsRange(f2.from, f2.to);
     let rows2 = [];
+    // 6.163: device changes for the export/print parts (devChg2 is local to draw3)
+    const devChgAll = deviceChanges(state.visits && state.visits.length ? state.visits : base);
     const draw3 = () => {
       const q2 = normText(x.text), manager = state.managers.find((m) => managerValue(m) === x.manager);
       const devChg2 = deviceChanges(state.visits && state.visits.length ? state.visits : base);
@@ -6921,13 +6965,13 @@ var dash_page_visits_default = {
     const vPart = () => ({
       name: "Visits",
       headers: ["Date", "Time", "Rep", "Device", "Device changed from", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) : "", devChg.get(v.id) ? deviceLabel(devChg.get(v.id).prev) : "", v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) : "", devChgAll.get(v.id) ? deviceLabel(devChgAll.get(v.id).prev) : "", v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
     });
     $("#v-exp", host).onclick = () => exportParts({ filename: `${L("visits-log", "visits-log")}-${f2.from}-${f2.to}.xlsx`, parts: [vPart()] });
     const vPrintPart = () => ({
       name: "Visits",
       headers: ["Date", "Time", "Rep", "Device", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) + (devChg.get(v.id) ? " (changed)" : "") : "", v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) + (devChgAll.get(v.id) ? " (changed)" : "") : "", v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
     });
     $("#v-print", host).onclick = () => printReport({
       title: "Visits log",
@@ -7948,16 +7992,12 @@ async function build() {
 }
 function refreshManagerFilter(host) {
   const mode = ["daily", "weekly", "monthly", "rep", "area", "mismatch"].includes(st.type);
-  const el = $("#rp-m", host);
-  if (!el) return;
-  el.closest("[data-manager-filter]").hidden = !mode;
+  const wrap = host.querySelector("[data-manager-filter]");
+  if (!wrap) return;
+  wrap.hidden = !mode;
   if (!mode || !state.managers.some((m) => managerValue(m) === st.manager)) st.manager = "";
-  const html = managerOptions(state.managers, st.manager);
-  if (el.dataset.roster !== html) {
-    el.innerHTML = html;
-    el.dataset.roster = html;
-  }
-  el.value = st.manager;
+  const el = $("#rp-m", host);
+  if (el && el.value !== st.manager) el.value = st.manager;
 }
 var dash_page_reports_default = {
   title: "Reports center",
@@ -7977,11 +8017,11 @@ var dash_page_reports_default = {
       "Pick a report type and a period, or export every part of the system in one Excel file",
       lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file with every part of the system, a sheet for each" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : "")
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
-      <div style="flex:2"><label>Report type</label><select id="rp-t" class="form-select">${typesNow().map((k) => `<option value="${k}" ${st.type === k ? "selected" : ""}>${TYPES[k]}</option>`).join("")}</select></div>
+      <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
-      <div><label>Area</label><select id="rp-a" class="form-select"><option value="">All</option>${areasList().map((a) => `<option ${st.area === a ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
-      <div data-manager-filter><label for="rp-m">Accompanying manager</label><select id="rp-m" class="form-select"></select></div>
+      <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
+      <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
       <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "Choose a report type then press View report")}</div>`;
     const hint = () => {
@@ -8006,17 +8046,23 @@ var dash_page_reports_default = {
         fb.innerHTML = old;
       }
     };
-    $("#rp-m", host).onchange = (e) => {
-      st.manager = e.target.value;
-    };
-    ["rp-t", "rp-d", "rp-a"].forEach((id) => $("#" + id, host).onchange = () => {
-      st.type = $("#rp-t", host).value;
-      st.date = $("#rp-d", host).value || st.date;
-      st.rep = $("#rp-r", host).value;
-      st.area = $("#rp-a", host).value;
+    bindPicker(host, "rp-m", (v) => {
+      st.manager = v || "";
+    });
+    bindPicker(host, "rp-t", (v) => {
+      st.type = v || st.type;
       refreshManagerFilter(host);
       hint();
     });
+    bindPicker(host, "rp-a", (v) => {
+      st.area = v || "";
+      refreshManagerFilter(host);
+      hint();
+    });
+    $("#rp-d", host).onchange = () => {
+      st.date = $("#rp-d", host).value || st.date;
+      hint();
+    };
     bindPicker(host, "rp-r", (v) => {
       st.rep = v;
       setRepBand(host, repOf(v));
@@ -9392,13 +9438,13 @@ function lvCombo(id, label, width = 230) {
     <div class="lvcbx-list" id="${id}-list" hidden></div>
   </div>`;
 }
-function lvWireCombo(host, id, items, onPick) {
+function lvWireCombo(host, id, items, onPick, current = "") {
   const wrap = $(`[data-combo="${id}"]`, host);
   if (!wrap) return;
   const input = $("#" + id + "-in", wrap), list = $("#" + id + "-list", wrap);
   const label0 = lvS((wrap.querySelector(".lvhint") || {}).textContent || "").trim();
   if (!items.some((it) => String(it.v) === "")) items = [{ v: "", label: `All ${label0 ? label0.toLowerCase() : ""}`.trim() }].concat(items);
-  let value = "";
+  let value = String(current == null ? "" : current);
   const shell = () => {
     if (list.dataset.shell === "1") return;
     list.dataset.shell = "1";
@@ -10444,10 +10490,10 @@ var visitsLogPage = (() => {
             <div><span class="lvhint">Area</span><div id="v-area-pick"></div></div>
             <div><span class="lvhint">From date</span><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
             <div><span class="lvhint">To date</span><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
-            <div><span class="lvhint">Quick range</span><select class="form-select form-select-sm" id="v-quick">${[["", "Custom"], ["today", "Today"], ["week", "Week"], ["month", "Month"], ["all", "All"]].map(([v, l]) => `<option value="${v}" ${v === quick ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-            <div><span class="lvhint">Location status</span><select class="form-select form-select-sm" id="v-loc"><option value="">All</option><option value="reference">Reference location</option><option value="matched">Matches reference</option><option value="mismatch">Outside reference area</option><option value="missing">No location</option></select></div>
-            <div><span class="lvhint">Location risk</span><select class="form-select form-select-sm" id="v-risk"><option value="">All</option><option value="flagged">Flagged only</option><option value="suspect">Suspected</option><option value="check">Needs review</option><option value="unknown">No detailed data</option></select></div>
-            <div><span class="lvhint">Visit type</span><select class="form-select form-select-sm" id="v-type"><option value="">All</option><option value="single">Single</option><option value="double">Double</option></select></div>
+            ${lvCombo("v-quick", "Quick range", 170)}
+            ${lvCombo("v-loc", "Location status", 210)}
+            ${lvCombo("v-risk", "Location risk", 190)}
+            ${lvCombo("v-type", "Visit type", 160)}
             <div><span class="lvhint">Accompanying manager</span><div id="v-manager-pick"></div></div>
           </div>
         </div>
@@ -10460,7 +10506,6 @@ var visitsLogPage = (() => {
 `;
     function datesChanged() {
       quick = "";
-      $("#v-quick", host).value = "";
       load2();
     }
     $("#v-from", host).onchange = (e) => {
@@ -10471,24 +10516,26 @@ var visitsLogPage = (() => {
       to = e.target.value;
       datesChanged();
     };
-    $("#v-quick", host).onchange = (e) => {
-      quick = e.target.value;
+    lvWireCombo(host, "v-quick", [{ v: "today", label: "Today" }, { v: "week", label: "This week" }, { v: "month", label: "This month" }, { v: "all", label: "All" }], (v) => {
+      quick = v;
       if (!quick) return;
       to = todayKey2();
       from = quick === "today" ? to : quick === "month" ? to.slice(0, 8) + "01" : quick === "all" ? "" : weekStartOf(to);
-      $("#v-from", host).value = from;
-      $("#v-to", host).value = to;
       load2();
-    };
+    }, quick);
     repPickerKey = "";
-    for (const [id, setter, current2] of [["v-loc", (v) => locFilter = v, locFilter], ["v-risk", (v) => riskFilter = v, riskFilter], ["v-type", (v) => typeFilter = v, typeFilter]]) {
-      const el = $("#" + id, host);
-      el.value = current2;
-      el.onchange = (e) => {
-        setter(e.target.value);
-        drawTable();
-      };
-    }
+    lvWireCombo(host, "v-loc", [{ v: "reference", label: "Reference location" }, { v: "matched", label: "Matches reference" }, { v: "mismatch", label: "Outside reference area" }, { v: "missing", label: "No location" }], (v) => {
+      locFilter = v;
+      drawTable();
+    }, locFilter);
+    lvWireCombo(host, "v-risk", [{ v: "flagged", label: "Flagged only" }, { v: "suspect", label: "Suspected" }, { v: "check", label: "Needs review" }, { v: "unknown", label: "No detailed data" }], (v) => {
+      riskFilter = v;
+      drawTable();
+    }, riskFilter);
+    lvWireCombo(host, "v-type", [{ v: "single", label: "Single" }, { v: "double", label: "Double" }], (v) => {
+      typeFilter = v;
+      drawTable();
+    }, typeFilter);
     const imgBtn = $("#v-img", host);
     if (imgBtn) imgBtn.onclick = () => openReportImage({ title: "Visits Log", meta: [`${visibleRows.length} visits`], parts: [visitExport(visibleRows)], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5, 6, 4, 7, 8, 6, 6, 7, 10, 5, 5, 5, 7, 5, 14], filename: `visits-${to || todayKey2()}.png` });
     const hq = $("[data-lvsearch]", host);
@@ -10783,11 +10830,11 @@ var movementPage = (() => {
         </div>
       </div>`;
     lvWireIcons(host, () => load2(), "mv");
-    wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${to || todayKey2()}.xlsx`, meta: () => [`${to || todayKey2()}`, "Movement points"] });
-    lvWireCombo(host, "m-emp", [{ v: "", label: "All employees" }].concat(trackingPeople(rows2).map((e) => ({ v: e.id, label: e.name || e.code || e.id, code: e.code || "" }))), (v) => {
+    wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${day || todayKey2()}.xlsx`, meta: () => [`${day || todayKey2()}`, "Movement points"] });
+    lvWireCombo(host, "m-emp", trackingPeople([...rows2, ...(state.visits || [])]).map((e) => ({ v: e.id, label: e.name || e.code || e.id, code: e.code || "" })), (v) => {
       rep = v;
       draw3();
-    });
+    }, rep);
     const d = $("#m-day", host);
     if (d) d.onchange = (e) => {
       day = e.target.value;
@@ -10799,7 +10846,19 @@ var movementPage = (() => {
       return;
     }
     if (!list3.length) {
-      body.innerHTML = empty("bi-signpost-split", "No movement recorded for this day.");
+      const near = (() => {
+        const ds = [...new Set((state.visits || []).filter(accessibleVisit).map((v) => S5(v.dayKey)).filter((d) => d && d !== S5(day)))].sort();
+        return ds.length ? ds[ds.length - 1] : "";
+      })();
+      body.innerHTML = `<div class="mvd-empty"><i class="bi bi-signpost-split" aria-hidden="true"></i><b>${loadError ? "The movement could not be loaded." : `No movement recorded on ${esc(day)}.`}</b><span>${loadError ? esc(errText(loadError)) : `Nothing was logged${rep ? " for this employee" : ""} on this day. Pick another date or try again.`}</span><div class="mvd-empty-act"><button type="button" class="btn btn-sm btn-primary" data-mvretry><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button>${near ? `<button type="button" class="btn btn-sm btn-soft" data-mvjump="${esc(near)}">Go to ${esc(near)}</button>` : ""}</div></div>`;
+      const rb = $("[data-mvretry]", body);
+      if (rb) rb.onclick = () => load2();
+      const jb = $("[data-mvjump]", body);
+      if (jb) jb.onclick = () => {
+        day = jb.dataset.mvjump;
+        load2();
+      };
+      drawMap(gs, $("#m-map", host));
       return;
     }
     const cols = [
@@ -10857,10 +10916,12 @@ var movementPage = (() => {
       const all = gs.flatMap((g) => g.pts);
       map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
       const latest = rep && state.visits.find((v) => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
-      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, all.map((v) => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
+      const view = all.map((v) => [v.lat, v.lng]);
+      if (!view.length) view.push([26.8206, 30.8025]);
+      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0]);
       let track;
       setupMapStyle(L2, map2, host, { draw: (appearance) => {
-        track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorForRep }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
+        track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorOf }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
       } });
       setTimeout(() => {
         try {
@@ -13356,16 +13417,8 @@ var dash_page_applog_default = {
       + `${last2 && last2._ts ? `<div class="lvhint mb-2">Last sign-in: <b>${esc(last2.name || "\u2014")}</b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}`
       + `<div class="card-x"><div class="lvfilters no-print">
         <div style="flex:2;min-width:220px"><label class="small text-secondary">Search (name / code / phone)</label><input id="al-q" class="form-control" placeholder="Type a name, code or phone model" value="${esc(x2.q)}"></div>
-        <div><label class="small text-secondary">Period</label><select id="al-period" class="form-select">
-          <option value="all" ${x2.period === "all" ? "selected" : ""}>All</option>
-          <option value="today" ${x2.period === "today" ? "selected" : ""}>Today</option>
-          <option value="7" ${x2.period === "7" ? "selected" : ""}>Last 7 days</option>
-          <option value="30" ${x2.period === "30" ? "selected" : ""}>Last 30 days</option></select></div>
-        <div><label class="small text-secondary">Role</label><select id="al-role" class="form-select">
-          <option value="" ${x2.role === "" ? "selected" : ""}>All</option>
-          <option value="rep" ${x2.role === "rep" ? "selected" : ""}>Reps</option>
-          <option value="manager" ${x2.role === "manager" ? "selected" : ""}>General manager</option>
-          <option value="supervisor" ${x2.role === "supervisor" ? "selected" : ""}>Team managers</option></select></div>
+        ${lvCombo("al-period", "Period", 180)}
+        ${lvCombo("al-role", "Role", 190)}
         <div class="ms-auto"><label class="small text-secondary d-block">&nbsp;</label><button type="button" class="btn btn-soft btn-sm text-danger" id="al-clear"><i class="bi bi-trash ms-1"></i> Clear the whole log</button></div>
       </div>
       <div id="al-tbl"></div></div>`;
@@ -13438,14 +13491,14 @@ var dash_page_applog_default = {
       x2.q = e.target.value;
       draw3();
     };
-    host.querySelector("#al-period").onchange = (e) => {
-      x2.period = e.target.value;
+    lvWireCombo(host, "al-period", [{ v: "today", label: "Today" }, { v: "7", label: "Last 7 days" }, { v: "30", label: "Last 30 days" }], (v) => {
+      x2.period = v || "all";
       draw3();
-    };
-    host.querySelector("#al-role").onchange = (e) => {
-      x2.role = e.target.value;
+    }, x2.period === "all" ? "" : x2.period);
+    lvWireCombo(host, "al-role", [{ v: "rep", label: "Reps" }, { v: "manager", label: "General manager" }, { v: "supervisor", label: "Team managers" }], (v) => {
+      x2.role = v;
       draw3();
-    };
+    }, x2.role);
     wireReport(host, "apl", {
       title: "App sign-ins",
       sub: () => x2.period === "all" ? "All recorded sign-ins" : x2.period === "today" ? "Today" : `Last ${x2.period} days`,
@@ -14426,7 +14479,7 @@ var approvalsPageObj = (() => {
     return esc(fmtDay2(r.date));
   };
   const whoOf = (r) => r.employeeName || r.customerName || "\u2014";
-  const hay = (r) => [r.employeeName, r.customerName, r.code, r.type, r.leaveType, r.title, r.status, lvStatusWord(r), r.from, r.to, r.date, r.eventDate, r.targetDate, r.description, r.area, r.amount].map((v) => S5(v)).join(" ").toLowerCase();
+  const hay = (r) => [r.employeeName, r.customerName, r.code, r.type, r.leaveType, r.title, r.status, lvStatusWord(r), r.from, r.to, r.date, r.eventDate, r.targetDate, r.description, r.area, r.amount, r.managerName, r.doctorName, r.repName, r.branch, r.specialty, r.withManager, r.city, r.product].map((v) => S5(v)).join(" ").toLowerCase();
   const rowsFor = (k) => all.filter((r) => k === "all" || reqKindOf(r) === k).filter((r) => !q2 || hay(r).includes(q2));
   function draw() {
     if (!host || !host.isConnected) return;
@@ -14496,6 +14549,23 @@ var approvalsPageObj = (() => {
       const key = esc(r.rowKey || r.id);
       return `<div class="lvact"><button type="button" class="ok" data-apvok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="no" data-apvno="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x-lg"></i></button></div>`;
     };
+    // 6.163: allowOf / takenFor live inside the leaves page. The approvals page used them
+    // without defining them, which threw "allowOf is not defined" as soon as the Leaves
+    // tab finally had rows to draw. They are defined here for this page.
+    const leaveAllowOf = (r) => {
+      const pol = state.leavePolicy || {};
+      const rs = state.branding?.roleSettings || {};
+      const raw = pol.managerDays != null || pol.repDays != null ? pol.repDays : rs.rep && rs.rep.leaveBalance;
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? n : null;
+    };
+    const dayDiff = (a, b, half) => {
+      const d1 = new Date(String(a || "") + "T00:00:00"), d2 = new Date(String(b || a || "") + "T00:00:00");
+      if (isNaN(d1) || isNaN(d2)) return 0;
+      const n = Math.max(0, Math.round((d2 - d1) / 864e5) + 1);
+      return half && n === 1 ? 0.5 : n;
+    };
+    const leaveTakenFor = (r) => (all || []).filter((x3) => S5(x3.kind) === "leave" && lvStKey(x3) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && S5(x3.code) === S5(r.code) && S5(x3.from).slice(0, 4) === S5(r.from).slice(0, 4)).reduce((t3, x3) => t3 + dayDiff(x3.from, x3.to || x3.from, !!(x3.startShift || x3.endShift)), 0);
     const colsFor = (k) => {
       if (k === "leave" || k === "timeoff") {
         return [
@@ -14504,20 +14574,20 @@ var approvalsPageObj = (() => {
           { t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(S5(r.leaveType || r.type || "").trim() || "\u2014")}</span>` },
           { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}` },
           { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}` },
-          { t: "Balance", cls: "g", cell: (r) => {
-            const a = allowOf(r);
+          ...k === "leave" ? [{ t: "Balance", cls: "g", cell: (r) => {
+            const a = leaveAllowOf(r);
             return a == null ? `<span class="lvhint">not set</span>` : `<span class="num">${a}</span>`;
-          } },
+          } }] : [],
           { t: "Taken", cls: "g", cell: (r) => {
-            const tk = takenFor(r);
+            const tk = leaveTakenFor(r);
             return `<span class="num${tk ? "" : " zero"}">${tk}</span>`;
           } },
-          { t: "Remaining", cls: "g", cell: (r) => {
-            const a = allowOf(r);
+          ...k === "leave" ? [{ t: "Remaining", cls: "g", cell: (r) => {
+            const a = leaveAllowOf(r);
             if (a == null) return `<span class="lvhint">not set</span>`;
-            const left = Math.max(0, a - takenFor(r));
+            const left = Math.max(0, a - leaveTakenFor(r));
             return `<span class="num" style="color:${left > 0 ? "var(--ok)" : "var(--bad)"}">${left}</span>`;
-          } },
+          } }] : [],
           { t: "Status", cls: "g", cell: (r) => lvPill(r) },
           { t: "Action", cls: "g", cell: actCell }
         ];
@@ -15146,7 +15216,9 @@ function go() {
   } catch (e) {
     console.error(e);
     const pg = $("#page");
-    if (pg) pg.innerHTML = `<div class="alert alert-danger"><b>This page could not be displayed.</b><br><small>${esc(e && e.message || String(e))}</small></div>`;
+    if (pg) pg.innerHTML = `<div class="pgfail"><i class="bi bi-exclamation-triangle"></i><div><b>This page could not be displayed.</b><div class="pgfail-sub">Something went wrong while drawing it. Your data is safe.</div><button type="button" class="btn btn-sm btn-primary" id="pgfail-retry">Reload</button></div></div>`;
+    try { const rb = document.getElementById("pgfail-retry"); if (rb) rb.onclick = () => location.reload(); } catch (e2) {}
+    try { console.error("page render failed:", e); } catch (e2) {}
   }
   try {
     startFF();

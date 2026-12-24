@@ -1570,3 +1570,10 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
 .bp-sum-i b{font-size:1.2rem;font-weight:800;color:var(--gold-ink);letter-spacing:.2px}
 .bp-sum-note{margin-inline-start:auto;font-size:.92rem;font-weight:800;color:var(--gold-ink);background:var(--t-gold);border:1px solid var(--gold-line);border-radius:11px;padding:6px 12px}
 @media(max-width:576px){.bp-sum{padding:12px 13px;gap:10px 18px}.bp-sum-i{min-width:0;flex:1 1 40%}.bp-sum-i b{font-size:1.04rem}.bp-sum-note{margin:2px 0 0;width:100%;text-align:center}}
+
+/* 6.163 - update pill (only when the server has a newer build) */
+.pt-upd-pill{position:fixed;top:10px;inset-inline-end:12px;z-index:9999;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border:0;border-radius:999px;font:600 12px/1 Cairo,system-ui,sans-serif;color:#1b1400;background:linear-gradient(180deg,#f0d78a,#d4af37);box-shadow:0 6px 18px rgba(0,0,0,.28);cursor:pointer}
+.pt-upd-pill i{font-size:13px}
+.pt-upd-pill.on i{animation:ptspin 1s linear infinite}
+@keyframes ptspin{to{transform:rotate(360deg)}}
+.pt-upd-pill[hidden]{display:none}

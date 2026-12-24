@@ -35,6 +35,18 @@ for (const d of APPS) {
   if (fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify({ v, build: v, version: v }, null, 2) + "\n");
 }
 
+// 6.163: كل حزمة فيها APP_BUILD ثابت. قبل كده build.mjs مكان بيختمه، فالحارس فضل
+// فاكر إن التطبيق 6.115 وversion.json 6.162 -> التحديث ما اشتغلش.
+const bundleFiles = ["app-dash.js", "app-rep.js", "classic/app-dash.js", "classic/app-rep.js", "chroma/app-rep.js"].filter((f) => fs.existsSync(f));
+for (const f of bundleFiles) {
+  let s = fs.readFileSync(f, "utf8");
+  if (!/var APP_BUILD = "[^"]*";/.test(s)) {
+    console.error(`BUILD FAILED: ${f} has no APP_BUILD line`);
+    process.exit(1);
+  }
+  fs.writeFileSync(f, s.replace(/var APP_BUILD = "[^"]*";/, `var APP_BUILD = "${v}";`));
+}
+
 const bPath = "shared-build.js";
 let b = fs.readFileSync(bPath, "utf8");
 b = b.replace(/export const APP_BUILD = "[^"]*";/, `export const APP_BUILD = "${v}";`);
@@ -51,7 +63,13 @@ for (const d of APPS) {
   const j = JSON.parse(fs.readFileSync(f, "utf8"));
   checks.push([`${f} v`, String(j.v), v]);
 }
-checks.push(["shared-build.js APP_BUILD", (fs.readFileSync(bPath, "utf8").match(/export const APP_BUILD = "([^"]*)";/) || [])[1], v]);
+for (const d of APPS) {
+  const f = d === "." ? "shared-build.js" : `${d}/shared-build.js`;
+  if (!fs.existsSync(f)) continue;
+  fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/export const APP_BUILD = "[^"]*";/, `export const APP_BUILD = "${v}";`));
+  checks.push([`${f} APP_BUILD`, (fs.readFileSync(f, "utf8").match(/export const APP_BUILD = "([^"]*)";/) || [])[1], v]);
+}
+for (const f of bundleFiles) checks.push([`${f} APP_BUILD`, (fs.readFileSync(f, "utf8").match(/var APP_BUILD = "([^"]*)";/) || [])[1], v]);
 
 let bad = 0;
 for (const [what, got, want] of checks) {

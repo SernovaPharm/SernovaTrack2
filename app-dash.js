@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.102";
+var APP_BUILD = "6.163";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -225,6 +225,37 @@ async function silentUpdate(build2) {
   u.searchParams.set("_t", String(Date.now()));
   location.replace(u.href);
 }
+// 6.163: زرار تحديث صغير بيظهر بس لما السيرفر عنده نسخة أحدث.
+var UPD_PILL = "";
+function showUpdatePill(v) {
+  try {
+    if (!v) return;
+    var el = document.getElementById("pt-upd-pill");
+    if (!el) {
+      el = document.createElement("button");
+      el.id = "pt-upd-pill";
+      el.type = "button";
+      el.className = "pt-upd-pill";
+      el.innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i><span>Update</span>';
+      el.title = "A newer version is available - tap to update now";
+      el.onclick = function () {
+        el.disabled = true;
+        el.classList.add("on");
+        try { forceRefresh(); } catch (e) {}
+      };
+      document.body.appendChild(el);
+    }
+    UPD_PILL = v;
+    el.dataset.v = v;
+    el.hidden = false;
+  } catch (e) {}
+}
+function hideUpdatePill() {
+  try {
+    var el = document.getElementById("pt-upd-pill");
+    if (el) el.hidden = true;
+  } catch (e) {}
+}
 async function forceRefresh() {
   busy = true;
   try {
@@ -318,7 +349,9 @@ async function apkCheck() {
   } catch (e) {
     return false;
   }
-  if (!b || !isNewer(b, APP_BUILD)) return false;
+  if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
+  if (!isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
   if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
     if (!deferFrom) deferFrom = Date.now();
@@ -366,6 +399,7 @@ async function checkNow(force) {
     return false;
   }
   if (!b) return false;
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
   if (readSS(GIVEUP) === b) return false;
   pokeSw(force);
   if (!isNewer(b, APP_BUILD)) {
@@ -6668,6 +6702,7 @@ var dash_page_visits_default = {
     };
     const base = await visitsRange(f2.from, f2.to);
     let rows2 = [];
+    const devChgAll = deviceChanges(state.visits && state.visits.length ? state.visits : base);
     const draw3 = () => {
       const q2 = normText(x.text), manager = state.managers.find((m) => managerValue(m) === x.manager);
       const devChg2 = deviceChanges(state.visits && state.visits.length ? state.visits : base);
@@ -6742,13 +6777,13 @@ var dash_page_visits_default = {
     const vPart = () => ({
       name: "Visits",
       headers: ["Date", "Time", "Rep", "Device", "Device changed from", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) : "", devChg.get(v.id) ? deviceLabel(devChg.get(v.id).prev) : "", v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) : "", devChgAll.get(v.id) ? deviceLabel(devChgAll.get(v.id).prev) : "", v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map((f4) => f4.label).join(" | "), v.review && REVIEW_STATUS[v.review.status] || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng])
     });
     $("#v-exp", host).onclick = () => exportParts({ filename: `${L("visits-log", "visits-log")}-${f2.from}-${f2.to}.xlsx`, parts: [vPart()] });
     const vPrintPart = () => ({
       name: "Visits",
       headers: ["Date", "Time", "Rep", "Device", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
-      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) + (devChg.get(v.id) ? " (changed)" : "") : "", v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
+      rows: rows2.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.device ? deviceLabel(v.device) + (devChgAll.get(v.id) ? " (changed)" : "") : "", v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes])
     });
     $("#v-print", host).onclick = () => printReport({
       title: "Visits log",
@@ -10143,7 +10178,7 @@ var movementPage = (() => {
     setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, all.map((v) => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
     let track;
     setupMapStyle(L2, map2, host, { draw: (appearance) => {
-      track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorForRep }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
+      track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorOf }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
     } });
   }
   return {
@@ -12555,7 +12590,7 @@ var dash_page_customers_default = {
         let ok = 0, fail = 0;
         for (const d of list3) {
           try {
-            await cleanDoctorName(d.id, stripDr(d.name));
+            await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "doctors", d.id), { name: stripDr(d.name) }, { merge: true });
             ok++;
           } catch (e) {
             fail++;
