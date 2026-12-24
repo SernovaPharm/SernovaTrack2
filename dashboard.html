@@ -1,56 +1,18 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en" dir="ltr">
 <head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
+<title>Sernova</title>
+<!-- 6.173: صفحة تحويل صغيرة جدًا — مفيش أي bundle هنا. اللينك القديم بيفضل شغال للأبد. -->
 <script>
-/* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.169";
-  try {
-    fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      var there = String((j && (j.v || j.build || j.version)) || "");
-      if (!there || there === BUILD) return;
-      var cap = 0;
-      try { cap = Number(localStorage.getItem("st-auto-at") || 0); } catch (e) {}
-      if (cap && Date.now() - cap < 300000) return;
-      var key = "st-auto-" + BUILD;
-      if (sessionStorage.getItem(key) === there) return;
-      sessionStorage.setItem(key, there);
-      try { localStorage.setItem("st-auto-at", String(Date.now())); } catch (e) {}
-      var done = function () { location.replace(location.pathname + "?v=" + encodeURIComponent(there) + (location.hash || "")); };
-      var jobs = [];
-      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-        jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-          return Promise.all(rs.map(function (x) { return x.unregister(); }));
-        }).catch(function () {}));
-      }
-      if (window.caches && caches.keys) {
-        jobs.push(caches.keys().then(function (ks) {
-          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
-        }).catch(function () {}));
-      }
-      Promise.all(jobs).then(done, done);
-    }).catch(function () {});
-  } catch (e) {}
+  var q = location.search || "";
+  location.replace("classic/dashboard2.html" + q + (location.hash || ""));
 })();
 </script>
-
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
-<title>Sernova — Dashboard</title>
-<style>
-html,body{margin:0;height:100%;background:#0B1F3A;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-.w{height:100%;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px}
-a{color:#E8D5A3}
-</style>
+<meta http-equiv="refresh" content="0;url=classic/dashboard2.html">
+<style>html,body{margin:0;height:100%;background:#0B1F3A}body{display:flex;align-items:center;justify-content:center;color:#c9d3e4;font:14px system-ui,sans-serif}</style>
 </head>
-<body>
-<div class="w"><div>Opening the manager dashboard… <a id="l" href="./classic/dashboard.html">Open</a></div></div>
-<script>
-/* v6.64: نفس لينك لوحة المدير القديم بيفتح النسخة الكاملة في /classic/ */
-location.replace("./classic/dashboard.html");
-</script>
-</body>
+<body>Opening…</body>
 </html>

@@ -1313,11 +1313,11 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.169";
+var APP_BUILD = "6.173";
 
 // shared-updater.js
 var VURL = "version.json";
-var EVERY = 40 * 1e3;
+var EVERY = 20 * 1e3;
 var SW_EVERY = 3 * 60 * 1e3;
 var GAP = 10 * 1e3;
 var MAX_TRY = 1;
@@ -1438,22 +1438,25 @@ function begin(build) {
   setTimeout(() => silentUpdate(build), 300);
 }
 async function silentUpdate(build) {
+  // 6.170: نسخة جديدة = امسح كل حاجة وابدأ نضيف. مفيش استرجاع ولا warm.
   try {
-    await pokeSw(true);
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs) {
+      try {
+        await r.unregister();
+      } catch (e) {
+      }
+    }
   } catch (e) {
   }
   try {
     const ks = await caches.keys();
-    await Promise.all(ks.filter((k) => /^pt-sernova-v/.test(k) && k !== `pt-sernova-v${build}`).map((k) => caches.delete(k)));
-  } catch (e) {
-  }
-  try {
-    await Promise.race([warm(), new Promise((r) => setTimeout(r, 8e3))]);
+    await Promise.all(ks.map((k) => caches.delete(k)));
   } catch (e) {
   }
   const u = new URL(location.href);
-  u.searchParams.set("_v", build || APP_BUILD);
-  u.searchParams.set("_t", String(Date.now()));
+  u.searchParams.set("v", build || APP_BUILD);
+  u.searchParams.set("t", String(Date.now()));
   location.replace(u.href);
 }
 // 6.163: زرار تحديث صغير بيظهر بس لما السيرفر عنده نسخة أحدث.

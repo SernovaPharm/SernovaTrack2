@@ -1161,11 +1161,11 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.169";
+var APP_BUILD = "6.173";
 
 // shared-updater.js
 var VURL = "version.json";
-var EVERY = 40 * 1e3;
+var EVERY = 20 * 1e3;
 var SW_EVERY = 3 * 60 * 1e3;
 var GAP = 10 * 1e3;
 var MAX_TRY = 1;

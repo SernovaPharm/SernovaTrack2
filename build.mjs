@@ -77,7 +77,7 @@ for (const [what, got, want] of checks) {
 }
 if (bad) process.exit(1);
 // --- HTML: guard build constant, asset queries and the app-build meta ---
-const htmlFiles = ["index.html", "dashboard.html", "rep.html", "classic/dashboard.html", "classic/rep.html", "chroma/rep.html"].filter((f) => fs.existsSync(f));
+const htmlFiles = ["index.html", "dashboard.html", "rep.html", "classic/dashboard.html", "classic/dashboard2.html", "classic/rep.html", "chroma/rep.html", "chroma/rep2.html"].filter((f) => fs.existsSync(f));
 for (const f of htmlFiles) {
   let h = fs.readFileSync(f, "utf8");
   h = h.replace(/var BUILD = "[^"]*";/g, `var BUILD = "${v}";`);

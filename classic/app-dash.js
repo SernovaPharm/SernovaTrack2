@@ -99,11 +99,11 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.169";
+var APP_BUILD = "6.173";
 
 // shared-updater.js
 var VURL = "version.json";
-var EVERY = 40 * 1e3;
+var EVERY = 20 * 1e3;
 var SW_EVERY = 3 * 60 * 1e3;
 var GAP = 10 * 1e3;
 var MAX_TRY = 1;
@@ -220,22 +220,25 @@ function begin(build2) {
   setTimeout(() => silentUpdate(build2), 300);
 }
 async function silentUpdate(build2) {
+  // 6.170: نسخة جديدة = امسح كل حاجة وابدأ نضيف. مفيش استرجاع ولا warm.
   try {
-    await pokeSw(true);
+    const regs = await navigator.serviceWorker.getRegistrations();
+    for (const r of regs) {
+      try {
+        await r.unregister();
+      } catch (e) {
+      }
+    }
   } catch (e) {
   }
   try {
     const ks = await caches.keys();
-    await Promise.all(ks.filter((k) => /^pt-sernova-v/.test(k) && k !== `pt-sernova-v${build2}`).map((k) => caches.delete(k)));
-  } catch (e) {
-  }
-  try {
-    await Promise.race([warm(), new Promise((r) => setTimeout(r, 8e3))]);
+    await Promise.all(ks.map((k) => caches.delete(k)));
   } catch (e) {
   }
   const u = new URL(location.href);
-  u.searchParams.set("_v", build2 || APP_BUILD);
-  u.searchParams.set("_t", String(Date.now()));
+  u.searchParams.set("v", build2 || APP_BUILD);
+  u.searchParams.set("t", String(Date.now()));
   location.replace(u.href);
 }
 // 6.163: زرار تحديث صغير بيظهر بس لما السيرفر عنده نسخة أحدث.
@@ -2571,10 +2574,10 @@ async function visitsRange(from, to) {
 async function plansRange(from, to) {
   if (state.me?.role === "supervisor") {
     const lo = addDays(from, -6);
-    return new Map([...state.plans.entries()].filter(([, p]) => p.weekStart >= lo && p.weekStart <= to));
+    return new Map([...state.plans.entries()].filter(([, p]) => p.weekStart >= lo && p.weekStart <= to && inScope(p)));
   }
   const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(from, -6)), (0, shared_fb_exports.where)("weekStart", "<=", to)));
-  return new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]));
+  return new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]).filter(([, p]) => inScope(p)));
 }
 function log(action, details = {}) {
 }
@@ -5250,9 +5253,12 @@ var mgrKeysOf = (m) => {
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
-  if (idKey && mgrKeysOf(m).includes(mgrKeyOf(idKey))) return true;
-  if (S5(r.managerCode) && S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code)) return true;
-  return false;
+  if (idKey) return mgrKeysOf(m).includes(mgrKeyOf(idKey));
+  if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
+  // مفيش ربط بالـid ولا بالكود: نطابق اسم المدير بالظبط (الأسماء فريدة عند العميل).
+  // الفريق مستبعد تمامًا لأن Garas و Metwaly في نفس الفريق.
+  const nm = S5(r.managerName) || S5(r.manager);
+  return !!(nm && m.name && mgrKeyOf(nm) === mgrKeyOf(m.name));
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
 var mgrNameForRep = (r, managers) => {
@@ -5290,7 +5296,7 @@ var repsList = () => {
       hasLogin: !!acc
     };
   });
-  return list3.sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  return list3.filter(inScope).sort((a, b) => a.name.localeCompare(b.name, "ar"));
 };
 var repMatches = (sel, o) => {
   if (!sel) return true;
@@ -6385,13 +6391,14 @@ var dash_page_overview_default = {
     const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
     const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
-    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).length;
+    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
     const mgrList = state.managers || [];
-    const mgrName = ovFilter.mgr ? (mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || {}).name || "All" : "All";
-    const mgrObj = mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr)) || null;
+    const mgrHit = ovFilter.mgr ? mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr) || S5(m.id) === S5(ovFilter.mgr) || S5(m.uid) === S5(ovFilter.mgr) || S5(m.loginUid) === S5(ovFilter.mgr) || S5(m.code) === S5(ovFilter.mgr) || mgrKeyOf(m.name) === mgrKeyOf(ovFilter.mgr)) || null : null;
+    const mgrName = mgrHit ? S5(mgrHit.name) || "All" : "All";
+    const mgrObj = mgrHit;
     const nz = (v) => S5(v).trim().toLowerCase().replace(/\s+/g, " ");
     const mgrReps = (m) => {
       const ids = [].concat(m && m.repIds || [], m && m.reps || [], m && m.teamReps || []).map((x3) => S5(x3 && (x3.id || x3.code) || x3)).filter(Boolean);
@@ -6429,7 +6436,7 @@ var dash_page_overview_default = {
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
-        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
+        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
         <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
         <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
@@ -7338,7 +7345,7 @@ var dash_page_map_default = {
       map.remove();
       map = null;
     }
-    map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+    map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
     const base = await visitsRange(f3.from, f3.to);
     if (my !== token || !map) return;
     const vs = visitsIn(base, f3.from, f3.to, f3).filter((v) => !manager || managerOfVisit(manager, v));
@@ -10112,7 +10119,7 @@ function mountDoctorPicker(host, doctors, { initialNames = [], limit: limit2 = 1
 } } = {}) {
   const search = host.querySelector("[data-doc-search]"), result = host.querySelector("[data-doc-results]");
   const count = host.querySelector("[data-doc-count]"), selectedList = host.querySelector("[data-doc-selected]");
-  const rows2 = Array.from(doctors).filter((d) => d.id && d.name).sort((a, b) => a.name.localeCompare(b.name)).map((d, key) => ({
+  const rows2 = Array.from(doctors).filter((d) => d.id && d.name && inScope(d)).sort((a, b) => a.name.localeCompare(b.name)).map((d, key) => ({
     key,
     name: d.name,
     area: d.area,
@@ -10260,7 +10267,50 @@ var MAX_FILES2 = 3;
 var MAX_FILE2 = 350 * 1024;
 var dayKeyOf3 = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 var todayKey2 = () => dayKeyOf3(/* @__PURE__ */ new Date());
-var accessibleVisit = (v) => areaAllowed(v.area);
+// 6.172: سكوب فريق المدير. الأدمن (role=manager) بيشوف كل حاجة، ومدير الفريق (supervisor)
+// بيشوف مناديبه بس — من ربط زرار الفريق (users.managerId) أو اسم المدير في سجل الموظف.
+var myMgrRecord = () => {
+  if (!isSup()) return null;
+  const uid = S5(state.uid || state.me?.uid || state.me?.id);
+  const list3 = state.managers || [];
+  return list3.find((m) => S5(m.loginUid || m.uid || m.id) === uid) || list3.find((m) => mgrKeyOf(m.name) === mgrKeyOf(state.me?.name || "")) || null;
+};
+var scopeRepIds = () => {
+  if (!isSup()) return null;
+  const m = myMgrRecord();
+  const out = /* @__PURE__ */ new Set();
+  if (!m) return out;
+  const add = (v) => {
+    const k = S5(v);
+    if (k) {
+      out.add(k);
+      out.add(k.toUpperCase());
+    }
+  };
+  [...state.reps.values()].forEach((r) => {
+    if (repManagerMatch(r, m)) {
+      add(r.id);
+      add(r.code);
+      add(r.loginCode);
+    }
+  });
+  (ff.employees || []).forEach((e) => {
+    if (repManagerMatch(e, m)) {
+      add(e.id);
+      add(e.code);
+    }
+  });
+  return out;
+};
+var inScope = (row) => {
+  const set2 = scopeRepIds();
+  if (!set2) return true;
+  if (!set2.size) return false;
+  const keys = [row && row.repId, row && row.repCode, row && row.employeeId, row && row.code, row && row.repName, row && row.employeeName, row && row.name].map((v) => S5(v)).filter(Boolean);
+  return keys.some((k) => set2.has(k) || set2.has(k.toUpperCase()));
+};
+var noTeam = () => isSup() && scopeRepIds().size === 0;
+var accessibleVisit = (v) => areaAllowed(v.area) && inScope(v);
 var isAdmin2 = () => state.me?.role !== "supervisor";
 var fmtDay2 = (k) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(S6(k))) return "\u2014";
@@ -10300,7 +10350,7 @@ async function managerRequestRowsAll(legacyCollection = "settings", opts = {}) {
   return (await Promise.all([read2(legacyCollection, false), read2(REQUEST_COLLECTION, true)])).flat();
 }
 async function loadKind(kind) {
-  return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).filter(inScope).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
 var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
 var decideWhat = (kind) => kind === "carexpense" ? "car expense" : kind === "crequest" ? "customer request" : kind === "event" ? "event" : kind === "leave" ? "leave request" : kind === "timeoff" ? "time off request" : "expense";
@@ -10519,7 +10569,7 @@ var visitsLogPage = (() => {
       const L2 = window.L;
       const coords = points.map((v) => [v.lat, v.lng]);
       el.hidden = false;
-      map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+      map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
       setTrackingViewport(map2, `visits:${mapDay}:${mapRep || "all"}`, coords, latest ? [latest.lat, latest.lng] : null);
       const pointCount = points.length ? `${points.length} GPS ${points.length === 1 ? "point" : "points"} \xB7 Based on recorded visits` : latest ? "No visits in this view. Centered on the rep's last recorded visit." : "No recorded GPS points for this selection.";
       let track;
@@ -10985,7 +11035,7 @@ var movementPage = (() => {
         map2 = null;
       }
       const all = gs.flatMap((g) => g.pts);
-      map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+      map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
       const latest = rep && state.visits.find((v) => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
       const view = all.map((v) => [v.lat, v.lng]);
       if (!view.length) {
@@ -11001,18 +11051,28 @@ var movementPage = (() => {
       const fitAll = () => {
         try {
           if (!map2 || !el.isConnected) return;
-          map2.invalidateSize();
+          map2.invalidateSize({ pan: false });
           if (view.length > 1) map2.fitBounds(L2.latLngBounds(view), { padding: [40, 40], maxZoom: 15 });
           else map2.setView(view[0], 15);
         } catch (e) {
         }
       };
-      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0], { alwaysFit: true });
+      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0], [27.2579, 33.8116], { alwaysFit: true });
       requestAnimationFrame(() => {
         fitAll();
-        setTimeout(fitAll, 120);
-        setTimeout(fitAll, 600);
+        setTimeout(fitAll, 150);
+        setTimeout(fitAll, 700);
       });
+      try {
+        if (el && typeof ResizeObserver !== "undefined") {
+          let ro = el.__mvRo;
+          if (ro) ro.disconnect();
+          ro = new ResizeObserver(() => fitAll());
+          ro.observe(el);
+          el.__mvRo = ro;
+        }
+      } catch (e) {
+      }
       setTimeout(() => {
         try {
           map2 && map2.invalidateSize();
@@ -13058,7 +13118,7 @@ function ffPeoplePage(kind) {
           return;
         }
         const err = ffError(kind);
-        const rows2 = ff[kind] || [];
+        const rows2 = (ff[kind] || []).filter((r) => kind !== "employees" || inScope(r));
         const mgrUid = /* @__PURE__ */ new Map();
         if (kind === "managers") {
           for (const r of rows2) {
@@ -13115,7 +13175,8 @@ function ffPeoplePage(kind) {
             const nm = mgrNameForRep(r, ff.managers || []);
             if (!nm) return `<span class="badge-soft b-danger" title="No manager is linked to this employee">no manager</span>`;
             const linked = !!(S5(r.managerId) || S5(r.managerCode));
-            return `<span class="ff-tag">${esc(nm)}</span>${linked ? "" : ` <span class="badge-soft b-gold" title="The name is written in the record but not linked by id. Pick the manager from the list so he appears under him in Overview.">not linked</span>`}`;
+            const known = !!mgrByName(S5(r.managerName) || S5(r.manager), currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" }))));
+            return `<span class="ff-tag">${esc(nm)}</span>${linked || known ? "" : ` <span class="badge-soft b-gold" title="This manager name does not match any manager record, so the employee will not appear under a manager in Overview.">no matching manager</span>`}`;
           })()}</td>`}
                 <td>${esc(r.area || "\u2014")}</td>
                 <td>${(() => {
@@ -15081,7 +15142,9 @@ var active = null;
 var watch = null;
 var lastPerms = "";
 var MANAGER_ONLY = /* @__PURE__ */ new Set(["b-movement"]);
-var canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can2("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager");
+// 6.172: مدير الفريق بقى يفتح نفس شاشات الأدمن (بس على فريقه)، وممنوع عليه شاشات الإدارة بس
+var SUP_HIDDEN = /* @__PURE__ */ new Set(["reps", "managers", "settings", "perms", "app-log", "ff-managers", "ff-products", "ff-teams", "rep", "rep-new"]);
+var canPage = (k) => sectionEnabled(k) && (!isSup() || !SUP_HIDDEN.has(k)) && can2("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager" || (isSup() && k === "b-movement"));
 watchSections(() => {
   if (signedIn) renderShell();
 });
@@ -15317,6 +15380,10 @@ function go() {
   $("#ttl").textContent = !isSup() && ADMIN_LABELS[k] ? ADMIN_LABELS[k] : page.title;
   try {
     regNames();
+    if (noTeam() && k !== "b-approvals") {
+      $("#page").innerHTML = `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No team assigned<br><small class="text-secondary">Your account is not linked to any reps yet. Ask the admin to link your team from the Team button on your row in Managers.</small></div></div>`;
+      return;
+    }
     page.render($("#page"), arg ? decodeURIComponent(arg) : void 0);
     translateTree($("#page"));
     try {

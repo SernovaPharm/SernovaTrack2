@@ -1,97 +1,18 @@
-<!doctype html>
-<html lang="ar" dir="rtl">
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
 <head>
-<script>
-/* auto-update guard: compares this build with version.json and reloads once */
-(function () {
-  var BUILD = "6.169";
-  try {
-    fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
-      var there = String((j && (j.v || j.build || j.version)) || "");
-      if (!there || there === BUILD) return;
-      var cap = 0;
-      try { cap = Number(localStorage.getItem("st-auto-at") || 0); } catch (e) {}
-      if (cap && Date.now() - cap < 300000) return;
-      var key = "st-auto-" + BUILD;
-      if (sessionStorage.getItem(key) === there) return;
-      sessionStorage.setItem(key, there);
-      try { localStorage.setItem("st-auto-at", String(Date.now())); } catch (e) {}
-      var done = function () { location.replace(location.pathname + "?v=" + encodeURIComponent(there) + (location.hash || "")); };
-      var jobs = [];
-      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-        jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-          return Promise.all(rs.map(function (x) { return x.unregister(); }));
-        }).catch(function () {}));
-      }
-      if (window.caches && caches.keys) {
-        jobs.push(caches.keys().then(function (ks) {
-          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
-        }).catch(function () {}));
-      }
-      Promise.all(jobs).then(done, done);
-    }).catch(function () {});
-  } catch (e) {}
-})();
-</script>
-
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<meta http-equiv="Pragma" content="no-cache">
-<meta http-equiv="Expires" content="0">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no">
 <title>Sernova</title>
-<meta name="theme-color" content="#0C0D23">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Sernova">
-<link rel="apple-touch-icon" sizes="180x180" href="./chroma/apple-touch-icon-180-v8.png">
-<link rel="icon" href="./chroma/favicon-32-v8.png">
-<link rel="manifest" href="./chroma/rep.webmanifest?v=8">
-<style>
-html,body{margin:0;min-height:100%;background:#0C0D23;color:#EDEBFF;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
-body{background:radial-gradient(120% 80% at 50% 0%,#191A44 0%,#0C0D23 55%)}
-.w{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center;padding:34px 22px calc(28px + env(safe-area-inset-bottom))}
-.s{width:96px;height:96px;border-radius:26px;overflow:hidden;box-shadow:0 10px 40px rgba(139,123,255,.35)}
-.s img{width:100%;height:100%;display:block}
-h1{font-size:23px;margin:4px 0 0;font-weight:800}
-.sub{margin:0;opacity:.78;font-size:14px;line-height:1.65;max-width:330px}
-.btns{width:100%;max-width:330px;display:flex;flex-direction:column;gap:12px;margin-top:6px}
-.btn{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;padding:16px 18px;border-radius:16px;font-weight:800;font-size:16px;text-decoration:none;text-align:center;box-sizing:border-box;border:0}
-.btn svg{flex:0 0 auto}
-.dl{background:linear-gradient(135deg,#8B7BFF,#C9BFFF);color:#141033;box-shadow:0 8px 26px rgba(139,123,255,.35)}
-.btn small{display:block;font-weight:600;font-size:11px;opacity:.72;margin-top:2px;line-height:1.2}
-.open{background:transparent;color:#C9BFFF;border:1.5px solid #4a4390}
-.open small{opacity:.62}
-.mini{display:inline-block;margin-top:2px;color:#9C93D8;font-size:13px;text-decoration:underline;text-underline-offset:3px;background:none;border:0;padding:10px 6px}
-.note{font-size:12px;opacity:.5;max-width:330px;line-height:1.7;margin-top:4px}
-</style>
-</head>
-<body>
-<div class="w">
-  <div class="s"><img src="./chroma/icon-512-v8.png" alt="Sernova"></div>
-  <h1>Sernova</h1>
-
-  <div class="btns">
-    <a class="btn dl" href="./downloads/SernovaTrack-android-v671.apk" download rel="noopener">
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4.5-4.5M12 15l-4.5-4.5M4 19h16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>تحميل التطبيق (APK)<small>أندرويد</small></span>
-    </a>
-
-    <a class="btn open" href="./chroma/rep.html" rel="noopener">
-      <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span>افتح التطبيق في المتصفح<small>آيفون</small></span>
-    </a>
-  </div>
-</div>
+<!-- 6.173: صفحة تحويل صغيرة جدًا — مفيش أي bundle هنا. اللينك القديم بيفضل شغال للأبد. -->
 <script>
-/* v6.69: الصفحة بقت صفحة بداية بزرارين واضحين (APK / فتح في المتصفح) + لينك صغير لأندرويد.
-   الاستثناء الوحيد: جوه تطبيق الأندرويد نفسه بنروح على طول للتطبيق (مفيش صفحة تحميل جوه التطبيق). */
 (function () {
-  var ua = navigator.userAgent || "";
-  var inApp = /;\s*wv\)/i.test(ua) || /SernovaTrack/i.test(ua);
-  if (inApp) location.replace("./chroma/rep.html");
+  var q = location.search || "";
+  location.replace("chroma/rep2.html" + q + (location.hash || ""));
 })();
 </script>
-</body>
+<meta http-equiv="refresh" content="0;url=chroma/rep2.html">
+<style>html,body{margin:0;height:100%;background:#0B1F3A}body{display:flex;align-items:center;justify-content:center;color:#c9d3e4;font:14px system-ui,sans-serif}</style>
+</head>
+<body>Opening…</body>
 </html>

@@ -2,7 +2,7 @@
 <script>
 /* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.169";
+  var BUILD = "6.173";
   try {
     fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var there = String((j && (j.v || j.build || j.version)) || "");
@@ -40,8 +40,8 @@
 .l{overflow:hidden}.l img{width:100%;height:100%;display:block;border-radius:22px}a{display:block;width:280px;text-align:center;padding:14px;border-radius:14px;background:#C9A24B;color:#0B1F3A;font-weight:800;text-decoration:none}a.s{background:#14315C;color:#fff}
 small{opacity:.6;font-size:11px}</style></head>
 <body><div class="l"><img src="./chroma/icon-512-v8.png" alt=""></div><h2>Sernova</h2>
-<a href="./rep.html">Rep app</a>
-<a class="s" href="./dashboard.html">Manager dashboard</a>
+<a href="./chroma/rep2.html">Rep app</a>
+<a class="s" href="./classic/dashboard2.html">Manager dashboard</a>
 <a class="s" href="./classic/rep.html">Classic app (old design)</a>
 <a class="s" href="./downloads/SernovaTrack-android-v671.apk" download>Download the Android app (APK)</a>
 <small>rep.html now opens the new design · classic lives in /classic/</small></body></html>
