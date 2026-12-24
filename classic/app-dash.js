@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.197";
+var APP_BUILD = "6.201";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1904,7 +1904,13 @@ var cleanCode = (v) => {
   const m = s.split("@")[0].match(/^([rm])-(\d+)/i);
   return m ? m[1].toUpperCase() + "-" + m[2] : s.split("@")[0].toUpperCase();
 };
-var row = (code, name, role, title, team, manager, login2) => [cleanCode(code), S3(name), S3(role), S3(title), S3(team), S3(manager), getSessionPw(login2.uid) || "", login2.state, login2.note, S3(login2.email)];
+var shownEmail = (e) => {
+  const v = S3(e);
+  if (!v) return "";
+  // الإيميل الداخلي (code@sernova.local) عادي؛ أي إيميل حقيقي بيتخفي
+  return /@sernova\.local$/i.test(v) ? v : "Manager (Admin)";
+};
+var row = (code, name, role, title, team, manager, login2) => [cleanCode(code), S3(name), S3(role), S3(title), S3(team), S3(manager), getSessionPw(login2.uid) || "", login2.state, login2.note, shownEmail(login2.email)];
 function employeeRows(employees, users, pwMap) {
   const list3 = employees || [];
   const seen = /* @__PURE__ */ new Set();
@@ -2427,10 +2433,16 @@ function watchAuth(onUser, onNone, onError) {
       pendingNotice = "";
       state.uid = u.uid;
       state.me = {
+        uid: u.uid,
         email: u.email,
         code: S(p.data().code),
-        name: p.data().name || (role === "supervisor" ? "Supervisor" : "Manager"),
+        // 6.200: الإيميل مش اسم خالص — الاسم من البروفايل، وإلا اسم العرض لو مش إيميل، وإلا كود الحساب
+        name: S(p.data().name)
+          || (/@/.test(S(u.displayName)) ? "" : S(u.displayName))
+          || S(p.data().code)
+          || (role === "supervisor" ? "Supervisor" : "Manager (Admin)"),
         role,
+        label: S(p.data().name) || (role === "supervisor" ? "Supervisor" : "Manager"),
         pwDefault: p.data().pwDefault === true
       };
       if (state.me.pwDefault) dueMark(u.uid, true);
@@ -10566,7 +10578,7 @@ async function decide2(row2, status) {
     reason = await askReason(`Reject this ${decideWhat(row2.kind)} for ${row2.employeeName || row2.customerName || ""}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: (state.me && state.me.name) || "" });
+  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: selfDeciderName() });
   if (row2.repId) {
     const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : row2.kind === "crequest" ? "customer request" : row2.kind === "event" ? "event request" : "request";
     await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.${reason ? ` Reason: ${reason}` : ""}`, "note", { requestId: row2.id }).catch(() => {
@@ -10634,19 +10646,37 @@ function reqProductsBlock(r) {
     <div class="rq-grand"><span>Grand total</span><b>${esc(money(grand))}</b></div>
   </div>`;
 }
+// 6.200: حساب الأدمن = إيميل حقيقي (مش إيميل داخلي بكود) — يظهر «Manager (Admin)»
+var adminLikeMe = () => {
+  const me = state.me || {};
+  const mail = S(me.email).toLowerCase();
+  if (!mail) return !S(me.code);
+  return !/@sernova\.local$/i.test(mail);
+};
+var selfDeciderName = () => {
+  if (adminLikeMe()) return "Manager (Admin)";
+  return S(state.me && state.me.name) || S(state.me && state.me.code) || "Manager (Admin)";
+};
 var whoByUid = (uid) => {
   const k = String(uid == null ? "" : uid).trim();
   if (!k) return "";
   const hit = (o, keys) => o && keys.some((key) => String(o[key] == null ? "" : o[key]).trim() === k);
   try {
     const me = state.me;
-    if (hit(me, ["uid", "id"])) return me.name || "";
-    const mgr = (state.managers || []).find((m) => hit(m, ["loginUid", "id", "uid", "authUid"]));
-    if (mgr && mgr.name) return mgr.name;
-    const emp = (ff.employees || []).find((e) => hit(e, ["id", "authUid", "uid"]));
-    if (emp && emp.name) return emp.name;
-    const rep = [...(state.reps ? state.reps.values() : [])].find((r) => hit(r, ["id", "authUid", "uid"]));
-    if (rep && rep.name) return rep.name;
+    if (hit(me, ["uid", "id", "code"])) {
+      if (adminLikeMe()) return "";
+      if (S(me.name)) return S(me.name);
+    }
+    const mgr = (state.managers || []).find((m) => hit(m, ["loginUid", "id", "uid", "authUid", "code"]));
+    if (mgr && S(mgr.name)) return S(mgr.name);
+    const emp = (ff.employees || []).find((e) => hit(e, ["id", "authUid", "uid", "code"]));
+    if (emp && S(emp.name)) return S(emp.name);
+    const rep = [...(state.reps ? state.reps.values() : [])].find((r) => hit(r, ["id", "authUid", "uid", "code"]));
+    if (rep && S(rep.name)) return S(rep.name);
+    const acc = (state.accounts ? [...state.accounts.values()] : []).find((a) => hit(a, ["uid", "id", "code"]));
+    if (acc && S(acc.name)) return S(acc.name);
+    const br = state.branding || {};
+    if (S(br.adminName)) return S(br.adminName);
   } catch (e) {
   }
   return "";
@@ -10661,7 +10691,16 @@ function reqHistoryBlock(r) {
   const mgrCode = r.managerCode || "";
   // 6.196: بدل ما نعرض uid خام، بنجيب اسم اللي اعتمد من users/profiles
   const decidedUid = typeof r.decidedBy === "string" ? r.decidedBy : r.decidedBy && (r.decidedBy.uid || r.decidedBy.id) || "";
-  const decidedName = r.decidedByName || (r.decidedBy && r.decidedBy.name) || whoByUid(decidedUid) || "Manager";
+  const rawDecided = S(r.decidedByName);
+  const usableName = (v) => {
+    const x4 = S(v);
+    return x4 && !/^(manager|admin|supervisor)$/i.test(x4) ? x4 : "";
+  };
+  const decidedName = usableName(rawDecided)
+    || usableName(r.decidedBy && r.decidedBy.name)
+    || whoByUid(decidedUid)
+    || (String(decidedUid) && String(decidedUid) === String(state.uid) && !adminLikeMe() ? S(state.me && state.me.name) : "")
+    || "Manager (Admin)";
   const decidedCode = r.decidedByCode || "";
   const status = lvStKey(r);
   const hasAny = !!(requestedAt || decidedAt);
@@ -15609,7 +15648,7 @@ function renderShell() {
   } catch (e) {
   }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
-  const shownId = state.me && (state.me.name || state.me.code) || "Manager";
+  const shownId = state.me && (state.me.label || state.me.code) || "Manager";
   const admin = !isSup();
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
