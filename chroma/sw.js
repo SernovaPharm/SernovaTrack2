@@ -1,6 +1,6 @@
 // Service Worker: (rep) يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
 // v6.146: الشبكة أولًا للمستندات، ومفتاح الكاش بدون query string، ومسح كل الكاشات القديمة عند التفعيل.
-const VERSION = "pt-sernova-v6.183";
+const VERSION = "pt-sernova-v6.189";
 const SHELL = [
   "./rep2.html",
   "./rep.html",
@@ -9,6 +9,23 @@ const SHELL = [
   "./chroma.css",
   "./shared-theme.css",
   "./version.json",
+  // 6.186: الأصول اللي كانت بتضيع أوفلاين (أيقونات + خطوط + بوتستراب)
+  "./vendor/cdn/bootstrap.min.css",
+  "./vendor/cdn/bootstrap-icons.min.css",
+  "./vendor/cdn/bootstrap-icons.woff2",
+  "./vendor/cdn/bootstrap-icons.woff",
+  "./vendor/cdn/bootstrap.bundle.min.js",
+  "./vendor/cdn/chart.umd.min.js",
+  "./vendor/fonts/cairo_amiri.css",
+  "./vendor/fonts/J7aRnpd8CGxBHpUgtLMS7JNKIjk.woff2",
+  "./vendor/fonts/J7aRnpd8CGxBHpUrtLMS7JNKIjk.woff2",
+  "./vendor/fonts/J7aRnpd8CGxBHpUutLMS7JNK.woff2",
+  "./vendor/fonts/J7acnpd8CGxBHp2VkaY6zp5gGDAbnCA.woff2",
+  "./vendor/fonts/J7acnpd8CGxBHp2VkaY_zp5gGDAb.woff2",
+  "./vendor/fonts/J7acnpd8CGxBHp2VkaYxzp5gGDAbnCA.woff2",
+  "./vendor/fonts/SLXVc1nY6HkvangtZmpQdkhzfH5lkSscQyyS8p4_RHH1.woff2",
+  "./vendor/fonts/SLXVc1nY6HkvangtZmpQdkhzfH5lkSscRiyS8p4_RA.woff2",
+  "./vendor/fonts/SLXVc1nY6HkvangtZmpQdkhzfH5lkSscSCyS8p4_RHH1.woff2",
   "./vendor/leaflet.js",
   "./vendor/leaflet.css",
   "./brand-logo.png",

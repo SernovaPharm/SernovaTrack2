@@ -1313,7 +1313,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.183";
+var APP_BUILD = "6.189";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1953,7 +1953,7 @@ var isBlocked = (d) => {
 var repDocOf = async (u) => {
   if (!u) return null;
   const p = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
-  const pd = p && p.exists() ? p.data() : null;
+  let pd = p && p.exists() ? p.data() : null;
   const roleOf2 = (x) => String(x && x.role || "").trim().toLowerCase();
   if (pd && roleOf2(pd) && roleOf2(pd) !== "rep") return { pd, role: pd.role, snap: null };
   const repId = pd && pd.repId || u.uid;
@@ -1979,7 +1979,28 @@ var repDocOf = async (u) => {
   }
   if (live && live.exists() && isBlocked(live.data() || {})) throw new Error("Your account is disabled. Contact the manager.");
   let r = live;
-  state.setupProblem = !pd ? "Your account has no role record, so the server refuses everything you save. Ask the manager to save your record again in Employees." : pd.role && String(pd.role).trim().toLowerCase() !== "rep" ? `Your account is set up as "${pd.role}", not a rep. Ask the manager to fix it.` : "";
+  // 6.189: مفيش رسالة «no role record» خالص — السجل بيتصلح أوتوماتيك أول دخول أونلاين.
+  if (!pd && r && r.exists() && navigator.onLine) {
+    const d = r.data() || {};
+    const code = String(d.code || "").trim();
+    if (code) {
+      try {
+        await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid), {
+          role: "rep",
+          code,
+          repId: String(r.id || u.uid),
+          name: String(d.name || ""),
+          area: String(d.area || ""),
+          managerId: String(d.managerId || ""),
+          createdAt: (0, shared_fb_exports.serverTimestamp)()
+        }, { merge: true });
+        const p2 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid)).catch(() => null);
+        if (p2 && p2.exists()) pd = p2.data();
+      } catch (e) {
+      }
+    }
+  }
+  state.setupProblem = "";
   return { pd, role: pd && pd.role ? pd.role : "rep", snap: r && r.exists() ? r : null, checked };
 };
 function notify() {
@@ -2076,8 +2097,9 @@ async function olHash(pin, salt) {
     const enc = new TextEncoder();
     const key = await crypto.subtle.importKey("raw", enc.encode(txt), "PBKDF2", false, ["deriveBits"]);
     const saltBytes = new Uint8Array((salt.match(/.{2}/g) || []).map((h) => parseInt(h, 16)));
-    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: 6e4, hash: "SHA-256" }, key, 256);
-    return "p1:" + olHex(bits);
+    // 6.188: 150,000 تكرار (كانت 60,000). الهاشات القديمة p1 بتفضل تتقري.
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: 150000, hash: "SHA-256" }, key, 256);
+    return "p2:" + olHex(bits);
   } catch (e) {
     try {
       const enc = new TextEncoder();
@@ -2096,11 +2118,65 @@ function olRead() {
     return null;
   }
 }
+async function olReadAsync(code) {
+  const fromDb = await olGet(normCode(code));
+  if (fromDb && fromDb.hash) return fromDb;
+  return olRead();
+}
+// 6.188: الهاش في IndexedDB (مش localStorage)، وبيتكتب كمان في localStorage كنسخة للتوافق.
+function olDb() {
+  return new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open("st-offline-auth", 1);
+      r.onupgradeneeded = () => {
+        const db2 = r.result;
+        if (!db2.objectStoreNames.contains("verifier")) db2.createObjectStore("verifier", { keyPath: "code" });
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    } catch (e) {
+      rej(e);
+    }
+  });
+}
+async function olPut(rec) {
+  try {
+    const db2 = await olDb();
+    await new Promise((res, rej) => {
+      const tx = db2.transaction("verifier", "readwrite");
+      tx.objectStore("verifier").put(rec);
+      tx.oncomplete = () => res();
+      tx.onerror = () => rej(tx.error);
+    });
+    db2.close();
+  } catch (e) {
+  }
+}
+async function olGet(code) {
+  try {
+    const db2 = await olDb();
+    const rec = await new Promise((res, rej) => {
+      const tx = db2.transaction("verifier", "readonly");
+      const g = tx.objectStore("verifier").get(code);
+      g.onsuccess = () => res(g.result || null);
+      g.onerror = () => rej(g.error);
+    });
+    db2.close();
+    return rec;
+  } catch (e) {
+    return null;
+  }
+}
 async function offlineVerifierSave(code, pin, repId, uid) {
   try {
     const salt = olSalt();
     const hash = await olHash(pin, salt);
-    localStorage.setItem(OFFLINE_LOGIN, JSON.stringify({ code: normCode(code), salt, hash, repId: String(repId || ""), uid: String(uid || ""), at: Date.now() }));
+    const rec = { code: normCode(code), salt, hash, repId: String(repId || ""), uid: String(uid || ""), at: Date.now() };
+    await olPut(rec);
+    try {
+      localStorage.setItem(OFFLINE_LOGIN, JSON.stringify(rec));
+    } catch (e) {
+    }
   } catch (e) {
   }
 }
@@ -2109,19 +2185,37 @@ function offlineVerifierClear() {
     localStorage.removeItem(OFFLINE_LOGIN);
   } catch (e) {
   }
+  try {
+    olDb().then((db2) => {
+      const tx = db2.transaction("verifier", "readwrite");
+      tx.objectStore("verifier").clear();
+      tx.oncomplete = () => db2.close();
+    }).catch(() => {});
+  } catch (e) {
+  }
 }
 async function offlineLogin(c, pin) {
-  const v = olRead();
-  if (!v || normCode(v.code) !== c) throw new Error("The first sign-in needs internet. Connect once, then the app works offline.");
-  const hash = await olHash(pin, v.salt);
+  const v = await olReadAsync(c);
+  if (!v || normCode(v.code) !== c) throw new Error("محتاج تدخل مرة واحدة والنت شغال - بعد كده التطبيق بيفتح أوفلاين.");
+  let hash = await olHash(pin, v.salt);
+  if (hash !== v.hash && String(v.hash || "").indexOf("p1:") === 0) {
+    try {
+      const enc = new TextEncoder();
+      const key = await crypto.subtle.importKey("raw", enc.encode(String(pin == null ? "" : pin)), "PBKDF2", false, ["deriveBits"]);
+      const saltBytes = new Uint8Array((v.salt.match(/.{2}/g) || []).map((h) => parseInt(h, 16)));
+      const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: 6e4, hash: "SHA-256" }, key, 256);
+      hash = "p1:" + olHex(bits);
+    } catch (e) {
+    }
+  }
   if (hash !== v.hash) {
     lockFail(c);
-    throw new Error("Rep code or password is incorrect");
+    throw new Error("الكود أو الباسورد غلط");
   }
   lockReset(c);
   const cache = repCacheRead();
   const rep = cache && cache.rep ? cache.rep : null;
-  if (!rep) throw new Error("Sign in once with internet so this phone keeps your data.");
+  if (!rep) throw new Error("محتاج تدخل مرة واحدة والنت شغال عشان الجهاز يحفظ بياناتك.");
   if (rep.status && BLOCKED.has(String(rep.status).trim().toLowerCase())) {
     throw new Error("Your account was stopped by the manager. Contact the manager.");
   }
@@ -2149,7 +2243,16 @@ async function offlineLogin(c, pin) {
 async function login(code, pin) {
   signingIn = true;
   try {
-    const res = await performLogin(code, pin);
+    let res;
+    try {
+      res = await performLogin(code, pin);
+    } catch (e) {
+      // 6.188: النت موجود بس السيرفر مش بيتوصل (شبكة واقعة) - نجرب التحقق المحلي
+      const msg = String(e && (e.code || e.message) || "").toLowerCase();
+      const netErr = /network|offline|unavailable|timeout|failed to get document|unreachable/.test(msg);
+      if (netErr) return await offlineLogin(normCode(code), pin);
+      throw e;
+    }
     // 6.128: keep a local verifier so this rep can sign in again offline
     if (navigator.onLine && state.mode === "rep" && state.repId && normCode(code)) {
       offlineVerifierSave(code, pin, state.repId, state.uid);
@@ -2299,7 +2402,7 @@ async function performLogin(code, pin) {
   const known = !!mappedEmail(await readLoginMap().catch(() => ({})), c);
   if (known || !looksLikeRecordCode(c) && !looksLikeLoginCode(c)) {
     lockFail(c);
-    throw new Error("Rep code or password is incorrect");
+    throw new Error("الكود أو الباسورد غلط");
   }
   lockFail(c);
   throw new Error("This code is not registered yet. Ask the manager to add it from Employees.");
@@ -7475,7 +7578,7 @@ async function openSignedIn() {
     if (signedIn && state.uid === uid) paintBrand();
   }).catch(() => {
   });
-  if (state.setupProblem) setTimeout(() => {
+  if (false) setTimeout(() => {
     if (signedIn) toast2(state.setupProblem, "err", 14e3);
   }, 700);
   if (state.mode === "manager") {

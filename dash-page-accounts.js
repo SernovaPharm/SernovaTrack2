@@ -1,13 +1,13 @@
 // Login accounts — كل حسابات الدخول، مع تفعيل/إيقاف وتصفير PIN وإصلاح أي حساب مش مربوط.
 // v2.26: الصفحة بتعرض سجلات الموظفين (employees) كمان، وأي موظف عنده كود ومفيش له حساب
 // بيظهر بحالة "No login yet" مع زر تجهيز، وزرار واحد "جهّز كل الحسابات" بيعملهم كلهم مرة واحدة.
-import { state, subscribe as stateSub, setRepStatus, resetPin, prepareRepLogin, prepareAllLogins, errText, randomPin, linkLoginIndexUids } from "./dash-data.js?v=6.183";
-import { db } from "./shared-firebase-config.js?v=6.183";
-import { collection, doc, getDocs, setDoc, serverTimestamp } from "./shared-fb.js?v=6.183";
-import { $, $$, toast, confirmBox, modal } from "./dash-ui.js?v=6.183";
-import { esc, normCode, repEmail } from "./shared-utils.js?v=6.183";
-import { ff, startFF, onFF } from "./shared-ff.js?v=6.183";
-import { PIN_LENGTH } from "./shared-constants.js?v=6.183";
+import { state, subscribe as stateSub, setRepStatus, resetPin, prepareRepLogin, prepareAllLogins, errText, randomPin, linkLoginIndexUids } from "./dash-data.js?v=6.189";
+import { db } from "./shared-firebase-config.js?v=6.189";
+import { collection, doc, getDocs, setDoc, serverTimestamp } from "./shared-fb.js?v=6.189";
+import { $, $$, toast, confirmBox, modal } from "./dash-ui.js?v=6.189";
+import { esc, normCode, repEmail } from "./shared-utils.js?v=6.189";
+import { ff, startFF, onFF } from "./shared-ff.js?v=6.189";
+import { PIN_LENGTH } from "./shared-constants.js?v=6.189";
 
 const nm = (v) => String(v == null ? "" : v).trim().toLowerCase();
 const BLOCKED = new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted"]);

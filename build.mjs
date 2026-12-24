@@ -106,6 +106,20 @@ for (const f of htmlFiles) {
   h = h.replace(/<meta name="app-build" content="[^"]*">/g, `<meta name="app-build" content="${v}">`);
   fs.writeFileSync(f, h);
 }
+// 6.186: أي مسار في SHELL بتاع أي service worker لازم يكون موجود فعلًا
+for (const d of APPS) {
+  const swPath = d === "." ? "sw.js" : `${d}/sw.js`;
+  if (!fs.existsSync(swPath)) continue;
+  const sw = fs.readFileSync(swPath, "utf8");
+  const m = sw.match(/const SHELL = \[([\s\S]*?)\];/);
+  if (!m) continue;
+  const dir = d === "." ? "." : d;
+  const missing = [...m[1].matchAll(/"(\.\/[^"]+)"/g)].map((x) => x[1].slice(2)).filter((f) => !fs.existsSync(`${dir}/${f}`));
+  if (missing.length) {
+    console.error(`BUILD FAILED: ${swPath} SHELL lists missing files: ${missing.join(", ")}`);
+    process.exit(1);
+  }
+}
 console.log(`BUILD: html build stamps set to ${v} (${htmlFiles.length} files, dropped ${droppedLinks} dead preloads)`);
 if (missingAssets.length) console.log(`BUILD: WARNING ${missingAssets.length} referenced assets are missing: ${missingAssets.slice(0, 8).join(", ")}`);
 

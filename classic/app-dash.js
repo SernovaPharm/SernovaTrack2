@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.183";
+var APP_BUILD = "6.189";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1577,6 +1577,20 @@ async function saveEmployee(kind, f4, id, opts = {}) {
       if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still names", "employee records still name")} this manager. Update them first.`);
     }
   }
+  // 6.184: مصدر واحد للحقيقة — خانة Manager في مودال الموظف بتكتب كمان users/{uid}.managerId
+  // بنفس القيمة اللي زرار الفريق بيكتبها، فأي شاشة تقرأ من مكان واحد.
+  const syncUserManager = async (empCode, empName, mgrId) => {
+    try {
+      const acc = [...state.reps.values()].find((a) => normCode(a.code) === normCode(empCode) || mgrKeyOf(a.name) === mgrKeyOf(empName));
+      if (!acc) return;
+      const cur3 = S5(acc.managerId);
+      const next = S5(mgrId);
+      if (cur3 === next) return;
+      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: next });
+    } catch (e) {
+    }
+  };
+  if (kind === "employees") await syncUserManager(data.code, data.name, data.managerId);
   if (id) {
     await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, col, id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
     return { ...data, id };
@@ -5269,12 +5283,19 @@ var mgrKeysOf = (m) => {
 // سجل المدير في مجلد managers مش شايل الـ id ده، فبنوصل لحساب المدير بالكود (نفس اللي شاشة Managers بتعمله).
 var mgrAccountUid = (m) => {
   if (!m) return "";
+  // 6.184: مودال Supervisor team بيقارن rep.managerId بـ loginUid بتاع المدير.
+  // سجل المدير في مجلد managers مش دايمًا شايل loginUid/code، فبنجيبه من ff.managers بنفس الـ id/code/name.
+  const dir = typeof ff !== "undefined" && ff && ff.managers || [];
+  const keysOf2 = (x) => [x && x.id, x && x.code, x && x.name].filter(Boolean).map(mgrKeyOf);
+  const mine = keysOf2(m);
+  const hit = dir.find((x) => keysOf2(x).some((k) => mine.includes(k)));
+  const uid = S5(hit && hit.loginUid) || S5(m.loginUid) || S5(m.uid);
+  if (uid) return uid;
   const all = [...state.reps.values()];
   const byCode = m.code ? all.find((a) => normCode(a.code) === normCode(m.code)) : null;
   if (byCode) return String(byCode.id);
-  const byUid = m.loginUid ? all.find((a) => String(a.id) === String(m.loginUid)) : null;
-  if (byUid) return String(byUid.id);
-  return S5(m.loginUid) || S5(m.uid) || S5(m.id);
+  const byName = m.name ? all.find((a) => mgrKeyOf(a.name) === mgrKeyOf(m.name)) : null;
+  return byName ? String(byName.id) : "";
 };
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
@@ -13511,7 +13532,10 @@ function ffPeoplePage(kind) {
           };
           setC(combos[0], row2.title);
           setC(combos[1], row2.team);
-          if (!isMgr) setC(combos[2], mgrNameForRep(row2, currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })))));
+          if (!isMgr) {
+            const rowLive = repsList().find((x5) => String(x5.empId) === String(row2.id)) || row2;
+            setC(combos[2], mgrNameForRep(rowLive, currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })))));
+          }
           const d = w.querySelector(".ff-din");
           if (d) {
             d.value = row2.hiredAt || "";
@@ -15393,7 +15417,7 @@ function renderShell() {
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Dashboard</span></div>
-    <nav><span class="nl-ind" aria-hidden="true"></span>${navHtml}</nav>
+    <nav>${navHtml}</nav>
     </aside>
     <div class="backdrop" id="bd"></div>
     <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
@@ -15514,21 +15538,7 @@ function pageIn() {
 }
 // 6.175: المؤشر في القائمة بيتزحلق من العنصر القديم للجديد بدل ما يختفي ويظهر
 function moveNavPill() {
-  try {
-    const nav = document.querySelector(".side nav");
-    const ind = nav && nav.querySelector(".nl-ind");
-    if (!nav || !ind) return;
-    const on = nav.querySelector("a.nl.active") || nav.querySelector("a.nl");
-    if (!on) {
-      ind.style.opacity = "0";
-      return;
-    }
-    const r = on.getBoundingClientRect(), nr = nav.getBoundingClientRect();
-    ind.style.opacity = "1";
-    ind.style.height = Math.round(r.height) + "px";
-    ind.style.transform = `translateY(${Math.round(r.top - nr.top + nav.scrollTop)}px)`;
-  } catch (e) {
-  }
+  // 6.185: اتشال المؤشر المتزحلق — العنصر النشط نفسه بقى الكبسولة الزجاجية (CSS فقط).
 }
 function go() {
   if (!signedIn) return;

@@ -2128,11 +2128,13 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .c2-bar.ev{background:rgba(162,49,138,.14);color:#a2318a}
 .c2-bar{cursor:default}
 
-/* ===== 6.175: المؤشر المتزحلق في القائمة ===== */
+/* ===== 6.185: العنصر النشط = كبسولة زجاجية (اختيار البشمهندس — مقترح 3) ===== */
 .side nav{position:relative}
-.nl-ind{position:absolute;left:6px;right:6px;top:0;height:40px;border-radius:12px;background:rgba(201,162,75,.16);border:1px solid rgba(201,162,75,.32);pointer-events:none;z-index:0;opacity:0;transition:transform .26s cubic-bezier(.22,.61,.36,1),height .26s ease,opacity .18s ease}
-.side a.nl{position:relative;z-index:1}
-.side a.nl.active{background:transparent}
+.side a.nl{position:relative;z-index:1;transition:background .22s ease,box-shadow .22s ease,color .18s ease,border-color .22s ease,transform .24s cubic-bezier(.22,.61,.36,1)}
+.side a.nl.active{background:rgba(255,255,255,.11);border:1px solid rgba(255,255,255,.20);border-radius:999px;box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 6px 18px rgba(0,0,0,.20);transform:translateZ(0) scale(1);animation:navPillIn .24s cubic-bezier(.22,.61,.36,1)}
+@keyframes navPillIn{from{transform:scale(.965);opacity:.72}to{transform:scale(1);opacity:1}}
+html[data-theme="light"] .side a.nl.active{background:rgba(18,28,46,.10);border-color:rgba(18,28,46,.24);box-shadow:inset 0 1px 0 #FFFFFF,0 5px 16px rgba(18,28,46,.16)}
+@media(prefers-reduced-motion:reduce){.side a.nl.active{animation:none}}
 
 ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
 
