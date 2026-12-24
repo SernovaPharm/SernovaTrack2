@@ -3948,13 +3948,12 @@ function autoWidths(part) {
   const longestWord = (str) => String(str || "").split(/\s+/).reduce((m, w2) => Math.max(m, w2.length), 0);
   const raw = part.headers.map((h, i) => {
     const vals = part.rows.slice(0, 120).map((r) => String(r[i] == null ? "" : r[i]));
+    const word = Math.max(2, longestWord(h), ...vals.map(longestWord));
     const avg = vals.length ? vals.reduce((a, v) => a + v.length, 0) / vals.length : 0;
-    const word = vals.length ? Math.max(...vals.map(longestWord)) : 0;
-    const hdrWord = longestWord(h);
-    return Math.max(hdrWord * 1.4, word * 1.12, Math.min(avg, 24), 4);
+    return word + Math.min(avg, 40) * 0.34 + 1.5;
   });
   const total = raw.reduce((a, b) => a + b, 0) || 1;
-  let w = raw.map((v) => Math.max(5, v / total * 100));
+  let w = raw.map((v) => Math.max(5.5, v / total * 100));
   const sum = w.reduce((a, b) => a + b, 0);
   w = w.map((v) => v / sum * 100);
   const rounded = w.map((v) => Math.round(v * 10) / 10);
@@ -3970,7 +3969,8 @@ function tableHtml(part, widths) {
     const vals = part.rows.map((r) => String(r[i] == null ? "" : r[i]));
     if (vals.length && vals.every((v) => v === "" || v === "\u2014" || NUM.test(v.trim()))) return "n";
     const mx = Math.max(0, ...vals.map((v) => v.length));
-    return mx <= 24 ? "nw" : "w";
+    if (mx <= 30) return "nw";
+    return "w";
   });
   const fmt = (c, k) => {
     const v = cell(c);
@@ -3978,14 +3978,14 @@ function tableHtml(part, widths) {
   };
   const head = `<tr>${part.headers.map((h, i) => `<th${kind[i] === "n" ? ' class="n"' : ""}>${esc(tExact(h))}</th>`).join("")}</tr>`;
   const body = part.rows.length ? part.rows.map((rw) => `<tr>${rw.map((c, i) => `<td class="${kind[i]}">${fmt(c, kind[i])}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${nc4}" style="text-align:center;color:#777">No data</td></tr>`;
-  const cls = (nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + " pr-fixed";
+  const cls = (nc4 >= 13 ? "pr-tbl pr-wide pr-xwide" : nc4 >= 9 ? "pr-tbl pr-wide" : "pr-tbl") + " pr-fixed";
   return `<table class="${cls}">${colgroup}<thead>${head}</thead><tbody>${body}</tbody></table>`;
 }
 function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note = "", landscape = false, page = "", dir = "", widths = null, lang = "", filter = "" }) {
   const partTitle = (p) => String(p && p.name || "").replace(/\s*\(\s*\d+\s*\)\s*$/, "").trim();
   const br = brand && brand.name ? brand : { name: "PharmaTrack", logo: "" };
   const root = ensureRoot();
-  const wide = page ? page === "landscape" : landscape || parts.some((p) => p.headers && p.headers.length >= 9);
+  const wide = page === "landscape";
   let pageCss = document.getElementById("pr-page");
   if (!pageCss) {
     pageCss = document.createElement("style");
@@ -3996,7 +3996,8 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
   const scoped = !!(page || dir || widths);
   if (scoped) css3 += "@media print{#print-root.pr-doc{width:100%!important;max-width:100%!important}body.printing #print-root.pr-doc.pr-fit{min-height:" + (wide ? "186mm" : "271mm") + "}}";
   if (dir === "ltr") css3 += "@media print{#print-root.pr-ltr{direction:ltr}#print-root.pr-ltr .pr-head,#print-root.pr-ltr .pr-id,#print-root.pr-ltr .pr-meta{direction:ltr;text-align:left}#print-root.pr-ltr h3{border-right:0;border-left:3px solid #000;padding-right:0;padding-left:8px;text-align:left}#print-root.pr-ltr .pr-tbl th,#print-root.pr-ltr .pr-tbl td{direction:ltr;text-align:left;unicode-bidi:plaintext}}";
-  if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed{table-layout:fixed;font-size:8.4pt}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{white-space:normal;overflow-wrap:anywhere;padding:4px 5px;vertical-align:top}}";
+  if (widths) css3 += "@media print{#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{padding:4px 5px;vertical-align:top}}";
+  css3 += "@media print{#print-root .pr-tbl{page-break-inside:auto;break-inside:auto}#print-root .pr-tbl thead{display:table-header-group}#print-root .pr-tbl tfoot{display:table-footer-group}#print-root .pr-tbl tr{page-break-inside:avoid;break-inside:avoid}#print-root .pr-tbl th,#print-root .pr-tbl td{color:#000!important;background:#fff!important;border-color:#000!important}#print-root .pr-tbl th{background:#eee!important;border-bottom:1.1pt solid #000!important;font-weight:800}#print-root .pr-tbl tbody tr:nth-child(even) td{background:#f7f7f7!important}#print-root .pr-tbl .pill,#print-root .pr-tbl .badge,#print-root .pr-tbl .tag{background:#fff!important;color:#000!important;border:1px solid #000!important;box-shadow:none!important}#print-root .pr-tbl .num,#print-root .pr-tbl .zero{color:#000!important}#print-root .pr-tbl.pr-fixed{table-layout:auto!important;font-size:9pt}#print-root .pr-tbl.pr-fixed col{width:auto!important}#print-root .pr-tbl.pr-fixed th,#print-root .pr-tbl.pr-fixed td{padding:4px 5px;vertical-align:top}#print-root .pr-tbl.pr-xwide{font-size:6.8pt}#print-root .pr-tbl.pr-xwide th,#print-root .pr-tbl.pr-xwide td{padding:2.5px 3px;font-size:6.6pt}#print-root .pr-tbl.pr-xwide th{font-size:6.2pt}#print-root .pr-tbl td.n,#print-root .pr-tbl td.nw{white-space:nowrap!important;overflow-wrap:normal!important;word-break:keep-all!important;hyphens:none!important}#print-root .pr-tbl td.w{white-space:normal!important;overflow-wrap:break-word!important;word-break:normal!important}#print-root .pr-tbl th{white-space:normal!important;overflow-wrap:normal!important;word-break:keep-all!important}#print-root .pr-tbl.pr-wide{font-size:7.6pt}#print-root .pr-tbl.pr-wide th,#print-root .pr-tbl.pr-wide td{padding:3px 4px;font-size:7.4pt}#print-root .pr-tbl.pr-wide th{font-size:7pt;overflow-wrap:normal;word-break:keep-all;hyphens:none}#print-root .pr-tbl.pr-wide td{overflow-wrap:break-word;word-break:normal;hyphens:none}#print-root .pr-tbl.pr-fixed th{overflow-wrap:normal;word-break:keep-all;hyphens:none}#print-root .pr-head,#print-root .pr-foot{border-color:#000!important;color:#000!important}#print-root h2,#print-root h3,#print-root h4{color:#000!important}#print-root .pr-logo{filter:grayscale(1) contrast(1.15)}}";
   pageCss.textContent = css3;
   const issued = fmtDateTime(/* @__PURE__ */ new Date());
   root.classList.toggle("pr-ltr", dir === "ltr");
@@ -4642,6 +4643,49 @@ function partFromTable(host, name = "Report") {
   const headers = heads.map((th, i) => keep[i] ? (th.textContent || "").replace(/\s+/g, " ").trim() : "").filter((_, i) => keep[i]);
   const rows2 = grid.map((r) => r.filter((_, i) => keep[i]));
   return headers.length ? { name, headers, rows: rows2 } : null;
+}
+function partFromCards(host, name = "Report") {
+  const cards = [...host.querySelectorAll(".ov2-card, .kpi-card, .stat-card")];
+  if (!cards.length) return null;
+  const rows2 = cards.map((c) => {
+    const label = (c.querySelector(".l, .kpi-l, .stat-l") || {}).textContent || "";
+    const value = (c.querySelector(".v, .kpi-v, .stat-v") || {}).textContent || "";
+    return [label.replace(/\s+/g, " ").trim(), value.replace(/\s+/g, " ").trim()];
+  }).filter((r) => r[0] || r[1]);
+  return rows2.length ? { name, headers: ["Item", "Value"], rows: rows2 } : null;
+}
+function screenPart(host, name = "Report") {
+  return partFromTable(host, name) || partFromCards(host, name);
+}
+function autoReport(host, key) {
+  if (!host) return;
+  if (host.querySelector("[data-rep-auto]")) return;
+  if (host.querySelector('[id$="-print"],[id$="-xls"],[id$="-img"],[id$="-exp"],[id$="-export"],[data-track-print]')) return;
+  const bar = host.querySelector(".ph-act") || host.querySelector(".lvicons");
+  if (!bar) return;
+  const title = ADMIN_LABELS[key] || "";
+  if (!title) return;
+  const stamp = () => (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  bar.insertAdjacentHTML("beforeend", `<span data-rep-auto style="display:contents">${reportButtons("ar")}</span>`);
+  const part = () => screenPart(host, title);
+  const im = host.querySelector("#ar-img"), xl = host.querySelector("#ar-xls"), pr = host.querySelector("#ar-print");
+  const nothing = () => toast2("Nothing to export on this screen yet.", "inf");
+  if (im) im.onclick = () => {
+    const p = part();
+    if (!p) return nothing();
+    openReportImage({ title, parts: [p], brand: state.branding, filename: `${key}-${stamp()}.png` });
+  };
+  if (xl) xl.onclick = async () => {
+    const p = part();
+    if (!p) return nothing();
+    const written = await exportParts({ filename: `${key}-${stamp()}.xlsx`, parts: [p] });
+    if (written === "csv") toast2("Excel library did not load, so the file was saved as CSV.", "inf");
+  };
+  if (pr) pr.onclick = () => {
+    const p = part();
+    if (!p) return nothing();
+    printReport({ title, parts: [p], brand: state.branding, filter: (host.querySelector(".ov2-scope") || {}).textContent || "" });
+  };
 }
 function partFromCols(cols2, rows2, name = "Report") {
   const keep = (cols2 || []).filter((c) => c && String(c.t == null ? "" : c.t).trim());
@@ -5827,24 +5871,37 @@ function openVisitMap(v) {
     toast2("No location was recorded for this visit.", "err");
     return;
   }
-  modal("Sernova map", `<div id="vm-map" style="height:min(70vh,540px);border-radius:14px;background:#0e1a2b"></div>
+  modal("Sernova map", `<div style="max-height:calc(100vh - 190px);overflow:auto"><div id="vm-map" style="height:520px;max-height:64vh;min-height:300px;border-radius:14px;background:#eef1f5"></div>
     <div class="mt-2 d-flex flex-wrap gap-2 justify-content-between align-items-center">
       <small class="text-secondary">${esc(v.doctorName || "")} \xB7 ${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}${Number.isFinite(v.accuracy) ? " \xB7 \xB1" + Math.round(v.accuracy) + " m" : ""}</small>
       <a class="btn btn-soft btn-sm" target="_blank" rel="noopener" href="${esc(mapsLink(v.lat, v.lng))}"><i class="bi bi-box-arrow-up-right ms-1"></i> Open in Google Maps</a>
-    </div>`, {
+    </div></div>`, {
     size: "modal-lg",
     onMount: (w) => {
+      const vmFail = (box, msg) => {
+        if (!box || !box.isConnected) return;
+        if (box.querySelector(".map-fallback-frame")) return;
+        const coord = `${v.lat.toFixed(5)}, ${v.lng.toFixed(5)}`;
+        const open = `https://www.google.com/maps/search/?api=1&query=${v.lat},${v.lng}`;
+        box.innerHTML = `<div class="map-fallback"><div class="map-fallback-bar"><i class="bi bi-map"></i><b>The interactive map could not load.</b><span>${esc(msg || "Check the connection.")}</span><span class="map-fallback-coord">${esc(coord)}</span><a class="btn btn-soft btn-sm" href="${open}" target="_blank" rel="noopener">Open in Google Maps</a></div><iframe class="map-fallback-frame" title="Map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${v.lat},${v.lng}&z=16&output=embed"></iframe></div>`;
+      };
       const start2 = async () => {
         const box = w.querySelector("#vm-map");
         if (!box || !box.isConnected) return;
         const ready = await ensureLeaflet();
         if (!ready || !window.L) {
-          box.innerHTML = '<div class="p-4 text-secondary">The map could not load on this device. Use "Open in Google Maps" below.</div>';
+          vmFail(box, "The map library did not load on this device.");
           return;
         }
         const L2 = window.L;
         try {
           const m = L2.map(box, { zoomControl: true }).setView([v.lat, v.lng], 17);
+          setTimeout(() => {
+            try {
+              m.invalidateSize();
+            } catch (e) {
+            }
+          }, 200);
           const col = v.locationStatus === "mismatch" ? "#C62F3E" : v.locationStatus === "reference" ? "#C9A24B" : "#1E8E5A";
           L2.circle([v.lat, v.lng], { radius: Number.isFinite(v.accuracy) ? Math.max(8, v.accuracy) : 20, color: col, weight: 1, fillOpacity: 0.12 }).addTo(m);
           let mark;
@@ -5868,6 +5925,14 @@ function openVisitMap(v) {
             } catch (e) {
             }
           }, 350);
+          setTimeout(() => {
+            try {
+              if (!box.isConnected) return;
+              if (box.querySelector(".leaflet-tile-loaded")) return;
+              vmFail(box, "No map tiles arrived.");
+            } catch (e) {
+            }
+          }, 3500);
           w.addEventListener("hidden.bs.modal", () => {
             try {
               m.remove();
@@ -5875,7 +5940,7 @@ function openVisitMap(v) {
             }
           }, { once: true });
         } catch (e) {
-          box.innerHTML = '<div class="p-4 text-secondary">The map could not be drawn. Use "Open in Google Maps" below.</div>';
+          vmFail(box, e && e.message || "");
         }
       };
       setTimeout(start2, 120);
@@ -6209,9 +6274,6 @@ var dash_page_overview_default = {
       { n: 7, c: "i-gold", i: "bi-plus-circle", v: unplanned, l: "Unplanned visits", s: "visits with no plan for the day" }
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
-      <div class="ov2-cards">
-        ${cards2.map((c) => `<div class="ov2-card"><span class="n">${c.n}</span><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
-      </div>
       <div class="ov2-filters">
         <div class="f"><label>Manager</label><select id="ov-mgr"><option value="">All managers</option>${mgrList.map((m) => `<option value="${esc(S5(managerValue(m)))}" ${S5(ovFilter.mgr) === S5(managerValue(m)) ? "selected" : ""}>${esc(m.name || "")}</option>`).join("")}</select></div>
         <div class="f"><label>Rep</label><select id="ov-rep"><option value="">All reps</option>${repOptions.map((r) => `<option value="${esc(S5(r.id))}" ${S5(f.rep) === S5(r.id) ? "selected" : ""}>${esc(r.name || "")}${r.code ? ` \xB7 ${esc(r.code)}` : ""}</option>`).join("")}</select></div>
@@ -6224,6 +6286,9 @@ var dash_page_overview_default = {
         <span>Reps <b>${repsInScope.length}</b></span>
         <span>Doctors <b>${doctorsCount}</b></span>
         <span>${esc(f.from)} &rarr; ${esc(f.to)}</span>
+      </div>
+      <div class="ov2-cards">
+        ${cards2.map((c) => `<div class="ov2-card"><span class="n">${c.n}</span><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
       </div>
 `;
     const repaint = () => {
@@ -10598,27 +10663,67 @@ var movementPage = (() => {
     body.innerHTML = lvTable(cols, list3.map((v, i) => ({ ...v, __key: String(i) })));
     drawMap(gs, $("#m-map", host));
   }
+  const mapCenter = () => {
+    const pts = groups().flatMap((g) => g.pts).filter((v) => Number.isFinite(v.lat) && Number.isFinite(v.lng));
+    if (!pts.length) return null;
+    const lat = pts.reduce((a, v) => a + v.lat, 0) / pts.length;
+    const lng = pts.reduce((a, v) => a + v.lng, 0) / pts.length;
+    return { lat, lng, n: pts.length };
+  };
+  const mapFail = (el, msg) => {
+    if (!el) return;
+    const c = mapCenter();
+    const coord = c ? `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}` : "";
+    const open = c ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}` : "https://www.google.com/maps";
+    const embed = c ? `<iframe class="map-fallback-frame" title="Map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>` : "";
+    el.innerHTML = `<div class="map-fallback"><div class="map-fallback-bar"><i class="bi bi-map"></i><b>The interactive map could not load.</b><span>${esc(msg || "Check the connection and try again.")}</span>${c ? `<span class="map-fallback-coord">${esc(coord)} \xB7 ${c.n} points</span>` : ""}<a class="btn btn-soft btn-sm" href="${open}" target="_blank" rel="noopener">Open in Google Maps</a><button type="button" class="btn btn-soft btn-sm" data-mapretry>Try again</button></div>${embed}</div>`;
+    const b = el.querySelector("[data-mapretry]");
+    if (b) b.onclick = () => {
+      el.innerHTML = "";
+      drawMap(groups(), el);
+    };
+  };
   async function drawMap(gs, el) {
+    let ok = false;
     try {
-      await ensureLeaflet();
+      ok = await ensureLeaflet();
     } catch (e) {
-      return;
+      ok = false;
     }
     const L2 = window.L;
-    if (!L2) return;
+    if (!ok || !L2) return mapFail(el, "The map library did not load.");
     if (!el?.isConnected || el !== host?.querySelector("#m-map")) return;
-    if (map2) {
-      map2.remove();
-      map2 = null;
+    try {
+      if (map2) {
+        map2.remove();
+        map2 = null;
+      }
+      const all = gs.flatMap((g) => g.pts);
+      map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
+      const latest = rep && state.visits.find((v) => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
+      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, all.map((v) => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
+      let track;
+      setupMapStyle(L2, map2, host, { draw: (appearance) => {
+        track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorForRep }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
+      } });
+      setTimeout(() => {
+        try {
+          map2 && map2.invalidateSize();
+        } catch (e) {
+        }
+      }, 120);
+      setTimeout(() => {
+        try {
+          if (!el.isConnected || !map2) return;
+          if (el.querySelector(".leaflet-tile-loaded")) return;
+          mapFail(el, "No map tiles arrived.");
+        } catch (e) {
+        }
+      }, 3500);
+    } catch (e) {
+      console.warn("movement map failed:", e && e.message || e);
+      mapFail(el, e && e.message || "");
     }
-    const all = gs.flatMap((g) => g.pts);
-    map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 10, maxZoom: 19 });
-    const latest = rep && state.visits.find((v) => v.repId === rep && accessibleVisit(v) && gpsPoint(v));
-    setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, all.map((v) => [v.lat, v.lng]), latest ? [latest.lat, latest.lng] : null);
-    let track;
-    setupMapStyle(L2, map2, host, { draw: (appearance) => {
-      track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorForRep }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
-    } });
   }
   return {
     title: "Movement Log",
@@ -14784,6 +14889,10 @@ function go() {
     regNames();
     page.render($("#page"), arg ? decodeURIComponent(arg) : void 0);
     translateTree($("#page"));
+    try {
+      autoReport($("#page"), k);
+    } catch (e) {
+    }
     translateTree($(".tb"));
   } catch (e) {
     console.error(e);
@@ -14846,6 +14955,13 @@ window.addEventListener("hashchange", () => {
   go();
   window.scrollTo(0, 0);
 });
+window.addEventListener("popstate", () => {
+  try {
+    go();
+  } catch (e) {
+    console.error(e);
+  }
+});
 function regNames() {
   try {
     const L2 = [];
@@ -14896,18 +15012,9 @@ window.addEventListener("pt-brand", () => {
   if (b) b.innerHTML = (brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`) + esc(state.branding.name);
 });
 if ("serviceWorker" in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloadedOnce = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController || reloadedOnce) return;
-    reloadedOnce = true;
-    location.reload();
-  });
   navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then((reg) => {
     reg.update().catch(() => {
     });
-    setInterval(() => reg.update().catch(() => {
-    }), 60 * 60 * 1000);
   }).catch(() => {
   });
 }

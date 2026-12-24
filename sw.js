@@ -1,6 +1,6 @@
 // Service Worker: يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
-const VERSION = "pt-sernova-v6.145";
-// الحزمة الواحدة فيها التطبيقين: تطبيق المندوب + لوحة التحكم، بنفس الملفات المشتركة وبنفس رقم النسخة
+// v6.146: الشبكة أولًا للمستندات، ومفتاح الكاش بدون query string، ومسح كل الكاشات القديمة عند التفعيل.
+const VERSION = "pt-sernova-v6.153";
 const SHELL = [
   "./index.html", "./dashboard.html", "./rep.html", "./rep.webmanifest", "./manager.webmanifest",
   "./app-rep.js", "./app-dash.js", "./rep.css", "./dash.css", "./shared-theme.css",
@@ -10,48 +10,84 @@ const SHELL = [
 ];
 const CDN_HOSTS = ["cdn.jsdelivr.net", "fonts.googleapis.com", "fonts.gstatic.com", "www.gstatic.com", "cdn.sheetjs.com"];
 
-self.addEventListener("install", e => {
-  // v6.23: التحميل المسبق بيتخطى كاش المتصفح (cache: "reload")،
-  // وإلا ممكن يخزّن نسخة قديمة من الملفات تحت اسم كاش النسخة الجديدة.
-  e.waitUntil(caches.open(VERSION).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: "reload" })).catch(() => {})))).then(() => self.skipWaiting()));
-});
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => /^pt-sernova-v/.test(k) && k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
-// رسالة من الصفحة عند التحديث: نفعّل النسخة الجديدة فورًا
-self.addEventListener("message", e => { if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting(); });
+// مفتاح الكاش: نفس المسار بدون ?v= أو أي query، عشان النسخ ما تبقاش نسختين
+const keyOf = (url) => {
+  const u = new URL(url, self.location.href);
+  u.search = "";
+  u.hash = "";
+  return u.toString();
+};
+const put = (key, res) => {
+  try {
+    if (!res || !res.ok) return;
+    const copy = res.clone();
+    caches.open(VERSION).then((c) => c.put(key, copy)).catch(() => {});
+  } catch (e) {}
+};
 
-self.addEventListener("fetch", e => {
+self.addEventListener("install", (e) => {
+  e.waitUntil(
+    caches.open(VERSION)
+      .then((c) => Promise.all(SHELL.map((u) => c.add(new Request(u, { cache: "reload" })).catch(() => {}))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener("activate", (e) => {
+  e.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.type === "SKIP_WAITING") self.skipWaiting();
+});
+
+self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  const sameOrigin = url.origin === location.origin;
-  // v6.63: مجلد /chroma/ (النسخة الجديدة) ليه سيرفس وركر بتاعه — السيرفس وركر ده مايلمسوش
+  const sameOrigin = url.origin === self.location.origin;
+
+  // النسخة الجديدة (/chroma/) لها سيرفس وركر خاص بها
   if (sameOrigin && url.pathname.indexOf("/chroma/") >= 0) return;
   if (!sameOrigin && !CDN_HOSTS.includes(url.hostname)) return; // Firestore/Auth لا تمر عبر الكاش
-  if (sameOrigin) {
-    // رقم النسخة يُقرأ دائمًا من الشبكة (حتى لا يعلق كاش قديم)
-    if (url.pathname.endsWith("/version.json") || url.searchParams.has("_native")) return;
-    // ملفات المكتبات (vendor/) ثابتة: تتقرأ من الكاش أول مرة وبعد كده فورًا
-    if (url.pathname.indexOf("/vendor/") >= 0) {
-      e.respondWith(caches.match(req).then(m => m || caches.match(req, { ignoreSearch: true })).then(m => m || fetch(req).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })));
-      return;
-    }
-    // الشبكة أولًا بدون كاش المتصفح، ثم الكاش عند انقطاع الإنترنت
-    // v6.23: الشبكة أولًا؛ ولو فشلت بنخدم آخر HTML ناجح بنفسه (مش نسخة قديمة محفوظة من التحميل المسبق)
-    e.respondWith(fetch(req, { cache: "no-store" }).then(r => {
-      const c = r.clone();
-      caches.open(VERSION).then(ch => { ch.put(req, c); if (req.mode === "navigate") ch.put(new Request("./__last_html"), r.clone()); });
-      return r;
-    }).catch(() => {
-      const isDoc = req.mode === "navigate" || (req.headers.get("accept") || "").indexOf("text/html") >= 0;
-      return (isDoc ? caches.match("./__last_html") : Promise.resolve(null))
-        .then(m => m || caches.match(req))
-        .then(m => m || caches.match(req, { ignoreSearch: true }))
-        .then(m => m || caches.match("./rep.html", { ignoreSearch: true }))
-        .then(m => m || caches.match("./index.html", { ignoreSearch: true }));
-    }));
-  } else {
-    e.respondWith(caches.match(req).then(m => m || caches.match(req, { ignoreSearch: true })).then(m => m || fetch(req).then(r => { const c = r.clone(); caches.open(VERSION).then(ch => ch.put(req, c)); return r; })));
+
+  // رقم النسخة يُقرأ دائمًا من الشبكة
+  if (sameOrigin && (url.pathname.endsWith("/version.json") || url.searchParams.has("_native"))) return;
+
+  const key = keyOf(req.url);
+  const isDoc = req.mode === "navigate" || (req.headers.get("accept") || "").indexOf("text/html") >= 0;
+
+  // 1) المستندات: الشبكة أولًا بدون كاش المتصفح، والكاش فقط عند انقطاع الإنترنت
+  if (sameOrigin && isDoc) {
+    e.respondWith(
+      fetch(req, { cache: "no-store" }).then((r) => {
+        put(key, r);
+        put(new Request("./__last_html"), r.clone());
+        return r;
+      }).catch(() =>
+        caches.match(key)
+          .then((m) => m || caches.match("./__last_html"))
+          .then((m) => m || caches.match(keyOf("./index.html")))
+      )
+    );
+    return;
   }
+
+  // 2) مكتبات ثابتة (vendor): الكاش أولًا
+  if (sameOrigin && url.pathname.indexOf("/vendor/") >= 0) {
+    e.respondWith(caches.match(key).then((m) => m || fetch(req).then((r) => { put(key, r); return r; })));
+    return;
+  }
+
+  // 3) بقية الملفات: الشبكة أولًا، والكاش عند الفشل — بمفتاح بدون query
+  e.respondWith(
+    fetch(req, { cache: "no-store" }).then((r) => {
+      put(key, r);
+      return r;
+    }).catch(() => caches.match(key).then((m) => m || caches.match(req, { ignoreSearch: true })))
+  );
 });

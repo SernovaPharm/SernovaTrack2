@@ -16,14 +16,24 @@ if (!/^\d+\.\d+$/.test(String(v))) {
 
 fs.writeFileSync(vfile, JSON.stringify({ v, build: v, version: v }, null, 2) + "\n");
 
-const swPath = "sw.js";
-let sw = fs.readFileSync(swPath, "utf8");
-if (!/const VERSION = "pt-sernova-v[^"]+";/.test(sw)) {
-  console.error("BUILD FAILED: sw.js has no VERSION line");
-  process.exit(1);
+// كل تطبيق (الموقع الرئيسي + /classic + /chroma) له version.json و sw.js خاصين.
+// لو واحد منهم فضل على رقم قديم، التطبيق بيفضل يفضل على النسخة القديمة — عشان كده بنختم الثلاثة مع بعض.
+const APPS = [".", "classic", "chroma"];
+const swFiles = APPS.map((d) => (d === "." ? "sw.js" : `${d}/sw.js`)).filter((f) => fs.existsSync(f));
+for (const swPath of swFiles) {
+  let sw = fs.readFileSync(swPath, "utf8");
+  if (!/const VERSION = "pt-sernova-v[^"]+";/.test(sw)) {
+    console.error(`BUILD FAILED: ${swPath} has no VERSION line`);
+    process.exit(1);
+  }
+  sw = sw.replace(/const VERSION = "pt-sernova-v[^"]+";/, `const VERSION = "pt-sernova-v${v}";`);
+  fs.writeFileSync(swPath, sw);
 }
-sw = sw.replace(/const VERSION = "pt-sernova-v[^"]+";/, `const VERSION = "pt-sernova-v${v}";`);
-fs.writeFileSync(swPath, sw);
+for (const d of APPS) {
+  if (d === ".") continue;
+  const f = `${d}/version.json`;
+  if (fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify({ v, build: v, version: v }, null, 2) + "\n");
+}
 
 const bPath = "shared-build.js";
 let b = fs.readFileSync(bPath, "utf8");
@@ -34,7 +44,13 @@ fs.writeFileSync(bPath, b);
 const checks = [];
 const vj = JSON.parse(fs.readFileSync(vfile, "utf8"));
 ["v", "build", "version"].forEach((k) => checks.push([`version.json ${k}`, String(vj[k]), v]));
-checks.push(["sw.js VERSION", (fs.readFileSync(swPath, "utf8").match(/const VERSION = "pt-sernova-v([^"]+)";/) || [])[1], v]);
+for (const swPath of swFiles) checks.push([`${swPath} VERSION`, (fs.readFileSync(swPath, "utf8").match(/const VERSION = "pt-sernova-v([^"]+)";/) || [])[1], v]);
+for (const d of APPS) {
+  const f = d === "." ? "version.json" : `${d}/version.json`;
+  if (!fs.existsSync(f)) continue;
+  const j = JSON.parse(fs.readFileSync(f, "utf8"));
+  checks.push([`${f} v`, String(j.v), v]);
+}
 checks.push(["shared-build.js APP_BUILD", (fs.readFileSync(bPath, "utf8").match(/export const APP_BUILD = "([^"]*)";/) || [])[1], v]);
 
 let bad = 0;
@@ -52,4 +68,4 @@ for (const f of htmlFiles) {
   fs.writeFileSync(f, h);
 }
 console.log(`BUILD: html build stamps set to ${v} (${htmlFiles.length} files)`);
-console.log(`BUILD OK: version.json, sw.js and shared-build.js are all ${v}`);
+console.log(`BUILD OK: version.json + sw.js in ${swFiles.length} app folders and shared-build.js are all ${v}`);
