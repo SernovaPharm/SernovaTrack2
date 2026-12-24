@@ -4,7 +4,7 @@
 <script>
 /* auto-update guard: compares this build with version.json and reloads once */
 (function () {
-  var BUILD = "6.173";
+  var BUILD = "6.176";
   try {
     fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
       var there = String((j && (j.v || j.build || j.version)) || "");
@@ -51,9 +51,9 @@
   <noscript><link href="./vendor/fonts/cairo_amiri.css" rel="stylesheet"></noscript>
   <link href="./vendor/cdn/bootstrap.min.css" rel="stylesheet">
   <link href="./vendor/cdn/bootstrap-icons.min.css" rel="stylesheet">
-  <link href="./shared-theme.css?v=6.173" rel="stylesheet">
-  <link href="./rep.css?v=6.173" rel="stylesheet">
-  <link href="./chroma.css?v=6.173" rel="stylesheet">
+  <link href="./shared-theme.css?v=6.176" rel="stylesheet">
+  <link href="./rep.css?v=6.176" rel="stylesheet">
+  <link href="./chroma.css?v=6.176" rel="stylesheet">
 </head>
 <body>
   <div id="app"></div>
@@ -102,7 +102,7 @@
   <div id="toasts" class="toast-stack"></div>
   <div id="sheet-root"></div>
   <script src="./vendor/cdn/bootstrap.bundle.min.js"></script>
-  <script type="module" src="./app-rep.js?v=6.173"></script>
+  <script type="module" src="./app-rep.js?v=6.176"></script>
   <div id="print-root" dir="ltr"></div>
   <script>
   // لو الشاشة ما اشتغلتش (نسخة قديمة في الكاش أو ملف ناقص) نعرض رسالة وزر إعادة تحميل بدل صفحة فاضية

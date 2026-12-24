@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.173";
+var APP_BUILD = "6.176";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5255,8 +5255,9 @@ var repManagerMatch = (r, m) => {
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
   if (idKey) return mgrKeysOf(m).includes(mgrKeyOf(idKey));
   if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  // مفيش ربط بالـid ولا بالكود: نطابق اسم المدير بالظبط (الأسماء فريدة عند العميل).
-  // الفريق مستبعد تمامًا لأن Garas و Metwaly في نفس الفريق.
+  // اللي عنده حساب دخول ومش مربوط بمدير = مش تبع حد (زرار الفريق هو المصدر).
+  if (r.hasLogin) return false;
+  // اللي معندوش حساب خالص: نطابق اسم المدير بالظبط. الفريق مستبعد تمامًا.
   const nm = S5(r.managerName) || S5(r.manager);
   return !!(nm && m.name && mgrKeyOf(nm) === mgrKeyOf(m.name));
 };
@@ -5290,7 +5291,7 @@ var repsList = () => {
       area: S(e.area || acc && acc.area || ""),
       team: S(e.team || ""),
       manager: S(e.manager || e.managerName || (acc && acc.manager) || ""),
-      managerId: S(acc && acc.managerId || e.managerId || e.managerUid || ""),
+      managerId: S(acc ? acc.managerId || "" : e.managerId || e.managerUid || ""),
       managerCode: S(e.managerCode || (acc && acc.managerCode) || ""),
       status: acc ? acc.status || "" : "no login",
       hasLogin: !!acc
@@ -6388,10 +6389,32 @@ var dash_page_overview_default = {
     const t3 = today(), single = f.from === f.to;
     const lbl = single && f.from === t3 ? "Today" : "In period";
     const ttl = single && f.from === t3 ? "Today" : "Period";
-    const S7 = summarize(plansSrc, visitsSrc, f.from, f.to, t3, f);
     const reps = repsList();
+    // 6.176: كل عدّاد في Overview بيتحسب على مناديب المدير المختار — مفيش رقم بيفلت من الفلتر
+    const mgrScopeSet = (() => {
+      if (!ovFilter.mgr) return null;
+      const m = (state.managers || []).find((x3) => mgrKeyOf(x3.name) === mgrKeyOf(ovFilter.mgr) || S5(x3.id) === S5(ovFilter.mgr) || S5(x3.uid) === S5(ovFilter.mgr) || S5(managerValue(x3)) === S5(ovFilter.mgr));
+      if (!m) return null;
+      const set2 = new Set();
+      reps.filter((r) => repManagerMatch(r, m)).forEach((r) => {
+        [r.id, r.code, r.name, r.accountId, r.empId].forEach((v) => {
+          if (S5(v)) {
+            set2.add(S5(v));
+            set2.add(S5(v).toUpperCase());
+          }
+        });
+      });
+      return set2;
+    })();
+    const inMgrScope = (row) => {
+      if (!mgrScopeSet) return true;
+      return [row && row.repId, row && row.repCode, row && row.repName, row && row.employeeId, row && row.code].map((v) => S5(v)).filter(Boolean).some((k) => mgrScopeSet.has(k) || mgrScopeSet.has(k.toUpperCase()));
+    };
+    const visitsScoped = mgrScopeSet ? visitsSrc.filter(inMgrScope) : visitsSrc;
+    const plansScoped = mgrScopeSet ? plansSrc.filter(inMgrScope) : plansSrc;
+    const S7 = summarize(plansScoped, visitsScoped, f.from, f.to, t3, f);
     const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
-    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d)).length;
+    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d) && inMgrScope(d)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
@@ -6436,7 +6459,7 @@ var dash_page_overview_default = {
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
-        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
+        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.name || m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
         <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
         <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
@@ -10269,47 +10292,77 @@ var dayKeyOf3 = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2
 var todayKey2 = () => dayKeyOf3(/* @__PURE__ */ new Date());
 // 6.172: سكوب فريق المدير. الأدمن (role=manager) بيشوف كل حاجة، ومدير الفريق (supervisor)
 // بيشوف مناديبه بس — من ربط زرار الفريق (users.managerId) أو اسم المدير في سجل الموظف.
+// 6.174: كل الدوال دي محمية — لو أي جزء من الحالة لسه مش جاهز، بترجّع بأمان
+// بدل ما ترمي exception وتوقّع الشاشة.
+var isTeamManager = () => {
+  try {
+    return typeof isSup === "function" && !!isSup();
+  } catch (e) {
+    return false;
+  }
+};
 var myMgrRecord = () => {
-  if (!isSup()) return null;
-  const uid = S5(state.uid || state.me?.uid || state.me?.id);
-  const list3 = state.managers || [];
-  return list3.find((m) => S5(m.loginUid || m.uid || m.id) === uid) || list3.find((m) => mgrKeyOf(m.name) === mgrKeyOf(state.me?.name || "")) || null;
+  try {
+    if (!isTeamManager()) return null;
+    const uid = S5(state.uid || state.me?.uid || state.me?.id);
+    const list3 = Array.isArray(state.managers) ? state.managers : [];
+    return list3.find((m) => S5(m.loginUid || m.uid || m.id) === uid) || list3.find((m) => mgrKeyOf(m.name) === mgrKeyOf(state.me?.name || "")) || null;
+  } catch (e) {
+    return null;
+  }
 };
 var scopeRepIds = () => {
-  if (!isSup()) return null;
-  const m = myMgrRecord();
-  const out = /* @__PURE__ */ new Set();
-  if (!m) return out;
-  const add = (v) => {
-    const k = S5(v);
-    if (k) {
-      out.add(k);
-      out.add(k.toUpperCase());
-    }
-  };
-  [...state.reps.values()].forEach((r) => {
-    if (repManagerMatch(r, m)) {
-      add(r.id);
-      add(r.code);
-      add(r.loginCode);
-    }
-  });
-  (ff.employees || []).forEach((e) => {
-    if (repManagerMatch(e, m)) {
-      add(e.id);
-      add(e.code);
-    }
-  });
-  return out;
+  try {
+    if (!isTeamManager()) return null;
+    const m = myMgrRecord();
+    const out = /* @__PURE__ */ new Set();
+    if (!m) return out;
+    const add = (v) => {
+      const k = S5(v);
+      if (k) {
+        out.add(k);
+        out.add(k.toUpperCase());
+      }
+    };
+    const reps = state && state.reps && typeof state.reps.values === "function" ? [...state.reps.values()] : [];
+    reps.forEach((r) => {
+      if (r && repManagerMatch(r, m)) {
+        add(r.id);
+        add(r.code);
+        add(r.loginCode);
+      }
+    });
+    const emps = typeof ff !== "undefined" && ff && Array.isArray(ff.employees) ? ff.employees : [];
+    emps.forEach((e) => {
+      if (e && repManagerMatch(e, m)) {
+        add(e.id);
+        add(e.code);
+      }
+    });
+    return out;
+  } catch (e) {
+    return /* @__PURE__ */ new Set();
+  }
 };
 var inScope = (row) => {
-  const set2 = scopeRepIds();
-  if (!set2) return true;
-  if (!set2.size) return false;
-  const keys = [row && row.repId, row && row.repCode, row && row.employeeId, row && row.code, row && row.repName, row && row.employeeName, row && row.name].map((v) => S5(v)).filter(Boolean);
-  return keys.some((k) => set2.has(k) || set2.has(k.toUpperCase()));
+  try {
+    const set2 = scopeRepIds();
+    if (!set2) return true;
+    if (!set2.size) return false;
+    const keys = [row && row.repId, row && row.repCode, row && row.employeeId, row && row.code, row && row.repName, row && row.employeeName, row && row.name].map((v) => S5(v)).filter(Boolean);
+    return keys.some((k) => set2.has(k) || set2.has(k.toUpperCase()));
+  } catch (e) {
+    return true;
+  }
 };
-var noTeam = () => isSup() && scopeRepIds().size === 0;
+var noTeam = () => {
+  try {
+    if (!isTeamManager()) return false;
+    return scopeRepIds().size === 0;
+  } catch (e) {
+    return false;
+  }
+};
 var accessibleVisit = (v) => areaAllowed(v.area) && inScope(v);
 var isAdmin2 = () => state.me?.role !== "supervisor";
 var fmtDay2 = (k) => {
@@ -14869,15 +14922,18 @@ var approvalsPageObj = (() => {
 
 /* ---------------- Calendar (month view) ---------------- */
 var calendarPageObj = (() => {
-  let host = null, loaded2 = false, err = null, month = "", rep = "", leaves = [], toffs = [], unwatch = null;
+  let host = null, loaded2 = false, err = null, month = "", rep = "", leaves = [], toffs = [], trips = [], events2 = [], unwatch = null;
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
   const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const monthOf = (k) => (S5(k) || iso(new Date())).slice(0, 7);
   const load = async () => {
     try {
-      const [lv, to] = await Promise.all([loadKind("leave").catch(() => []), loadKind("timeoff").catch(() => [])]);
+      const [lv, to, ex, ce, ev] = await Promise.all([loadKind("leave").catch(() => []), loadKind("timeoff").catch(() => []), loadKind("expense").catch(() => []), loadKind("carexpense").catch(() => []), loadKind("event").catch(() => [])]);
       leaves = lv.filter((r) => lvStKey(r) === "approved");
       toffs = to.filter((r) => lvStKey(r) === "approved");
+      // 6.174: مصاريف السفر والإيفنتس بتظهر في التقويم كمان
+      trips = [...ex, ...ce].filter((r) => lvStKey(r) !== "rejected");
+      events2 = ev.filter((r) => lvStKey(r) !== "rejected");
       err = null;
     } catch (e) {
       err = e;
@@ -14926,7 +14982,9 @@ var calendarPageObj = (() => {
     const repIni = repObj ? S5(repObj.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() : "";
     const weeks = [];
     for (let i = 0; i < cells.length; i += 7) weeks.push(cells.slice(i, i + 7));
-    const bar = (lab, ic, cls, n, tip) => `<div class="c2-bar ${cls}"${tip ? ` title="${esc(tip)}"` : ""}><i class="bi ${ic}"></i>${lab}${n ? `<span>${n} visit${n === 1 ? "" : "s"}</span>` : "<span></span>"}</div>`;
+    // 6.174: نفس التولتيب المنسّق لكل نوع (زيارة · إجازة · تايم أوف · مصروف سفر · إيفنت)
+    const tipOf = (title, rows) => `<div class="c2-tip"><b>${esc(title)}</b>${rows.filter(Boolean).map((r) => `<span>${r}</span>`).join("")}</div>`;
+    const bar = (lab, ic, cls, n, tip, body) => `<div class="c2-bar ${cls}"${tip ? ` data-cal-tip="${esc(tip)}"` : ""}${body ? ` data-cal-body="${esc(body)}"` : ""}><i class="bi ${ic}"></i>${lab}${n ? `<span>${n} visit${n === 1 ? "" : "s"}</span>` : "<span></span>"}</div>`;
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">The calendar could not load leaves and time off. Visits still show.</div>` : ""}
       ${lvHeader("Calendar", "", "")}
@@ -14970,12 +15028,20 @@ var calendarPageObj = (() => {
     const bars = [];
     const span = (r) => `${fmtDay2(r.from)}${S5(r.to) && S5(r.to) !== S5(r.from) ? " \u2192 " + fmtDay2(r.to) : ""}${S5(r.startShift) ? " \xB7 " + S5(r.startShift) : ""}${S5(r.endShift) ? " \u2192 " + S5(r.endShift) : ""}`;
     const who = (r) => r.employeeName || (state.reps.get(r.repId) || {}).name || "";
-    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv", 0, `${S5(lvRow.type) || "Leave"} \xB7 ${who(lvRow)} \xB7 ${span(lvRow)} \xB7 ${lvStatusWord(lvRow)}`));
-    if (toRow) bars.push(bar(esc(S5(toRow.type || toRow.timeOffType) || "Time off"), "bi-hourglass-split", "to", 0, `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${who(toRow)} \xB7 ${span(toRow)} \xB7 ${lvStatusWord(toRow)}`));
+    const tripRow = trips.find((r) => S5(r.date) === key && matchRep(r));
+    const evRow = events2.find((r) => S5(r.eventDate || r.date) === key && matchRep(r));
+    const tripBody = (r) => [`${who(r)}`, `${num4(r.km).toLocaleString("en-US")} km${r.fromName || r.toName ? ` \xB7 ${S5(r.fromName) || "\u2014"} \u2192 ${S5(r.toName) || "\u2014"}` : ""}`, `${money(r.amount)} \xB7 ${lvStatusWord(r)}`].join("|");
+    const evBody = (r) => [`${S5(r.title) || "Event"}`, `${who(r)}${r.area ? " \xB7 " + S5(r.area) : ""}`, `${S5(r.type) || "Event"} \xB7 ${money(r.cost || r.totalCost)} \xB7 ${lvStatusWord(r)}`].join("|");
+    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv", 0, `${S5(lvRow.type) || "Leave"} \xB7 ${who(lvRow)} \xB7 ${span(lvRow)} \xB7 ${lvStatusWord(lvRow)}`, [`${who(lvRow)}`, span(lvRow), `${S5(lvRow.type) || "Leave"} \xB7 ${lvStatusWord(lvRow)}`].join("|")));
+    if (toRow) bars.push(bar(esc(S5(toRow.type || toRow.timeOffType) || "Time off"), "bi-hourglass-split", "to", 0, `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${who(toRow)} \xB7 ${span(toRow)} \xB7 ${lvStatusWord(toRow)}`, [`${who(toRow)}`, span(toRow), `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${lvStatusWord(toRow)}`].join("|")));
+    if (tripRow) bars.push(bar("Travel", "bi-car-front", "tr", 0, `Travel expense \xB7 ${who(tripRow)} \xB7 ${money(tripRow.amount)}`, tripBody(tripRow)));
+    if (evRow) bars.push(bar("Event", "bi-calendar2-event", "ev", 0, `${S5(evRow.title) || "Event"} \xB7 ${who(evRow)}`, evBody(evRow)));
     if (weekend) bars.push(bar("Weekend", "bi-sun-fill", "wk"));
     else {
-      bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am));
-      bars.push(bar("PM", pm ? "bi-check2" : "bi-dash-lg", pm ? "ok" : "no", pm));
+      const inAm = dv.filter((v) => S5(v.shift) !== "PM"), inPm = dv.filter((v) => S5(v.shift) === "PM");
+      const vBody = (list3) => list3.map((v) => `${S5(v.doctorName) || "Visit"}${v.area ? " \xB7 " + S5(v.area) : ""}${v.repName ? " \xB7 " + S5(v.repName) : ""}`).slice(0, 6).join("|");
+      bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am, am ? `${am} visit${am === 1 ? "" : "s"} \xB7 AM` : "No visits in the morning", am ? vBody(inAm) : ""));
+      bars.push(bar("PM", pm ? "bi-check2" : "bi-dash-lg", pm ? "ok" : "no", pm, pm ? `${pm} visit${pm === 1 ? "" : "s"} \xB7 PM` : "No visits in the evening", pm ? vBody(inPm) : ""));
     }
     return `<div class="c2-cell${weekend ? " we" : ""}${key === today2 ? " today" : ""}">
       <div class="c2-dn"><span class="c2-dwl">${esc(WD[d.getDay()])}</span>${d.getDate()}${weekend ? '<span class="c2-wbadge">Weekend</span>' : ""}</div>
@@ -15000,6 +15066,41 @@ var calendarPageObj = (() => {
       })
     });
     lvWireIcons(host, () => load(), "cal");
+    // 6.174: تولتيب منسّق واحد لكل الأنواع (زيارة · إجازة · تايم أوف · مصروف سفر · إيفنت)
+    (() => {
+      let tip = document.getElementById("c2-tip");
+      if (!tip) {
+        tip = document.createElement("div");
+        tip.id = "c2-tip";
+        tip.className = "c2-tipbox";
+        tip.hidden = true;
+        document.body.appendChild(tip);
+      }
+      const show = (el) => {
+        const title = el.getAttribute("data-cal-tip") || "";
+        if (!title) return;
+        const body = (el.getAttribute("data-cal-body") || "").split("|").filter(Boolean);
+        tip.innerHTML = `<b>${esc(title)}</b>${body.map((x3) => `<span>${esc(x3)}</span>`).join("")}`;
+        tip.hidden = false;
+        const r = el.getBoundingClientRect();
+        const w = tip.offsetWidth, h = tip.offsetHeight;
+        let left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+        let top = r.top - h - 8;
+        if (top < 8) top = r.bottom + 8;
+        tip.style.left = left + "px";
+        tip.style.top = top + "px";
+      };
+      const hide = () => {
+        tip.hidden = true;
+      };
+      host.querySelectorAll("[data-cal-tip]").forEach((el) => {
+        el.addEventListener("mouseenter", () => show(el));
+        el.addEventListener("focus", () => show(el));
+        el.addEventListener("mouseleave", hide);
+        el.addEventListener("blur", hide);
+      });
+      host.addEventListener("scroll", hide, { passive: true });
+    })();
     const mi = $("#cal-month", host);
     if (mi) mi.onchange = () => {
       month = mi.value || month;
@@ -15222,7 +15323,7 @@ function renderShell() {
   document.body.classList.toggle("side-min", min);
   $("#app").innerHTML = `<aside class="side" id="side"><button type="button" class="side-x" id="side-x" aria-label="Close menu" title="Close menu"><i class="bi bi-x-lg"></i></button><button type="button" class="side-tgl" id="side-tgl" aria-label="Collapse menu" title="Collapse menu"><i class="bi bi-chevron-double-left"></i></button>
     <div class="brand" id="side-brand">${smark}<span class="brand-t app-name">Sernova Dashboard</span></div>
-    <nav>${navHtml}</nav>
+    <nav><span class="nl-ind" aria-hidden="true"></span>${navHtml}</nav>
     </aside>
     <div class="backdrop" id="bd"></div>
     <div class="main"><div class="tb"><button class="btn btn-soft d-lg-none" id="burger"><i class="bi bi-list"></i></button><h4 id="ttl"></h4><div class="tb-sp"></div>
@@ -15341,6 +15442,24 @@ function pageIn() {
   void pg.offsetWidth;
   pg.classList.add("page-in");
 }
+// 6.175: المؤشر في القائمة بيتزحلق من العنصر القديم للجديد بدل ما يختفي ويظهر
+function moveNavPill() {
+  try {
+    const nav = document.querySelector(".side nav");
+    const ind = nav && nav.querySelector(".nl-ind");
+    if (!nav || !ind) return;
+    const on = nav.querySelector("a.nl.active") || nav.querySelector("a.nl");
+    if (!on) {
+      ind.style.opacity = "0";
+      return;
+    }
+    const r = on.getBoundingClientRect(), nr = nav.getBoundingClientRect();
+    ind.style.opacity = "1";
+    ind.style.height = Math.round(r.height) + "px";
+    ind.style.transform = `translateY(${Math.round(r.top - nr.top + nav.scrollTop)}px)`;
+  } catch (e) {
+  }
+}
 function go() {
   if (!signedIn) return;
   let raw = location.hash.replace("#/", "") || firstAllowed();
@@ -15384,7 +15503,14 @@ function go() {
       $("#page").innerHTML = `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No team assigned<br><small class="text-secondary">Your account is not linked to any reps yet. Ask the admin to link your team from the Team button on your row in Managers.</small></div></div>`;
       return;
     }
-    page.render($("#page"), arg ? decodeURIComponent(arg) : void 0);
+    const paintPage = () => page.render($("#page"), arg ? decodeURIComponent(arg) : void 0);
+    if (typeof document.startViewTransition === "function" && !document.body.classList.contains("side-min")) {
+      try {
+        document.startViewTransition(paintPage);
+      } catch (e) {
+        paintPage();
+      }
+    } else paintPage();
     translateTree($("#page"));
     try {
       autoReport($("#page"), k);
@@ -15401,6 +15527,10 @@ function go() {
     if (pg) pg.innerHTML = `<div class="pgfail"><i class="bi bi-exclamation-triangle"></i><div><b>This page could not be displayed.</b><div class="pgfail-sub">Something went wrong while drawing it. Your data is safe.</div><button type="button" class="btn btn-sm btn-primary" id="pgfail-retry">Reload</button></div></div>`;
     try { const rb = document.getElementById("pgfail-retry"); if (rb) rb.onclick = () => location.reload(); } catch (e2) {}
     try { console.error("page render failed:", e); } catch (e2) {}
+  }
+  try {
+    moveNavPill();
+  } catch (e) {
   }
   try {
     startFF();
