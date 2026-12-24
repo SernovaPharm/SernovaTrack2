@@ -1,9 +1,9 @@
-import { state, denyAct } from "./dash-data.js?v=6.211";
-import { summarize } from "./dash-analytics.js?v=6.211";
-import { $, dataTable, skeleton, repAvatar, pageHead } from "./dash-ui.js?v=6.211";
-import { esc } from "./shared-utils.js?v=6.211";
-import { L, repsList, today, isReady } from "./dash-common.js?v=6.211";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.211";
+import { state } from "./dash-data.js?v=6.202";
+import { summarize } from "./dash-analytics.js?v=6.202";
+import { $, dataTable, skeleton, repAvatar, pageHead } from "./dash-ui.js?v=6.202";
+import { esc } from "./shared-utils.js?v=6.202";
+import { L, repsList, today, isReady } from "./dash-common.js?v=6.202";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.202";
 
 export default {
   title: "Reps",
@@ -13,7 +13,7 @@ export default {
     if (state.reps.size === 0) {
       const canAdd = state.me?.role === "manager";
       host.innerHTML = pageHead("Reps", "No reps yet", canAdd ? `<button class="btn btn-gold px-3" id="r-add0"><i class="bi bi-person-plus ms-1"></i> Add the first rep</button>` : "") + `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No data yet — add your first rep and their data will appear here</div></div>`;
-      if ($("#r-add0", host)) $("#r-add0", host).onclick = () => { if (denyAct("reps", "add")) return; location.hash = "#/rep-new"; };
+      if ($("#r-add0", host)) $("#r-add0", host).onclick = () => { location.hash = "#/rep-new"; };
       return;
     }
     const t = today(), mo = t.slice(0, 8) + "01";
@@ -35,8 +35,8 @@ export default {
     $("#r-q", host).oninput = (e) => draw(e.target.value);
     const rPart = () => ({ name: "Reps", headers: ["Rep", "Code", "Area", "Phone", "Status", "Visits this month", "Completion rate %"],
       rows: rows.map(x => [x.r.name, x.r.code, x.r.area || "", x.r.phone || "", x.r.status === "active" ? "Active" : "Suspended", x.visits, x.rate]) });
-    $("#r-print", host).onclick = () => { if (denyAct("reps", "print")) return; printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t}`, `Month to ${t}`)], parts: [rPart()], brand: state.branding }); }
-    $("#r-xls", host).onclick = () => { if (denyAct("reps", "export")) return; exportParts({ filename: `${L("Reps","reps")}-${t}.xlsx`, parts: [rPart()] }); }
-    if ($("#r-add", host)) $("#r-add", host).onclick = () => { if (denyAct("reps", "add")) return; location.hash = "#/rep-new"; };
+    $("#r-print", host).onclick = () => printReport({ title: "Reps", sub: L(`${state.reps.size} reps`, `${state.reps.size} reps`), meta: [L(`Month to date ${t}`, `Month to ${t}`)], parts: [rPart()], brand: state.branding });
+    $("#r-xls", host).onclick = () => exportParts({ filename: `${L("Reps","reps")}-${t}.xlsx`, parts: [rPart()] });
+    if ($("#r-add", host)) $("#r-add", host).onclick = () => { location.hash = "#/rep-new"; };
   }
 };

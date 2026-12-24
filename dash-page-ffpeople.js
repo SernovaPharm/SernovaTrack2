@@ -1,22 +1,22 @@
-import { currentManagerProfiles } from "./shared-manager-roster.js?v=6.211";
+import { currentManagerProfiles } from "./shared-manager-roster.js?v=6.202";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, denyAct, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor, markTempPassword } from "./dash-data.js?v=6.211";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.211";
+import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor, markTempPassword } from "./dash-data.js?v=6.202";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.202";
 // v2.88: زر الفريق على صفوف Field Force → Managers — نفس نافذة اختيار المناديب القديمة
-import { teamModal } from "./dash-page-managers.js?v=6.211";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.211";
-import { esc, normCode, repEmail, displayCode } from "./shared-utils.js?v=6.211";
-import { exportParts } from "./shared-reportkit.js?v=6.211";
-import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js?v=6.211";
-import { setTempPassword, authWarnText } from "./shared-auth-admin.js?v=6.211";
+import { teamModal } from "./dash-page-managers.js?v=6.202";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.202";
+import { esc, normCode, repEmail, displayCode } from "./shared-utils.js?v=6.202";
+import { exportParts } from "./shared-reportkit.js?v=6.202";
+import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js?v=6.202";
+import { setTempPassword, authWarnText } from "./shared-auth-admin.js?v=6.202";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
-import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.211";
+import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.202";
 import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, saveManagerLogin, setManagerLoginFlag, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val, clearManagerLoginPw,
   ffUpsert, ffRemove, ffRemoveMany, ffRevert, newRecordId
-} from "./shared-ff.js?v=6.211";
-import { openTeamForm } from "./dash-page-ffteams.js?v=6.211";
+} from "./shared-ff.js?v=6.202";
+import { openTeamForm } from "./dash-page-ffteams.js?v=6.202";
 // v2.79: الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (dash-data.js → autoSweep) — مفيش زرار هنا
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -352,11 +352,10 @@ export function ffPeoplePage(kind) {
           host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
         };
         const add = host.querySelector("#ff-add");
-        if (add) add.onclick = () => { if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "add")) return; form(null, teams, mgrs, draw); };
+        if (add) add.onclick = () => form(null, teams, mgrs, draw);
         // v2.77: تصدير كل حسابات الدخول اللي المدير العام أنشأها — شيت واحد للمدرين والموظفين
         const exp = host.querySelector("#ff-export");
         if (exp) exp.onclick = async () => {
-          if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "export")) return;
           exp.disabled = true;
           try {
             const users = [...state.reps.values()];
@@ -395,9 +394,8 @@ export function ffPeoplePage(kind) {
           b.onclick = () => { const r = rows.find((x) => x.id === b.getAttribute("data-creds")); if (r) mgrCredsModal(r, draw); };
         });
         // v2.74: حساب المندوب من نفس الصف — باسورد جديد (أو إنشاء الحساب) وإيقاف/تفعيل الدخول
-        host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "edit")) return; form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); }; });
+        host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), teams, mgrs, draw); });
         wireBulk(host, async (ids) => {
-          if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "del")) return;
           if (!(await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Records still referenced by others are skipped.</span>`, "Delete", true))) { draw(); return; }
           let done = 0, skipped = 0;
           const beforeBulk = ffRemoveMany(kind, ids);
@@ -409,7 +407,6 @@ export function ffPeoplePage(kind) {
         });
         host.querySelectorAll("[data-del]").forEach((b) => {
           b.onclick = async () => {
-            if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "del")) return;
             const r = rows.find((x) => x.id === b.getAttribute("data-del"));
             if (!r) return;
             if (kind === "managers") {

@@ -4,28 +4,28 @@ export async function nextManagerCode() {
   let n = 1; while (used.has(n)) n += 1;
   return "M-" + String(n).padStart(4, "0");
 }
-import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js?v=6.211";
-import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js?v=6.211";
-import { loadBranding, writeBranding } from "./shared-branding.js?v=6.211";
+import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js?v=6.202";
+import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js?v=6.202";
+import { loadBranding, writeBranding } from "./shared-branding.js?v=6.202";
 import {
   collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField, Timestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
-} from "./shared-fb.js?v=6.211";
-import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan, serverIso, refDistanceM, locStatusOf } from "./shared-utils.js?v=6.211";
+} from "./shared-fb.js?v=6.202";
+import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan, serverIso, refDistanceM, locStatusOf } from "./shared-utils.js?v=6.202";
 // v2.76: الدخول بالكود العادي — خريطة الكود → بريد الحساب في settings/branding
-import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js?v=6.211";
-import { PIN_LENGTH, MATCH_RADIUS_M } from "./shared-constants.js?v=6.211";
+import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js?v=6.202";
+import { PIN_LENGTH, MATCH_RADIUS_M } from "./shared-constants.js?v=6.202";
 // v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
-import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js?v=6.211";
-import { guardAction } from "./shared-updater.js?v=6.211";
-import { ff, startFF, onFF } from "./shared-ff.js?v=6.211";
+import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js?v=6.202";
+import { guardAction } from "./shared-updater.js?v=6.202";
+import { ff, startFF, onFF } from "./shared-ff.js?v=6.202";
 // v2.78: حذف/إيقاف حساب الدخول نفسه في Firebase Authentication (REST، من غير ما المدير يتطرد)
-import { setSessionPw } from "./shared-logins.js?v=6.211";
-import { primeDeletionService } from "./shared-auth-admin.js?v=6.211";
-import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js?v=6.211";
-import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm, canAct as canActPerm, mergePerms } from "./shared-perms.js?v=6.211";
+import { setSessionPw } from "./shared-logins.js?v=6.202";
+import { primeDeletionService } from "./shared-auth-admin.js?v=6.202";
+import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js?v=6.202";
+import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js?v=6.202";
 
-export const state = { uid: null, me: null, perms: null, ownPerms: null, rolePerms: null, live: { reps: false }, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
+export const state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
 // توحيد الوثائق القديمة/الناقصة حتى لا يكسر حقل مفقود العرض
 const normRep = (id, x) => ({ id, ...x, name: S(x.name), code: S(x.code).toUpperCase(), area: S(x.area), phone: S(x.phone), email: S(x.email), status: S(x.status), allowBrowserVisits: x.allowBrowserVisits === true });
@@ -45,7 +45,7 @@ export function subscribe(fn) { subs.add(fn); return () => subs.delete(fn); }
 // كتابة سريعة: الواجهة تتحدّث فورًا من الذاكرة المحلية، والأخطاء الحقيقية (صلاحيات) ما زالت تظهر
 // كل كتابة بتستنى السيرفر فعليًا: مفيش "queued" ولا نجاح وهمي — أي فشل بيطلع للمستخدم
 const fast = (p) => p;
-const notify = () => { qCache.clear(); subs.forEach(f => f()); };
+const notify = () => subs.forEach(f => f());
 
 export function errText(e) {
   const c = e.code || "";
@@ -59,15 +59,6 @@ export function errText(e) {
 
 /* ---------- الصلاحيات ---------- */
 export const can = (g, k) => canPerm(state.perms, g, k);
-// فحص حركة على شاشة: canAct("doctors","add")
-export const canAct = (page, a) => canActPerm(state.perms, page, a);
-// حماية الحركات: بترجع true لو الحركة مقفولة (وبتطلع رسالة للمستخدم)، وfalse لو مسموحة.
-export function denyAct(page, act) {
-  if (canAct(page, act)) return false;
-  try { window.dispatchEvent(new CustomEvent("pt-denied", { detail: { page: String(page), act: String(act) } })); } catch (e) {}
-  return true;
-}
-export const actBlocked = (page, act) => denyAct(page, act);
 export const areaAllowed = (a) => areaOkPerm(state.perms, a);
 export const areasAllowed = () => areaListPerm(state.perms);
 
@@ -124,7 +115,7 @@ export async function markOwnPasswordChanged(newPw = "") {
   }
 }
 export { changeOwnPassword, passwordProblem };
-export function logout() { stop(); typedPw = ""; return signOut(auth).then((r) => { import("./shared-cache.js").then((m) => m.wipeCache()).catch(() => {}); return r; }); }
+export function logout() { stop(); typedPw = ""; return signOut(auth); }
 // رسالة توضيحية تظهر مرة واحدة على شاشة الدخول (جلسة قديمة/دور غير مناسب) بدل خطأ أحمر
 let pendingNotice = "";
 export const peekNotice = () => pendingNotice;
@@ -202,9 +193,11 @@ function start() {
     if (!s.metadata.fromCache) state.live.reps = true;
     // v2.76: أول ما سجلات المناديب توصل، بنصلّح خريطة الدخول مرة واحدة في الجلسة
     if (!syncOnce && state.me?.role === "manager") { syncOnce = true; syncLoginMap().catch(() => {}); }
+    autoSweep().catch(() => {});
   }, err("users")));
   // v2.79: التنظيف التلقائي بيتشغل كمان لما سجلات الموظفين توصل من السيرفر
   startFF();
+  state.unsubs.push(onFF(() => { autoSweep().catch(() => {}); }));
   setTimeout(() => { autoSweep().catch(() => {}); primeDeletionService(); }, 2000);
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "doctors"), where("managerId", "==", myUid)) : collection(db, "doctors"), s => {
     state.doctors = new Map(s.docs.map(d => [d.id, normDoc(d.id, d.data())]));
@@ -212,52 +205,39 @@ function start() {
     mark("doctors");
   }, err("doctors")));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "plans"), where("managerId", "==", myUid)) : query(collection(db, "plans"), where("weekStart", ">=", addDays(today, -70))), s => { state.plans = new Map(s.docs.map(d => [d.id, normPlan(d.id, d.data())])); mark("plans"); }, err("plans")));
-  // products: مش محتاج live — بيتقرا مرة واحدة، وبيتحدث محليًا مع الحفظ، وبيتعاد تحميله بعد أي تعديل
-  const loadProducts = () => getDocs(collection(db, "products"))
-    .then((s) => { state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }])); mark("products"); notify(); })
-    .catch(err("products"));
-  loadProducts();
-  state.unsubs.push(() => {});
+  state.unsubs.push(onSnapshot(collection(db, "products"), s => { state.products = new Map(s.docs.map(d => [d.id, { id: d.id, ...d.data() }])); notify(); }, err("products")));
   state.unsubs.push(onSnapshot(collection(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, s => {
     const directory = readManagerDirectory(s);
     state.managers = directory || []; state.managerDirectoryReady = directory !== null; notify();
   }, () => { state.managers = []; state.managerDirectoryReady = false; notify(); }));
-  // profiles: مش محتاج live — بيتقرا مرة واحدة بعد الدخول لمطابقة دليل المديرين، وبيتعاد عند الحاجة من شاشة الحسابات
-  if (!sup) setTimeout(() => { reconcileManagerDirectory().catch((e) => console.warn("manager directory", e)); }, 4000);
-  // الصلاحيات على مستويين: صلاحيات الدور (perms/role-manager · perms/role-rep) ثم استثناءات المستخدم فوقها
-  const myRole = state.me?.role === "rep" ? "rep" : "manager";
-  state.unsubs.push(onSnapshot(doc(db, "perms", "role-" + myRole), s => {
-    state.rolePerms = s.exists() ? s.data() : null;
-    state.perms = mergePerms(state.rolePerms, state.ownPerms);
-    try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {}
-    notify();
-  }, e => { console.warn("role perms", e); state.rolePerms = null; state.perms = mergePerms(null, state.ownPerms); }));
+  let managerFingerprint;
+  if (!sup) state.unsubs.push(onSnapshot(collection(db, "profiles"), { includeMetadataChanges: true }, s => {
+    if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
+    const fingerprint = JSON.stringify(s.docs.filter(d => ["manager", "supervisor"].includes(roleKey(d.data()))).map(d => [d.id, d.data()]));
+    if (fingerprint === managerFingerprint) return;
+    managerFingerprint = fingerprint;
+    reconcileManagerDirectory().catch(e => { managerFingerprint = undefined; console.warn("manager directory", e); });
+  }, e => console.warn("manager profile sync", e)));
   // صلاحيات المستخدم الحالي: تتحدث لحظيًا من غير إعادة تسجيل دخول
   state.unsubs.push(onSnapshot(doc(db, "perms", myUid), s => {
-    state.ownPerms = s.exists() ? s.data() : null;
-    state.perms = mergePerms(state.rolePerms, state.ownPerms);
+    state.perms = s.exists() ? s.data() : null;
     try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {}
     notify();
-  }, e => { console.warn("perms", e); state.ownPerms = null; state.perms = mergePerms(state.rolePerms, null); }));
+  }, e => { console.warn("perms", e); state.perms = null; }));
   state.unsubs.push(onSnapshot(sup ? query(collection(db, "visits"), where("managerId", "==", myUid)) : query(collection(db, "visits"), where("serverTime", ">=", Timestamp.fromDate(new Date(state.cacheFrom + "T00:00:00")))), s => {
     state.visits = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || "")); mark("visits");
   }, err("visits")));
 }
-function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ownPerms = null; state.rolePerms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerDirectoryReady = false; syncOnce = false; }
+function stop() { state.unsubs.forEach(u => u()); state.unsubs = []; state.perms = null; state.ready = {}; state.errors = {}; state.reps = new Map(); state.doctors = new Map(); state.plans = new Map(); state.visits = []; state.products = new Map(); state.managers = []; state.managerDirectoryReady = false; syncOnce = false; }
 
 // زيارات فترة أقدم من الكاش
 export async function visitsRange(from, to) {
   if (state.me?.role === "supervisor") return state.visits.filter(v => v.dayKey >= from && v.dayKey <= to);
   if (from >= state.cacheFrom) return state.visits.filter(v => v.dayKey >= from && v.dayKey <= to);
-  const key = "v|" + from + "|" + to;
-  const hit = qCache.get(key);
-  if (hit) return hit.v;
   const s = await getDocs(query(collection(db, "visits"),
     where("serverTime", ">=", Timestamp.fromDate(new Date(from + "T00:00:00"))),
     where("serverTime", "<=", Timestamp.fromDate(new Date(to + "T23:59:59.999")))));
-  const out = s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
-  qCache.set(key, { t: Date.now(), v: out });
-  return out;
+  return s.docs.map(d => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
 }
 export async function plansRange(from, to) {
   if (state.me?.role === "supervisor") { const lo = addDays(from, -6); return new Map([...state.plans.entries()].filter(([, p]) => p.weekStart >= lo && p.weekStart <= to)); }
@@ -339,7 +319,7 @@ async function createAuthUserReclaiming(email, pw, meta = {}) {
 }
 // v2.76: إنشاء حساب دخول بكود السجل العادي. البريد العادي (r-0001@pharmatrack.local) هو الأساس،
 // واللاحقة الداخلية بديل لما يكون العنوان محجوز بحساب قديم. اللي بتشوفه الواجهة: الكود العادي بس.
-export async function createCodeLogin(code, pw, role = "rep") { if (denyAct("reps", "add")) return;
+export async function createCodeLogin(code, pw, role = "rep") {
   const base = normCode(code);
   const plain = repEmail(base);
   const meta = { code: String(code || "").toUpperCase(), role };
@@ -352,7 +332,7 @@ export async function createCodeLogin(code, pw, role = "rep") { if (denyAct("rep
   return null;
 }
 
-export async function createRep(f) { if (denyAct("reps", "add")) return;
+export async function createRep(f) {
   const code = normCode(f.code), name = f.name.trim();
   if (!name || !code) throw new Error("Name and code are required");
   const pw = String(f.pin == null ? "" : f.pin);
@@ -374,14 +354,14 @@ export async function createRep(f) { if (denyAct("reps", "add")) return;
   setSessionPw(uid, pw);   // v4.4: الباسورد اللي اتولد دلوقتي بيتعرض مرة واحدة وبيطلع في التصدير
   return { uid, code: code.toUpperCase(), email, password: pw };
 }
-export async function updateRep(id, f) { if (denyAct("reps", "edit")) return;
+export async function updateRep(id, f) {
   await updateDoc(doc(db, "users", id), { name: f.name.trim(), phone: f.phone.trim(), area: f.area.trim(), email: (f.email || "").trim(), title: (f.title || "").trim() });
   log("update_rep", { repId: id });
 }
-export async function setRepStatus(id, status) { if (denyAct("reps", "edit")) return; await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
+export async function setRepStatus(id, status) { await updateDoc(doc(db, "users", id), { status }); log("rep_status", { repId: id, status }); }
 // v4.3: بعد ما المدير العام يدّي باسورد مؤقت، بنعلّم السجل إنه مؤقت — التطبيق بيطلب تغييره أول دخول.
 // العلامة دي بوليان بس، مفيش أي باسورد في المستند.
-export async function markTempPassword(uid) { if (denyAct("reps", "edit")) return;
+export async function markTempPassword(uid) {
   const id = String(uid || "");
   if (!id) return false;
   let ok = false;
@@ -391,7 +371,7 @@ export async function markTempPassword(uid) { if (denyAct("reps", "edit")) retur
   return ok;
 }
 // v3.3: استثناء الآيفون — المدير العام بس. الزيارة من المتصفح بتتحفظ «مصدر غير متحقق» وتدخل المراجعة.
-export async function setBrowserVisits(id, on) { if (denyAct("reps", "edit")) return;
+export async function setBrowserVisits(id, on) {
   if (String((state.me && state.me.role) || "") !== "manager") throw new Error("Only the general manager can change this");
   await updateDoc(doc(db, "users", id), { allowBrowserVisits: !!on });
   log("browser_visits", { repId: id, on: !!on });
@@ -399,7 +379,7 @@ export async function setBrowserVisits(id, on) { if (denyAct("reps", "edit")) re
 // إعادة تعيين PIN: حساب دخول جديد لنفس المندوب، ويُلغى الحساب القديم
 // v2.76: الحساب الجديد بياخد البريد العادي للكود لو فاضي (وبيرقّي حساب قديم عليه لاحقة)،
 // والكود اللي المندوب بيكتبه في التطبيق هو كود السجل العادي.
-export async function resetPin(rep, pin) { if (denyAct("reps", "edit")) return;
+export async function resetPin(rep, pin) {
   const pw = String(pin == null ? "" : pin);
   if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
   const code = normCode(rep.code);
@@ -453,7 +433,7 @@ export function loginStateOf(code, users, profiles) {
 }
 
 // تجهيز حساب كود واحد. لو فيه users doc قديم بنستخدمه (مش بنعمل سجل تاني) وبنسجّل عليه الحساب الجديد.
-export async function prepareRepLogin(o) { if (denyAct("reps", "edit")) return;
+export async function prepareRepLogin(o) {
   const code = normCode(o && o.code);
   if (!code) throw new Error("This employee record has no rep code.");
   const pin = String((o && o.pin) || defaultPassword(o && o.name));
@@ -503,7 +483,7 @@ export async function prepareRepLogin(o) { if (denyAct("reps", "edit")) return;
 
 // تجهيز كل الحسابات مرة واحدة: كل موظف عنده كود ومفيش له حساب شغّال.
 // فشل واحد ما بيوقفش الباقي، وفي الآخر ملخّص: اتعمل / اتخطّى / فشل (بالكود والسبب).
-export async function prepareAllLogins(o = {}) { if (denyAct("reps", "edit")) return;
+export async function prepareAllLogins(o = {}) {
   const fixedPin = o.pin ? String(o.pin) : "";
   if (fixedPin && !pwOk(fixedPin)) throw new Error(`The password must be at least ${PASSWORD_MIN} characters.`);
   const [users, profiles, emps] = await Promise.all([readAll("users"), readAll("profiles"), readAll("employees")]);
@@ -671,7 +651,7 @@ async function writeSupervisor(uid, mode, values = {}) {
   throw new Error("Another manager changed the directory. Try again.");
 }
 // v2.74: إيقاف/تفعيل دخول مدير — الحالة بتتكتب على profiles (الداشبورد بيقراها عند كل دخول)
-export async function setManagerLoginBlocked(uid, blocked) { if (denyAct("managers", "edit")) return;
+export async function setManagerLoginBlocked(uid, blocked) {
   const id = String(uid || "").trim();
   if (!id) throw new Error("Manager account is missing");
   await writeSupervisor(id, "login", { loginBlocked: !!blocked });
@@ -714,7 +694,7 @@ export async function managerAccounts() {
 export async function loginPasswords() {
   return new Map();
 }
-export async function createSupervisor({ name, code, password }) { if (denyAct("managers", "add")) return;
+export async function createSupervisor({ name, code, password }) {
   const nm = (name || "").trim(), cd = normCode(code);
   if (!nm || nm.length > 120) throw new Error("Manager name required");
   if (!cd) throw new Error("Code required");
@@ -778,7 +758,7 @@ export async function nextEmployeeCode() {
 //  error    = سبب تقني (شبكة/صلاحيات) — بيتسجل على السجل ويظهر في زرار بيانات الدخول بس
 // v2.76: حساب المدير بيتعمل ببريد الكود العادي (m-0001@pharmatrack.local)، واللاحقة داخلية بس
 // (بتتستخدم لما العنوان العادي يبقى محجوز بحساب قديم، وبتتسجل في خريطة الدخول).
-export async function attachManagerLogin({ name, code, password }) { if (denyAct("managers", "add")) return;
+export async function attachManagerLogin({ name, code, password }) {
   const nm = String(name || "").trim(), cd = normCode(code), pw = String(password || "");
   if (!nm || !cd || pw.length < PASSWORD_MIN) return { state: "error", error: "Manager name, code or password is missing" };
   // v2.82: نفس الشخص موجود كمدير بالفعل (باسمه)؟ بنستخدم حسابه بدل ما نعمل حساب تاني بنفس الاسم
@@ -810,7 +790,7 @@ export async function attachManagerLogin({ name, code, password }) { if (denyAct
 }
 // v2.82: تقاعد بروفايل مدير قديم بعد ما يتعمل له حساب جديد (إعادة تعيين باسورد):
 // الفريق بيتنقل للمدير الجديد الأول، وبعدها البروفايل القديم بيتشال — عشان مايفضلش مديرين بكود واحد.
-export async function retireManagerProfile(oldUid, newUid) { if (denyAct("managers", "del")) return;
+export async function retireManagerProfile(oldUid, newUid) {
   const o = String(oldUid || ""), n = String(newUid || "");
   if (!o || !n || o === n) return false;
   const reps = [...state.reps.values()].filter((r) => r.managerId === o).map((r) => r.id);
@@ -822,13 +802,13 @@ export async function retireManagerProfile(oldUid, newUid) { if (denyAct("manage
   await removeAuthLogin({ uid: o, email }).catch(() => "failed");
   return true;
 }
-export async function renameSupervisor(uid, name) { if (denyAct("managers", "edit")) return;
+export async function renameSupervisor(uid, name) {
   const nm = (name || "").trim();
   if (!nm || nm.length > 120) throw new Error("Manager name required");
   await writeSupervisor(uid, "rename", { name: nm });
   log("rename_supervisor", { uid });
 }
-export async function deleteSupervisor(uid, opts = {}) { if (denyAct("managers", "del")) return;
+export async function deleteSupervisor(uid, opts = {}) {
   if ([...state.reps.values()].some(r => r.managerId === uid)) throw new Error("This manager still has reps. Move them to another manager first from the Team button.");
   // v2.78: بريد الحساب وباسوره من البروفايل قبل الحذف — عشان نقدر نشيل حساب Firebase Authentication
   const prof = await getDoc(doc(db, "profiles", uid)).catch(() => null);
@@ -849,7 +829,7 @@ export async function deleteSupervisor(uid, opts = {}) { if (denyAct("managers",
 // v2.80: المدير العام يدّي أي حساب مدير باسورد جديد من صف المدير نفسه (Reset password).
 // نفس الطريقة المتبعة في التطبيق: حساب دخول جديد بنفس الكود والباسورد الجديد، والقديم بيتوقف،
 // والباسورد الجديد بيتكتب على البروفايل فبيظهر في تصدير الحسابات على طول.
-export async function resetManagerPassword({ uid, code, name, password }) { if (denyAct("managers", "edit")) return;
+export async function resetManagerPassword({ uid, code, name, password }) {
   const cd = normCode(code), nm = String(name || "").trim();
   if (!cd) throw new Error("This manager has no code");
   const pw = String(password == null ? "" : password) || defaultPassword(nm || cd);
@@ -865,7 +845,7 @@ export async function resetManagerPassword({ uid, code, name, password }) { if (
   return { uid: made.uid, code: cd, password: pw, email: made.email };
 }
 // تعيين فريق المشرف: يحدّث managerId على المندوب وكل سجلاته (أطباء/خطط/زيارات/إشعارات)
-export async function assignTeam(uid, repIds) { if (denyAct("managers", "edit")) return;
+export async function assignTeam(uid, repIds) {
   const next = new Set(repIds);
   const cur = new Set([...state.reps.values()].filter(r => r.managerId === uid).map(r => r.id));
   for (const id of [...next].filter(id => !cur.has(id))) await setRepManager(id, uid);
@@ -881,7 +861,7 @@ async function setRepManager(repId, mid) {
 }
 
 /* ---------- الأطباء ---------- */
-export async function saveDoctor(f, existingId) { if (denyAct("doctors", existingId ? "edit" : "add")) return;
+export async function saveDoctor(f, existingId) {
   const name = stripDr(f.name), area = f.area.trim();
   if (!name || !area) throw new Error("Doctor name and area are required");
   const key = doctorId(name, area);
@@ -902,7 +882,7 @@ async function commitDeletes(refs) {
 const hasItems = days => Object.values(days || {}).some(a => Array.isArray(a) && a.length);
 // الحذف فوري على الشاشة: نمسح المستند الأساسي أولًا (يتحدّث العرض في نفس اللحظة)، وباقي السجلات تُمسح في الخلفية
 const bg = (p, what) => p.catch(e => console.warn("cleanup " + what, e));
-export async function deleteDoctor(id) { if (denyAct("doctors", "del")) return;
+export async function deleteDoctor(id) {
   const d = state.doctors.get(id);
   // v2.84: الزيارات ومدخلات الخطط بتتشال الأول، وبعدها الطبيب — ولو أي خطوة فشلت بنوقف
   // بدل ما نسيب خطة فيها doctorId مش موجود
@@ -924,7 +904,7 @@ export async function deleteDoctor(id) { if (denyAct("doctors", "del")) return;
     log("delete_doctor", { doctorId: id });
   })();
 }
-export async function resetRefLocation(id) { if (denyAct("doctors", "edit")) return; await updateDoc(doc(db, "doctors", id), { refLocation: null, refSetAt: null, refVisitId: null }); log("reset_ref", { doctorId: id }); }
+export async function resetRefLocation(id) { await updateDoc(doc(db, "doctors", id), { refLocation: null, refSetAt: null, refVisitId: null }); log("reset_ref", { doctorId: id }); }
 // مطابقة اسم المندوب: نتجاهل التشكيل والهمزات والمسافات وحالة الحروف
 export const repNameKey = v => String(v || "").replace(/[\u064B-\u0652]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim().toLowerCase();
 export function findRepByName(v) {
@@ -956,7 +936,7 @@ export async function freshDoctorRefs(id) {
 }
 // حذف مجموعة في دفعة واحدة: فحص الارتباط من البيانات الحالية (بدون طلبات لكل سجل)،
 // وبعدها حذف على دفعات 400 بالتوازي — الصفوف بتختفي مرة واحدة.
-export async function bulkDeleteDoctors(ids) { if (denyAct("doctors", "del")) return;
+export async function bulkDeleteDoctors(ids) {
   const list = [...new Set(ids)];
   const visitRef = new Set((state.visits || []).map((v) => v.doctorId));
   const planRef = new Set();
@@ -985,7 +965,7 @@ export async function bulkDeleteDoctors(ids) { if (denyAct("doctors", "del")) re
   return { done, skipped, why, firstErr };
 }
 // حذف السجل نفسه فقط: ممنوع لو مرتبط بزيارات أو خطط، وممنوع لو الفحص نفسه فشل
-export async function deleteDoctorOnly(id) { if (denyAct("doctors", "del")) return;
+export async function deleteDoctorOnly(id) {
   const r = await freshDoctorRefs(id);
   if (r.total) throw new Error(`Cannot delete: this record is linked to ${r.visits} visit(s) and ${r.plans} plan entr${r.plans === 1 ? "y" : "ies"}. Remove those first.`);
   await fast(deleteDoc(doc(db, "doctors", id)));
@@ -1004,7 +984,7 @@ const custFields = (f) => {
   }
   return out;
 };
-export async function saveCustomer(f, existingId) { if (denyAct("doctors", existingId ? "edit" : "add")) return;
+export async function saveCustomer(f, existingId) {
   const name = stripDr(f.name), area = String(f.area || "").trim();
   if (!name || !area) throw new Error("Name and Area are required");
   const key = doctorId(name, area);
@@ -1037,7 +1017,7 @@ export async function saveCustomer(f, existingId) { if (denyAct("doctors", exist
   }));
   log("add_customer", { doctorId: key }); return key;
 }
-export async function importCustomers(items, defaultRepId, onProgress = () => {}, emp = null) { if (denyAct("doctors", "add")) return;
+export async function importCustomers(items, defaultRepId, onProgress = () => {}, emp = null) {
   const ok = items.filter(i => i.state === "ok");
   // سجل الموظف (employees) مش حساب الدخول (users) — بنوصل الاتنين بالكود
   // حساب الدخول المطابق للموظف: لازم يطابق الكود *والاسم* — الكود لوحده ممكن يكون مكرر على حساب قديم
@@ -1123,7 +1103,7 @@ export async function dropNotifsFor({ planId = "", visitIds = [] } = {}) {
   } catch (e) { /* الحذف الأساسي ميكملش يتوقف لو التنظيف فشل */ }
 }
 
-export async function approvePlan(id) { if (denyAct("plans", "approve")) return;
+export async function approvePlan(id) {
   await guardAction();
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "approved", approvedAt: serverTimestamp(), approvedBy: state.uid });
@@ -1131,7 +1111,7 @@ export async function approvePlan(id) { if (denyAct("plans", "approve")) return;
   if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan", { planId: id });
 }
 // اعتماد جزء من الخطة: أيام كاملة و/أو زيارات محددة. الحالة الكلية بتتحسب أوتوماتيك.
-export async function approvePlanSelection(id, { days = [], visits = [] } = {}) { if (denyAct("plans", "approve")) return;
+export async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
   await guardAction();
   const p = state.plans.get(id);
   if (!p) throw new Error("This plan is no longer available.");
@@ -1164,7 +1144,7 @@ export async function approvePlanSelection(id, { days = [], visits = [] } = {}) 
 }
 
 // رفض جزء من الخطة: اليوم أو زيارات معينة ترجع للمندوب للتعديل، والموافقات التانية بتفضل زي ما هي
-export async function rejectPlanSelection(id, { days = [], visits = [] } = {}) { if (denyAct("plans", "approve")) return;
+export async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
   await guardAction();
   const p = state.plans.get(id);
   if (!p) throw new Error("This plan is no longer available.");
@@ -1192,14 +1172,14 @@ export async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
   return { approved, total };
 }
 
-export async function reopenPlan(id) { if (denyAct("plans", "approve")) return;
+export async function reopenPlan(id) {
   await guardAction();
   const p = state.plans.get(id);
   await updateDoc(doc(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: serverTimestamp(), reopenedBy: state.uid });
   log("reopen_plan", { planId: id });
   if (p) await notifyRep(p.repId, "The manager reopened your plan for editing. Review and resend it.", "plan", { planId: id });
 }
-export async function deletePlan(id) { if (denyAct("plans", "del")) return;
+export async function deletePlan(id) {
   await fast(deleteDoc(doc(db, "plans", id)));
   await dropNotifsFor({ planId: id });
   log("delete_plan", { planId: id });
@@ -1207,7 +1187,7 @@ export async function deletePlan(id) { if (denyAct("plans", "del")) return;
 
 /* ---------- الزيارات ---------- */
 // مراجعة زيارة مشكوك في موقعها: تأكيد الموقع أو اعتماد الزيارة (حقل review إضافي فقط)
-export async function reviewVisit(id, status, note = "") { if (denyAct("visits", "approve")) return;
+export async function reviewVisit(id, status, note = "") {
   const st = ["confirmed", "approved", "rejected"].includes(status) ? status : "confirmed";
   await fast(updateDoc(doc(db, "visits", id), {
     review: { status: st, by: state.uid || "", byName: (state.me && state.me.name) || "", note: String(note || "").slice(0, 300), at: serverTimestamp() }
@@ -1215,14 +1195,14 @@ export async function reviewVisit(id, status, note = "") { if (denyAct("visits",
   log("review_visit", { visitId: id, status: st });
 }
 
-export async function deleteVisit(id) { if (denyAct("visits", "del")) return;
+export async function deleteVisit(id) {
   await fast(deleteDoc(doc(db, "visits", id)));
   await dropNotifsFor({ visitIds: [id] });
   log("delete_visit", { visitId: id });
 }
 
 /* ---------- إشعارات المندوب ---------- */
-export async function sendNote(repId, text) { if (denyAct("reps", "edit")) return;
+export async function sendNote(repId, text) {
   const t = (text || "").trim();
   if (!t) throw new Error("Write the note text");
   await setDoc(doc(collection(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t, kind: "note", read: false, serverTime: serverTimestamp() });
@@ -1234,12 +1214,6 @@ export async function sendNote(repId, text) { if (denyAct("reps", "edit")) retur
 export async function listPerms() {
   const s = await getDocs(collection(db, "perms"));
   return new Map(s.docs.map((d) => [d.id, d.data()]));
-}
-// صلاحيات الدور: perms/role-manager · perms/role-rep (كل المستخدمين بيقروها)
-export async function saveRolePerms(roleKey, data) {
-  const k = roleKey === "rep" ? "rep" : "manager";
-  await setDoc(doc(db, "perms", "role-" + k), { ...data, role: k, isRole: true, updatedAt: serverTimestamp(), updatedBy: state.uid }, { merge: true });
-  log("save_role_perms", { role: k });
 }
 export async function savePerms(uid, data) {
   if (!uid) throw new Error("Select a user first");
@@ -1253,10 +1227,7 @@ export async function clearPerms(uid) {
 }
 
 /* ---------- المنتجات ---------- */
-export async function reloadProducts() {
-  try { const s = await getDocs(collection(db, "products")); state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }])); notify(); } catch (e) {}
-}
-export async function saveProduct(name, id, opts = {}) { if (denyAct("ff-products", id ? "edit" : "add")) return;
+export async function saveProduct(name, id, opts = {}) {
   const n = (name || "").trim();
   if (!n || n.length > 80) throw new Error("Product name required (up to 80 chars)");
   if (id) { await fast(updateDoc(doc(db, "products", id), { name: n, updatedAt: serverTimestamp() })); }
@@ -1267,17 +1238,17 @@ export async function saveProduct(name, id, opts = {}) { if (denyAct("ff-product
   }
   log("save_product", { name: n });
 }
-export async function deleteProduct(id) { if (denyAct("ff-products", "del")) return; await fast(deleteDoc(doc(db, "products", id))); log("delete_product", { id }); }
+export async function deleteProduct(id) { await fast(deleteDoc(doc(db, "products", id))); log("delete_product", { id }); }
 
 /* ---------- v4.0: المنتج بيتحدّث في الشاشة فورًا ---------- */
 export const newProductId = () => doc(collection(db, "products")).id;
-export function productUpsert(rec) { if (denyAct("ff-products", "edit")) return;
+export function productUpsert(rec) {
   const before = state.products.get(rec.id) || null;
   state.products.set(rec.id, { ...(before || {}), ...rec });
   notify();
   return before;
 }
-export function productRestore(id, before) { if (denyAct("ff-products", "edit")) return;
+export function productRestore(id, before) {
   if (before) state.products.set(id, before); else state.products.delete(id);
   notify();
 }
@@ -1285,7 +1256,7 @@ export function productRestore(id, before) { if (denyAct("ff-products", "edit"))
 /* ---------- حذف مندوب ---------- */
 // v2.86: ترتيب آمن — بنقرأ كل حاجة الأول، وبعدين حساب الدخول، وبعدين المستندات.
 // لو أي خطوة فشلت، مفيش حاجة اتمسحت (أو الحساب اللي فشل بيتسجل في accounts وما بيتسيبش نص حذف)
-export async function deleteRep(rep) { if (denyAct("reps", "del")) return;
+export async function deleteRep(rep) {
   if (!rep || !rep.id) throw new Error("Rep not found");
   const uid = S(rep.authUid) || S(rep.id);
   const code = S(rep.code);
@@ -1342,7 +1313,7 @@ export async function testDocsBefore(dayKey) {
 }
 // حذف حساب دخول يتيم (مالوش سجل موظف): بعد التأكد إنه مش مربوط بأي دكتور أو زيارة أو خطة.
 // بيحذف مستند users + profiles بس. حساب الدخول نفسه في Firebase Authentication بيتشال من الكونسول.
-export async function removeOrphanRep(rep) { if (denyAct("reps", "del")) return;
+export async function removeOrphanRep(rep) {
   const prof = await getDoc(doc(db, "profiles", rep.authUid || rep.id)).catch(() => null);
   const role = prof && prof.exists() ? String(prof.data().role || "") : "";
   if (role === "manager" || role === "supervisor") throw new Error("This is a manager account, not a rep account");
@@ -1375,7 +1346,7 @@ export async function repLinksOf(repId) {
 // حذف حساب مندوب مالوش سجل موظف: users + profiles + loginIndex + خريطة الدخول، عشان مفيش كود يفضل شغال.
 // لو الحساب عليه سجلات، لازم opts.withData = true (الشاشة بتوري الأرقام وتأخد موافقة صريحة الأول).
 // الأطباء بيفضلوا في شاشة الأطباء، بيتشال منهم اسم المندوب بس عشان يظهروا «بدون مندوب».
-export async function removeRepAccount(rep, opts = {}) { if (denyAct("reps", "del")) return;
+export async function removeRepAccount(rep, opts = {}) {
   if (!rep || !rep.id) throw new Error("Rep account not found");
   const prof = await getDoc(doc(db, "profiles", rep.authUid || rep.id)).catch(() => null);
   const role = prof && prof.exists() ? String(prof.data().role || "").trim().toLowerCase() : "";
@@ -1426,7 +1397,7 @@ export async function loadResetCode() {
   const v = s.exists() ? S((s.data() || {}).code) : "";
   return /^\d{4,8}$/.test(v) ? v : DEFAULT_RESET_CODE;
 }
-export async function saveResetCode(code) { if (denyAct("settings", "edit")) return;
+export async function saveResetCode(code) {
   if (state.me?.role !== "manager") throw new Error("Only the general manager can change this code");
   const v = String(code == null ? "" : code).trim();
   if (!/^\d{4,8}$/.test(v)) throw new Error("The code must be 4 to 8 digits");
@@ -1471,7 +1442,7 @@ function resetAuthTargets(plan) {
 }
 
 // التنفيذ: دفعات 400 مستند، تقدّم بيتحدّث بعد كل دفعة، وبعد الفايرستور بنشيل حسابات الدخول اللي نقدر عليها
-export async function resetAllData(plan, onStep = () => {}) { if (denyAct("settings", "edit")) return;
+export async function resetAllData(plan, onStep = () => {}) {
   if (state.me?.role !== "manager") throw new Error("Only the general manager can reset the data");
   const keep = resetKeep();
   const targets = resetAuthTargets(plan);
@@ -1532,7 +1503,7 @@ export async function accountLeftovers() {
   return { total: all.length, leftovers };
 }
 // بيحذف حساب الدخول من Firebase الأول، وبعدين مستنده — بس لو الحذف نجح أو الحساب مش موجود.
-export async function purgeAccountLeftovers(onStep) { if (denyAct("settings", "edit")) return;
+export async function purgeAccountLeftovers(onStep) {
   const { leftovers } = await accountLeftovers();
   let removed = 0, kept = 0, stopped = "";
   for (const a of leftovers) {
@@ -1609,7 +1580,7 @@ export async function dbJunkScan() {
   return { devices, loginIndex, notifs, outbox, logs, total: devices.length + loginIndex.length + notifs.length + outbox.length + logs.length };
 }
 
-export async function dbJunkRun(plan, onStep) { if (denyAct("settings", "edit")) return;
+export async function dbJunkRun(plan, onStep) {
   const groups = [
     ["devices", plan.devices], ["loginIndex", plan.loginIndex],
     ["notifs", plan.notifs], ["outbox", plan.outbox], ["logs", plan.logs]
@@ -1639,16 +1610,9 @@ export async function dbJunkRun(plan, onStep) { if (denyAct("settings", "edit"))
 //  3) لو سجلات الموظفين رجعت فاضية وفيه حسابات دخول = مفيش حذف (قراءة ناقصة مش دليل).
 //  4) الحذف بيتحدد بالـ uid (معرّف ثابت) مش بالكود، فإعادة استخدام كود مش بتربط سجل قديم بموظف جديد.
 let sweepDone = false, sweepBusy = false;
-// كاش قصير لنتائج الاستعلامات (٦٠ ثانية) — بيتفضى مع أي تغيير بيانات، فالأرقام ما بتتأثرش
-const qCache = new Map();
-const SWEEP_KEY = "pt-sweep-day";
-export function lastSweepDay() { try { return localStorage.getItem(SWEEP_KEY) || ""; } catch (e) { return ""; } }
-// autoSweep: قراءة ٨ كوليكشنات كاملة — عشان كده بقت مرة واحدة في اليوم، أو من زرار في الإعدادات
-export async function autoSweep(opts = {}) {
-  const force = !!(opts && opts.force);
+export async function autoSweep() {
   if (sweepBusy || sweepDone) return null;
   if (!state.uid || state.me?.role !== "manager") return null;
-  if (!force && lastSweepDay() === dayKeyOf()) return null;
   sweepBusy = true;
   try {
     let emps, users, profiles, registry, mgrs, busy = [];
@@ -1711,7 +1675,6 @@ export async function autoSweep(opts = {}) {
       try { await updateDoc(doc(db, "accounts", t.id), { tempPw: deleteField() }); } catch (e) { /* القواعد/الشبكة */ }
     }
     sweepDone = true;
-    try { localStorage.setItem(SWEEP_KEY, dayKeyOf()); } catch (e) {}
     // v2.85: الحسابات المؤهلة اللي عليها بيانات بتتعرض في سطر واحد بدل ما تتشال
     const kept = (plan.kept || []).map((k) => S(k.code)).filter(Boolean);
     if (removed || failed || kept.length) {
@@ -1782,4 +1745,4 @@ export async function recentLogs(n = 60) {
 // هوية الشركة
 export async function initBranding() { try { state.branding = await loadBranding(); } catch (e) {} }
 // قائمة أسماء المديرين التي يختار منها المندوب في الزيارة المزدوجة
-export async function updateBranding(data) { if (denyAct("settings", "edit")) return; state.branding = await writeBranding(data); log("save_branding", { name: state.branding.name }); return state.branding; }
+export async function updateBranding(data) { state.branding = await writeBranding(data); log("save_branding", { name: state.branding.name }); return state.branding; }

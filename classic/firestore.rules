@@ -478,11 +478,6 @@ service cloud.firestore {
       allow delete: if isFull();
     }
 
-    // صلاحيات الدور (مدير/مندوب): أي مستخدم مسجّل يقراها عشان تتطبق عليه، والكتابة للمدير العام بس
-    match /perms/role-manager { allow get, list: if signedIn(); allow write: if isFull(); }
-    match /perms/role-rep { allow get, list: if signedIn(); allow write: if isFull(); }
-
-
     // صندوق الإرسال: المدير أو مشرف الفريق يضع طلب إشعار، والعامل (مفتاح خدمة) يقرأه ويرسله
     match /outbox/{id} {
       allow read: if isFull();

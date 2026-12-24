@@ -1,6 +1,6 @@
 // Service Worker: (rep) يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
 // v6.146: الشبكة أولًا للمستندات، ومفتاح الكاش بدون query string، ومسح كل الكاشات القديمة عند التفعيل.
-const VERSION = "pt-sernova-v6.203";
+const VERSION = "pt-sernova-v6.202";
 const SHELL = [
   "./rep2.html",
   "./rep.html",
@@ -115,19 +115,11 @@ self.addEventListener("fetch", (e) => {
     return;
   }
 
-  // 3) v6.203: الملفات الثابتة (css/js/صور) من الكاش أولًا — الفتح بقى لحظي، والتحديث بييجي مع نسخة السيرفس وركر
-  if (sameOrigin) {
-    e.respondWith(
-      caches.match(key).then((m) => m || fetch(req).then((r) => { put(key, r); return r; }))
-    );
-    return;
-  }
-
-  // 4) CDN (خطوط/مكتبات): الكاش أولًا مع تحديث في الخلفية
+  // 3) بقية الملفات: الشبكة أولًا، والكاش عند الفشل — بمفتاح بدون query
   e.respondWith(
-    caches.match(key).then((m) => {
-      const net = fetch(req).then((r) => { put(key, r); return r; });
-      return m || net;
-    })
+    fetch(req, { cache: "no-store" }).then((r) => {
+      put(key, r);
+      return r;
+    }).catch(() => caches.match(key).then((m) => m || caches.match(req, { ignoreSearch: true })))
   );
 });

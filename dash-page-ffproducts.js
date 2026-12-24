@@ -1,9 +1,9 @@
 // ===== Field Force: Products =====
-import { state, subscribe, saveProduct, deleteProduct, errText, newProductId, productUpsert, productRestore, denyAct } from "./dash-data.js?v=6.211";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.211";
-import { esc } from "./shared-utils.js?v=6.211";
-import { startFF, freshProductRefs } from "./shared-ff.js?v=6.211";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.211";
+import { state, subscribe, saveProduct, deleteProduct, errText, newProductId, productUpsert, productRestore } from "./dash-data.js?v=6.202";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.202";
+import { esc } from "./shared-utils.js?v=6.202";
+import { startFF, freshProductRefs } from "./shared-ff.js?v=6.202";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.202";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const list = () => [...state.products.values()].map((p) => ({ id: p.id, name: p.name || "" })).sort((a, b) => a.name.localeCompare(b.name, "en"));
@@ -32,8 +32,8 @@ export default {
         const v = norm(q.value);
         host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
       };
-      host.querySelector("#ff-add").onclick = () => { if (denyAct("ff-products", "add")) return; form(draw); };
-      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { if (denyAct("ff-products", "edit")) return; form(draw, rows.find((r) => r.id === b.getAttribute("data-edit"))); }; });
+      host.querySelector("#ff-add").onclick = () => form(draw);
+      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(draw, rows.find((r) => r.id === b.getAttribute("data-edit"))); });
       wireBulk(host, async (ids) => {
         if (!(await confirmBox(`Delete ${ids.length} selected product${ids.length === 1 ? "" : "s"}?<br><span class="small">Products still used by a team are skipped.</span>`, "Delete", true))) { draw(); return; }
         let done = 0, skipped = 0;

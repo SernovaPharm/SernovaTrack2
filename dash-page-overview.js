@@ -1,12 +1,12 @@
-import { state, visitsRange, plansRange, denyAct } from "./dash-data.js?v=6.211";
-import { summarize, dailySeries, byRep, byArea, dateRange } from "./dash-analytics.js?v=6.211";
-import { $, pageHead, kpi, chart, filterBar, bindFilters, skeleton, empty, destroyCharts } from "./dash-ui.js?v=6.211";
-import { t as tr, isEn } from "./shared-i18n.js?v=6.211";
-import { L, repsList, areasList, newFilters, today, isReady, repOk, repMatches } from "./dash-common.js?v=6.211";
-import { addDays, weekStartOf, fmtShortDate, fmtTime, esc, S } from "./shared-utils.js?v=6.211";
-import { COLORS, VISIT_KIND, LOC_STATUS } from "./shared-constants.js?v=6.211";
-import { openKpi } from "./dash-kpidetail.js?v=6.211";
-import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.211";
+import { state, visitsRange, plansRange } from "./dash-data.js?v=6.202";
+import { summarize, dailySeries, byRep, byArea, dateRange } from "./dash-analytics.js?v=6.202";
+import { $, pageHead, kpi, chart, filterBar, bindFilters, skeleton, empty, destroyCharts } from "./dash-ui.js?v=6.202";
+import { t as tr, isEn } from "./shared-i18n.js?v=6.202";
+import { L, repsList, areasList, newFilters, today, isReady, repOk, repMatches } from "./dash-common.js?v=6.202";
+import { addDays, weekStartOf, fmtShortDate, fmtTime, esc, S } from "./shared-utils.js?v=6.202";
+import { COLORS, VISIT_KIND, LOC_STATUS } from "./shared-constants.js?v=6.202";
+import { openKpi } from "./dash-kpidetail.js?v=6.202";
+import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.202";
 
 const f = newFilters("today");
 // نافذة التحميل الافتراضية 62 يوم؛ أي فترة أقدم بتتجاب من السيرفر مرة واحدة وتتحفظ هنا
@@ -153,8 +153,8 @@ export default {
       { name: "Visits by area", headers: ["Area", "Visits count"], rows: A.map(a => [a[0], a[1]]) }
     ];
     const meta = [periodLine(f.from, f.to), f.rep ? (state.reps.get(f.rep)?.name || f.rep) : "", f.area || ""].filter(Boolean);
-    host.querySelector("#ov-print").onclick = () => { if (denyAct("overview", "print")) return; printReport({ title: "Performance summary", sub: L("Overview of reps and visits", "Overview of reps and visits"), meta, parts: parts(), brand: state.branding }); }
-    host.querySelector("#ov-xls").onclick = () => { if (denyAct("overview", "export")) return; exportParts({ filename: `${L("performance-summary","performance-summary")}-${f.from}.xlsx`, parts: parts() }); }
+    host.querySelector("#ov-print").onclick = () => printReport({ title: "Performance summary", sub: L("Overview of reps and visits", "Overview of reps and visits"), meta, parts: parts(), brand: state.branding });
+    host.querySelector("#ov-xls").onclick = () => exportParts({ filename: `${L("performance-summary","performance-summary")}-${f.from}.xlsx`, parts: parts() });
   },
   destroy: destroyCharts
 };

@@ -1,41 +1,38 @@
-import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.211";
-import { initUpdate } from "./shared-updater.js?v=6.211";
-import { effective, setPref } from "./shared-theme.js?v=6.211";
-import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js?v=6.211";
-import { initTitleAnim } from "./shared-title.js?v=6.211";
+import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.202";
+import { initUpdate } from "./shared-updater.js?v=6.202";
+import { effective, setPref } from "./shared-theme.js?v=6.202";
+import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js?v=6.202";
+import { initTitleAnim } from "./shared-title.js?v=6.202";
 applyDir();
 initTitleAnim();
-import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, canAct, peekNotice } from "./dash-data.js?v=6.211";
-import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js?v=6.211";
-import { $, $$, toast } from "./dash-ui.js?v=6.211";
-import { esc } from "./shared-utils.js?v=6.211";
-import { brandMark } from "./shared-branding.js?v=6.211";
-import overview from "./dash-page-overview.js?v=6.211";
-import reps from "./dash-page-reps.js?v=6.211";
-import plans from "./dash-page-plans.js?v=6.211";
-import visits from "./dash-page-visits.js?v=6.211";
-import map from "./dash-page-map.js?v=6.211";
-import reports from "./dash-page-reports.js?v=6.211";
-import settings from "./dash-page-settings.js?v=6.211";
-import bplansPage from "./dash-page-bplans.js?v=6.211";
-import { leavesPage, timeOffPage } from "./dash-page-requests.js?v=6.211";
-import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js?v=6.211";
-import repPage from "./dash-page-rep.js?v=6.211";
-import repNew from "./dash-page-repnew.js?v=6.211";
-import managers from "./dash-page-managers.js?v=6.211";
-import { ffPeoplePage } from "./dash-page-ffpeople.js?v=6.211";
-import ffTeams from "./dash-page-ffteams.js?v=6.211";
-import ffProducts from "./dash-page-ffproducts.js?v=6.211";
-import appLogPage from "./dash-page-applog.js?v=6.211";
-import customersPage from "./dash-page-customers.js?v=6.211";
-import permsPage from "./dash-page-perms.js?v=6.211";
-import { effSig, screenOf } from "./shared-perms.js?v=6.211";
-import { gateTree } from "./shared-gate.js?v=6.211";
-import { openPushPanel, initPush } from "./dash-pushui.js?v=6.211";
-import { startFF } from "./shared-ff.js?v=6.211";
-import { initMobile, applyMobile } from "./dash-mobile.js?v=6.211";
-import { initCache } from "./shared-cache.js?v=6.211";
-initCache();
+import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js?v=6.202";
+import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js?v=6.202";
+import { $, $$, toast } from "./dash-ui.js?v=6.202";
+import { esc } from "./shared-utils.js?v=6.202";
+import { brandMark } from "./shared-branding.js?v=6.202";
+import overview from "./dash-page-overview.js?v=6.202";
+import reps from "./dash-page-reps.js?v=6.202";
+import plans from "./dash-page-plans.js?v=6.202";
+import visits from "./dash-page-visits.js?v=6.202";
+import map from "./dash-page-map.js?v=6.202";
+import reports from "./dash-page-reports.js?v=6.202";
+import settings from "./dash-page-settings.js?v=6.202";
+import bplansPage from "./dash-page-bplans.js?v=6.202";
+import { leavesPage, timeOffPage } from "./dash-page-requests.js?v=6.202";
+import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js?v=6.202";
+import repPage from "./dash-page-rep.js?v=6.202";
+import repNew from "./dash-page-repnew.js?v=6.202";
+import managers from "./dash-page-managers.js?v=6.202";
+import { ffPeoplePage } from "./dash-page-ffpeople.js?v=6.202";
+import ffTeams from "./dash-page-ffteams.js?v=6.202";
+import ffProducts from "./dash-page-ffproducts.js?v=6.202";
+import appLogPage from "./dash-page-applog.js?v=6.202";
+import customersPage from "./dash-page-customers.js?v=6.202";
+import permsPage from "./dash-page-perms.js?v=6.202";
+import { effSig } from "./shared-perms.js?v=6.202";
+import { openPushPanel, initPush } from "./dash-pushui.js?v=6.202";
+import { startFF } from "./shared-ff.js?v=6.202";
+import { initMobile, applyMobile } from "./dash-mobile.js?v=6.202";
 
 const ffEmployees = ffPeoplePage("employees");
 const ffManagersPage = ffPeoplePage("managers");
@@ -115,7 +112,7 @@ let lastRaw = "", current = "overview", signedIn = false, timer = null, active =
 // هل تظهر هذه الصفحة لهذا المستخدم؟ (المشرف لا يرى صفحات الإدارة العامة، والصلاحيات تحجب الباقي)
 // Movement Log للمدير/الأدمن فقط: مش للمشرف ومش للمندوب، ومفيش أي نسخة منه في تطبيق المندوب
 const MANAGER_ONLY = new Set(["b-movement"]);
-const canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k) && canAct(k, "view") && (!MANAGER_ONLY.has(k) || state.me?.role === "manager");
+const canPage = (k) => sectionEnabled(k) && (!isSup() || !ADMIN_ONLY.has(k)) && can("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager");
 watchSections(() => { if (signedIn) renderShell(); });
 // أول صفحة يفتح عليها الأدمن: شاشات Field Force الجديدة ثم Customers، وبعدها أول صفحة مسموحة
 const LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
@@ -266,32 +263,11 @@ function pageIn() {
   void pg.offsetWidth;
   pg.classList.add("page-in");
 }
-// ===== حماية الحركات: الشاشة الحالية بتتقفل حركاتها من مصفوفة الصلاحيات =====
-// (١) الزرار بيتشال من الشاشة، (٢) والضغط عليه ممنوع، (٣) والكتابة نفسها متحماية في dash-data.js
-const ACT_NAMES = { view: "View", add: "Add", edit: "Edit", del: "Delete", approve: "Approve", export: "Export", print: "Print" };
-function deniedToast(page, act) {
-  toast(`Not allowed: ${ACT_NAMES[act] || act} on this screen`, "err", 3500);
-}
-function gateNow() {
-  try {
-    const scr = screenOf(current || (location.hash || "").replace("#/", "").split("/")[0]);
-    if (!scr || !state.perms) return;
-    const P = () => state.perms;
-    gateTree($("#page"), scr, P, deniedToast);
-    $$(".modal.show").forEach((m) => gateTree(m, scr, P, deniedToast));
-  } catch (e) {}
-}
-window.addEventListener("pt-denied", (ev) => {
-  const d = (ev && ev.detail) || {};
-  deniedToast(d.page, d.act);
-});
 function go() {
   if (!signedIn) return;
   let raw = location.hash.replace("#/", "") || firstAllowed();
   // صفحة ممنوعة (بصلاحية أو بدور): نرجع لأول صفحة مسموحة — لا تُفتح حتى بالرابط
-  const k0h = raw.split("/")[0];
-  const hiddenOk = !!HIDDEN[k0h] && canAct(k0h, "view");
-  if (!canPage(k0h) && !hiddenOk) { raw = firstAllowed(); location.hash = "#/" + raw; }
+  if (!canPage(raw.split("/")[0]) && !HIDDEN[raw.split("/")[0]]) { raw = firstAllowed(); location.hash = "#/" + raw; }
   const [k0, arg] = raw.split("/");
   const entry = PAGES[k0] || HIDDEN[k0]; const k = entry ? k0 : "overview"; current = PAGES[k] ? k : (HIDDEN[k] ? HIDDEN[k][1] : "overview");
   const [page] = entry || PAGES.overview;
@@ -311,7 +287,6 @@ function go() {
   try { startFF(); } catch (e) {}
   try { applyMobile($("#page")); } catch (e) {}
   if (routeChanged) pageIn();
-  gateNow();
   closeSide();
   if (!page.blank) showHealth();
   clearTimeout(watch);
@@ -344,13 +319,6 @@ window.addEventListener("pt-perms", () => {
 });
 // مدى التواريخ: نفحص كل دقيقة لو صلاحية بدأت أو انتهت (تتشال لوحدها)
 setInterval(() => { try { window.dispatchEvent(new CustomEvent("pt-perms")); } catch (e) {} }, 60000);
-// أي إعادة رسم بعد كده (جدول بيتحدث، مودال بيتفتح) بتعدي على نفس الحماية
-if (!window.__ptGateObs) {
-  window.__ptGateObs = true;
-  let gt = null;
-  const obs = new MutationObserver(() => { clearTimeout(gt); gt = setTimeout(gateNow, 30); });
-  if (document.body) obs.observe(document.body, { childList: true, subtree: true });
-}
 window.addEventListener("pt-theme", () => { try { if (typeof go === "function" && document.querySelector("#page")) go(); } catch (e) {} });
 window.addEventListener("hashchange", () => {
   // v1.53: مفيش انتقال ولا تأثير بين التبويبات — الصفحة بتتغير فورًا

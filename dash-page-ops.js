@@ -1,22 +1,22 @@
-import { riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js?v=6.211";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.211";
-import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.211";
-import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.211";
-import { drawTracking, visitSequence } from "./shared-visit-tracking.js?v=6.211";
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.211";
+import { riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js?v=6.202";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.202";
+import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.202";
+import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.202";
+import { drawTracking, visitSequence } from "./shared-visit-tracking.js?v=6.202";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.202";
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
-import { db } from "./shared-firebase-config.js?v=6.211";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js?v=6.211";
-import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep, errText, denyAct } from "./dash-data.js?v=6.211";
-import { ff, onFF, ffReady } from "./shared-ff.js?v=6.211";
-import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js?v=6.211";
-import { managerRequestRows, carPoints, pointOf, watchRequests } from "./shared-work-requests.js?v=6.211";
-import { openPointPicker, pointText } from "./shared-point-picker.js?v=6.211";
-import { visitDetail } from "./dash-visitdetail.js?v=6.211";
-import { ensureLeaflet } from "./shared-libs.js?v=6.211";
-import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js?v=6.211";
-import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink, normText, stripDr } from "./shared-utils.js?v=6.211";
+import { db } from "./shared-firebase-config.js?v=6.202";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js?v=6.202";
+import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep, errText } from "./dash-data.js?v=6.202";
+import { ff, onFF, ffReady } from "./shared-ff.js?v=6.202";
+import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js?v=6.202";
+import { managerRequestRows, carPoints, pointOf, watchRequests } from "./shared-work-requests.js?v=6.202";
+import { openPointPicker, pointText } from "./shared-point-picker.js?v=6.202";
+import { visitDetail } from "./dash-visitdetail.js?v=6.202";
+import { ensureLeaflet } from "./shared-libs.js?v=6.202";
+import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js?v=6.202";
+import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink, normText, stripDr } from "./shared-utils.js?v=6.202";
 
 const COL = "settings";
 const S = (v) => (v == null ? "" : String(v));
@@ -39,12 +39,8 @@ const LOC_EN = { mismatch: ["Outside", "b-danger"], reference: ["Reference point
 async function loadKind(kind) {
   return (await managerRequestRows(kind, COL, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
-// الشاشة اللي بتحكم كل نوع سجل (مصروف · سيارة · طلب عميل · حدث)
-const SCREEN_OF_KIND = { expense: "expenses", carexpense: "car", crequest: "requests", event: "events", leave: "leaves", timeoff: "timeoff" };
-const scrOf = (k) => SCREEN_OF_KIND[k] || "expenses";
-const saveReq = async (rec) => { if (denyAct(scrOf(rec.kind), "add")) throw new Error("Not allowed for this account"); await setDoc(doc(collection(db, COL)), { ...rec, status: rec.status || "pending", createdAt: serverTimestamp(), createdBy: state.uid || "" }); };
+const saveReq = async (rec) => setDoc(doc(collection(db, COL)), { ...rec, status: rec.status || "pending", createdAt: serverTimestamp(), createdBy: state.uid || "" });
 async function decide(row, status) {
-  if (denyAct(scrOf(row.kind), "approve")) return false;
   const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} this ${row.kind === "carexpense" ? "car expense" : "expense"} for ${esc(row.employeeName)}?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
   await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "" });
@@ -232,11 +228,10 @@ export const visitsLogPage = (() => {
     $("#v-q", host).oninput = e => { q = e.target.value; drawTable(); };
     const print = $("#v-print", host), excel = $("#v-export", host);
     if (print) print.onclick = () => {
-      if (denyAct("visits", "print")) return;
       const part = visitExport(visibleRows);
       printReport({ title: "Visits Log", meta: [`${quick === "all" ? "All dates" : `${from} to ${to}`} · ${visibleRows.length} visits`], parts: [part], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5,6,4,7,8,6,6,7,10,5,5,5,7,5,14] });
     };
-    if (excel) excel.onclick = async () => { if (denyAct("visits", "export")) return; try { await exportParts({ filename: `visits-${to}.xlsx`, parts: [visitExport(visibleRows)], dir: "ltr" }); } catch (e) { toast("Could not export visits. Try again.", "err"); } };
+    if (excel) excel.onclick = async () => { try { await exportParts({ filename: `visits-${to}.xlsx`, parts: [visitExport(visibleRows)], dir: "ltr" }); } catch (e) { toast("Could not export visits. Try again.", "err"); } };
     $("#v-track-day", host).onchange = (e) => { mapDay = e.target.value || todayKey(); e.target.value = mapDay; paintMap(); };
     $("#v-track-rep", host).onchange = (e) => { mapRep = e.target.value; rep = mapRep; if (repPicker) repPicker.value = rep; drawTable(); paintMap(); };
     drawTable(); paintMap();
@@ -251,7 +246,6 @@ export const visitsLogPage = (() => {
   const visitExport = list => ({ name: "Visits Log", headers: titles, rows: list.map(visitValues) });
   let visibleRows = [], repPickerKey = "", repPicker;
   const remove = async list => {
-    if (denyAct("visits", "del")) return;
     const failed = new Set(), successful = new Set();
     for (let offset = 0; offset < list.length; offset += 400) {
       const part = list.slice(offset, offset + 400), batch = writeBatch(db);
@@ -456,12 +450,11 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
         <div id="e-tbl"></div>
       </div>`;
     const bindRowTools = () => {
-      $$("[data-edit]", host).forEach((b) => { b.onclick = () => { if (denyAct(scrOf(kind), "edit")) return; form(() => reload(), rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); }; });
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => form(() => reload(), rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
       $$("[data-del]", host).forEach((b) => {
         b.onclick = async () => {
           const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
           if (!(await confirmBox(`Delete this ${kind === "carexpense" ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true))) return;
-          if (denyAct(scrOf(r.kind), "del")) return;
           try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };
@@ -469,7 +462,7 @@ function expensesPage(kind, title, addLabel, cols, form, totals) {
     };
     bindRowTools();
     const addBtn = $("#e-add", host);
-    if (addBtn) addBtn.onclick = () => { if (denyAct(scrOf(kind), "add")) return; form(() => reload(), null); };
+    if (addBtn) addBtn.onclick = () => form(() => reload(), null);
     const refreshBtn = $("#e-refresh", host);
     if (refreshBtn) refreshBtn.onclick = () => { refreshBtn.disabled = true; reload(); };
     const s = $("#e-q", host); if (s) s.oninput = () => { q = s.value.trim().toLowerCase(); paint(); };
@@ -596,7 +589,7 @@ function expenseForm(kind, onDone, row) {
             toLng: isCar && toPt ? toPt.lng : null,
             attachments: files.filter((f) => f.data),
           };
-          if (row) { if (denyAct(scrOf(row.kind || data.kind), "edit")) return; await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() }); }
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
@@ -655,7 +648,6 @@ function marketingPage(kind, title, addLabel, cols, form) {
         b.onclick = async () => {
           const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
           if (!(await confirmBox("Delete this record? This cannot be undone.", "Delete", true))) return;
-          if (denyAct(scrOf(r.kind), "del")) return;
           try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };
@@ -720,7 +712,7 @@ function requestForm(onDone, row) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
           };
-          if (row) { if (denyAct(scrOf(row.kind || data.kind), "edit")) return; await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() }); }
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }
@@ -789,7 +781,7 @@ function eventForm(onDone, row) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f) => f.data),
           };
-          if (row) { if (denyAct(scrOf(row.kind || data.kind), "edit")) return; await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() }); }
+          if (row) await updateDoc(doc(db, row.source || COL, row.id), { ...data, updatedAt: serverTimestamp() });
           else await saveReq(data);
           api.close(); toast(row ? "Updated" : "Saved", "ok"); onDone();
         } catch (e) { btn.disabled = false; toast(e.message || String(e), "err"); }

@@ -1,9 +1,8 @@
 // ===== Field Force: سجلات البيانات (موظفين / مديرين / فرق) على نفس قاعدة بيانات التطبيق =====
 // سجلات بيانات فقط: مفيش إنشاء حسابات دخول ولا تعديل على users أو profiles.
-import { db } from "./shared-firebase-config.js?v=6.211";
-import { collection, doc, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js?v=6.211";
-import { esc } from "./shared-utils.js?v=6.211";
-import { denyAct } from "./dash-data.js?v=6.211";
+import { db } from "./shared-firebase-config.js?v=6.202";
+import { collection, doc, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js?v=6.202";
+import { esc } from "./shared-utils.js?v=6.202";
 
 export const SPECIALTIES = [
   "Allergy & Immunology",
@@ -109,13 +108,7 @@ export function startFF() {
   }, (e) => { ff.err[key] = e; ff.ready[key] = true; notify(); });
   w("employees", "employees", "name");
   w("managers", "managers", "name");
-  // teams: مش محتاج live — بيتقرا مرة واحدة، والتعديل بيتحدث محليًا مع الحفظ
-  const loadTeams = () => getDocs(collection(db, "teams")).then((s) => {
-    ff.teams = s.docs.map((d) => { const v = { id: d.id, ...d.data() }; if (v.code) v.code = String(v.code).toUpperCase(); return v; });
-    norm(ff.teams, "name"); ff.ready.teams = true; ff.live.teams = true; notify();
-  }).catch(() => { ff.ready.teams = true; notify(); });
-  loadTeams();
-  if (typeof window !== "undefined") window.__ptReloadTeams = loadTeams;
+  w("teams", "teams", "name");
 }
 export const ffReady = (k) => !!ff.ready[k];
 // البيانات دي جاية من السيرفر (مش كاش محلي) — شرط التنظيف التلقائي
@@ -191,7 +184,7 @@ export const nextCode = (kind) => {
 /* ---------- حفظ السجلات ---------- */
 const clean = (o) => { const out = {}; for (const k in o) out[k] = typeof o[k] === "string" ? o[k].trim() : o[k]; return out; };
 
-export async function saveEmployee(kind, f, id, opts = {}) { if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", id ? "edit" : "add")) return;
+export async function saveEmployee(kind, f, id, opts = {}) {
   const col = kind === "employees" ? "employees" : "managers";
   const data = clean({
     name: f.name, code: f.code, title: f.title, team: f.team, manager: f.manager, area: f.area, hiredAt: f.hiredAt
@@ -224,7 +217,7 @@ export async function saveEmployee(kind, f, id, opts = {}) { if (denyAct(kind ==
 /* ---------- بيانات حساب دخول المدير على سجله ---------- */
 // بتتكتب بعد ما الحساب يتظبط في الخلفية (اتعمل/اتستخدم من قبل)، وبتتقري في زرار بيانات الدخول بس.
 // مجموعة managers قراءتها وكتابتها للمدير العام فقط في القواعد، فالباسورد مش بيتعرض لحد تاني.
-export async function saveManagerLogin(id, info = {}) { if (denyAct("ff-managers", "edit")) return;
+export async function saveManagerLogin(id, info = {}) {
   const patch = { loginEmail: S(info.email), loginState: S(info.state || "error"), loginAt: serverTimestamp(), loginError: S(info.error || "") };
   if (info.loginCode) patch.loginCode = S(info.loginCode);
   if (info.uid) patch.loginUid = S(info.uid);
@@ -232,18 +225,18 @@ export async function saveManagerLogin(id, info = {}) { if (denyAct("ff-managers
   return patch;
 }
 // v2.77: مسح الباسورد المحفوظ على سجل المدير بعد ما نتأكد إن صاحبه غيّره بنفسه
-export async function clearManagerLoginPw(id) { if (denyAct("ff-managers", "edit")) return;
+export async function clearManagerLoginPw(id) {
   if (!id) return false;
   await updateDoc(doc(db, "managers", id), { loginPw: deleteField() });
   return true;
 }
 // v2.74: إيقاف/تفعيل دخول المدير على سجله (الحالة الفعلية بتتكتب على profiles كمان)
-export async function setManagerLoginFlag(id, blocked) { if (denyAct("ff-managers", "edit")) return;
+export async function setManagerLoginFlag(id, blocked) {
   const patch = { loginBlocked: !!blocked, loginStateAt: serverTimestamp() };
   await updateDoc(doc(db, "managers", id), patch);
   return patch;
 }
-export async function deleteEmployee(kind, id) { if (denyAct(kind === "managers" ? "ff-managers" : "ff-employees", "del")) return;
+export async function deleteEmployee(kind, id) {
   if (kind === "managers") {
     const cur = (ff.managers || []).find((x) => x.id === id);
     if (cur) {
@@ -254,7 +247,7 @@ export async function deleteEmployee(kind, id) { if (denyAct(kind === "managers"
   await deleteDoc(doc(db, kind === "employees" ? "employees" : "managers", id));
 }
 
-export async function saveTeam(f, id, opts = {}) { if (denyAct("ff-teams", id ? "edit" : "add")) return;
+export async function saveTeam(f, id, opts = {}) {
   const specs = Array.isArray(f.specialties) ? f.specialties.filter(Boolean) : (f.specialty ? [f.specialty] : []);
   const data = clean({ name: f.name, code: f.code, products: f.products || [], specialties: specs, specialty: specs.join(" · ") });
   if (!data.name) throw new Error("Team name is required");
@@ -275,7 +268,7 @@ export async function saveTeam(f, id, opts = {}) { if (denyAct("ff-teams", id ? 
   }
   return data;
 }
-export async function deleteTeam(id) { if (denyAct("ff-teams", "del")) return;
+export async function deleteTeam(id) {
   const cur = (ff.teams || []).find((x) => x.id === id);
   if (!cur) throw new Error("Team not found");
   const n = await freshTeamUsers(cur.name);

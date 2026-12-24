@@ -1,11 +1,11 @@
-import { state, setRepStatus, setBrowserVisits, resetPin, deleteRep, sendNote, errText } from "./dash-data.js?v=6.211";
-import { summarize } from "./dash-analytics.js?v=6.211";
-import { $, $$, modal, toast, confirmBox, dataTable, skeleton, locBadge, repAvatar, whoDoc, whoDocT } from "./dash-ui.js?v=6.211";
-import { esc, fmtShortDate, fmtTime, weekStartOf, addDays } from "./shared-utils.js?v=6.211";
-import { DAYS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js?v=6.211";
-import { defaultPassword, PASSWORD_MIN } from "./shared-password.js?v=6.211";
-import { today, isReady } from "./dash-common.js?v=6.211";
-import { visitDetail } from "./dash-visitdetail.js?v=6.211";
+import { state, setRepStatus, setBrowserVisits, resetPin, deleteRep, sendNote, errText } from "./dash-data.js?v=6.202";
+import { summarize } from "./dash-analytics.js?v=6.202";
+import { $, $$, modal, toast, confirmBox, dataTable, skeleton, locBadge, repAvatar, whoDoc, whoDocT } from "./dash-ui.js?v=6.202";
+import { esc, fmtShortDate, fmtTime, weekStartOf, addDays } from "./shared-utils.js?v=6.202";
+import { DAYS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js?v=6.202";
+import { defaultPassword, PASSWORD_MIN } from "./shared-password.js?v=6.202";
+import { today, isReady } from "./dash-common.js?v=6.202";
+import { visitDetail } from "./dash-visitdetail.js?v=6.202";
 
 let tab = "visits", lastId = "";
 const statusBadge = r => r.status === "active" ? '<span class="badge-soft b-success">Active</span>' : '<span class="badge-soft b-danger">Suspended</span>';

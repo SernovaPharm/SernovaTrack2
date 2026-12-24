@@ -1,13 +1,13 @@
 // Planning — Visits Plans: the weekly plan list, and the plan screen (week grid Saturday → Thursday).
 // Data: plans/{repId}_{weekStart} (the collection the rep app already writes). Manager screens only.
-import { db } from "./shared-firebase-config.js?v=6.211";
-import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.211";
-import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.211";
-import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./dash-ui.js?v=6.211";
-import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js?v=6.211";
-import { dateLoc } from "./shared-i18n.js?v=6.211";
-import { DAYS } from "./shared-constants.js?v=6.211";
-import { state, subscribe, notifyRep, dropNotifsFor, denyAct, canAct } from "./dash-data.js?v=6.211";
+import { db } from "./shared-firebase-config.js?v=6.202";
+import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.202";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.202";
+import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./dash-ui.js?v=6.202";
+import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js?v=6.202";
+import { dateLoc } from "./shared-i18n.js?v=6.202";
+import { DAYS } from "./shared-constants.js?v=6.202";
+import { state, subscribe, notifyRep, dropNotifsFor } from "./dash-data.js?v=6.202";
 
 const S = (v) => (v == null ? "" : String(v));
 // الحذف والتعديل للمدير العام (admin) بس — المشرف (sub-manager) له الاعتماد والرفض فقط
@@ -220,7 +220,6 @@ function drawList(host, arg) {
   };
   $("#bp-tbl", host).addEventListener("change", (e) => { if (e.target.closest(".plan-day-ck")) syncBulk(); });
   if (bulk) bulk.onclick = async () => {
-    if (denyAct("plans", "approve")) return;
     const picked = dayCks().filter((c) => c.checked);
     if (!picked.length) return;
     const byPlan = new Map();
@@ -249,9 +248,7 @@ function drawList(host, arg) {
   };
   $$("[data-view]", host).forEach((b) => { b.onclick = () => { location.hash = `#/b-plans/${b.dataset.view}`; }; });
   $$("[data-delplan]", host).forEach((b) => {
-    if (!canAct("plans", "del")) { b.remove(); return; }
     b.onclick = async () => {
-      if (denyAct("plans", "del")) return;
       if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
       try { await deleteDoc(doc(db, COL, b.dataset.delplan)); await dropNotifsFor({ planId: b.dataset.delplan }); toast("Plan deleted", "ok"); await reload(host); }
       catch (e) { toast(e.message || String(e), "err"); }
@@ -390,7 +387,6 @@ async function drawPlan(host, empId) {
   });
   // اعتماد أو رفض أيام/زيارات محددة
   const doApprove = async (days = [], visits = [], label = "Approve") => {
-    if (denyAct("plans", "approve")) return;
     if (!plan) return toast("No plan to approve yet", "err");
     if (!days.length && !visits.length) return toast("Select a day or at least one visit first", "err");
     if (!(await confirmBox(`${label}? The rep gets a notification with what was approved.`, label))) return;
@@ -407,7 +403,6 @@ async function drawPlan(host, empId) {
     await reload(host);
   };
   const doReject = async (days = [], visits = [], label = "Reject") => {
-    if (denyAct("plans", "approve")) return;
     if (!plan) return;
     if (!days.length && !visits.length) return toast("Select a day or at least one visit first", "err");
     if (!(await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true))) return;
@@ -436,7 +431,6 @@ async function drawPlan(host, empId) {
   // تعديل الخطة: شيل دكتور من يوم، أو عدّل وقت ونقطة بداية الشفتات
   $$("[data-rmdoc]", host).forEach((b) => {
     b.onclick = async () => {
-      if (denyAct("plans", "edit")) return;
       if (!plan) return;
       if (S(plan.status) === "approved") return toast("Reopen the plan before editing it.", "err");
       const [dk, docId] = String(b.dataset.rmdoc).split("|");
@@ -462,7 +456,6 @@ async function drawPlan(host, empId) {
         footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="sh-save">Save</button>`,
         onMount: (w, api) => {
           $("#sh-save", w).onclick = async () => {
-            if (denyAct("plans", "edit")) return;
             const val = (sh, k) => ($(`#sh-${sh}-${k}`, w).value || "").trim();
             const shifts = { ...(plan.shifts || {}) };
             shifts[dkDate] = { AM: { startTime: val("AM", "time"), startPoint: val("AM", "point") }, PM: { startTime: val("PM", "time"), startPoint: val("PM", "point") } };
@@ -478,13 +471,11 @@ async function drawPlan(host, empId) {
   $$("[data-dayno]", host).forEach((b) => { b.onclick = () => doReject([b.dataset.dayno], [], "Reject this day"); });
   $$("[data-vno]", host).forEach((b) => { b.onclick = () => doReject([], [b.dataset.vno], "Reject this visit"); });
   $("[data-delplan2]", host)?.addEventListener("click", async () => {
-    if (denyAct("plans", "del")) return;
     if (!(await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true))) return;
     try { await deleteDoc(doc(db, COL, plan.id)); await dropNotifsFor({ planId: plan.id }); toast("Plan deleted", "ok"); location.hash = "#/b-plans"; }
     catch (e) { toast(e.message || String(e), "err"); }
   });
   $("[data-reopen]", host)?.addEventListener("click", async () => {
-    if (denyAct("plans", "approve")) return;
     if (busy) return;
     const action = plan.status === "submitted" ? "Return" : "Reopen";
     if (!(await confirmBox(`${action} ${esc(e.name)}'s plan for editing? It goes back to the rep.`, action))) return;
