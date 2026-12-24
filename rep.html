@@ -1,6 +1,35 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
+<script>
+/* auto-update guard: compares this build with version.json and reloads once */
+(function () {
+  var BUILD = "6.145";
+  try {
+    fetch("version.json?_=" + Date.now(), { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+      var there = String((j && (j.v || j.build || j.version)) || "");
+      if (!there || there === BUILD) return;
+      var key = "st-auto-" + BUILD;
+      if (sessionStorage.getItem(key) === there) return;
+      sessionStorage.setItem(key, there);
+      var done = function () { location.replace(location.pathname + "?v=" + encodeURIComponent(there)); };
+      var jobs = [];
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.map(function (x) { return x.unregister(); }));
+        }).catch(function () {}));
+      }
+      if (window.caches && caches.keys) {
+        jobs.push(caches.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+        }).catch(function () {}));
+      }
+      Promise.all(jobs).then(done, done);
+    }).catch(function () {});
+  } catch (e) {}
+})();
+</script>
+
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">

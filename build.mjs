@@ -42,4 +42,14 @@ for (const [what, got, want] of checks) {
   if (got !== want) { console.error(`BUILD FAILED: ${what} = "${got}", expected "${want}"`); bad++; }
 }
 if (bad) process.exit(1);
+// --- HTML: guard build constant, asset queries and the app-build meta ---
+const htmlFiles = ["index.html", "dashboard.html", "rep.html", "classic/dashboard.html", "classic/rep.html", "chroma/rep.html"].filter((f) => fs.existsSync(f));
+for (const f of htmlFiles) {
+  let h = fs.readFileSync(f, "utf8");
+  h = h.replace(/var BUILD = "[^"]*";/g, `var BUILD = "${v}";`);
+  h = h.replace(/[?]v=[0-9]+[.][0-9]+/g, `?v=${v}`);
+  h = h.replace(/<meta name="app-build" content="[^"]*">/g, `<meta name="app-build" content="${v}">`);
+  fs.writeFileSync(f, h);
+}
+console.log(`BUILD: html build stamps set to ${v} (${htmlFiles.length} files)`);
 console.log(`BUILD OK: version.json, sw.js and shared-build.js are all ${v}`);

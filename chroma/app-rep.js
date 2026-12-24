@@ -6796,8 +6796,22 @@ var authReady = new Promise((r) => {
   authSettled = r;
 });
 var waitAuth = (ms2 = 9e3) => Promise.race([authReady, new Promise((r) => setTimeout(r, ms2))]);
-if (!hybridNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {
-});
+if (!hybridNative && "serviceWorker" in navigator) {
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloadedOnce = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || reloadedOnce) return;
+    reloadedOnce = true;
+    location.reload();
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    reg.update().catch(() => {
+    });
+    setInterval(() => reg.update().catch(() => {
+    }), 60 * 60 * 1000);
+  }).catch(() => {
+  });
+}
 startNative(APP_BUILD);
 if (bioRecord()) {
   try {
