@@ -1313,7 +1313,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.177";
+var APP_BUILD = "6.180";
 
 // shared-updater.js
 var VURL = "version.json";

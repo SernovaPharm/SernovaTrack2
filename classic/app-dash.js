@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.177";
+var APP_BUILD = "6.180";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5184,11 +5184,12 @@ var repManagerMatch = (r, m) => {
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
   if (idKey) return mgrKeysOf(m).includes(mgrKeyOf(idKey));
   if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  // اللي عنده حساب دخول ومش مربوط بمدير = مش تبع حد (زرار الفريق هو المصدر).
-  if (r.hasLogin) return false;
-  // اللي معندوش حساب خالص: نطابق اسم المدير بالظبط. الفريق مستبعد تمامًا.
+  // 6.178: البيانات الحقيقية بتحمل اسم المدير بس (مفيش managerId ولا managerCode)،
+  // وكان الشرط ده بيرجّع صفر مناديب لأي مدير. الاسم بالظبط هو الربط المتاح — والفريق لسه مستبعد.
   const nm = S5(r.managerName) || S5(r.manager);
-  return !!(nm && m.name && mgrKeyOf(nm) === mgrKeyOf(m.name));
+  if (nm && m.name && mgrKeyOf(nm) === mgrKeyOf(m.name)) return true;
+  // لو الريب مربوط بكود المدير أو بـ id جوه سجل المدير
+  return !!(m.code && r.managerCode && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
 var mgrNameForRep = (r, managers) => {
