@@ -19,6 +19,51 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __reExport = (target, mod, secondTarget) => (__copyProps(target, mod, "default"), secondTarget && __copyProps(secondTarget, mod, "default"));
 
+// shared-firebase-config.js
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import {
+  initializeFirestore,
+  getFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+function pickCache() {
+  try {
+    return persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+  } catch (e) {
+    console.warn("persistent cache not available", e);
+    return memoryLocalCache();
+  }
+}
+var firebaseConfig, app, auth, _db, db, AUTH_ADMIN_URL;
+var init_shared_firebase_config = __esm({
+  "shared-firebase-config.js"() {
+    firebaseConfig = {
+      apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
+      authDomain: "sernovamandop.firebaseapp.com",
+      projectId: "sernovamandop",
+      storageBucket: "sernovamandop.firebasestorage.app",
+      messagingSenderId: "319320270890",
+      appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
+    };
+    app = initializeApp(firebaseConfig);
+    auth = getAuth(app);
+    try {
+      _db = initializeFirestore(app, { localCache: pickCache() });
+    } catch (e) {
+      try {
+        _db = initializeFirestore(app, { localCache: memoryLocalCache() });
+      } catch (e2) {
+        _db = getFirestore(app);
+      }
+    }
+    db = _db;
+    AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
+  }
+});
+
 // shared-fb.js
 var shared_fb_exports = {};
 __export(shared_fb_exports, {
@@ -35,27 +80,46 @@ var init_shared_fb = __esm({
   }
 });
 
-// shared-firebase-config.js
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  initializeFirestore,
-  memoryLocalCache
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-var firebaseConfig = {
-  apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
-  authDomain: "sernovamandop.firebaseapp.com",
-  projectId: "sernovamandop",
-  storageBucket: "sernovamandop.firebasestorage.app",
-  messagingSenderId: "319320270890",
-  appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
-};
-var app = initializeApp(firebaseConfig);
-var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
-var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
+// shared-cache.js
+var shared_cache_exports = {};
+__export(shared_cache_exports, {
+  CACHE_SCHEMA: () => CACHE_SCHEMA,
+  initCache: () => initCache,
+  wipeCache: () => wipeCache
+});
+async function initCache() {
+  try {
+    if (localStorage.getItem(KEY2) === CACHE_SCHEMA) return;
+    await (0, shared_fb_exports.clearIndexedDbPersistence)(db);
+  } catch (e) {
+  }
+  try {
+    localStorage.setItem(KEY2, CACHE_SCHEMA);
+  } catch (e) {
+  }
+}
+async function wipeCache() {
+  try {
+    await (0, shared_fb_exports.clearIndexedDbPersistence)(db);
+  } catch (e) {
+  }
+  try {
+    localStorage.removeItem(KEY2);
+  } catch (e) {
+  }
+}
+var CACHE_SCHEMA, KEY2;
+var init_shared_cache = __esm({
+  "shared-cache.js"() {
+    init_shared_firebase_config();
+    init_shared_fb();
+    CACHE_SCHEMA = "6.211";
+    KEY2 = "pt-cache-schema";
+  }
+});
 
 // shared-sections.js
+init_shared_firebase_config();
 init_shared_fb();
 var SECTION_FLAGS = [
   ["b-visits", "Visits Log / Today & History"],
@@ -94,7 +158,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.210";
+var APP_BUILD = "6.211";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -376,6 +440,9 @@ function initTitleAnim() {
   window.addEventListener("blur", stop2);
   start2();
 }
+
+// dash-data.js
+init_shared_firebase_config();
 
 // shared-constants.js
 var MATCH_RADIUS_M = 150;
@@ -733,6 +800,7 @@ function managerOptions(roster, current2 = "") {
 }
 
 // shared-branding.js
+init_shared_firebase_config();
 init_shared_fb();
 var DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
 var BK = "pt-brand";
@@ -791,6 +859,7 @@ function brandMark(br, cls = "logo") {
 init_shared_fb();
 
 // shared-login-map.js
+init_shared_firebase_config();
 init_shared_fb();
 var brandingDoc = () => (0, shared_fb_exports.doc)(db, "settings", "loginMap");
 var TTL = 2e4;
@@ -898,6 +967,7 @@ async function replaceLoginMap(want) {
 }
 
 // shared-password.js
+init_shared_firebase_config();
 var LATIN = /[A-Za-z]/;
 var LETTER = /\p{L}/u;
 var PASSWORD_MIN = 6;
@@ -957,6 +1027,7 @@ async function changeOwnPassword(newPw) {
 }
 
 // shared-ff.js
+init_shared_firebase_config();
 init_shared_fb();
 var SPECIALTIES = [
   "Allergy & Immunology",
@@ -1538,6 +1609,7 @@ function loginSummary(rows2) {
 }
 
 // shared-auth-admin.js
+init_shared_firebase_config();
 var authAdminReady = () => !!String(AUTH_ADMIN_URL || "").trim();
 var lastReason = "";
 var svcState = null;
@@ -2031,7 +2103,11 @@ async function markOwnPasswordChanged(newPw = "") {
 function logout() {
   stop();
   typedPw = "";
-  return (0, shared_fb_exports.signOut)(auth);
+  return (0, shared_fb_exports.signOut)(auth).then((r) => {
+    Promise.resolve().then(() => (init_shared_cache(), shared_cache_exports)).then((m) => m.wipeCache()).catch(() => {
+    });
+    return r;
+  });
 }
 var pendingNotice = "";
 var peekNotice = () => pendingNotice;
@@ -4082,12 +4158,12 @@ function byArea(visits) {
 var MAPTILER_PUBLIC_KEY = "";
 
 // shared-map-style.js
-var KEY2 = "sernova-map-appearance-v1";
+var KEY3 = "sernova-map-appearance-v1";
 var defaults = { base: "hd", rep: "circle", visit: "circle", color: "#1755af", line: true, names: true };
 var normalize = (p) => ({ ...defaults, base: defaults.base });
 var read = () => {
   try {
-    return normalize(JSON.parse(localStorage.getItem(KEY2)));
+    return normalize(JSON.parse(localStorage.getItem(KEY3)));
   } catch {
     return { ...defaults };
   }
@@ -4096,7 +4172,7 @@ var mapAppearance = read();
 var subs3 = /* @__PURE__ */ new Set();
 var tell = () => subs3.forEach((fn) => fn());
 window.addEventListener("storage", (e) => {
-  if (e.key === KEY2 || e.key === null) {
+  if (e.key === KEY3 || e.key === null) {
     Object.assign(mapAppearance, read());
     tell();
   }
@@ -5861,6 +5937,7 @@ function openMapVisitDetails(visit, number, origin) {
 }
 
 // shared-work-requests.js
+init_shared_firebase_config();
 init_shared_fb();
 var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
@@ -6074,6 +6151,7 @@ var dash_page_map_default = {
 };
 
 // dash-page-reports.js
+init_shared_firebase_config();
 init_shared_fb();
 var TYPES = {
   summary: "Comprehensive summary",
@@ -6604,6 +6682,8 @@ var dash_page_settings_default = {
         <h6 class="mb-1">Account cleanup</h6>
         <p class="small text-secondary mb-2">Removes orphan sign-in accounts that have no record behind them. It reads the whole account data, so it runs by itself once a day \u2014 press here to run it now.</p>
         <button class="btn btn-soft" id="sweep-now"><i class="bi bi-arrow-repeat ms-1"></i> Run cleanup now</button>
+        <button class="btn btn-soft ms-2" id="cache-reset"><i class="bi bi-cloud-arrow-down ms-1"></i> Full refresh from the server</button>
+        <div class="small text-secondary mt-1">Clears the copy saved on this device and downloads everything again. Use it if numbers ever look out of date.</div>
         <div class="small text-secondary mt-2" id="sweep-msg">Last run: ${lastSweepDay() || "never"}</div>
       </div>
       <div id="acct-leftovers"></div>
@@ -6659,6 +6739,20 @@ var dash_page_settings_default = {
         toast2(x2.message || String(x2), "err");
       } finally {
         sw.disabled = false;
+      }
+    };
+    const cr = $("#cache-reset", host);
+    if (cr) cr.onclick = async () => {
+      if (denyAct("settings", "edit")) return;
+      cr.disabled = true;
+      try {
+        const m = await Promise.resolve().then(() => (init_shared_cache(), shared_cache_exports));
+        await m.wipeCache();
+        toast2("Cache cleared \u2014 reloading", "ok");
+        setTimeout(() => location.reload(), 700);
+      } catch (x2) {
+        cr.disabled = false;
+        toast2(x2.message || String(x2), "err");
       }
     };
     $("#sections-save", host).onclick = async (e) => {
@@ -6791,6 +6885,7 @@ var dash_page_settings_default = {
 };
 
 // dash-page-bplans.js
+init_shared_firebase_config();
 init_shared_fb();
 var S4 = (v) => v == null ? "" : String(v);
 var isAdmin = () => state.me?.role !== "supervisor";
@@ -7394,6 +7489,7 @@ var dash_page_bplans_default = {
 };
 
 // dash-page-requests.js
+init_shared_firebase_config();
 init_shared_fb();
 var COL2 = "settings";
 var ALLOWANCE = 21;
@@ -7769,6 +7865,7 @@ var leavesPage = makePage("leave");
 var timeOffPage = makePage("timeoff");
 
 // dash-page-ops.js
+init_shared_firebase_config();
 init_shared_fb();
 
 // shared-doctor-picker.js
@@ -10392,6 +10489,7 @@ function ffPeoplePage(kind) {
 var dash_page_ffpeople_default = ffPeoplePage("employees");
 
 // dash-page-applog.js
+init_shared_firebase_config();
 init_shared_fb();
 var LIM = 100;
 var ROLE = { manager: "General manager", supervisor: "Team manager", rep: "Rep" };
@@ -11367,6 +11465,9 @@ function call(type) {
 var nativePushPermission = () => notifications ? "granted" : "default";
 var nativePushToken = (prompt = false) => call(prompt ? "push" : "pushExisting");
 
+// shared-push.js
+init_shared_firebase_config();
+
 // shared-push-config.js
 var PUSH_VAPID = "BGalMKUg1PPPp0WOUIbxslo3y2r0qKXSicS7NBB4CmvvyLVdIoUEegfbaNg9QOas9dtHL4u6pDAhfmbM6QLAnHM";
 
@@ -11536,8 +11637,10 @@ function initMobile() {
 }
 
 // dash-app.js
+init_shared_cache();
 applyDir();
 initTitleAnim();
+initCache();
 var ffEmployees = ffPeoplePage("employees");
 var ffManagersPage = ffPeoplePage("managers");
 var PAGES = {

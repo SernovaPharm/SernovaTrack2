@@ -1,15 +1,15 @@
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.210";
-import { dateLoc } from "./shared-i18n.js?v=6.210";
-import { printReport as kitPrint, periodLine } from "./shared-reportkit.js?v=6.210";
-import { state, visitsRange, plansRange, can, canAct } from "./dash-data.js?v=6.210";
-import { plannedIn, doneKeySet, isDone, dateRange, summarize, byRep } from "./dash-analytics.js?v=6.210";
-import { $, dataTable, exportXlsx, skeleton, empty, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.210";
-import { esc, fmtShortDate, fmtTime, fmtDist, weekStartOf, addDays, pct, toDate, S } from "./shared-utils.js?v=6.210";
-import { LOC_STATUS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js?v=6.210";
-import { repsList, areasList, today, isReady, repOk } from "./dash-common.js?v=6.210";
-import { managerRequestRows } from "./shared-work-requests.js?v=6.210";
-import { db } from "./shared-firebase-config.js?v=6.210";
-import { collection, getDocs, query, orderBy, limit as fbLimit } from "./shared-fb.js?v=6.210";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.211";
+import { dateLoc } from "./shared-i18n.js?v=6.211";
+import { printReport as kitPrint, periodLine } from "./shared-reportkit.js?v=6.211";
+import { state, visitsRange, plansRange, can, canAct } from "./dash-data.js?v=6.211";
+import { plannedIn, doneKeySet, isDone, dateRange, summarize, byRep } from "./dash-analytics.js?v=6.211";
+import { $, dataTable, exportXlsx, skeleton, empty, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.211";
+import { esc, fmtShortDate, fmtTime, fmtDist, weekStartOf, addDays, pct, toDate, S } from "./shared-utils.js?v=6.211";
+import { LOC_STATUS, VISIT_KIND, VISIT_TYPE } from "./shared-constants.js?v=6.211";
+import { repsList, areasList, today, isReady, repOk } from "./dash-common.js?v=6.211";
+import { managerRequestRows } from "./shared-work-requests.js?v=6.211";
+import { db } from "./shared-firebase-config.js?v=6.211";
+import { collection, getDocs, query, orderBy, limit as fbLimit } from "./shared-fb.js?v=6.211";
 
 const TYPES = {
   summary: "Comprehensive summary", daily: "Daily report", weekly: "Weekly report", monthly: "Monthly report",

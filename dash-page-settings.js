@@ -1,9 +1,9 @@
-import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js?v=6.210";
-import { state, denyAct, autoSweep, lastSweepDay, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, logout, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers, dbJunkScan, dbJunkRun, DB_WINDOWS } from "./dash-data.js?v=6.210";
-import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js?v=6.210";
-import { esc, toDate } from "./shared-utils.js?v=6.210";
-import { compressLogo } from "./shared-branding.js?v=6.210";
-import { PASSWORD_MIN } from "./shared-password.js?v=6.210";
+import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js?v=6.211";
+import { state, denyAct, autoSweep, lastSweepDay, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, logout, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers, dbJunkScan, dbJunkRun, DB_WINDOWS } from "./dash-data.js?v=6.211";
+import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js?v=6.211";
+import { esc, toDate } from "./shared-utils.js?v=6.211";
+import { compressLogo } from "./shared-branding.js?v=6.211";
+import { PASSWORD_MIN } from "./shared-password.js?v=6.211";
 
 const ACTIONS = { create_rep: "Create rep", update_rep: "Edit rep", rep_status: "Change rep status", reset_pin: "Reset PIN", add_doctor: "Add doctor", edit_doctor: "Edit doctor", delete_doctor: "Delete doctor", import_doctors: "Import doctors", reset_ref: "Reset reference location", reopen_plan: "Reopen plan", approve_plan: "Approve plan", delete_plan: "Delete plan", delete_visit: "Delete visit", delete_rep: "Delete rep", send_note: "Send note", save_product: "Save product", save_branding: "Save company identity", delete_product: "Delete product", visit: "Log visit", submit_plan: "Approve plan", save_draft: "Save draft", add_doctor_rep: "Add doctor", change_pin: "Change PIN" };
 export default {
@@ -42,6 +42,8 @@ export default {
         <h6 class="mb-1">Account cleanup</h6>
         <p class="small text-secondary mb-2">Removes orphan sign-in accounts that have no record behind them. It reads the whole account data, so it runs by itself once a day — press here to run it now.</p>
         <button class="btn btn-soft" id="sweep-now"><i class="bi bi-arrow-repeat ms-1"></i> Run cleanup now</button>
+        <button class="btn btn-soft ms-2" id="cache-reset"><i class="bi bi-cloud-arrow-down ms-1"></i> Full refresh from the server</button>
+        <div class="small text-secondary mt-1">Clears the copy saved on this device and downloads everything again. Use it if numbers ever look out of date.</div>
         <div class="small text-secondary mt-2" id="sweep-msg">Last run: ${lastSweepDay() || "never"}</div>
       </div>
       <div id="acct-leftovers"></div>
@@ -79,6 +81,13 @@ export default {
       try { await autoSweep({ force: true }); if (msg) msg.textContent = "Last run: " + (lastSweepDay() || "never"); toast("Cleanup checked", "ok"); }
       catch (x) { if (msg) msg.textContent = "Could not run the cleanup"; toast(x.message || String(x), "err"); }
       finally { sw.disabled = false; }
+    };
+    const cr = $("#cache-reset", host);
+    if (cr) cr.onclick = async () => {
+      if (denyAct("settings", "edit")) return;
+      cr.disabled = true;
+      try { const m = await import("./shared-cache.js"); await m.wipeCache(); toast("Cache cleared — reloading", "ok"); setTimeout(() => location.reload(), 700); }
+      catch (x) { cr.disabled = false; toast(x.message || String(x), "err"); }
     };
     $("#sections-save", host).onclick = async e => {
       if (denyAct("settings", "edit")) return;

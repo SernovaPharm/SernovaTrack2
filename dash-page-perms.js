@@ -3,10 +3,10 @@
 //   ٢) استثناءات الشخص: تدخل جوه الدور، تختار مدير أو مندوب بالاسم/الكود، وتديله صلاحيات خاصة تتجاوز الدور.
 // الترتيب: استثناء الشخص (لو موجود للمفتاح) → صلاحيات الدور → مسموح.
 // التخزين: perms/role-manager · perms/role-rep · perms/{uid} (بس الاختلافات عن الدور، عشان تغييرات الدور توصل للناس).
-import { state, listPerms, savePerms, clearPerms, saveRolePerms, listSupervisors } from "./dash-data.js?v=6.210";
-import { $, toast, skeleton } from "./dash-ui.js?v=6.210";
-import { esc, S } from "./shared-utils.js?v=6.210";
-import { GROUPS, can, areaList, restrictedCount, rangeOf, rangeState, SCREEN_ACTS, SCREEN_PAGES, canAct, actApplies, screenActs, mergePerms, diffPerms, countOverrides } from "./shared-perms.js?v=6.210";
+import { state, listPerms, savePerms, clearPerms, saveRolePerms, listSupervisors } from "./dash-data.js?v=6.211";
+import { $, toast, skeleton } from "./dash-ui.js?v=6.211";
+import { esc, S } from "./shared-utils.js?v=6.211";
+import { GROUPS, can, areaList, restrictedCount, rangeOf, rangeState, SCREEN_ACTS, SCREEN_PAGES, canAct, actApplies, screenActs, mergePerms, diffPerms, countOverrides } from "./shared-perms.js?v=6.211";
 
 const st = { mode: "roles", role: "manager", uid: "", users: [], all: new Map(), ready: false, areas: [], q: "" };
 const ROLE_LABEL = { manager: "Manager", rep: "Rep" };

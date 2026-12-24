@@ -2,7 +2,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  initializeFirestore, memoryLocalCache
+  initializeFirestore, getFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 export const firebaseConfig = {
@@ -16,8 +16,19 @@ export const firebaseConfig = {
 
 export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-// Keep query data only in memory. Persistent snapshots from older builds are not opened.
-export const db = initializeFirestore(app, { localCache: memoryLocalCache() });
+// v6.211: كاش دائم على الجهاز (IndexedDB) — الشاشة بترسم فورًا من الكاش، وبعدها المزامنة
+// بتكمل من آخر نقطة (Firestore بيبعت اللي اتغير بس). لو المتصفح رافض (تصفح خاص/قديم) بنرجع للكاش في الذاكرة.
+function pickCache() {
+  try { return persistentLocalCache({ tabManager: persistentMultipleTabManager() }); }
+  catch (e) { console.warn("persistent cache not available", e); return memoryLocalCache(); }
+}
+let _db;
+try { _db = initializeFirestore(app, { localCache: pickCache() }); }
+catch (e) {
+  try { _db = initializeFirestore(app, { localCache: memoryLocalCache() }); }
+  catch (e2) { _db = getFirestore(app); }
+}
+export const db = _db;
 
 // v4.1: عنوان الخدمة اللي بتحذف حسابات الدخول من Firebase Authentication
 // (Cloudflare Worker، خطوات الإعداد في ملف «خطوات-حذف-الحسابات.txt»).

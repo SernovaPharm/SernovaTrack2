@@ -3,7 +3,7 @@
 //  ١) لو الحركة مقفولة للمستخدم، الزرار بيتشال من الشاشة قبل ما تترسم (مش مخفي بالـCSS — مفيش في الـDOM).
 //  ٢) ولو فضل في الشاشة لأي سبب، الضغط عليه بيتمنع ويطلع "Not allowed" — الحماية على الفنكشن نفسها.
 //  ٣) الحماية الأخيرة (الحقيقية) في dash-data.js و shared-ff.js: قبل أي setDoc / updateDoc / deleteDoc.
-import { canAct as canActPerm, screenOf } from "./shared-perms.js?v=6.210";
+import { canAct as canActPerm, screenOf } from "./shared-perms.js?v=6.211";
 
 // id الزرار → الحركة. لو الزرار بيخدم أكتر من حركة (إضافة أو تعديل)، أي واحدة منهم مفتوحة بتفتحه،
 // والفحص الدقيق بيحصل جوه الدالة نفسها (add للسجل الجديد، edit للسجل الموجود).
