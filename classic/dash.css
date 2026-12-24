@@ -1981,10 +1981,10 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 @media(max-width:600px){.lvclear span{display:none}.lvclear{width:32px;justify-content:center;padding:0}}
 
 /* ================= v6.139 — Movement Log map + list ================= */
-.mv-split{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;align-items:start}
-.mv-mapcol{min-width:0}
-.mv-mapcol #m-map{height:min(62vh,560px);border-radius:12px;border:1px solid var(--line);overflow:hidden;background:var(--soft)}
-.mv-listcol{min-width:0;max-height:min(62vh,560px);overflow:auto;border:1px solid var(--line);border-radius:12px}
+.mv-split{display:grid;grid-template-columns:minmax(0,48fr) minmax(0,52fr);gap:12px;align-items:stretch;height:calc(100vh - 330px);min-height:340px;max-height:calc(100vh - 330px)}
+.mv-mapcol{min-width:0;height:100%;display:flex;flex-direction:column;min-height:0}
+.mv-mapcol #m-map{flex:1 1 auto;height:100%;min-height:240px;border-radius:12px;border:1px solid var(--line);overflow:hidden;background:var(--soft)}
+.mv-listcol{min-width:0;height:100%;max-height:100%;overflow:auto;border:1px solid var(--line);border-radius:12px}
 .mv-listcol table.lvt thead th{position:sticky;top:0;background:var(--card);z-index:2}
 .mv-n{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:7px;background:var(--t-gold);color:var(--gold-ink);font-weight:800;font-size:.66rem;border:1px solid var(--gold-line)}
 .mv-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--mut)}
@@ -2107,3 +2107,11 @@ html[data-theme=dark] .cal-mb.off{color:#7FB2E8}
 .pt-upd-pill.on i{animation:ptspin 1s linear infinite}
 @keyframes ptspin{to{transform:rotate(360deg)}}
 .pt-upd-pill[hidden]{display:none}
+
+/* 6.164 - Movement Log: readable map on 48% of the width */
+.mv-mapcol .tracking-visit-icon span{width:24px;height:24px;font-size:11px;font-weight:800;border:2px solid #fff;box-shadow:0 2px 6px #0006}
+.mv-mapcol .tracking-rep-icon{display:none}
+.mv-mapcol .tracking-path{stroke-width:6 !important;opacity:1 !important}
+.mv-mapcol .tracking-path-outline{stroke-width:11 !important;opacity:.95 !important}
+.mv-mapcol .tracking-arrow-icon{opacity:.95}
+.mv-split .mv-listcol table.lvt td,.mv-split .mv-listcol table.lvt th{padding-top:5px;padding-bottom:5px}

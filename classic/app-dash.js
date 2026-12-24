@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.163";
+var APP_BUILD = "6.164";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5381,7 +5381,7 @@ var credits = '<a href="https://cloudless.eox.at/" target="_blank" rel="noopener
 function setupMapStyle(L2, map2, host, { onError = () => {
 }, onReady = () => {
 }, draw: draw3 = () => {
-} } = {}) {
+}, base = "" } = {}) {
   const container = map2.getContainer();
   container.classList.add("sernova-map-ui");
   const lockControl = L2.control({ position: "topright" });
@@ -5415,7 +5415,7 @@ function setupMapStyle(L2, map2, host, { onError = () => {
   };
   const labelsLayer = L2.tileLayer(labels, { ...common, maxNativeZoom: 18, attribution: '&copy; <a href="https://www.esri.com/">Esri</a>' });
   let active2, fallback = false, streetFallback = false, styleKey = "", hadTile = false;
-  let baseChoice = defaults.base;
+  let baseChoice = base || defaults.base;
   for (const [key, tile] of Object.entries(layers)) {
     tile.on("loading", () => {
       if (active2 === key) hadTile = false;
@@ -5622,6 +5622,7 @@ function drawTracking(L2, map2, visits, style, { layer, repName, onVisit } = {})
       else marker.bindPopup(popup);
     }));
   }
+  if (style.rep === "none") return { layer, pins };
   for (const [id, { v, number }] of last2) {
     const name = repName?.(id) || v.repName || id;
     namedRepMarker(L2, [v.lat, v.lng], name, { shape: style.rep, names: style.names, lifted: true, onClick: onVisit ? (origin) => onVisit(v, number, origin) : null }).addTo(layer);
@@ -10863,17 +10864,17 @@ var movementPage = (() => {
     }
     const cols = [
       { t: "#", cell: (v) => `<span class="mv-n">${pinNo.get(S5(v.id)) || "\u2014"}</span>` },
-      { t: "Start", cell: (v) => `<b>${esc(fmtTime(visitTime(v)) || "\u2014")}</b>` },
-      { t: "End", cell: (v) => {
+      { t: "Time", cell: (v) => {
         const e2 = endOf(v);
-        return e2 ? `<span class="lvhint">${esc(e2)}</span>` : `<span class="num zero">\u2014</span>`;
+        return `<b>${esc(fmtTime(visitTime(v)) || "\u2014")}</b>${e2 ? ` <span class="lvhint">\u2192 ${esc(e2)}</span>` : ""}`;
       } },
-      { t: "Customer", cell: (v) => `<span class="nm2">${esc(stripDr(v.doctorName) || "\u2014")}</span><span class="sub2">${esc(v.area || "")}</span>` },
+      { t: "Customer", cell: (v) => `<span class="nm2">${esc(stripDr(v.doctorName) || "\u2014")}</span>` },
+      { t: "Area", cls: "g", cell: (v) => `<span class="lvhint">${esc(v.area || "\u2014")}</span>` },
       { t: "Distance", cls: "g", cell: (v) => {
         const k = prevOf(v);
         return k == null ? `<span class="num zero">\u2014</span>` : `<span class="num">${k.toFixed(1)}</span> <span class="lvhint">km</span>`;
       } },
-      { t: "Status", cls: "g", cell: (v) => `<i class="mv-dot ${geoCls(v)}" title="${esc(v.locationStatus === "mismatch" ? "Visit outside the geofence" : v.locationStatus === "matched" ? "Visit within the geofence" : "No customer location")}" aria-label="status"></i>` }
+      { t: "Geo", cls: "g", cell: (v) => `<i class="mv-dot ${geoCls(v)}" title="${esc(v.locationStatus === "mismatch" ? "Visit outside the geofence" : v.locationStatus === "matched" ? "Visit within the geofence" : "No customer location")}" aria-label="status"></i>` }
     ];
     body.innerHTML = lvTable(cols, list3.map((v, i) => ({ ...v, __key: String(i) })));
     drawMap(gs, $("#m-map", host));
@@ -10920,8 +10921,8 @@ var movementPage = (() => {
       if (!view.length) view.push([26.8206, 30.8025]);
       setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0]);
       let track;
-      setupMapStyle(L2, map2, host, { draw: (appearance) => {
-        track = drawTracking(L2, map2, all, { ...appearance, colorOf: colorOf }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
+      setupMapStyle(L2, map2, host, { base: "street", draw: (appearance) => {
+        track = drawTracking(L2, map2, all, { ...appearance, colorOf: () => "#1755af", rep: "none", names: false }, { layer: track?.layer, repName: (id) => gs.find((g) => g.pts[0]?.repId === id)?.name, onVisit: openMapVisitDetails });
       } });
       setTimeout(() => {
         try {
