@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.201";
+var APP_BUILD = "6.202";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -9818,11 +9818,23 @@ function lvTrailFor(r) {
   const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
   const manager = emp && emp.manager ? emp.manager : "";
   const mgr = (ff.employees || []).find((e) => nc3(e.code) === nc3(r.managerCode) || lvS(e.name) === lvS(manager)) || null;
+  // 6.202: نفس قاعدة Customer Requests — أدمن → Manager (Admin)، مدير/مندوب → اسمه، ومفيش uid خام
+  const decidedUid = typeof r.decidedBy === "string" ? r.decidedBy : r.decidedBy && (r.decidedBy.uid || r.decidedBy.id) || "";
+  const rawDecided = lvS(r.decidedByName);
+  const usable = (v) => {
+    const x4 = lvS(v);
+    return x4 && !/^(manager|admin|supervisor)$/i.test(x4) ? x4 : "";
+  };
+  const decidedName = usable(rawDecided)
+    || usable(r.decidedBy && r.decidedBy.name)
+    || (typeof whoByUid === "function" ? whoByUid(decidedUid) : "")
+    || (decidedUid && decidedUid === String(state.uid) && !(typeof adminLikeMe === "function" && adminLikeMe()) ? lvS(state.me && state.me.name) : "")
+    || "Manager (Admin)";
   return approvalTrail({
     requestedBy: { name: r.employeeName || (emp && emp.name) || "\u2014", code: r.code || (emp && emp.code) || "", role: "Rep", at: r.createdAt },
     status: r.status,
     pendingWith: { name: manager || (mgr && mgr.name) || "\u2014", code: (mgr && mgr.code) || r.managerCode || "", role: "Manager" },
-    decidedBy: { name: r.decidedByName || (r.decidedBy && (r.decidedBy.name || r.decidedBy)) || "Manager", code: r.decidedByCode || "", role: "Manager", at: r.decidedAt }
+    decidedBy: { name: decidedName, code: r.decidedByCode || "", role: "Manager", at: r.decidedAt }
   });
 }
 function lvDrawerHead(initials, name, sub, badge, chipHtml) {

@@ -1,9 +1,9 @@
 // ===== Data check: قراءة فقط — أرقام الربط بين الموظفين وحسابات الدخول والدكاترة. مفيش أي كتابة أو حذف =====
-import { state, subscribe, removeOrphanRep, errText, doctorRefs, testDocsBefore, deleteTestDocs } from "./dash-data.js?v=6.201";
-import { pageHead, skeleton, toast, confirmBox } from "./dash-ui.js?v=6.201";
-import { weekStartOf, dayKeyOf } from "./shared-utils.js?v=6.201";
-import { esc } from "./shared-utils.js?v=6.201";
-import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.201";
+import { state, subscribe, removeOrphanRep, errText, doctorRefs, testDocsBefore, deleteTestDocs } from "./dash-data.js?v=6.202";
+import { pageHead, skeleton, toast, confirmBox } from "./dash-ui.js?v=6.202";
+import { weekStartOf, dayKeyOf } from "./shared-utils.js?v=6.202";
+import { esc } from "./shared-utils.js?v=6.202";
+import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.202";
 
 const infoCache = new Map();
 const norm = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
