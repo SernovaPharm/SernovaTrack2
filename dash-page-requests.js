@@ -1,13 +1,13 @@
 // Planning — Leaves و Time Off Territory.
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة (المدير العام يقرأ ويكتب).
 // كل طلب مستند مستقل بحقل kind = "leave" أو "timeoff"، فمفيش مجموعة جديدة ومفيش نشر قواعد.
-import { db } from "./shared-firebase-config.js?v=6.202";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.202";
-import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.202";
-import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js?v=6.202";
-import { esc } from "./shared-utils.js?v=6.202";
-import { state, errText } from "./dash-data.js?v=6.202";
-import { managerRequestRows, watchRequests, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js?v=6.202";
+import { db } from "./shared-firebase-config.js?v=6.210";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.210";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.210";
+import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js?v=6.210";
+import { esc } from "./shared-utils.js?v=6.210";
+import { state, errText, denyAct } from "./dash-data.js?v=6.210";
+import { managerRequestRows, watchRequests, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js?v=6.210";
 
 const COL = "settings";
 const ALLOWANCE = 21; // رصيد الإجازة السنوية في السنة
@@ -29,6 +29,7 @@ const yearOf = (k) => Number(S(k).slice(0, 4)) || new Date().getFullYear();
 
 // كل الطلبات من نفس النوع (leave / timeoff)
 // v2.89: المشرف بيقرا طلبات فريقه بس — لازم الشرط في الاستعلام نفسه
+const scrOf = (k) => (k === "timeoff" ? "timeoff" : "leaves");
 const reqScope = () => (state.me?.role === "supervisor" ? state.uid : "");
 async function loadAll(kind) {
   return (await managerRequestRows(kind, COL, { managerId: reqScope() })).sort((a, b) => {
@@ -73,6 +74,7 @@ function readFiles(input) {
 }
 
 async function decide(rows, row, status) {
+  if (denyAct(scrOf(row.kind), "approve")) return false;
   const ok = await confirmBox(`${status === "approved" ? "Approve" : "Reject"} ${esc(row.employeeName)}'s ${esc(row.type)} request?`, status === "approved" ? "Approve" : "Reject", status !== "approved");
   if (!ok) return false;
   await updateDoc(doc(db, row.source || COL, row.id), { status, decidedAt: serverTimestamp(), decidedBy: state.uid || "", decidedByName: state.me?.name || "Manager" });
@@ -177,6 +179,7 @@ function makePage(kind) {
         ["#rq-emp", "#rq-type", "#rq-from", "#rq-to", "#rq-stime", "#rq-etime"].forEach((s) => { const el = $(s, w); if (el) el.addEventListener("input", paintBal); });
         paintBal();
         $("#rq-save", w).onclick = async () => {
+          if (denyAct(scrOf(kind), row ? "edit" : "add")) return;
           const emp = (ff.employees || []).find((x) => x.id === $("#rq-emp", w).value);
           const type = $("#rq-type", w).value;
           const from = $("#rq-from", w).value;
@@ -273,11 +276,12 @@ function makePage(kind) {
         try { if (await decide(rows, row, b.dataset.ok ? "approved" : "rejected")) reload(); }
         catch (e) { toast(e.message || String(e), "err"); } finally { b.disabled = false; }
       };
-      $$("[data-edit]", host).forEach((b) => { b.onclick = () => formModal(rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); });
+      $$("[data-edit]", host).forEach((b) => { b.onclick = () => { if (denyAct(scrOf(kind), "edit")) return; formModal(rows.find((r) => (r.rowKey || r.id) === b.dataset.edit)); }; });
       $$("[data-del]", host).forEach((b) => {
         b.onclick = async () => {
           const r = rows.find((x) => (x.rowKey || x.id) === b.dataset.del);
           if (!(await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true))) return;
+          if (denyAct(scrOf(r.kind), "del")) return;
           try { await deleteDoc(doc(db, r.source || COL, r.id)); toast("Deleted", "ok"); reload(); }
           catch (e) { toast(e.message || String(e), "err"); }
         };

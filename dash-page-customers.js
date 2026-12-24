@@ -1,13 +1,13 @@
 // ===== Customers: شاشة العملاء (نفس مجموعة doctors) + استيراد/تصدير Excel ونموذج جاهز وطباعة =====
-import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js?v=6.202";
-import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js?v=6.202";
-import { esc, doctorId, stripDr, dayKeyOf, normCode } from "./shared-utils.js?v=6.202";
-import { repsList } from "./dash-common.js?v=6.202";
-import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js?v=6.202";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.202";
-import { ensureXlsx } from "./shared-libs.js?v=6.202";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.202";
-import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js?v=6.202";
+import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText, denyAct } from "./dash-data.js?v=6.210";
+import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js?v=6.210";
+import { esc, doctorId, stripDr, dayKeyOf, normCode } from "./shared-utils.js?v=6.210";
+import { repsList } from "./dash-common.js?v=6.210";
+import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js?v=6.210";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.210";
+import { ensureXlsx } from "./shared-libs.js?v=6.210";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.210";
+import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js?v=6.210";
 
 const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency", "Assigned to"];
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -124,16 +124,17 @@ export default {
       $("#cu-type", host).onchange = (e) => { q.type = e.target.value; draw(); };
       $("#cu-area", host).onchange = (e) => { q.area = e.target.value; draw(); };
       bindPicker(host, "cu-rep", (v) => { q.rep = v || ""; draw(); });
-      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(draw, shown.find((r) => r.id === b.getAttribute("data-edit"))); });
+      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { if (denyAct("doctors", "edit")) return; form(draw, shown.find((r) => r.id === b.getAttribute("data-edit"))); }; });
       host.querySelectorAll("[data-del]").forEach((b) => {
         b.onclick = async () => {
           const r = shown.find((x) => x.id === b.getAttribute("data-del"));
           if (!r) return;
+          if (denyAct("doctors", "del")) return;
           if (!(await confirmBox(`Delete <b>${esc(r.name)}</b>${r.area ? ` <span class="text-secondary">(${esc(r.area)})</span>` : ""}?<br><span class="small">Only this record is removed. It cannot be deleted while visits or plans still use it.</span>`, "Delete", true))) return;
           try { await deleteDoctorOnly(r.id); toast("Deleted", "ok"); } catch (e) { const m = e.message || errText(e); if (/^Cannot/.test(m)) blockedMsg("Cannot delete", esc(m)); else toast(m, "err"); }
         };
       });
-      $("#cu-imp", host).onclick = importModal;
+      $("#cu-imp", host).onclick = () => { if (denyAct("doctors", "add")) return; importModal(); };
       $("#cu-tpl", host).onclick = () => exportXlsx("Doctors-template.xlsx", [{ name: "Doctors", headers: COLS, rows: [
         ["Ahmed Ali", "Doctor", "IM", "Hurghada", "Red Sea", "Hurghada 1", "El Nasr St.", "2 per month"],
         ["Nour Pharmacy", "Pharmacy", "", "Hurghada", "Red Sea", "Hurghada 2", "Sheraton Rd.", "4 per month"]
@@ -142,7 +143,7 @@ export default {
         const v = norm(q.text);
         return shown.filter((r) => v === "" || norm(rowVals(r).join(" ")).indexOf(v) >= 0).map(exportVals);
       };
-      $("#cu-exp", host).onclick = () => exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
+      $("#cu-exp", host).onclick = () => { if (denyAct("doctors", "export")) return; exportParts({ filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] }); }
       wireBulk(host, async (ids) => {
         const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
         if (!ok) { draw(); return; }
@@ -170,6 +171,7 @@ export default {
         draw();
       });
       $("#cu-print", host).onclick = () => {
+        if (denyAct("doctors", "print")) return;
         const rows = dataRows();
         printReport({ title: "Doctors", sub: `${rows.length} record${rows.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
       };
@@ -200,6 +202,7 @@ function form(refresh, row) {
       bindPicker(w, "cu-rep");
       if (row && (row.specialties || []).length) { const m = w.querySelector(".ff-multi"); if (m) m.dataset.values = JSON.stringify(row.specialties); }
       $("#cu-save", w).onclick = async () => {
+        if (denyAct("doctors", row ? "edit" : "add")) return;
         const b = $("#cu-save", w); b.disabled = true;
         const pickV = ($("#cu-rep", w) || {}).value || "";
         const empSel = pickV.startsWith("emp:") ? (repsList().find((e) => e.id === pickV.slice(4)) || null) : null;
@@ -333,6 +336,7 @@ function importModal() {
           $("#cu-ok", w).textContent = `Save ${ok} record${ok === 1 ? "" : "s"}`;
         };
         $("#cu-ok", w).onclick = async () => {
+          if (denyAct("doctors", "add")) return;
           const b = $("#cu-ok", w); b.disabled = true;
           try {
             const empId = $("#cu-emp", w).value;

@@ -1,14 +1,14 @@
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.202";
-import { state, visitsRange, deleteVisit, errText, can } from "./dash-data.js?v=6.202";
-import { visitsIn } from "./dash-analytics.js?v=6.202";
-import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, toast, confirmBox, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.202";
-import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js?v=6.202";
-import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js?v=6.202";
-import { t as tr } from "./shared-i18n.js?v=6.202";
-import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf } from "./shared-risk.js?v=6.202";
-import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.202";
-import { visitDetail } from "./dash-visitdetail.js?v=6.202";
-import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.202";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.210";
+import { state, visitsRange, deleteVisit, errText, can, denyAct } from "./dash-data.js?v=6.210";
+import { visitsIn } from "./dash-analytics.js?v=6.210";
+import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, toast, confirmBox, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.210";
+import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js?v=6.210";
+import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js?v=6.210";
+import { t as tr } from "./shared-i18n.js?v=6.210";
+import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf } from "./shared-risk.js?v=6.210";
+import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.210";
+import { visitDetail } from "./dash-visitdetail.js?v=6.210";
+import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.210";
 
 const f = newFilters("week"); const x = { text: "", loc: "", kind: "", vt: "", risk: "", manager: "" };
 const riskPill = (r) => r.level === "suspect"
@@ -103,10 +103,10 @@ export default {
     const vPart = () => ({ name: "Visits",
       headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Single/Double", "Accompanying manager", "Location status", "GPS accuracy (m)", "Distance from clinic (m)", "Location risk", "Risk score", "Reason for flag", "Review status", "Products", "Samples", "Notes", "Latitude", "Longitude"],
       rows: rows.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "", LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", v._risk.label, v._risk.score, (v._risk.flags || []).map(f => f.label).join(" | "), (v.review && REVIEW_STATUS[v.review.status]) || "Under review", (v.products || []).join(", "), (v.samples || []).join(", "), v.notes, v.lat, v.lng]) });
-    $("#v-exp", host).onclick = () => exportParts({ filename: `${L("visits-log","visits-log")}-${f.from}-${f.to}.xlsx`, parts: [vPart()] });
+    $("#v-exp", host).onclick = () => { if (denyAct("visits", "export")) return; exportParts({ filename: `${L("visits-log","visits-log")}-${f.from}-${f.to}.xlsx`, parts: [vPart()] }); }
     const vPrintPart = () => ({ name: "Visits", headers: ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)", "Products", "Notes"],
       rows: rows.map(v => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], LOC_STATUS[v.locationStatus]?.label, v.accuracy, v.refDistance ?? "", (v.products || []).join(", "), v.notes]) });
-    $("#v-print", host).onclick = () => printReport({ title: "Visits log",
-      meta: [periodLine(f.from, f.to), f.rep ? (state.reps.get(f.rep)?.name || f.rep) : "", f.area || "", `${rows.length} Visit`].filter(Boolean), parts: [vPrintPart()], brand: state.branding });
+    $("#v-print", host).onclick = () => { if (denyAct("visits", "print")) return; printReport({ title: "Visits log",
+      meta: [periodLine(f.from, f.to), f.rep ? (state.reps.get(f.rep)?.name || f.rep) : "", f.area || "", `${rows.length} Visit`].filter(Boolean), parts: [vPrintPart()], brand: state.branding }); }
   }
 };

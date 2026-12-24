@@ -1,11 +1,11 @@
-import { state, reopenPlan, approvePlan, approvePlanSelection, rejectPlanSelection, deletePlan, errText } from "./dash-data.js?v=6.202";
-import { $, $$, modal, toast, confirmBox, dataTable, skeleton } from "./dash-ui.js?v=6.202";
-import { esc, weekStartOf, addDays, fmtShortDate, planDayKey, toDate, fmtTime, haversine } from "./shared-utils.js?v=6.202";
-import { ff } from "./shared-ff.js?v=6.202";
-import { DAYS } from "./shared-constants.js?v=6.202";
-import { doneKeySet } from "./dash-analytics.js?v=6.202";
-import { L, repsList, today, isReady } from "./dash-common.js?v=6.202";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.202";
+import { state, reopenPlan, approvePlan, approvePlanSelection, rejectPlanSelection, deletePlan, errText, denyAct } from "./dash-data.js?v=6.210";
+import { $, $$, modal, toast, confirmBox, dataTable, skeleton } from "./dash-ui.js?v=6.210";
+import { esc, weekStartOf, addDays, fmtShortDate, planDayKey, toDate, fmtTime, haversine } from "./shared-utils.js?v=6.210";
+import { ff } from "./shared-ff.js?v=6.210";
+import { DAYS } from "./shared-constants.js?v=6.210";
+import { doneKeySet } from "./dash-analytics.js?v=6.210";
+import { L, repsList, today, isReady } from "./dash-common.js?v=6.210";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.210";
 
 let ws = null;
 const STATUS = {
@@ -39,8 +39,8 @@ export default {
     const wkPart = () => ({ name: "This week's plans", headers: ["Rep", "Status", "Visits count", "Submitted at"],
       rows: rows.map(x => [x.r.name, !x.p ? "No plan sent" : x.p.status === "approved" ? "Approved" : x.p.status === "submitted" ? "Pending approval" : "Draft with rep",
         Object.values(x.p?.days || {}).reduce((s2, a) => s2 + a.length, 0), x.p?.submittedAt ? fmtTime(x.p.submittedAt) : "—"]) });
-    $("#w-print", host).onclick = () => printReport({ title: "Weekly plans", sub: L(`Week ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`, `Week ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`), meta: [L(`${appr} of ${rows.length} Approved plan`, `${appr} of ${rows.length} plans approved`)], parts: [wkPart()], brand: state.branding });
-    $("#w-xls", host).onclick = () => exportParts({ filename: `${L("plans","plans")}-${ws}.xlsx`, parts: [wkPart()] });
+    $("#w-print", host).onclick = () => { if (denyAct("plans", "print")) return; printReport({ title: "Weekly plans", sub: L(`Week ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`, `Week ${fmtShortDate(ws)} to ${fmtShortDate(addDays(ws, 5))}`), meta: [L(`${appr} of ${rows.length} Approved plan`, `${appr} of ${rows.length} plans approved`)], parts: [wkPart()], brand: state.branding }); }
+    $("#w-xls", host).onclick = () => { if (denyAct("plans", "export")) return; exportParts({ filename: `${L("plans","plans")}-${ws}.xlsx`, parts: [wkPart()] }); }
     const count = p => p ? Object.values(p.days || {}).reduce((s, a) => s + a.length, 0) : 0;
     const stKey = x => x.p?.status || "none";
     // المسمى الوظيفي والمدير من سجل Field Force بنفس الكود (أو الاسم)
@@ -89,6 +89,7 @@ export default {
     };
     $("#p-tbl", host).addEventListener("change", e => { if (e.target.closest(".plan-day-ck")) syncBulk(); });
     if (bulkBtn) bulkBtn.onclick = async () => {
+      if (denyAct("plans", "approve")) return;
       const picked = dayCks().filter(c => c.checked);
       if (!picked.length) return;
       const byPlan = new Map();
@@ -235,6 +236,7 @@ function show(p, refresh) {
       });
       update();
       const act = async (days, visits, label) => {
+        if (denyAct("plans", "approve")) return;
         if (!days.length && !visits.length) return toast("Pick at least one day or visit first", "err");
         if (!(await confirmBox(`${label}? The rep gets a notification with what was approved.`, label))) return;
         try {
@@ -258,6 +260,7 @@ function show(p, refresh) {
       };
       // رفض يوم أو زيارة واحدة: بترجع للمندوب للتعديل وباقي الموافقات بتفضل
       const rej = async (days, visits, label) => {
+        if (denyAct("plans", "approve")) return;
         if (!days.length && !visits.length) return toast("Pick at least one day or visit first", "err");
         if (!(await confirmBox(`${label}? It goes back to the rep for editing and they get a notification.`, label, true))) return;
         try { await rejectPlanSelection(p.id, { days, visits }); api.close(); toast("Returned to the rep for editing", "ok"); if (refresh) refresh(); }

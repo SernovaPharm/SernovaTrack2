@@ -1,12 +1,12 @@
-import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText } from "./dash-data.js?v=6.202";
-import { authWarnText } from "./shared-auth-admin.js?v=6.202";
-import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js?v=6.202";
-import { esc, displayCode, managerRecordFor } from "./shared-utils.js?v=6.202";
-import { defaultPassword } from "./shared-password.js?v=6.202";
-import { isReady } from "./dash-common.js?v=6.202";
-import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.202";
+import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText, denyAct } from "./dash-data.js?v=6.210";
+import { authWarnText } from "./shared-auth-admin.js?v=6.210";
+import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js?v=6.210";
+import { esc, displayCode, managerRecordFor } from "./shared-utils.js?v=6.210";
+import { defaultPassword } from "./shared-password.js?v=6.210";
+import { isReady } from "./dash-common.js?v=6.210";
+import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.210";
 // v2.79: قائمة الفريق من سجلات الموظفين بس؛ الحسابات اللي ملهاش سجل بتتشال أوتوماتيك
-import { employeeFor } from "./shared-utils.js?v=6.202";
+import { employeeFor } from "./shared-utils.js?v=6.210";
 
 // توحيد النص للبحث: عربي/إنجليزي، تجاهل التشكيل والهمزات والتاء المربوطة والياء
 const norm = v => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();
@@ -54,11 +54,13 @@ async function draw(host, refresh) {
   host.onclick = async e => {
     const t = e.target.closest("[data-team],[data-ren],[data-del]"); if (!t) return;
     const uid = t.dataset.team || t.dataset.ren || t.dataset.del, name = t.dataset.n || "";
+    if (denyAct("managers", t.dataset.del ? "del" : "edit")) return;
     if (t.dataset.team) teamModal(uid, name, refresh);
     if (t.dataset.ren) {
       modal("Edit manager name", `<label class="form-label">Name</label><input id="rn-name" class="form-control" value="${esc(name)}">`, {
         footer: `<button class="btn btn-gold px-4" id="rn-ok">Save</button>`,
         onMount: (w, api) => { $("#rn-ok", w).onclick = async () => {
+          if (denyAct("managers", "edit")) return;
           try { await renameSupervisor(uid, $("#rn-name", w).value); api.close(); toast("Name saved", "ok"); refresh(); }
           catch (x) { toast(errText(x), "err"); }
         }; }
@@ -97,6 +99,7 @@ export function teamModal(uid, name, refresh) {
     footer: `<button class="btn btn-gold px-4" id="tm-ok">Save team</button>`,
     onMount: (w, api) => { w.querySelector(".tm-q").oninput = e => { const q = e.target.value; w.querySelectorAll(".tm-row").forEach(r => { r.style.display = hit(r.dataset.q, q) ? "" : "none"; }); };
       $("#tm-ok", w).onclick = async () => {
+      if (denyAct("managers", "edit")) return;
       const b = $("#tm-ok", w); b.disabled = true; b.textContent = "Saving...";
       try {
         const ids = [...w.querySelectorAll(".tm-cb:checked")].map(c => c.value);

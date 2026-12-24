@@ -1,14 +1,14 @@
 // ===== Field Force: Team =====
-import { state, subscribe, errText } from "./dash-data.js?v=6.202";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.202";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.202";
-import { esc } from "./shared-utils.js?v=6.202";
+import { state, subscribe, errText, denyAct } from "./dash-data.js?v=6.210";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.210";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.210";
+import { esc } from "./shared-utils.js?v=6.210";
 import {
   ff, onFF, startFF, ffReady, ffError, SPECS, nextCode, saveTeam, deleteTeam, teamUsers,
   comboHtml, multiHtml, wireFF, val, pickVals,
   ffUpsert, ffRemove, ffRevert, newRecordId
-} from "./shared-ff.js?v=6.202";
-import { openProductForm } from "./dash-page-ffproducts.js?v=6.202";
+} from "./shared-ff.js?v=6.210";
+import { openProductForm } from "./dash-page-ffproducts.js?v=6.210";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const prodNames = () => [...state.products.values()].map((p) => p.name).filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));
@@ -47,8 +47,8 @@ export default {
         const v = norm(q.value);
         host.querySelectorAll("tbody tr[data-q]").forEach((tr) => { tr.style.display = norm(tr.getAttribute("data-q")).indexOf(v) >= 0 ? "" : "none"; });
       };
-      host.querySelector("#ff-add").onclick = () => form(null, draw);
-      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => form(rows.find((r) => r.id === b.getAttribute("data-edit")), draw); });
+      host.querySelector("#ff-add").onclick = () => { if (denyAct("ff-teams", "add")) return; form(null, draw); };
+      host.querySelectorAll("[data-edit]").forEach((b) => { b.onclick = () => { if (denyAct("ff-teams", "edit")) return; form(rows.find((r) => r.id === b.getAttribute("data-edit")), draw); }; });
       wireBulk(host, async (ids) => {
         if (!(await confirmBox(`Delete ${ids.length} selected team${ids.length === 1 ? "" : "s"}?<br><span class="small">Teams still used by employees are skipped.</span>`, "Delete", true))) { draw(); return; }
         let done = 0, skipped = 0;

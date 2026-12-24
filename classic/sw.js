@@ -1,6 +1,6 @@
 // Service Worker: (dashboard) يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
 // v6.146: الشبكة أولًا للمستندات، ومفتاح الكاش بدون query string، ومسح كل الكاشات القديمة عند التفعيل.
-const VERSION = "pt-sernova-v6.202";
+const VERSION = "pt-sernova-v6.210";
 const SHELL = [
   "./dashboard2.html",
   "./dashboard.html",
@@ -11,6 +11,8 @@ const SHELL = [
   "./vendor/leaflet.js",
   "./vendor/leaflet.css",
   "./vendor/xlsx.full.min.js",
+  "./vendor/html2canvas.min.js",
+  "./vendor/jspdf.umd.min.js",
   "./brand-logo.png",
   "./brand-logo-bw.png",
   "./icon-48-v8.png",
