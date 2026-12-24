@@ -2157,3 +2157,9 @@ input.form-control,textarea.form-control,select.form-select{unicode-bidi:plainte
 /* ===== 6.183: النصوص العربية في خلايا الجداول (من غير أي تغيير في التخطيط) ===== */
 td,th{unicode-bidi:plaintext}
 td[data-ltr],.num,.c-code,.c-vis,.c-rate{unicode-bidi:isolate;direction:ltr}
+
+/* 6.190: خلية الإيراد في Customer Requests — قابلة للتعديل بالضغط */
+.rev-cell{display:inline-flex;align-items:center;gap:.25rem;border:1px dashed rgba(18,28,46,.25);background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;padding:.1rem .45rem;border-radius:.5rem;cursor:pointer;line-height:1.4}
+.rev-cell:hover{border-color:rgba(18,28,46,.5);background:rgba(18,28,46,.05)}
+.rev-cell.empty{color:#8a6d00;border-color:rgba(196,150,0,.55);background:rgba(255,196,0,.12)}
+.rev-cell i{font-size:.75em}

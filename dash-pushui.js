@@ -1,9 +1,9 @@
 // لوحة إشعارات الهاتف: الحالة وتشغيل الإشعارات فقط (من غير عرض رمز الجهاز)
-import { saveDeviceToken } from "./dash-data.js?v=6.189";
-import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.189";
-import { modal, toast } from "./dash-ui.js?v=6.189";
-import { esc } from "./shared-utils.js?v=6.189";
-import { t } from "./shared-i18n.js?v=6.189";
+import { saveDeviceToken } from "./dash-data.js?v=6.191";
+import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.191";
+import { modal, toast } from "./dash-ui.js?v=6.191";
+import { esc } from "./shared-utils.js?v=6.191";
+import { t } from "./shared-i18n.js?v=6.191";
 
 let lastToken = "";
 

@@ -158,20 +158,30 @@ function watchSections(fn) {
 }
 
 // shared-save-confirm.js
-function confirmServerSave(attempt, operation, timeout = 16e3) {
-  // 6.117: the rep never waits for the server. The write goes into the phone's own
-  // store first and uploads by itself; the caller closes the form straight away.
-  if (!attempt.pending) {
-    attempt.pending = Promise.resolve().then(operation);
-    attempt.pending.catch((e) => {
-      attempt.pending = null;
-      try {
-        console.warn("Background save could not reach the server yet", e && e.code || e);
-      } catch (err) {
+function confirmServerSave(attempt, operation, timeout = 12e3) {
+  // 6.191: مفيش «اتحفظ على الموبايل» من غير سبب. بنستنى تأكيد السيرفر لحد 12 ثانية،
+  // والطابور بيتقال بس لما Firestore نفسه يرجّع فشل شبكة حقيقي (هو اللي بيطابور ويبعت لوحده).
+  if (!attempt.pending) attempt.pending = Promise.resolve().then(operation);
+  const work = attempt.pending;
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      fn(v);
+    };
+    const timer = setTimeout(() => finish(resolve, { queued: true }), timeout);
+    work.then((r) => finish(resolve, r || { queued: false })).catch((e) => {
+      const code = String(e && e.code || "");
+      if (/unavailable|deadline-exceeded|network-request-failed|offline|failed-precondition/i.test(code)) {
+        finish(resolve, { queued: true });
+        return;
       }
+      attempt.pending = null;
+      finish(reject, e);
     });
-  }
-  return Promise.resolve({ queued: true });
+  });
 }
 
 // shared-device.js
@@ -1313,7 +1323,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.189";
+var APP_BUILD = "6.191";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3281,12 +3291,16 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
   };
   await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
   addLog("submit_plan", { weekStart, day: dayKey });
-  if (submit && navigator.onLine) {
-    // 6.117: the plan is already on the phone; checking the server happens quietly
-    // in the background so the rep is never left waiting on the Submit button.
-    (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id)).catch(() => null);
+  if (!submit) return { queued: false };
+  // 6.191: بنتأكد من السيرفر قبل ما نقول «اتحفظ». الطابور بس لو Firestore رجّع فشل شبكة.
+  try {
+    const back = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id));
+    if (!back.exists() || back.metadata.hasPendingWrites) return { queued: true };
+  } catch (e) {
+    if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(String(e && e.code || ""))) return { queued: true };
+    throw e;
   }
-  if (submit) return { queued: true };
+  return { queued: false };
 }
 async function savePhoto(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("The image is not valid");
@@ -3424,11 +3438,16 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       saveAttempt.written = true;
       saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
     }
-    if (!navigator.onLine) {
-      addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
-      return { ...saveAttempt.result, queued: true };
+    let saved = null;
+    try {
+      saved = await (0, shared_fb_exports.getDocFromServer)(vref);
+    } catch (e) {
+      if (/unavailable|deadline-exceeded|network-request-failed|offline/i.test(String(e && e.code || ""))) {
+        addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
+        return { ...saveAttempt.result, queued: true };
+      }
+      throw e;
     }
-    const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
     if (!saved.exists() || saved.metadata.hasPendingWrites) return { ...saveAttempt.result, queued: true };
     addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
     return saveAttempt.result;
@@ -4059,7 +4078,6 @@ async function submitRequest(rec, attempt = {}) {
       }
       attempt.written = true;
     }
-    if (!navigator.onLine) return { queued: true };
     let back = null;
     try {
       back = await (0, shared_fb_exports.getDocFromServer)(ref);
@@ -5901,9 +5919,12 @@ function openVisitSheet(doctor, kind, planDate) {
         // 6.117: save on the phone and close at once - nothing waits for the server.
         const savePromise = saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
         close();
-        toast2("Visit saved on this phone. It uploads by itself when the internet is back.", "ok", 6e3);
         savePromise.then((r) => {
-          if (!r || r.queued) return;
+          if (!r || r.queued) {
+            toast2("Saved on this phone. It uploads by itself when the internet is back.", "ok", 6e3);
+            return;
+          }
+          toast2("Visit saved", "ok", 4e3);
           if (r.locationStatus === "mismatch") toast2("Visit saved. Location does not match the clinic.", "err", 6e3);
         }).catch((e) => {
           toast2(e && e.code === "visit-app-only" ? APP_ONLY_EN : authErrorText(e), "err", 9e3);
