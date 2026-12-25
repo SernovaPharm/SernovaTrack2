@@ -1600,7 +1600,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.249";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2567,6 +2567,11 @@ async function performLogin(code, pin) {
     }
     pinIsDefault = !okLocal && (recNow.pwDefault === true || String(pin) === DEFAULT_PIN);
     writeDef(pinIsDefault);
+    try {
+      const uf = auth.currentUser;
+      fpSave(c, pin, (uf && uf.uid) || state.uid, recNow && (recNow.pinResetAt || recNow.pwSetAt));
+    } catch (e) {
+    }
   };
   const linked = async () => {
     const u = auth.currentUser;
@@ -2683,8 +2688,22 @@ async function performLogin(code, pin) {
     return "nolink";
   };
   const emails = await emailsForCode(c).catch(() => [repEmail(c)]);
+  let netDown = !navigator.onLine;
   for (const em of emails) {
-    if (await attempt(em) === "ok") return;
+    try {
+      if (await attempt(em) === "ok") return;
+    } catch (e) {
+      const m = String(e && (e.code || e.message) || "");
+      if (/network|unavailable|offline|timeout|failed to get document/i.test(m)) {
+        netDown = true;
+        break;
+      }
+      throw e;
+    }
+  }
+  if (netDown) {
+    await offlineSignIn(c, pin);
+    return "ok";
   }
   const known = !!mappedEmail(await readLoginMap().catch(() => ({})), c);
   if (known || !looksLikeRecordCode(c) && !looksLikeLoginCode(c)) {
@@ -7420,6 +7439,108 @@ function saveShell() {
   } catch (e) {
   }
 }
+// 6.247: offline sign-in by password (local fingerprint, never the password itself) + forgot-password request
+var FP_KEY = "pt-pwf-v1";
+function fpRead() {
+  try {
+    var v = JSON.parse(localStorage.getItem(FP_KEY) || "null");
+    return v && v.hash && v.salt ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+function fpWrite(v) {
+  try {
+    if (v) localStorage.setItem(FP_KEY, JSON.stringify(v));
+    else localStorage.removeItem(FP_KEY);
+  } catch (e) {
+  }
+}
+function fpSalt() {
+  var a = new Uint8Array(16);
+  try {
+    crypto.getRandomValues(a);
+  } catch (e) {
+    for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.prototype.map.call(a, function(b) {
+    return ("0" + b.toString(16)).slice(-2);
+  }).join("");
+}
+async function fpHash(salt, pw) {
+  var s = String(salt) + "|" + String(pw);
+  try {
+    var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return Array.prototype.map.call(new Uint8Array(buf), function(b) {
+      return ("0" + b.toString(16)).slice(-2);
+    }).join("");
+  } catch (e) {
+    return "";
+  }
+}
+async function fpSave(code, pw, uid, stamp) {
+  try {
+    if (!pw || !uid) return;
+    var salt = fpSalt();
+    var hash = await fpHash(salt, pw);
+    if (!hash) return;
+    fpWrite({ code: normCode(code), uid: String(uid), salt: salt, hash: hash, stamp: String(stamp || ""), at: Date.now() });
+  } catch (e) {
+  }
+}
+async function fpDropIfReset() {
+  try {
+    var fp = fpRead();
+    if (!fp || !fp.uid) return;
+    var s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", fp.uid)).catch(() => null);
+    if (!s || !s.exists()) return;
+    var d = s.data() || {};
+    var stamp = String(d.pinResetAt || d.pwSetAt || "");
+    if (stamp && fp.stamp && stamp !== fp.stamp) {
+      fpWrite(null);
+      console.warn("[pw] the manager reset this password - the saved offline sign-in was cleared");
+    }
+  } catch (e) {
+  }
+}
+async function offlineSignIn(code, pin) {
+  var fp = fpRead();
+  if (!fp || fp.code !== normCode(code)) throw new Error("The first sign-in on this device needs internet. Connect once, then it works offline.");
+  var h = await fpHash(fp.salt, pin);
+  if (!h || h !== fp.hash) throw new Error("Wrong password for this device. Check it, or tap Forgot password when you have internet.");
+  var uid = String(fp.uid || "");
+  var rid = uid, data = null;
+  var snap = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "users", uid)).catch(() => null);
+  if (snap && snap.exists()) {
+    data = snap.data() || {};
+    rid = snap.id;
+  } else {
+    var prof = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "profiles", uid)).catch(() => null);
+    var pd = prof && prof.exists() ? prof.data() : null;
+    rid = (pd && pd.repId) || uid;
+    var r2 = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "users", rid)).catch(() => null);
+    if (r2 && r2.exists()) data = r2.data() || {};
+  }
+  if (!data) throw new Error("No saved data for this account on this device. Open the app once with internet.");
+  if (String(data.status || "").toLowerCase() !== "active") throw new Error("Your account is not active. Contact the manager.");
+  state.uid = uid;
+  state.repId = rid;
+  state.rep = data;
+  enterApp(uid, rid, data);
+  return true;
+}
+async function forgotPassword(code) {
+  var c = normCode(code);
+  if (!c) throw new Error("Type your rep code first");
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "passwordRequests", c), {
+    code: c,
+    status: "open",
+    at: (0, shared_fb_exports.serverTimestamp)(),
+    surface: "rep",
+    ua: String(navigator.userAgent || "").slice(0, 180)
+  }, { merge: true });
+}
+
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
@@ -7428,7 +7549,8 @@ function renderLogin(err = "", notice = "") {
       <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
       <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
       <div id="l-err"></div>
-      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
+      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button>
+      <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
@@ -7448,6 +7570,23 @@ function renderLogin(err = "", notice = "") {
         toast2(authErrorText(x), "err");
       } catch (e2) {
       }
+    }
+  };
+  var fb = $("#l-forgot");
+  if (fb) fb.onclick = async () => {
+    var code = String(($("#l-code") || {}).value || "").trim();
+    if (!code) {
+      toast2("Type your rep code first, then tap Forgot password", "err");
+      return;
+    }
+    if (!confirm("Send a password reset request to the manager for " + code + "?")) return;
+    fb.disabled = true;
+    try {
+      await forgotPassword(code);
+      toast2("Request sent to the manager. He will set your password to 12345678.", "ok", 12e3);
+    } catch (e) {
+      toast2("Could not send the request. Check the connection and try again.", "err");
+      fb.disabled = false;
     }
   };
   initBranding().then(() => {

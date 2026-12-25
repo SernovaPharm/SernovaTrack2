@@ -391,6 +391,76 @@ setInterval(function() {
   } catch (e) {
   }
 }, 6e4);
+// 6.247: reps ask for a password reset from the login screen; the manager sees it here
+var PWREQ = [];
+function pwReqBadge() {
+  try {
+    var host = document.getElementById("bell");
+    var b = document.getElementById("pwreq-btn");
+    if (!b) {
+      if (!host || !host.parentNode) return;
+      b = document.createElement("button");
+      b.className = host.className;
+      b.id = "pwreq-btn";
+      b.title = "Password requests";
+      b.style.position = "relative";
+      b.innerHTML = '<i class="bi bi-key"></i><span id="pwreq-n" style="position:absolute;top:-3px;right:-3px;background:#e74c3c;color:#fff;border-radius:9px;font:700 10px/15px Arial;min-width:15px;height:15px;padding:0 3px"></span>';
+      b.onclick = pwReqModal;
+      host.parentNode.insertBefore(b, host.nextSibling);
+    }
+    var n = document.getElementById("pwreq-n");
+    if (n) {
+      n.textContent = PWREQ.length ? String(PWREQ.length) : "";
+      n.style.display = PWREQ.length ? "block" : "none";
+    }
+    b.style.display = PWREQ.length ? "" : "none";
+  } catch (e) {
+  }
+}
+async function pwReqRefresh() {
+  try {
+    if (!state.uid || state.me?.role !== "manager") return;
+    const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")));
+    PWREQ = s.docs.map((d2) => Object.assign({ id: d2.id }, d2.data() || {}));
+    pwReqBadge();
+  } catch (e) {
+  }
+}
+function pwReqModal() {
+  const rows = PWREQ.map((r) => `<tr><td><b>${esc(r.code || r.id)}</b></td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td><button class="btn btn-gold btn-sm" data-code="${esc(r.code || r.id)}">Reset to ${esc(DEFAULT_REP_PASSWORD)}</button></td></tr>`).join("");
+  modal("Password requests", `<p class="small text-secondary">A rep asked for a new password. Resetting sets it to <b>${esc(DEFAULT_REP_PASSWORD)}</b> and closes the request.</p>
+    <table class="table table-sm"><thead><tr><th>Code</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>`,
+    onMount: (w, api) => {
+      w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
+        const code = btn.getAttribute("data-code");
+        if (!await confirmBox(`Reset the password of <b>${esc(code)}</b> to <b>${esc(DEFAULT_REP_PASSWORD)}</b>?`, "Reset password", true)) return;
+        btn.disabled = true;
+        try {
+          const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(code)) || null;
+          if (!rep2) throw new Error("No rep with this code");
+          await resetPin(rep2, DEFAULT_REP_PASSWORD);
+          await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
+          toast2(`Password for ${code} is now ${DEFAULT_REP_PASSWORD}`, "ok", 12e3);
+          api.close();
+          pwReqRefresh();
+        } catch (e) {
+          btn.disabled = false;
+          toast2(errText(e), "err");
+        }
+      });
+    }
+  });
+}
+setTimeout(function() {
+  pwReqRefresh();
+}, 6000);
+setInterval(function() {
+  try {
+    if (navigator.onLine) pwReqRefresh();
+  } catch (e) {
+  }
+}, 6e4);
 setTimeout(lampBoot, 1200);
 setTimeout(function() {
   try {
@@ -615,7 +685,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.249";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -9371,7 +9441,7 @@ var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><top style="thin"><color rgb="FF1F4E79"/></top><left/><right/><bottom/><diagonal/></border>
 <border><left style="thin"><color rgb="FFB4C6E7"/></left><right style="thin"><color rgb="FFB4C6E7"/></right><top style="thin"><color rgb="FFB4C6E7"/></top><bottom style="thin"><color rgb="FFB4C6E7"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="12">
+<cellXfs count="17">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -9384,6 +9454,11 @@ var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
 <xf numFmtId="164" fontId="6" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="0" fontId="7" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -9477,13 +9552,14 @@ function sheetXmlRich(sheet) {
   });
   const headRow = 4 + bands.length * 3;
   const firstData = headRow + 1;
-  parts.push(`<row r="${headRow}" ht="30" customHeight="1">${headers.map((h, j) => xlCell(`${colName(j)}${headRow}`, 1, h)).join("")}</row>`);
+  parts.push(`<row r="${headRow}" ht="30" customHeight="1">${headers.map((h, j) => xlCell(`${colName(j)}${headRow}`, 16, h)).join("")}</row>`);
   rows.forEach((r, i) => {
     const rn = firstData + i;
     const cells = [];
     for (let j = 0; j < nc; j++) {
       const v = r[j];
-      const style = typeof v === "number" && isFinite(v) ? 6 : 2;
+      const num = typeof v === "number" && isFinite(v);
+      const style = i % 2 === 0 ? num ? 13 : 12 : num ? 15 : 14;
       cells.push(xlCell(`${colName(j)}${rn}`, style, v));
     }
     parts.push(`<row r="${rn}" ht="19" customHeight="1">${cells.join("")}</row>`);
@@ -9621,7 +9697,7 @@ async function fullSystemWorkbook() {
   const sheets = await fullSystemSheets();
   if (!sheets.length) return "empty";
   const bytes = buildWorkbookRich(sheets);
-  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
+  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}-${String((/* @__PURE__ */ new Date()).getHours()).padStart(2, "0")}${String((/* @__PURE__ */ new Date()).getMinutes()).padStart(2, "0")}.xlsx`);
   return "xlsx";
 }
 var BK_DB = "pt-backups";

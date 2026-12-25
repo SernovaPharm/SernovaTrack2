@@ -1610,7 +1610,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.249";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6973,6 +6973,12 @@ async function fpDropIfReset() {
   } catch (e) {
   }
 }
+setTimeout(function() {
+  try {
+    if (navigator.onLine) fpDropIfReset();
+  } catch (e) {
+  }
+}, 4500);
 setTimeout(function() {
   try {
     if (navigator.onLine) fpDropIfReset();
