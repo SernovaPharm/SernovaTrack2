@@ -45,9 +45,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore,
-  memoryLocalCache,
-  persistentLocalCache,
-  persistentSingleTabManager
+  memoryLocalCache
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -59,48 +57,9 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var CACHE_FAIL_KEY = "st-cache-fail";
-var cacheMode = "memory";
-try {
-  if (new URLSearchParams(location.search).get("nocache") === "1") {
-    cacheMode = "memory";
-  } else if (localStorage.getItem(CACHE_FAIL_KEY) === "1") {
-    cacheMode = "memory";
-  } else {
-    cacheMode = "persistent";
-  }
-} catch (e) {
-  cacheMode = "memory";
-}
-var db = initializeFirestore(app, {
-  localCache: cacheMode === "persistent" ? persistentLocalCache({ cacheSizeBytes: 40 * 1024 * 1024, tabManager: persistentSingleTabManager() }) : memoryLocalCache()
-});
-var snapShared = /* @__PURE__ */ new Map();
-var firstSnapAt = 0;
-function snapKeyOf(ref, opts) {
-  try {
-    var path = ref && ref.path ? String(ref.path) : "";
-    var q = ref && (ref._query || ref._delegate && ref._delegate._query);
-    if (!path && q && q.path && q.path.canonicalString) path = q.path.canonicalString();
-    if (!path) return "";
-    var parts = [path, opts ? "meta" : ""];
-    if (q) {
-      parts.push(String(q.limit == null ? "" : q.limit));
-      var fl = (q.filters || []).map((f) => {
-        var fld = f && f.field && f.field.canonicalString ? f.field.canonicalString() : String(f && f.field);
-        var val = f && f.value && typeof f.value === "object" && "value" in f.value ? f.value.value : f && f.value;
-        if (val && typeof val === "object" && typeof val.toMillis === "function") val = val.toMillis();
-        return fld + ":" + String(f && f.op) + ":" + JSON.stringify(val === void 0 ? null : val);
-      });
-      parts.push(fl.sort().join("&"));
-      parts.push((q.explicitOrderBy || []).map((o) => (o && o.field && o.field.canonicalString ? o.field.canonicalString() : "") + (o && o.dir || "")).join(","));
-    }
-    return parts.join("|");
-  } catch (e) {
-    return "";
-  }
-}
-function snapShared2(ref, a, b, c) {
+var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var liveSnapSeen = false;
+function liveSnap(ref, a, b, c) {
   var cb, err, opts;
   if (typeof a === "function") {
     cb = a;
@@ -111,54 +70,472 @@ function snapShared2(ref, a, b, c) {
     err = c;
   }
   if (typeof cb !== "function") return shared_fb_exports.onSnapshot(ref, a, b, c);
-  var key = snapKeyOf(ref, opts);
-  if (!key) return shared_fb_exports.onSnapshot(ref, a, b, c);
-  var entry = snapShared.get(key);
-  if (!entry) {
-    entry = { cbs: /* @__PURE__ */ new Set(), errs: /* @__PURE__ */ new Set(), unsub: null, last: null };
-    snapShared.set(key, entry);
-  }
-  entry.cbs.add(cb);
-  if (typeof err === "function") entry.errs.add(err);
-  var live = entry;
-  if (!live.unsub) {
-    var onSnap = (snap) => {
-      if (!firstSnapAt) firstSnapAt = Date.now();
-      live.last = snap;
-      live.cbs.forEach((f) => {
-        try {
-          f(snap);
-        } catch (e) {
-        }
-      });
-    };
-    var onErr = (e2) => {
-      live.errs.forEach((f) => {
-        try {
-          f(e2);
-        } catch (e) {
-        }
-      });
-    };
-    live.unsub = opts === void 0 ? shared_fb_exports.onSnapshot(ref, onSnap, onErr) : shared_fb_exports.onSnapshot(ref, opts, onSnap, onErr);
-  } else if (live.last) {
+  const SLOW_COLS = ["doctors", "products", "users", "profiles", "employees", "managers", "teams", "managerDirectory"];
+  const refPath = (() => {
     try {
-      cb(live.last);
+      return ref && typeof ref.path === "string" ? ref.path : "";
     } catch (e) {
+      return "";
     }
-  }
-  return () => {
-    live.cbs.delete(cb);
-    if (typeof err === "function") live.errs.delete(err);
-    if (!live.cbs.size && live.unsub) {
+  })();
+  if (SLOW_COLS.indexOf(refPath) >= 0) {
+    const noSnap = snapAge === Infinity;
+    const snapWait = noSnap ? 0 : Math.max(0, SNAP_TTL - snapAge);
+    const wait = noSnap ? 0 : Math.max(3e4, snapWait, fullGateWait());
+    let unsub = null;
+    let cancelled = false;
+    let timer = null;
+    const onVis = () => {
+      if (cancelled || document.hidden) return;
+      document.removeEventListener("visibilitychange", onVis);
+      arm(1500);
+    };
+    const arm = (ms) => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (typeof document !== "undefined" && document.hidden) {
+          document.addEventListener("visibilitychange", onVis);
+          return;
+        }
+        markFullRefresh();
+        unsub = liveSnap(ref, a, b, c);
+      }, ms);
+    };
+    arm(wait);
+    return () => {
+      cancelled = true;
       try {
-        live.unsub();
+        clearTimeout(timer);
       } catch (e) {
       }
-      live.unsub = null;
-      snapShared.delete(key);
+      try {
+        document.removeEventListener("visibilitychange", onVis);
+      } catch (e) {
+      }
+      if (unsub) unsub();
+    };
+  }
+  const wrapped = (snap) => {
+    try {
+      if (!snap || !snap.metadata || snap.metadata.fromCache !== true) {
+        liveSnapSeen = true;
+        if (wqPending > 0) setTimeout(wqFlush, 400);
+      }
+    } catch (e) {
+    }
+    return cb(snap);
+  };
+  return opts === void 0 ? shared_fb_exports.onSnapshot(ref, wrapped, err) : shared_fb_exports.onSnapshot(ref, opts, wrapped, err);
+}
+var SNAP_DB = "pt-offline-snap";
+var SNAP_KEY = "last";
+function snapOpen() {
+  return new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open(SNAP_DB, 1);
+      req.onupgradeneeded = () => {
+        try {
+          req.result.createObjectStore("snap");
+        } catch (e) {
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+function snapSave(obj) {
+  return snapOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction("snap", "readwrite");
+      tx.objectStore("snap").put(obj, SNAP_KEY);
+      tx.oncomplete = () => {
+        d.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        d.close();
+        resolve(false);
+      };
+    } catch (e) {
+      d.close();
+      resolve(false);
+    }
+  })).catch(() => false);
+}
+function snapLoad() {
+  return snapOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction("snap", "readonly");
+      const g = tx.objectStore("snap").get(SNAP_KEY);
+      g.onsuccess = () => {
+        d.close();
+        resolve(g.result || null);
+      };
+      g.onerror = () => {
+        d.close();
+        resolve(null);
+      };
+    } catch (e) {
+      d.close();
+      resolve(null);
+    }
+  })).catch(() => null);
+}
+function snapReplacer(k, v) {
+  try {
+    if (v && typeof v === "object" && typeof v.seconds === "number" && typeof v.nanoseconds === "number") {
+      return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function snapReviver(k, v) {
+  try {
+    if (v && typeof v === "object" && typeof v.__ts === "number") {
+      return shared_fb_exports.Timestamp.fromMillis(v.__ts);
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function snapOfState() {
+  return {
+    v: 1,
+    at: Date.now(),
+    uid: state.uid,
+    branding: state.branding,
+    managers: state.managers,
+    visits: state.visits,
+    reps: [...state.reps.entries()],
+    doctors: [...state.doctors.entries()],
+    plans: [...state.plans.entries()],
+    products: [...state.products.entries()],
+    ready: Object.keys(state.ready)
+  };
+}
+function snapWrite() {
+  try {
+    if (!state.uid) return;
+    if (!state.ready.reps && !state.ready.visits && !state.ready.plans) return;
+    const raw = JSON.stringify(snapOfState(), snapReplacer);
+    if (raw.length > 12e6) return;
+    snapSave(raw);
+  } catch (e) {
+  }
+}
+function snapHydrate(snap) {
+  try {
+    if (!snap || !snap.v || !snap.uid) return false;
+    if (snap.uid !== state.uid) return false;
+    state.reps = new Map(snap.reps || []);
+    state.doctors = new Map(snap.doctors || []);
+    state.plans = new Map(snap.plans || []);
+    state.products = new Map(snap.products || []);
+    state.visits = snap.visits || [];
+    state.managers = snap.managers || [];
+    if (snap.branding) state.branding = snap.branding;
+    (snap.ready || []).forEach((k) => {
+      state.ready[k] = true;
+    });
+    try {
+      notify2();
+    } catch (e) {
+    }
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+var SNAP_TTL = 30 * 6e4;
+var snapAge = Infinity;
+function snapReadAndHydrate() {
+  return snapLoad().then((raw) => {
+    if (!raw) return false;
+    try {
+      const obj = typeof raw === "string" ? JSON.parse(raw, snapReviver) : raw;
+      const ok = snapHydrate(obj);
+      if (ok && obj.at) snapAge = Math.max(0, Date.now() - obj.at);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }).catch(() => false);
+}
+function snapFresh() {
+  return snapAge < SNAP_TTL;
+}
+var FULL_EVERY = 30 * 6e4;
+function lastFullAt() {
+  try {
+    return +localStorage.getItem("pt-full-at") || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+function markFullRefresh() {
+  try {
+    if (Date.now() - lastFullAt() > 6e4) localStorage.setItem("pt-full-at", String(Date.now()));
+  } catch (e) {
+  }
+}
+function fullGateWait() {
+  const d = Date.now() - lastFullAt();
+  return d >= FULL_EVERY ? 0 : FULL_EVERY - d;
+}
+var snapTimer = null;
+function snapSchedule() {
+  try {
+    if (snapTimer) clearInterval(snapTimer);
+    setTimeout(snapWrite, 7e3);
+    snapTimer = setInterval(snapWrite, 3e5);
+    window.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") snapWrite();
+    });
+    window.addEventListener("pagehide", snapWrite);
+  } catch (e) {
+  }
+}
+var WQ_DB = "pt-wq";
+var WQ_STORE = "q";
+var wqPending = 0;
+function wqOpen() {
+  return new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open(WQ_DB, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const st = req.result.createObjectStore(WQ_STORE, { keyPath: "id", autoIncrement: true });
+          st.createIndex("ts", "ts");
+        } catch (e) {
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+function wqAll() {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readonly");
+      const g = tx.objectStore(WQ_STORE).getAll();
+      g.onsuccess = () => {
+        d.close();
+        const rows = g.result || [];
+        rows.sort((a, b) => a.ts - b.ts || a.id - b.id);
+        resolve(rows);
+      };
+      g.onerror = () => {
+        d.close();
+        resolve([]);
+      };
+    } catch (e) {
+      d.close();
+      resolve([]);
+    }
+  })).catch(() => []);
+}
+function wqPut(row) {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readwrite");
+      tx.objectStore(WQ_STORE).put(row);
+      tx.oncomplete = () => {
+        d.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        d.close();
+        resolve(false);
+      };
+    } catch (e) {
+      d.close();
+      resolve(false);
+    }
+  })).catch(() => false);
+}
+function wqDel(id) {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readwrite");
+      tx.objectStore(WQ_STORE).delete(id);
+      tx.oncomplete = () => {
+        d.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        d.close();
+        resolve(false);
+      };
+    } catch (e) {
+      d.close();
+      resolve(false);
+    }
+  })).catch(() => false);
+}
+function wqBump(id) {
+  return wqAll().then((rows) => {
+    const r = rows.find((x) => x.id === id);
+    if (!r) return false;
+    r.tries = (r.tries || 0) + 1;
+    r.nextAt = Date.now() + Math.min(3e5, 5e3 * Math.pow(2, r.tries));
+    return wqPut(r);
+  }).catch(() => false);
+}
+function wqReplacer(k, v) {
+  try {
+    if (v && typeof v === "object") {
+      if (typeof v._methodName === "string") {
+        return { __fv: v._methodName, args: v._arguments || v._elements || [] };
+      }
+      if (typeof v.seconds === "number" && typeof v.nanoseconds === "number") {
+        return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
+      }
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function wqReviver(k, v) {
+  try {
+    if (v && typeof v === "object") {
+      if (typeof v.__ts === "number") return shared_fb_exports.Timestamp.fromMillis(v.__ts);
+      if (typeof v.__fv === "string") {
+        const fn = shared_fb_exports[v.__fv];
+        if (typeof fn === "function") return fn.apply(null, Array.isArray(v.args) ? v.args : []);
+      }
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function wqOffline() {
+  try {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+  } catch (e) {
+    return false;
+  }
+}
+function wqPathOf(ref) {
+  try {
+    return ref && typeof ref.path === "string" ? ref.path : "";
+  } catch (e) {
+    return "";
+  }
+}
+function wqEnqueue(op, ref, data, opts) {
+  try {
+    const path = wqPathOf(ref);
+    if (!path) return;
+    const row = { op, path, ts: Date.now(), tries: 0, nextAt: 0 };
+    if (op !== "del") {
+      row.data = JSON.stringify(data === void 0 ? null : data, wqReplacer);
+      row.opts = opts ? JSON.stringify(opts, wqReplacer) : "";
+    }
+    wqPut(row).then(() => {
+      wqPending++;
+      wqPaint();
+    });
+  } catch (e) {
+  }
+}
+function wqRefFor(path) {
+  const parts = String(path).split("/").filter(Boolean);
+  return shared_fb_exports.doc(db, ...parts);
+}
+var wqBusy = false;
+async function wqFlush() {
+  if (wqBusy || wqOffline()) return;
+  wqBusy = true;
+  try {
+    const rows = await wqAll();
+    wqPending = rows.length;
+    wqPaint();
+    for (const r of rows) {
+      if (r.nextAt && Date.now() < r.nextAt) continue;
+      try {
+        const ref = wqRefFor(r.path);
+        if (r.op === "set") {
+          const data = r.data ? JSON.parse(r.data, wqReviver) : {};
+          const opts = r.opts ? JSON.parse(r.opts, wqReviver) : void 0;
+          await (opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data));
+        } else if (r.op === "upd") {
+          const data = r.data ? JSON.parse(r.data, wqReviver) : {};
+          await shared_fb_exports.updateDoc(ref, data);
+        } else if (r.op === "del") {
+          await shared_fb_exports.deleteDoc(ref);
+        }
+        await wqDel(r.id);
+        wqPending = Math.max(0, wqPending - 1);
+      } catch (e) {
+        const code = String(e && (e.code || e.message) || "");
+        if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
+          await wqDel(r.id);
+          wqPending = Math.max(0, wqPending - 1);
+        } else {
+          await wqBump(r.id);
+        }
+      }
+      wqPaint();
+    }
+  } catch (e) {
+  }
+  wqBusy = false;
+}
+function wqPaint() {
+  try {
+    const el = document.getElementById("net-dot");
+    if (!el) return;
+    el.classList.toggle("q", wqPending > 0);
+  } catch (e) {
+  }
+}
+function wqSet(ref, data, opts) {
+  if (wqOffline()) wqEnqueue("set", ref, data, opts);
+  return opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
+}
+function wqUpd(ref, data) {
+  if (wqOffline()) wqEnqueue("upd", ref, data);
+  return shared_fb_exports.updateDoc(ref, data);
+}
+function wqDel2(ref) {
+  if (wqOffline()) wqEnqueue("del", ref);
+  return shared_fb_exports.deleteDoc(ref);
+}
+function wqBatch(dbArg) {
+  const real = shared_fb_exports.writeBatch(dbArg);
+  const ops = [];
+  const wrap = {
+    set(ref, data, opts) {
+      ops.push({ op: "set", path: wqPathOf(ref), data, opts });
+      real.set(ref, data, opts);
+      return wrap;
+    },
+    update(ref, data) {
+      ops.push({ op: "upd", path: wqPathOf(ref), data });
+      real.update(ref, data);
+      return wrap;
+    },
+    delete(ref) {
+      ops.push({ op: "del", path: wqPathOf(ref) });
+      real.delete(ref);
+      return wrap;
+    },
+    commit() {
+      if (wqOffline()) {
+        ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
+        return Promise.resolve();
+      }
+      return real.commit();
     }
   };
+  return wrap;
 }
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
@@ -187,7 +564,7 @@ function watchSections(fn) {
   subscribers.add(fn);
   if (!started) {
     started = true;
-    snapShared2((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
+    liveSnap((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
       const next = clean(snapshot.data()?.enabledSections);
       if (JSON.stringify(flags) === JSON.stringify(next)) return;
       flags = next;
@@ -197,11 +574,11 @@ function watchSections(fn) {
   return () => subscribers.delete(fn);
 }
 async function saveSections(source) {
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "branding"), { enabledSections: clean(source) }, { merge: true });
+  await wqSet((0, shared_fb_exports.doc)(db, "settings", "branding"), { enabledSections: clean(source) }, { merge: true });
 }
 
 // shared-build.js
-var APP_BUILD = "6.215";
+var APP_BUILD = "6.225";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1164,7 +1541,7 @@ async function loadBranding() {
 }
 function watchBranding(onData) {
   try {
-    return snapShared2((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
+    return liveSnap((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
       try {
         onData(parseBranding(snap.exists() ? snap.data() || {} : {}));
       } catch (e) {
@@ -1185,7 +1562,7 @@ async function saveLeavePolicy({ repDays, managerDays } = {}) {
   };
   if (repDays != null) set("repDays", repDays, "Rep balance");
   if (managerDays != null) set("managerDays", managerDays, "Manager balance");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), patch, { merge: true });
+  await wqSet((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), patch, { merge: true });
   return patch;
 }
 async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveTypes, roleSettings } = {}) {
@@ -1248,14 +1625,14 @@ async function saveOpsSettings({ kmRate, visitsTargets, leaveBalances, leaveType
     };
   }
   if (!Object.keys(patch).length) return patch;
-  await (0, shared_fb_exports.setDoc)(ref, patch, { merge: true });
+  await wqSet(ref, patch, { merge: true });
   return patch;
 }
 async function writeBranding(data) {
   const name = (data.name || "").trim().slice(0, 60) || DEFAULT_BRAND.name;
   const logo = typeof data.logo === "string" && data.logo.startsWith("data:image/") ? data.logo : "";
   if (logo.length > 4e5) throw new Error("Logo still too large after compression, try a smaller image");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "settings", "branding"), { name, logo }, { merge: true });
+  await wqSet((0, shared_fb_exports.doc)(db, "settings", "branding"), { name, logo }, { merge: true });
   return { name, logo };
 }
 function compressLogo(file, size = 180) {
@@ -1361,7 +1738,7 @@ async function writeLoginMapping(code, email) {
     await removeLoginMapping(k);
     return "";
   }
-  await (0, shared_fb_exports.setDoc)(brandingDoc(), { logins: { [k]: em } }, { merge: true });
+  await wqSet(brandingDoc(), { logins: { [k]: em } }, { merge: true });
   if (cache) cache = { map: { ...cache.map, [k]: em }, at: Date.now() };
   return em;
 }
@@ -1370,7 +1747,7 @@ async function removeLoginMapping(code) {
   if (!k) return false;
   if (cache && !(k in cache.map)) return false;
   try {
-    await (0, shared_fb_exports.setDoc)(brandingDoc(), { logins: { [k]: (0, shared_fb_exports.deleteField)() } }, { merge: true });
+    await wqSet(brandingDoc(), { logins: { [k]: (0, shared_fb_exports.deleteField)() } }, { merge: true });
   } catch (e) {
     return false;
   }
@@ -1384,9 +1761,9 @@ async function removeLoginMapping(code) {
 async function replaceLoginMap(want) {
   const next = normMap(want);
   try {
-    await (0, shared_fb_exports.updateDoc)(brandingDoc(), { logins: next });
+    await wqUpd(brandingDoc(), { logins: next });
   } catch (e) {
-    await (0, shared_fb_exports.setDoc)(brandingDoc(), { logins: next }, { merge: true });
+    await wqSet(brandingDoc(), { logins: next }, { merge: true });
   }
   cache = { map: next, at: Date.now() };
   return next;
@@ -1549,7 +1926,7 @@ var started3 = false;
 function startFF() {
   if (started3) return;
   started3 = true;
-  const w = (name, key, field) => snapShared2((0, shared_fb_exports.collection)(db, name), (s) => {
+  const w = (name, key, field) => liveSnap((0, shared_fb_exports.collection)(db, name), (s) => {
     ff[key] = s.docs.map((d) => {
       const v = { id: d.id, ...d.data() };
       if (v.code) v.code = String(v.code).toUpperCase();
@@ -1688,29 +2065,29 @@ async function saveEmployee(kind, f4, id, opts = {}) {
       const cur3 = S5(acc.managerId);
       const next = S5(mgrId);
       if (cur3 === next) return;
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: next });
+      await wqUpd((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: next });
     } catch (e) {
     }
   };
   if (kind === "employees") await syncUserManager(data.code, data.name, data.managerId);
   if (id) {
-    await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, col, id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+    await wqUpd((0, shared_fb_exports.doc)(db, col, id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
     return { ...data, id };
   }
   const ref = opts.id ? (0, shared_fb_exports.doc)(db, col, opts.id) : (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, col));
-  await (0, shared_fb_exports.setDoc)(ref, { ...data, createdAt: (0, shared_fb_exports.serverTimestamp)() });
+  await wqSet(ref, { ...data, createdAt: (0, shared_fb_exports.serverTimestamp)() });
   return { ...data, id: ref.id };
 }
 async function saveManagerLogin(id, info = {}) {
   const patch = { loginEmail: S2(info.email), loginState: S2(info.state || "error"), loginAt: (0, shared_fb_exports.serverTimestamp)(), loginError: S2(info.error || "") };
   if (info.loginCode) patch.loginCode = S2(info.loginCode);
   if (info.uid) patch.loginUid = S2(info.uid);
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "managers", id), patch);
+  await wqUpd((0, shared_fb_exports.doc)(db, "managers", id), patch);
   return patch;
 }
 async function setManagerLoginFlag(id, blocked) {
   const patch = { loginBlocked: !!blocked, loginStateAt: (0, shared_fb_exports.serverTimestamp)() };
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "managers", id), patch);
+  await wqUpd((0, shared_fb_exports.doc)(db, "managers", id), patch);
   return patch;
 }
 async function deleteEmployee(kind, id) {
@@ -1721,7 +2098,7 @@ async function deleteEmployee(kind, id) {
       if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still names", "employee records still name")} this manager.`);
     }
   }
-  await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, kind === "employees" ? "employees" : "managers", id));
+  await wqDel2((0, shared_fb_exports.doc)(db, kind === "employees" ? "employees" : "managers", id));
 }
 async function saveTeam(f4, id, opts = {}) {
   const specs = Array.isArray(f4.specialties) ? f4.specialties.filter(Boolean) : f4.specialty ? [f4.specialty] : [];
@@ -1735,10 +2112,10 @@ async function saveTeam(f4, id, opts = {}) {
       if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still uses", "employee records still use")} this team. Update them first.`);
     }
   }
-  if (id) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "teams", id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+  if (id) await wqUpd((0, shared_fb_exports.doc)(db, "teams", id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
   else {
     const ref = opts.id ? (0, shared_fb_exports.doc)(db, "teams", opts.id) : (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "teams"));
-    await (0, shared_fb_exports.setDoc)(ref, { ...data, createdAt: (0, shared_fb_exports.serverTimestamp)() });
+    await wqSet(ref, { ...data, createdAt: (0, shared_fb_exports.serverTimestamp)() });
     return { ...data, id: ref.id };
   }
   return data;
@@ -1748,7 +2125,7 @@ async function deleteTeam(id) {
   if (!cur2) throw new Error("Team not found");
   const n = await freshTeamUsers(cur2.name);
   if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still uses", "employee records still use")} this team.`);
-  await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "teams", id));
+  await wqDel2((0, shared_fb_exports.doc)(db, "teams", id));
 }
 var emptyAttrs = (empty2) => empty2 ? ` data-empty="${esc(empty2.text || "No match")}"${empty2.btn ? ` data-empty-act="${esc(empty2.act || "")}" data-empty-btn="${esc(empty2.btn)}"` : ""}` : "";
 var comboHtml = (list3, ph, hint, empty2) => `<div class="ff-combo"${emptyAttrs(empty2)}><div class="ff-inwrap"><input class="form-control ff-in" type="text" placeholder="${esc(ph)}" autocomplete="off" data-list="${esc(list3.join("|"))}"><i class="bi bi-chevron-down ff-caret"></i></div><div class="ff-list d-none"></div>${hint ? `<div class="ff-hint">${esc(hint)}</div>` : ""}</div>`;
@@ -2231,6 +2608,47 @@ function todayKey(d) {
   return x3.getFullYear() + "-" + String(x3.getMonth() + 1).padStart(2, "0") + "-" + String(x3.getDate()).padStart(2, "0");
 }
 var DK = /^\d{4}-\d{2}-\d{2}$/;
+var LB_CHOICES = [["", "No limit"], ["1", "Day"], ["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"], ["180", "180 days"], ["all", "Everything"], ["custom", "Custom from/to"]];
+function lbOf(perms, g, k) {
+  const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
+  const lb = r && r.lb;
+  if (!lb || typeof lb !== "object") return { mode: "", days: 0, from: "", to: "" };
+  const mode = String(lb.mode || "");
+  if (mode === "custom") return { mode, days: 0, from: DK.test(lb.from || "") ? lb.from : "", to: DK.test(lb.to || "") ? lb.to : "" };
+  if (mode === "all") return { mode, days: 0, from: "", to: "" };
+  const d = Number(lb.days || 0);
+  return { mode: d > 0 ? "days" : "", days: d > 0 ? d : 0, from: "", to: "" };
+}
+function clampRange(perms, g, k, from, to, today2) {
+  const t3 = today2 || todayKey();
+  const lb = lbOf(perms, g, k);
+  let f4 = from || "", t5 = to || "", clamped = false;
+  if (lb.mode === "custom") {
+    if (lb.from && (!f4 || f4 < lb.from)) {
+      f4 = lb.from;
+      clamped = true;
+    }
+    if (lb.to && (!t5 || t5 > lb.to)) {
+      t5 = lb.to;
+      clamped = true;
+    }
+  } else if (lb.mode === "days" && lb.days > 0) {
+    const min = addDays(t3, -(lb.days - 1));
+    if (!f4 || f4 < min) {
+      f4 = min;
+      clamped = true;
+    }
+    if (t5 > t3) {
+      t5 = t3;
+      clamped = true;
+    }
+  }
+  if (f4 && t5 && f4 > t5) {
+    f4 = t5;
+    clamped = true;
+  }
+  return { from: f4, to: t5, clamped, lb };
+}
 function rangeOf(perms, g, k) {
   const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
   if (!r || typeof r !== "object") return { from: "", to: "" };
@@ -2463,7 +2881,7 @@ async function markOwnPasswordChanged(newPw = "") {
   if (uid) dueMark(uid, false);
   if (!uid) return false;
   try {
-    await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "profiles", uid), { pwDefault: false, pwChangedAt: (0, shared_fb_exports.serverTimestamp)(), pwChangedBy: "owner" });
+    await wqUpd((0, shared_fb_exports.doc)(db, "profiles", uid), { pwDefault: false, pwChangedAt: (0, shared_fb_exports.serverTimestamp)(), pwChangedBy: "owner" });
     return { ok: true, error: null };
   } catch (e) {
     try {
@@ -2493,7 +2911,7 @@ async function logDashboardSession() {
     const ua = String(typeof navigator !== "undefined" && navigator.userAgent || "");
     const os = browserLabel(ua);
     const d = deviceNow();
-    await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "appSessions")), {
+    await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "appSessions")), {
       uid: String(state.uid),
       name: String(state.me?.name || "").slice(0, 120),
       role: String(state.me?.role || "manager").slice(0, 20),
@@ -2533,19 +2951,6 @@ function watchAuth(onUser, onNone, onError) {
         return onNone();
       }
       pendingNotice = "";
-      if (cacheMode === "persistent") {
-        setTimeout(() => {
-          try {
-            if (firstSnapAt) return;
-            if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-            if (sessionStorage.getItem("st-cache-retry") === "1") return;
-            sessionStorage.setItem("st-cache-retry", "1");
-            localStorage.setItem(CACHE_FAIL_KEY, "1");
-            location.reload();
-          } catch (e) {
-          }
-        }, 8000);
-      }
       state.uid = u.uid;
       state.me = {
         uid: u.uid,
@@ -2563,7 +2968,41 @@ function watchAuth(onUser, onNone, onError) {
       if (state.me.pwDefault) dueMark(u.uid, true);
       logDashboardSession().catch(() => {
       });
+      const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
+      try {
+        await snapReadAndHydrate();
+      } catch (e) {
+      }
+      if (!offlineNow) {
+        setTimeout(() => {
+          try {
+            if (!state.ready.reps && !state.ready.visits) snapReadAndHydrate();
+          } catch (e) {
+          }
+        }, 8e3);
+      }
       start();
+      snapSchedule();
+      setTimeout(() => {
+        try {
+          autoBackup();
+        } catch (e) {
+        }
+      }, 45e3);
+      try {
+        wqAll().then((rows) => {
+          wqPending = rows.length;
+          wqPaint();
+          if (rows.length) wqFlush();
+        });
+        window.addEventListener("online", () => {
+          setTimeout(wqFlush, 1200);
+        });
+        setInterval(() => {
+          if (!wqOffline() && wqPending > 0) wqFlush();
+        }, 3e4);
+      } catch (e) {
+      }
       onUser(state.me);
     } catch (e) {
       stop();
@@ -2592,10 +3031,116 @@ async function syncLoginMap() {
   log("sync_login_map", { count: Object.keys(want).length });
   return { changed: true, count: Object.keys(want).length };
 }
+var visitsBackfillDone = false;
+function backfillDayKey() {
+  try {
+    return localStorage.getItem("pt-backfill-day") || "";
+  } catch (e) {
+    return "";
+  }
+}
+async function backfillVisits(todayKey) {
+  if (visitsBackfillDone) return;
+  if (backfillDayKey() === todayKey) return;
+  visitsBackfillDone = true;
+  if (snapFresh() && state.visits && state.visits.length) return;
+  if (state.me && state.me.role === "supervisor") return;
+  try {
+    const from = addDays(todayKey, -35);
+    const to = addDays(todayKey, -15);
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(
+      (0, shared_fb_exports.collection)(db, "visits"),
+      (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(new Date(from + "T00:00:00"))),
+      (0, shared_fb_exports.where)("serverTime", "<=", shared_fb_exports.Timestamp.fromDate(new Date(to + "T23:59:59.999")))
+    ));
+    const rows = s.docs.map((d) => normVisit(d.id, d.data()));
+    if (!rows.length) return;
+    state.visitsOlder = rows;
+    try {
+      localStorage.setItem("pt-backfill-day", todayKey);
+    } catch (e) {
+    }
+    const seen = /* @__PURE__ */ new Set();
+    state.visits = (state.visits || []).concat(rows).filter((v) => {
+      if (!v || seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    try {
+      notify2();
+    } catch (e) {
+    }
+  } catch (e) {
+    visitsBackfillDone = false;
+  }
+}
+var rolePermsCache = /* @__PURE__ */ new Map();
+function permGroupsOf(obj) {
+  const out = {};
+  if (!obj || typeof obj !== "object") return out;
+  Object.keys(obj).forEach((g) => {
+    if (g === "ranges") return;
+    if (obj[g] && typeof obj[g] === "object") out[g] = obj[g];
+  });
+  return out;
+}
+function mergeRolePerms(userPerms, role) {
+  const base = rolePermsCache.get(String(role || "")) || null;
+  if (!base && !userPerms) return null;
+  const out = { ranges: {} };
+  const put = (src) => {
+    if (!src || typeof src !== "object") return;
+    const groups = permGroupsOf(src);
+    Object.keys(groups).forEach((g) => {
+      out[g] = out[g] || {};
+      Object.keys(groups[g]).forEach((k) => {
+        if (groups[g][k] === void 0) return;
+        out[g][k] = groups[g][k];
+      });
+    });
+    const rr = src.ranges && typeof src.ranges === "object" ? src.ranges : {};
+    Object.keys(rr).forEach((g) => {
+      out.ranges[g] = out.ranges[g] || {};
+      Object.keys(rr[g] || {}).forEach((k) => {
+        const uv = rr[g][k];
+        const empty = !uv || typeof uv !== "object" || (!uv.from && !uv.to);
+        const prev = out.ranges[g][k];
+        const prevHas = prev && typeof prev === "object" && (prev.from || prev.to);
+        if (empty && prevHas) return;
+        out.ranges[g][k] = uv;
+      });
+    });
+  };
+  put(base);
+  put(userPerms);
+  return out;
+}
+async function loadRolePerms(role) {
+  const key = String(role || "");
+  if (!key) return null;
+  try {
+    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "perms", "role-" + key));
+    const data = s && s.exists() ? s.data() : null;
+    rolePermsCache.set(key, data);
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
 function start() {
   stop();
+  if (state.me && state.me.role && !rolePermsCache.has(String(state.me.role))) {
+    loadRolePerms(state.me.role).then(() => {
+      try {
+        state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
+        notify2();
+        window.dispatchEvent(new CustomEvent("pt-perms"));
+      } catch (e) {
+      }
+    });
+  }
   const today2 = dayKeyOf();
-  state.cacheFrom = addDays(today2, -62);
+  state.cacheFrom = addDays(today2, -14);
   const mark = (k) => {
     state.ready[k] = true;
     delete state.errors[k];
@@ -2609,7 +3154,7 @@ function start() {
   };
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
-  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
+  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
     if (!s.metadata.fromCache) state.live.reps = true;
@@ -2631,7 +3176,7 @@ function start() {
     });
     primeDeletionService();
   }, 2e3);
-  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
+  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
     state.visits.forEach((v) => {
@@ -2651,20 +3196,20 @@ function start() {
     });
     mark("doctors");
   }, err("doctors")));
-  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
+  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -30))), (s) => {
     state.plans = new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]));
     mark("plans");
   }, err("plans")));
-  state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, "products"), (s) => {
+  state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, "products"), (s) => {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
-  state.unsubs.push(snapShared2((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+  state.unsubs.push(liveSnap((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
     state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify2();
   }, () => {
   }));
-  state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
+  state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
     state.managerDirectoryReady = directory !== null;
@@ -2675,7 +3220,7 @@ function start() {
     notify2();
   }));
   let managerFingerprint;
-  if (!sup) state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
+  if (!sup) state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
     if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
     const fingerprint = JSON.stringify(s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => [d.id, d.data()]));
     if (fingerprint === managerFingerprint) return;
@@ -2685,8 +3230,9 @@ function start() {
       console.warn("manager directory", e);
     });
   }, (e) => console.warn("manager profile sync", e)));
-  state.unsubs.push(snapShared2((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
-    state.perms = s.exists() ? s.data() : null;
+  state.unsubs.push(liveSnap((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
+    state.permsUser = s.exists() ? s.data() : null;
+    state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
     try {
       window.dispatchEvent(new CustomEvent("pt-perms"));
     } catch (e) {
@@ -2696,9 +3242,17 @@ function start() {
     console.warn("perms", e);
     state.perms = null;
   }));
-  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
-    state.visits = s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
+    const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
+    const older = state.visitsOlder || [];
+    const seen = /* @__PURE__ */ new Set();
+    state.visits = liveRows.concat(older).filter((v) => {
+      if (!v || seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     mark("visits");
+    backfillVisits(today2);
   }, err("visits")));
 }
 function stop() {
@@ -2772,7 +3326,7 @@ async function createAuthUser(email, pin, meta = {}) {
     throw new Error("Login was created but cannot sign in: " + authErrText(v));
   }
   try {
-    await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "accounts", j.localId), { email, code: String(meta && meta.code || "").toUpperCase(), role: String(meta && meta.role || "rep"), pwState: "default", createdAt: (0, shared_fb_exports.serverTimestamp)() });
+    await wqSet((0, shared_fb_exports.doc)(db, "accounts", j.localId), { email, code: String(meta && meta.code || "").toUpperCase(), role: String(meta && meta.role || "rep"), pwState: "default", createdAt: (0, shared_fb_exports.serverTimestamp)() });
   } catch (e) {
   }
   return j.localId;
@@ -2781,11 +3335,11 @@ async function removeAuthLogin({ uid, email }) {
   if (!uid) return "none";
   let st4 = await deleteAuthAccount(uid).catch(() => "failed");
   if (st4 === "no-access" || st4 === "not-configured") st4 = await disableAuthAccount(uid).catch(() => st4);
-  if (st4 === "deleted" || st4 === "disabled") await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "accounts", uid)).catch(() => {
+  if (st4 === "deleted" || st4 === "disabled") await wqDel2((0, shared_fb_exports.doc)(db, "accounts", uid)).catch(() => {
   });
   else if (uid) {
     try {
-      await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "accounts", uid), { email: S(email), pendingRemoval: true }, { merge: true });
+      await wqSet((0, shared_fb_exports.doc)(db, "accounts", uid), { email: S(email), pendingRemoval: true }, { merge: true });
     } catch (e) {
     }
   }
@@ -2819,7 +3373,7 @@ async function createRep(f4) {
   const made = await createCodeLogin(code, pw);
   if (!made) throw new Error("Could not create a login for this code. Try again.");
   const { uid, email } = made;
-  const b = (0, shared_fb_exports.writeBatch)(db);
+  const b = wqBatch(db);
   b.set((0, shared_fb_exports.doc)(db, "users", uid), { name, code, loginEmail: email, phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim(), status: "active", authUid: uid, pwDefault: true, createdAt: (0, shared_fb_exports.serverTimestamp)() });
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId: uid });
   await b.commit();
@@ -2829,11 +3383,11 @@ async function createRep(f4) {
   return { uid, code: code.toUpperCase(), email, password: pw };
 }
 async function updateRep(id, f4) {
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), { name: f4.name.trim(), phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim() });
+  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { name: f4.name.trim(), phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim() });
   log("update_rep", { repId: id });
 }
 async function setRepStatus(id, status) {
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), { status });
+  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { status });
   log("rep_status", { repId: id, status });
 }
 async function markTempPassword(uid) {
@@ -2841,12 +3395,12 @@ async function markTempPassword(uid) {
   if (!id) return false;
   let ok = false;
   try {
-    await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), { pwDefault: true, pwSetAt: (0, shared_fb_exports.serverTimestamp)() });
+    await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { pwDefault: true, pwSetAt: (0, shared_fb_exports.serverTimestamp)() });
     ok = true;
   } catch (e) {
   }
   try {
-    await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "profiles", id), { pwDefault: true, pwChangedAt: (0, shared_fb_exports.deleteField)(), pwChangedBy: (0, shared_fb_exports.deleteField)() });
+    await wqUpd((0, shared_fb_exports.doc)(db, "profiles", id), { pwDefault: true, pwChangedAt: (0, shared_fb_exports.deleteField)(), pwChangedBy: (0, shared_fb_exports.deleteField)() });
     ok = true;
   } catch (e) {
   }
@@ -2855,7 +3409,7 @@ async function markTempPassword(uid) {
 }
 async function setBrowserVisits(id, on) {
   if (String(state.me && state.me.role || "") !== "manager") throw new Error("Only the general manager can change this");
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), { allowBrowserVisits: !!on });
+  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { allowBrowserVisits: !!on });
   log("browser_visits", { repId: id, on: !!on });
 }
 async function resetPin(rep, pin) {
@@ -2865,7 +3419,7 @@ async function resetPin(rep, pin) {
   const made = await createCodeLogin(code, pw);
   if (!made) throw new Error("Could not create a new login for this code. Try again later.");
   const { uid, email } = made;
-  const b = (0, shared_fb_exports.writeBatch)(db);
+  const b = wqBatch(db);
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete((0, shared_fb_exports.doc)(db, "profiles", rep.authUid));
   b.set((0, shared_fb_exports.doc)(db, "loginIndex", code), { email, repId: rep.id, uid, legacy: true });
@@ -2909,7 +3463,7 @@ async function prepareRepLogin(o) {
   const repId = old ? old.id : uid;
   const empName = String(o && o.name || "").trim();
   const empArea = String(o && o.area || "").trim();
-  const b = (0, shared_fb_exports.writeBatch)(db);
+  const b = wqBatch(db);
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId });
   if (old && old.authUid && old.authUid !== uid) b.delete((0, shared_fb_exports.doc)(db, "profiles", old.authUid));
   const base = {
@@ -3128,12 +3682,12 @@ async function deleteSupervisor(uid, opts = {}) {
   const auth2 = await removeAuthLogin({ uid, email });
   const code = normCode(pd.code);
   try {
-    await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "accounts", uid));
+    await wqDel2((0, shared_fb_exports.doc)(db, "accounts", uid));
   } catch (e) {
   }
   if (code) {
     try {
-      await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "loginIndex", code));
+      await wqDel2((0, shared_fb_exports.doc)(db, "loginIndex", code));
     } catch (e) {
     }
     try {
@@ -3152,11 +3706,11 @@ async function assignTeam(uid, repIds) {
   log("assign_team", { uid, count: next.size });
 }
 async function setRepManager(repId, mid) {
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", repId), { managerId: mid });
+  await wqUpd((0, shared_fb_exports.doc)(db, "users", repId), { managerId: mid });
   for (const col of ["doctors", "plans", "visits", "notifs"]) {
     const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, col), (0, shared_fb_exports.where)("repId", "==", repId)));
     for (const part of chunk(sn.docs, 400)) {
-      const b = (0, shared_fb_exports.writeBatch)(db);
+      const b = wqBatch(db);
       part.forEach((d) => b.update((0, shared_fb_exports.doc)(db, col, d.id), { managerId: mid }));
       await b.commit();
     }
@@ -3168,7 +3722,7 @@ async function refsWhere(col, field, val3) {
 }
 async function commitDeletes(refs) {
   for (const part of chunk(refs, 400)) {
-    const b = (0, shared_fb_exports.writeBatch)(db);
+    const b = wqBatch(db);
     part.forEach((r) => b.delete(r));
     await b.commit();
   }
@@ -3242,7 +3796,7 @@ async function bulkDeleteDoctors(ids) {
   const parts = chunk(free, 400);
   const results = await Promise.all(parts.map(async (part) => {
     try {
-      const b = (0, shared_fb_exports.writeBatch)(db);
+      const b = wqBatch(db);
       part.forEach((id) => b.delete((0, shared_fb_exports.doc)(db, "doctors", id)));
       await b.commit();
       return { part, ok: true };
@@ -3268,7 +3822,7 @@ async function bulkDeleteDoctors(ids) {
 async function deleteDoctorOnly(id) {
   const r = await freshDoctorRefs(id);
   if (r.total) throw new Error(`Cannot delete: this record is linked to ${r.visits} visit(s) and ${r.plans} plan entr${r.plans === 1 ? "y" : "ies"}. Remove those first.`);
-  await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "doctors", id)));
+  await fast(wqDel2((0, shared_fb_exports.doc)(db, "doctors", id)));
   log("delete_doctor_only", { doctorId: id });
 }
 var custFields = (f4) => {
@@ -3319,11 +3873,11 @@ async function saveCustomer(f4, existingId) {
     }
     if (cur2 && sameName) patch.name = cur2.name;
     if (cur2 && sameArea) patch.area = cur2.area;
-    await fast((0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "doctors", existingId), patch));
+    await fast(wqUpd((0, shared_fb_exports.doc)(db, "doctors", existingId), patch));
     log("edit_customer", { doctorId: existingId });
     return existingId;
   }
-  await fast((0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "doctors", key), {
+  await fast(wqSet((0, shared_fb_exports.doc)(db, "doctors", key), {
     ...patch,
     phone: String(f4.phone || "").trim(),
     repId: patch.repId || null,
@@ -3342,7 +3896,7 @@ async function importCustomers(items, defaultRepId, onProgress = () => {
   const empRep = emp ? [...state.reps.values()].find((r) => normCode(r.code) === normCode(emp.code) && repNameKey(r.name) === repNameKey(emp.name)) || null : null;
   let n = 0;
   for (const part of chunk(ok, 400)) {
-    const b = (0, shared_fb_exports.writeBatch)(db);
+    const b = wqBatch(db);
     part.forEach((i) => {
       const rep = (i.repName ? findRepByName(i.repName) : null) || (defaultRepId ? state.reps.get(defaultRepId) : null) || empRep;
       const repNameFinal = emp ? emp.name || "" : rep?.name || "";
@@ -3385,7 +3939,7 @@ var tokenKey = (tk) => {
 async function saveDeviceToken(token2) {
   if (!token2 || !state.uid) return;
   const ua = String(navigator.userAgent || "").slice(0, 180);
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "devices", tokenKey(token2)), {
+  await wqSet((0, shared_fb_exports.doc)(db, "devices", tokenKey(token2)), {
     uid: state.uid,
     token: token2,
     role: state.me?.role || "",
@@ -3400,7 +3954,7 @@ async function saveDeviceToken(token2) {
         const snap = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "devices"), (0, shared_fb_exports.where)("uid", "==", uid)));
         const stale = snap.docs.filter((d) => d.id !== mine && String((d.data() || {}).ua || "") === ua);
         if (stale.length) {
-          const b = (0, shared_fb_exports.writeBatch)(db);
+          const b = wqBatch(db);
           stale.forEach((d) => b.delete(d.ref));
           await b.commit();
         }
@@ -3412,7 +3966,7 @@ async function saveDeviceToken(token2) {
 }
 async function pushOut(repId, title, body, kind = "note", link = "") {
   if (!repId || !body) return;
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "outbox")), {
+  await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "outbox")), {
     toRepId: repId,
     title,
     body: String(body).slice(0, 400),
@@ -3424,7 +3978,7 @@ async function pushOut(repId, title, body, kind = "note", link = "") {
   });
 }
 async function notifyRep(repId, text, kind = "note", target = null) {
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: (0, shared_fb_exports.serverTimestamp)(), ...target ? { target } : {} });
+  await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text, kind, read: false, serverTime: (0, shared_fb_exports.serverTimestamp)(), ...target ? { target } : {} });
   await pushOut(repId, kind === "plan" ? "Weekly plan" : "Message from manager", text, kind);
 }
 async function dropNotifsFor({ planId = "", visitIds = [] } = {}) {
@@ -3439,23 +3993,31 @@ async function dropNotifsFor({ planId = "", visitIds = [] } = {}) {
       for (const d of snap.docs) {
         if (seen.has(d.id)) continue;
         seen.add(d.id);
-        await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "notifs", d.id)).catch(() => {
+        await wqDel2((0, shared_fb_exports.doc)(db, "notifs", d.id)).catch(() => {
         });
       }
     }
   } catch (e) {
   }
 }
+async function planDocFresh(id) {
+  try {
+    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "plans", id));
+    return s && s.exists() ? normPlan(s.id, s.data()) : null;
+  } catch (e) {
+    return null;
+  }
+}
 async function approvePlan(id) {
   await guardAction();
-  const p = state.plans.get(id);
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "plans", id), { status: "approved", approvedAt: (0, shared_fb_exports.serverTimestamp)(), approvedBy: state.uid });
+  const p = state.plans.get(id) || await planDocFresh(id);
+  await wqUpd((0, shared_fb_exports.doc)(db, "plans", id), { status: "approved", approvedAt: (0, shared_fb_exports.serverTimestamp)(), approvedBy: state.uid });
   log("approve_plan", { planId: id });
   if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan", { planId: id });
 }
 async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
   await guardAction();
-  const p = state.plans.get(id);
+  const p = state.plans.get(id) || await planDocFresh(id);
   if (!p) throw new Error("This plan is no longer available.");
   const daySet = /* @__PURE__ */ new Set([...p.approvedDays || [], ...days]);
   const visitSet = /* @__PURE__ */ new Set([...p.approvedVisitIds || [], ...visits]);
@@ -3469,7 +4031,7 @@ async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
   }
   if (!total) throw new Error("This plan has no visits to approve.");
   const all = approved >= total;
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "plans", id), {
+  await wqUpd((0, shared_fb_exports.doc)(db, "plans", id), {
     approvedDays: [...daySet],
     approvedVisitIds: [...visitSet],
     status: all ? "approved" : "submitted",
@@ -3497,7 +4059,7 @@ async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
     if (apprDays.has(dk)) approved += list3.length;
     else approved += list3.filter((x3) => apprVisits.has(`${dk}|${x3.doctorId}`)).length;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "plans", id), {
+  await wqUpd((0, shared_fb_exports.doc)(db, "plans", id), {
     rejectedDays: [...rejDays],
     rejectedVisitIds: [...rejVisits],
     approvedDays: [...apprDays],
@@ -3517,31 +4079,31 @@ async function rejectPlanSelection(id, { days = [], visits = [] } = {}) {
 async function reopenPlan(id) {
   await guardAction();
   const p = state.plans.get(id);
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid });
+  await wqUpd((0, shared_fb_exports.doc)(db, "plans", id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid });
   log("reopen_plan", { planId: id });
   if (p) await notifyRep(p.repId, "The manager reopened your plan for editing. Review and resend it.", "plan", { planId: id });
 }
 async function deletePlan(id) {
-  await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "plans", id)));
+  await fast(wqDel2((0, shared_fb_exports.doc)(db, "plans", id)));
   await dropNotifsFor({ planId: id });
   log("delete_plan", { planId: id });
 }
 async function reviewVisit(id, status, note = "") {
   const st4 = ["confirmed", "approved", "rejected"].includes(status) ? status : "confirmed";
-  await fast((0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "visits", id), {
+  await fast(wqUpd((0, shared_fb_exports.doc)(db, "visits", id), {
     review: { status: st4, by: state.uid || "", byName: state.me && state.me.name || "", note: String(note || "").slice(0, 300), at: (0, shared_fb_exports.serverTimestamp)() }
   }));
   log("review_visit", { visitId: id, status: st4 });
 }
 async function deleteVisit(id) {
-  await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "visits", id)));
+  await fast(wqDel2((0, shared_fb_exports.doc)(db, "visits", id)));
   await dropNotifsFor({ visitIds: [id] });
   log("delete_visit", { visitId: id });
 }
 async function sendNote(repId, text) {
   const t3 = (text || "").trim();
   if (!t3) throw new Error("Write the note text");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t3, kind: "note", read: false, serverTime: (0, shared_fb_exports.serverTimestamp)() });
+  await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "notifs")), { repId, managerId: state.me?.role === "supervisor" ? state.uid : "", text: t3, kind: "note", read: false, serverTime: (0, shared_fb_exports.serverTimestamp)() });
   await pushOut(repId, "Message from manager", t3, "note");
   log("send_note", { repId });
 }
@@ -3551,12 +4113,12 @@ async function listPerms() {
 }
 async function savePerms(uid, data) {
   if (!uid) throw new Error("Select a user first");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "perms", uid), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid }, { merge: true });
+  await wqSet((0, shared_fb_exports.doc)(db, "perms", uid), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid }, { merge: true });
   log("save_perms", { uid });
 }
 async function clearPerms(uid) {
   if (!uid) throw new Error("Select a user first");
-  await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "perms", uid));
+  await wqDel2((0, shared_fb_exports.doc)(db, "perms", uid));
   log("clear_perms", { uid });
 }
 async function saveProduct(name, id, opts = {}) {
@@ -3564,16 +4126,16 @@ async function saveProduct(name, id, opts = {}) {
   if (!n || n.length > 80) throw new Error("Product name required (up to 80 chars)");
   const price = Number.isFinite(Number(opts.price)) && Number(opts.price) > 0 ? Number(opts.price) : 0;
   if (id) {
-    await fast((0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "products", id), { name: n, price, updatedAt: (0, shared_fb_exports.serverTimestamp)() }));
+    await fast(wqUpd((0, shared_fb_exports.doc)(db, "products", id), { name: n, price, updatedAt: (0, shared_fb_exports.serverTimestamp)() }));
   } else {
     const ref = opts.id ? (0, shared_fb_exports.doc)(db, "products", opts.id) : (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "products"));
-    await fast((0, shared_fb_exports.setDoc)(ref, { name: n, price, createdAt: (0, shared_fb_exports.serverTimestamp)() }));
+    await fast(wqSet(ref, { name: n, price, createdAt: (0, shared_fb_exports.serverTimestamp)() }));
     return ref.id;
   }
   log("save_product", { name: n });
 }
 async function deleteProduct(id) {
-  await fast((0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "products", id)));
+  await fast(wqDel2((0, shared_fb_exports.doc)(db, "products", id)));
   log("delete_product", { id });
 }
 var newProductId = () => (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "products")).id;
@@ -3643,7 +4205,7 @@ async function removeRepAccount(rep, opts = {}) {
     e.links = links;
     throw e;
   }
-  const first = (0, shared_fb_exports.writeBatch)(db);
+  const first = wqBatch(db);
   first.delete((0, shared_fb_exports.doc)(db, "users", rep.id));
   if (rep.code) first.delete((0, shared_fb_exports.doc)(db, "loginIndex", rep.code));
   first.delete((0, shared_fb_exports.doc)(db, "profiles", rep.id));
@@ -3659,7 +4221,7 @@ async function removeRepAccount(rep, opts = {}) {
     await commitDeletes([...v, ...p, ...n, ...rq]);
     const docs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("repId", "==", rep.id))).catch(() => null);
     if (docs && docs.size) for (const part of chunk(docs.docs, 400)) {
-      const b = (0, shared_fb_exports.writeBatch)(db);
+      const b = wqBatch(db);
       part.forEach((d) => b.update((0, shared_fb_exports.doc)(db, "doctors", d.id), { repId: null, repName: "", repCode: "", empId: "", managerId: "" }));
       await b.commit();
     }
@@ -3689,7 +4251,7 @@ async function purgeAccountLeftovers(onStep) {
     }
     if (st4 === "deleted" || st4 === "disabled") {
       try {
-        await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "accounts", a.id));
+        await wqDel2((0, shared_fb_exports.doc)(db, "accounts", a.id));
         removed += 1;
       } catch (e) {
         kept += 1;
@@ -3772,7 +4334,7 @@ async function dbJunkRun(plan, onStep) {
   const total = plan.total || 0;
   for (const [col, list3] of groups) {
     for (const part of chunk(list3 || [], 400)) {
-      const b = (0, shared_fb_exports.writeBatch)(db);
+      const b = wqBatch(db);
       part.forEach((id) => b.delete((0, shared_fb_exports.doc)(db, col, id)));
       await b.commit();
       out[col] += part.length;
@@ -3845,7 +4407,7 @@ async function autoSweep() {
     for (const p of profiles) if (hasLegacy(p)) legacy.push((0, shared_fb_exports.doc)(db, "profiles", p.id));
     for (const m of mgrs) if (hasLegacy(m)) legacy.push((0, shared_fb_exports.doc)(db, "managers", m.id));
     for (const part of chunk(legacy, 400)) {
-      const lb = (0, shared_fb_exports.writeBatch)(db);
+      const lb = wqBatch(db);
       part.forEach((ref) => lb.update(ref, { defaultPw: (0, shared_fb_exports.deleteField)(), pwCurrent: (0, shared_fb_exports.deleteField)(), pwSource: (0, shared_fb_exports.deleteField)(), loginPw: (0, shared_fb_exports.deleteField)() }));
       try {
         await lb.commit();
@@ -3856,7 +4418,7 @@ async function autoSweep() {
     for (const t3 of registry) {
       if (!("tempPw" in (t3.data() || {}))) continue;
       try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "accounts", t3.id), { tempPw: (0, shared_fb_exports.deleteField)() });
+        await wqUpd((0, shared_fb_exports.doc)(db, "accounts", t3.id), { tempPw: (0, shared_fb_exports.deleteField)() });
       } catch (e) {
       }
     }
@@ -6558,6 +7120,9 @@ var dash_page_overview_default = {
       host.innerHTML = pageHead("Performance summary", "") + `<div class="card-x"><div class="text-secondary">Loading history for ${esc(f.from)} to ${esc(f.to)}\u2026</div></div>`;
       if (!rangeBusy) {
         rangeBusy = true;
+        const cp = clampRange(state.perms, "pages", "plans", f.from, f.to);
+        f.from = cp.from;
+        f.to = cp.to;
         Promise.all([visitsRange(f.from, f.to), plansRange(f.from, f.to)]).then(([vs, ps]) => {
           rangeVisits = vs || [];
           rangePlans = ps || [];
@@ -7183,6 +7748,9 @@ var dash_page_visits_default = {
       x.text = e.target.value;
       draw3();
     };
+    const cv = clampRange(state.perms, "pages", "visits", f2.from, f2.to);
+    f2.from = cv.from;
+    f2.to = cv.to;
     const base = await visitsRange(f2.from, f2.to);
     let rows2 = [];
     // 6.163: device changes for the export/print parts (devChg2 is local to draw3)
@@ -7482,7 +8050,7 @@ function watchRequests(fn, managerId = "") {
         }
       });
     };
-    const unsub = snapShared2(target, () => fire(null), (e) => fire(e));
+    const unsub = liveSnap(target, () => fire(null), (e) => fire(e));
     entry = { subs, unsub };
     liveMap.set(key, entry);
   }
@@ -7557,6 +8125,9 @@ var dash_page_map_default = {
       map = null;
     }
     map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
+    const cv3 = clampRange(state.perms, "pages", "visits", f3.from, f3.to);
+    f3.from = cv3.from;
+    f3.to = cv3.to;
     const base = await visitsRange(f3.from, f3.to);
     if (my !== token || !map) return;
     const vs = visitsIn(base, f3.from, f3.to, f3).filter((v) => !manager || managerOfVisit(manager, v));
@@ -8032,14 +8603,36 @@ var REQ_SPEC = {
   }
 };
 var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
-async function fullSystemWorkbook() {
+async function activityLogRows() {
+  try {
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(3000)));
+    return s.docs.map((d) => d.data() || {});
+  } catch (e) {
+    return [];
+  }
+}
+async function fullSystemSheets() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
   const [visits, plans2, ...reqs] = await Promise.all([
     withTimeout(visitsRange("2000-01-01", t3), 2e4, []),
     withTimeout(plansRange("2000-01-01", addDays(t3, 400)), 2e4, []),
-    ...KIND_SHEETS.map(([, kind]) => load2(kind))
+    ...KIND_SHEETS.map(([, kind]) => load2(kind)),
+    withTimeout(activityLogRows(), 15e3, [])
   ]);
+  const acts = reqs[KIND_SHEETS.length] || [];
+  const KIND_LABEL = { leave: "Leave", timeoff: "Time off", expense: "Expense", carexpense: "Car expense", crequest: "Customer request", event: "Event" };
+  const isPending = (s2) => {
+    const v = String(s2 || "").toLowerCase();
+    return v !== "approved" && v !== "rejected" && v !== "declined" && v !== "canceled" && v !== "cancelled";
+  };
+  const approvalRows = [];
+  KIND_SHEETS.forEach(([, kind], i) => {
+    (reqs[i] || []).forEach((r) => {
+      if (!isPending(r.status)) return;
+      approvalRows.push([KIND_LABEL[kind] || kind, whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), dayText(r.to), r.amount != null ? r.amount : "", titleCase(r.status) || "Pending", r.description || ""]);
+    });
+  });
   const sheets = [
     mapped(
       "Doctors",
@@ -8114,57 +8707,233 @@ async function fullSystemWorkbook() {
     ...KIND_SHEETS.map(([name, kind, color], i) => {
       const spec = reqSpec(kind);
       return mapped(name, reqs[i] || [], color, spec.h, spec.f);
-    })
+    }),
+    mapped("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
+    mapped("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
+      r.at ? dateOf(r.at) : "",
+      r.at ? timeOf(r.at) : "",
+      r.name || "",
+      titleCase(r.role),
+      r.code || "",
+      r.model || "",
+      r.os || "",
+      r.appVer || "",
+      titleCase(r.surface)
+    ])
   ].filter((s) => s.headers.length);
-  if (!sheets.length) return "empty";
-  const n = (x3) => Array.isArray(x3) ? x3.length : x3 && x3.size || 0;
-  const kpis = [
-    { label: "Doctors", value: n(state.doctors) },
-    { label: "Employees", value: n(ff.employees) },
-    { label: "Managers", value: n(ff.managers) },
-    { label: "Teams", value: n(ff.teams) },
-    { label: "Products", value: n(state.products) },
-    { label: "Visits", value: n(visits) },
-    { label: "Plans", value: n(plans2) },
-    { label: "Leaves", value: n(reqs[0]) },
-    { label: "Expenses", value: n(reqs[2]) },
-    { label: "Car expenses", value: n(reqs[3]) },
-    { label: "Customer requests", value: n(reqs[4]) },
-    { label: "Events", value: n(reqs[5]) }
+  if (!sheets.length) return [];
+  return sheets;
+}
+
+// ---- data-only workbook (6.224): no dashboard, no colours, no decoration ----
+var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>
+<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+function sheetXmlPlain(sheet) {
+  const nc4 = Math.max(1, sheet.headers.length);
+  const widths = sheet.headers.map((h, j) => {
+    const lens = sheet.rows.slice(0, 200).map((r) => String(r[j] == null ? "" : r[j]).length);
+    return Math.min(45, Math.max(9, String(h).length + 3, ...lens.map((l) => Math.min(l + 2, 45))));
+  });
+  const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
+  const head = sheet.headers.map((h, j) => `<c r="${colName(j)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xesc(h)}</t></is></c>`).join("");
+  const body = sheet.rows.map((r, i) => {
+    const rn = i + 2;
+    const cells = r.map((v, j) => {
+      const ref = `${colName(j)}${rn}`;
+      if (v === "" || v == null) return `<c r="${ref}"/>`;
+      if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join("");
+    return `<row r="${rn}">${cells}</row>`;
+  }).join("");
+  const last2 = `${colName(nc4 - 1)}${sheet.rows.length + 1}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:${last2}"/>
+<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols>${cols2}</cols>
+<sheetData><row r="1">${head}</row>${body}</sheetData>
+<autoFilter ref="A1:${last2}"/>
+<pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+}
+function buildWorkbookPlain(sheets) {
+  const names = sheets.map((s, i) => sheetNameSafe(s.name, i));
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n")}
+</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n")}
+<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<workbookPr/>
+<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>
+<sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
+</workbook>`;
+  const files = [
+    { name: "[Content_Types].xml", data: enc.encode(ct) },
+    { name: "_rels/.rels", data: enc.encode(rels) },
+    { name: "xl/workbook.xml", data: enc.encode(wb) },
+    { name: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRels) },
+    { name: "xl/styles.xml", data: enc.encode(PLAIN_STYLES) }
   ];
-  const DESC = {
-    Doctors: "Every doctor: specialty, area, brick, address and the rep who covers him",
-    Reps: "Rep accounts: code, area, contact, status and manager",
-    Employees: "Employee list used for teams and assignments",
-    Managers: "Managers and their codes",
-    Teams: "Teams with their products and specialties",
-    Products: "Products the reps present",
-    Visits: "Every logged visit with time, location status and notes",
-    Plans: "Weekly plans with their status",
-    Leaves: "Leave requests with type, dates and approval",
-    "Time off territory": "Time off territory requests",
-    Expenses: "Expense requests with amounts and approval",
-    "Car expenses": "Car expense requests with distance and amount",
-    "Customer requests": "Customer requests (AV actions and others)",
-    Events: "Events with venue, invitees and amount"
-  };
-  const dash = {
-    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
-    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${fmtDateTime(/* @__PURE__ */ new Date())}`,
-    kpis,
-    sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
-  };
-  const bytes = buildWorkbook(sheets, dash);
-  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `SernovaTrack-full-system-${t3}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+  sheets.forEach((s, i) => {
+    let xml;
+    try {
+      xml = sheetXmlPlain(s);
+    } catch (e) {
+      xml = sheetXmlPlain({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]] });
+    }
+    files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(xml) });
+  });
+  return zipStore(files);
+}
+async function fullSystemWorkbook() {
+  const sheets = await fullSystemSheets();
+  if (!sheets.length) return "empty";
+  const bytes = buildWorkbookPlain(sheets);
+  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
   return "xlsx";
 }
+var BK_DB = "pt-backups";
+var BK_STORE = "files";
+var BK_KEEP = 5;
+function bkOpen() {
+  return new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(BK_DB, 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains(BK_STORE)) d.createObjectStore(BK_STORE);
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    } catch (e) {
+      rej(e);
+    }
+  });
+}
+async function bkKeys() {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readonly");
+    const q = tx.objectStore(BK_STORE).getAllKeys();
+    q.onsuccess = () => res(q.result || []);
+    q.onerror = () => rej(q.error);
+  });
+}
+async function bkPut(k, v) {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readwrite");
+    tx.objectStore(BK_STORE).put(v, k);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function bkDel(k) {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readwrite");
+    tx.objectStore(BK_STORE).delete(k);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+function backupPayload() {
+  const slim = (arr, keys2) => (arr || []).map((r) => {
+    const o = {};
+    keys2.forEach((k) => {
+      const v = r && r[k];
+      if (v == null || typeof v === "function") return;
+      o[k] = isTs(v) ? tsText(v) : typeof v === "object" ? listText(v) : v;
+    });
+    return o;
+  });
+  return {
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    build: APP_BUILD,
+    role: state.me && state.me.role || "",
+    user: state.me && state.me.name || "",
+    counts: {
+      doctors: state.doctors.size,
+      reps: state.reps.size,
+      visits: (state.visits || []).length,
+      plans: state.plans.size,
+      products: state.products.size
+    },
+    doctors: slim([...state.doctors.values()], ["id", "name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
+    reps: slim([...state.reps.values()], ["id", "name", "code", "area", "phone", "email", "status", "managerName"]),
+    products: slim([...state.products.values()], ["id", "name", "code", "notes"]),
+    visits: slim(state.visits || [], ["id", "dayKey", "deviceTime", "repId", "repName", "doctorId", "doctorName", "area", "kind", "visitType", "locationStatus", "notes"]),
+    plans: slim([...state.plans.values()], ["id", "weekStart", "repId", "repName", "status"])
+  };
+}
+async function backupNow(quiet) {
+  try {
+    const payload = backupPayload();
+    const key = "backup-" + today();
+    await bkPut(key, payload);
+    const keys2 = (await bkKeys()).filter((k) => String(k).indexOf("backup-") === 0).sort();
+    while (keys2.length > BK_KEEP) {
+      const old = keys2.shift();
+      await bkDel(old);
+    }
+    try {
+      localStorage.setItem("pt-last-backup", (/* @__PURE__ */ new Date()).toISOString());
+    } catch (e) {
+    }
+    if (!quiet) toast2("Backup saved on this device (" + keys2.length + " kept)", "ok");
+    return "ok";
+  } catch (e) {
+    if (!quiet) toast2("Backup failed: " + String(e && e.message || e).slice(0, 80), "err", 7e3);
+    return "err";
+  }
+}
+async function autoBackup() {
+  try {
+    if (!state.me || state.me.role !== "manager") return "skip";
+    const keys2 = await bkKeys();
+    if (keys2.some((k) => String(k) === "backup-" + today())) return "skip";
+    return await backupNow(true);
+  } catch (e) {
+    return "err";
+  }
+}
+async function fullSystemPrint() {
+  const sheets = await fullSystemSheets();
+  if (!sheets.length) return "empty";
+  printReport({
+    title: "Full system report",
+    sub: "Every part of the system · A4",
+    meta: [{ k: "Date", v: today() }],
+    parts: sheets.map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
+  });
+  return "print";
+}
+
 
 // dash-page-reports.js
 var TYPES = {
@@ -8201,7 +8970,16 @@ function range() {
 var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", LOC_STATUS[v.locationStatus]?.label, fmtDist(v.refDistance), (v.products || []).join(", "), v.notes];
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
 async function build() {
-  const [from, to] = range(), t3 = today(), f4 = { rep: st.rep, area: st.area };
+  const [rf, rt] = range();
+  const cr = clampRange(state.perms, "reports", st.type, rf, rt);
+  const res = await buildRange(cr.from, cr.to);
+  res.clamped = cr.clamped;
+  res.wantFrom = rf;
+  res.wantTo = rt;
+  return res;
+}
+async function buildRange(from, to) {
+  const t3 = today(), f4 = { rep: st.rep, area: st.area };
   const mgr = state.managers.find((m) => managerValue(m) === st.manager);
   const base = await visitsRange(from, to);
   const vsAll = base;
@@ -8313,7 +9091,7 @@ var dash_page_reports_default = {
     host.innerHTML = pageHead(
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
-      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file with every part of the system, a sheet for each" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : "")
+      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
@@ -8343,6 +9121,31 @@ var dash_page_reports_default = {
       } finally {
         fb.disabled = false;
         fb.innerHTML = old;
+      }
+    };
+    const fbp = $("#rp-full-print", host);
+    if (fbp) fbp.onclick = async () => {
+      const old = fbp.innerHTML;
+      fbp.disabled = true;
+      fbp.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+      try {
+        const r = await fullSystemPrint();
+        if (r === "empty") toast2("No data to print yet.", "inf");
+      } catch (e) {
+        console.error("full print failed", e);
+        toast2("Print failed: " + String(e && e.message || e).slice(0, 90), "err", 9e3);
+      } finally {
+        fbp.disabled = false;
+        fbp.innerHTML = old;
+      }
+    };
+    const fbk = $("#rp-bk", host);
+    if (fbk) fbk.onclick = async () => {
+      fbk.disabled = true;
+      try {
+        await backupNow(false);
+      } finally {
+        fbk.disabled = false;
       }
     };
     bindPicker(host, "rp-m", (v) => {
@@ -8379,7 +9182,7 @@ var dash_page_reports_default = {
       out.innerHTML = skeleton(2);
       try {
         const rep = await build();
-        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
+        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
           <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
@@ -9123,7 +9926,7 @@ function drawList(host, arg) {
               if (!row2) continue;
               const res = approvePatch(row2.plan, { days: [...info.days] });
               try {
-                await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
+                await wqUpd((0, shared_fb_exports.doc)(db, COL2, pid), res.patch);
                 if (row2.plan) plans.set(S4(row2.plan.repId), { ...row2.plan, ...res.patch, approvedAt: row2.plan.approvedAt });
                 if (info.rep) {
                   const what = [...info.days].map((k) => DAY_EN[k] || k).join(", ");
@@ -9155,7 +9958,7 @@ function drawList(host, arg) {
     b.onclick = async () => {
       if (!await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true)) return;
       try {
-        await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL2, b.dataset.delplan));
+        await wqDel2((0, shared_fb_exports.doc)(db, COL2, b.dataset.delplan));
         await dropNotifsFor({ planId: b.dataset.delplan });
         toast2("Plan deleted", "ok");
         await reload(host);
@@ -9348,7 +10151,7 @@ async function drawPlan(host, empId) {
     const res = approvePatch(plan, { days, visits });
     busy2 = true;
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), res.patch);
+      await wqUpd((0, shared_fb_exports.doc)(db, COL2, plan.id), res.patch);
       plans.set(S4(rep?.id || plan.repId), { ...plan, ...res.patch, approvedAt: plan.approvedAt });
       draw();
       if (rep) await notifyRep(S4(rep.id), res.all ? `The manager approved your whole plan for week ${ws2}.` : `The manager approved ${res.approved} of ${res.total} visits in your plan for week ${ws2}.`, "plan").catch(() => {
@@ -9379,7 +10182,7 @@ async function drawPlan(host, empId) {
       if (!touched) return toast2("Nothing approved on this day yet", "err");
       const anyLeft = Object.keys(next).length > 0;
       const patch = { approvedVisits: anyLeft ? next : null, status: anyLeft ? plan.status : "submitted" };
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { ...patch, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+      await wqUpd((0, shared_fb_exports.doc)(db, COL2, plan.id), { ...patch, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
       plans.set(S4(rep?.id || plan.repId), { ...plan, ...patch });
       toast2("Approval cleared", "ok");
     } catch (x3) {
@@ -9395,7 +10198,7 @@ async function drawPlan(host, empId) {
     busy2 = true;
     try {
       const rp = rejectPatch(plan, { days, visits });
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), rp);
+      await wqUpd((0, shared_fb_exports.doc)(db, COL2, plan.id), rp);
       plans.set(S4(rep?.id || plan.repId), { ...plan, ...rp, reopenedAt: plan.reopenedAt });
       const what = days.length ? days.map((k) => DAY_EN[k] || k).join(", ") : `${visits.length} visit${visits.length === 1 ? "" : "s"}`;
       if (rep) await notifyRep(S4(rep.id), `The manager returned ${what} in your plan for week ${ws2} for editing. Fix it and resend.`, "plan").catch(() => {
@@ -9480,7 +10283,7 @@ async function drawPlan(host, empId) {
       const list3 = (dayOf(plan, dk) || []).filter((x3) => S4(x3.doctorId) !== docId);
       if (!await confirmBox("Remove this doctor from the plan for that day?", "Remove", true)) return;
       try {
-        await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { days: { ...plan.days || {}, [dk]: list3 }, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+        await wqUpd((0, shared_fb_exports.doc)(db, COL2, plan.id), { days: { ...plan.days || {}, [dk]: list3 }, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
         toast2("Removed from the plan", "ok");
         await reload(host);
       } catch (x3) {
@@ -9515,7 +10318,7 @@ async function drawPlan(host, empId) {
   $("[data-delplan2]", host)?.addEventListener("click", async () => {
     if (!await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true)) return;
     try {
-      await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id));
+      await wqDel2((0, shared_fb_exports.doc)(db, COL2, plan.id));
       await dropNotifsFor({ planId: plan.id });
       toast2("Plan deleted", "ok");
       location.hash = "#/b-plans";
@@ -9529,7 +10332,7 @@ async function drawPlan(host, empId) {
     if (!await confirmBox(`${action} ${esc(e.name)}'s plan for editing? It goes back to the rep.`, action)) return;
     busy2 = true;
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, COL2, plan.id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid || "" });
+      await wqUpd((0, shared_fb_exports.doc)(db, COL2, plan.id), { status: "draft", approvedVisits: null, reopenedAt: (0, shared_fb_exports.serverTimestamp)(), reopenedBy: state.uid || "" });
       plans.set(S4(rep.id), { ...plan, status: "draft", approvedVisits: null });
       toast2(action === "Return" ? "Plan returned for editing" : "Plan reopened", "ok");
     } catch (x3) {
@@ -9672,7 +10475,7 @@ async function decide(rows2, row2, status) {
     reason = await askReason(`Reject ${row2.employeeName}'s ${row2.type} request`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), {
+  await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), {
     status,
     rejectReason: status === "rejected" ? reason : "",
     decidedAt: (0, shared_fb_exports.serverTimestamp)(),
@@ -10093,9 +10896,9 @@ function makePage(kind) {
             };
             if (row2) {
               const { status, createdAt, createdBy, ...rest } = rec;
-              await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...rest, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid || "" });
+              await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL3, row2.id), { ...rest, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid || "" });
             } else {
-              await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL3)), rec);
+              await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL3)), rec);
             }
             api.close();
             toast2(bad.length ? `Request saved. ${bad.length} file(s) were too big and were skipped.` : row2 ? "Request updated" : "Request submitted", "ok");
@@ -10319,7 +11122,7 @@ function makePage(kind) {
         if (!r) return;
         if (!await confirmBox(`Delete ${esc(r.employeeName)}'s ${esc(r.type)} request? This cannot be undone.`, "Delete", true)) return;
         try {
-          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
+          await wqDel2((0, shared_fb_exports.doc)(db, r.source || COL3, r.id));
           toast2("Deleted", "ok");
           reload2();
         } catch (e) {
@@ -10694,7 +11497,7 @@ async function managerRequestRowsAll(legacyCollection = "settings", opts = {}) {
 async function loadKind(kind) {
   return (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).filter(inScope).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
 }
-var saveReq = async (rec) => (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
+var saveReq = async (rec) => wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, COL4)), { ...rec, status: rec.status || "pending", createdAt: (0, shared_fb_exports.serverTimestamp)(), createdBy: state.uid || "" });
 var decideWhat = (kind) => kind === "carexpense" ? "car expense" : kind === "crequest" ? "customer request" : kind === "event" ? "event" : kind === "leave" ? "leave request" : kind === "timeoff" ? "time off request" : "expense";
 async function decide2(row2, status) {
   let reason = "";
@@ -10705,7 +11508,7 @@ async function decide2(row2, status) {
     reason = await askReason(`Reject this ${decideWhat(row2.kind)} for ${row2.employeeName || row2.customerName || ""}`, "The employee sees this reason in the History tab.");
     if (reason === null) return false;
   }
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: selfDeciderName() });
+  await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { status, rejectReason: status === "rejected" ? reason : "", decidedAt: (0, shared_fb_exports.serverTimestamp)(), decidedBy: state.uid || "", decidedByName: selfDeciderName() });
   if (row2.repId) {
     const what = row2.kind === "carexpense" ? "car expense" : row2.kind === "expense" ? "expense" : row2.kind === "leave" ? "leave request" : row2.kind === "timeoff" ? "time off request" : row2.kind === "crequest" ? "customer request" : row2.kind === "event" ? "event request" : "request";
     await notifyRep(row2.repId, `The manager ${status === "approved" ? "approved" : "rejected"} your ${what}${row2.type ? ` (${row2.type})` : ""}${row2.date ? ` for ${row2.date}` : row2.from ? ` from ${row2.from}` : ""}.${reason ? ` Reason: ${reason}` : ""}`, "note", { requestId: row2.id }).catch(() => {
@@ -11089,7 +11892,7 @@ var visitsLogPage = (() => {
   const remove = async (list3) => {
     const failed = /* @__PURE__ */ new Set(), successful = /* @__PURE__ */ new Set();
     for (let offset = 0; offset < list3.length; offset += 400) {
-      const part = list3.slice(offset, offset + 400), batch = (0, shared_fb_exports.writeBatch)(db);
+      const part = list3.slice(offset, offset + 400), batch = wqBatch(db);
       for (const row2 of part) batch.delete((0, shared_fb_exports.doc)(db, "visits", row2.id));
       try {
         await batch.commit();
@@ -11741,7 +12544,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
         if (!r) return;
         if (!await confirmBox(`Delete this ${isCarKind ? "car expense" : "expense"} for ${esc(r.employeeName)}? This cannot be undone.`, "Delete", true)) return;
         try {
-          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
+          await wqDel2((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
           toast2("Deleted", "ok");
           reload2();
         } catch (e) {
@@ -11890,7 +12693,7 @@ function expenseForm(kind, onDone, row2) {
             toLng: isCar && toPt ? toPt.lng : null,
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -12139,7 +12942,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
         if (!r) return;
         if (!await confirmBox("Delete this record? This cannot be undone.", "Delete", true)) return;
         try {
-          await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
+          await wqDel2((0, shared_fb_exports.doc)(db, r.source || COL4, r.id));
           toast2("Deleted", "ok");
           reload2();
         } catch (e) {
@@ -12234,7 +13037,7 @@ function requestForm(onDone, row2) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -12327,7 +13130,7 @@ function eventForm(onDone, row2) {
             description: ($("#x-desc", w).value || "").trim(),
             attachments: files.filter((f4) => f4.data)
           };
-          if (row2) await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
+          if (row2) await wqUpd((0, shared_fb_exports.doc)(db, row2.source || COL4, row2.id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
           else await saveReq(data);
           api.close();
           toast2(row2 ? "Updated" : "Saved", "ok");
@@ -13940,7 +14743,7 @@ init_shared_fb();
 var delMany = async (ids) => {
   const list3 = ids.filter(Boolean);
   for (let i = 0; i < list3.length; i += 400) {
-    const b = (0, shared_fb_exports.writeBatch)(db);
+    const b = wqBatch(db);
     list3.slice(i, i + 400).forEach((id) => b.delete((0, shared_fb_exports.doc)(db, "appSessions", id)));
     await b.commit();
   }
@@ -14661,6 +15464,20 @@ function importModal() {
 
 // dash-page-perms.js
 var st3 = { uid: "", users: [], all: /* @__PURE__ */ new Map(), ready: false, areas: [], q: "" };
+function stripInherited(data, rp) {
+  const out = JSON.parse(JSON.stringify(data));
+  GROUPS.forEach((g) => {
+    g.items.forEach((it) => {
+      const mine = data[g.g] && data[g.g][it.k];
+      const base = rp[g.g] && rp[g.g][it.k];
+      if (base !== void 0 && mine === base) delete out[g.g][it.k];
+      const mr = data.ranges && data.ranges[g.g] && data.ranges[g.g][it.k];
+      const br = rp.ranges && rp.ranges[g.g] && rp.ranges[g.g][it.k];
+      if (br && mr && JSON.stringify(mr) === JSON.stringify(br)) delete out.ranges[g.g][it.k];
+    });
+  });
+  return out;
+}
 var norm7 = (t3) => String(t3 || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
 var matches = (u, q2) => {
   const n = norm7(q2);
@@ -14691,7 +15508,11 @@ function css2() {
 .pm-sec h6{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:.92rem}
 .pm-sec h6 .badge-soft{font-weight:700}
 .pm-rows{display:flex;flex-direction:column;gap:4px}
-.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;grid-template-areas:"cb name range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
+.pm-lb{grid-area:lb;display:flex;gap:6px;align-items:center}
+.pm-lb select{width:118px;padding:1px 6px;font-size:.75rem;height:26px}
+.pm-lbc{display:flex;gap:4px}
+.pm-lbc input[type=date]{width:112px;padding:1px 6px;font-size:.75rem;height:26px}
+.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;grid-template-areas:"cb name lb range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
 .pm-row.off{opacity:.5}
 .pm-row>input[type=checkbox]{grid-area:cb;width:18px;height:18px;margin:0;cursor:pointer}
 .pm-name{grid-area:name;font-size:.9rem;display:flex;align-items:center;gap:6px;min-width:0}
@@ -14702,11 +15523,15 @@ function css2() {
 .pm-tag.act{background:rgba(201,162,75,.18);color:var(--gold,#C9A24B)}
 .pm-tag.exp{background:rgba(220,80,80,.18);color:#e07a7a}
 .pm-tag.bef{background:rgba(120,150,220,.18);color:#8fb0ee}
+.pm-tag.inh{background:rgba(150,150,170,.16);color:#a9b3c6}
+.pm-row.inh{opacity:.62}
+.pm-row.inh:hover{opacity:.85}
+.pm-hd{font-size:.74rem;font-weight:700;color:var(--muted,#9aa7bd);padding:6px 8px 2px;letter-spacing:.02em}
 .pm-areas{display:flex;flex-wrap:wrap;gap:8px}
 .pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.86rem;margin:0}
 .pm-chip input{width:16px;height:16px;margin:0}
 @media (max-width:900px){
-  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "range range"}
+  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "lb lb" "range range"}
   .pm-rng{justify-content:flex-start}
   .pm-rng input[type=date]{width:calc(50% - 34px);min-width:110px}
 }`;
@@ -14717,7 +15542,17 @@ async function load() {
   st3.all = all;
   const reps = [...state.reps.values()].map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep \xB7 ${r.code || ""}${r.area ? " \xB7 " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
   const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager \xB7 " + (s.code || "") })));
-  st3.users = mgrs.concat(reps);
+  const roleBase = ["admin", "manager", "supervisor", "rep"];
+  const roleNames = roleBase.slice();
+  [...st3.all.keys()].forEach((k) => {
+    const s = String(k);
+    if (s.indexOf("role-") === 0 && roleNames.indexOf(s.slice(5)) < 0 && s.length > 5) roleNames.push(s.slice(5));
+  });
+  st3.roles = roleNames.map((r) => {
+    const label = r === "admin" ? "\u0623\u062F\u0645\u0646" : r === "manager" ? "\u0645\u062F\u064A\u0631" : r === "supervisor" ? "\u0645\u0634\u0631\u0641" : r === "rep" ? "\u0645\u0646\u062F\u0648\u0628" : r;
+    return { uid: "role-" + r, role: r === "rep" ? "rep" : "mgr", isRole: true, key: r, name: label, sub: "Role matrix \xB7 " + r, extra: r };
+  });
+  st3.users = st3.roles.concat(mgrs, reps);
   st3.users.forEach((u) => {
     u.q = norm7([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" "));
   });
@@ -14730,19 +15565,38 @@ var permsOf = (uid) => {
   const u = st3.users.find((x3) => x3.uid === uid);
   return st3.all.get(uid) || u && u.alt && st3.all.get(u.alt) || null;
 };
+function rolePermsOf(u) {
+  if (!u || u.isRole || !u.role) return null;
+  return st3.all.get("role-" + u.role) || null;
+}
+function permVal(p, rp, g, k) {
+  if (p && p[g] && p[g][k] !== void 0) return { v: p[g][k], inh: false };
+  if (rp && rp[g] && rp[g][k] !== void 0) return { v: rp[g][k], inh: true };
+  return { v: void 0, inh: false };
+}
+function permRange(p, rp, g, k) {
+  const a = rangeOf(p, g, k);
+  if ((a.from || a.to) || !rp) return { r: a, inh: false };
+  const b = rangeOf(rp, g, k);
+  return (b.from || b.to) ? { r: b, inh: true } : { r: a, inh: false };
+}
 function bodyHtml() {
-  const u = userOf(), p = permsOf(st3.uid);
+  const u = userOf(), p = permsOf(st3.uid), rp = rolePermsOf(u);
   const groups = GROUPS.filter((g) => g.who === "any" || g.who === (u.role === "rep" ? "rep" : "mgr"));
-  const areasSel = areaList(p) || [];
+  const areasSel = areaList(p) || areaList(rp) || [];
+  const areasInh = !areaList(p) && !!areaList(rp);
   const secs = groups.map((g) => {
     const off = g.items.filter((it) => !can(p, g.g, it.k)).length;
     return `<div class="pm-sec"><h6>${esc(g.l)}<span class="badge-soft b-${off ? "danger" : "success"}">${off ? off + " blocked" : "All allowed"}</span></h6>
       <div class="pm-rows">${g.items.map((it) => {
-      const on = p && p[g.g] && p[g.g][it.k] === false ? false : true;
-      const rg = rangeOf(p, g.g, it.k), rs = rangeState(p, g.g, it.k);
-      const tag = rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "";
-      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
+      const pv = permVal(p, rp, g.g, it.k);
+      const on = pv.v === false ? false : true;
+      const pr = permRange(p, rp, g.g, it.k), rg = pr.r, rs = rangeState(pr.inh ? rp : p, g.g, it.k);
+      const lbv = lbOf(p, g.g, it.k).mode || lbOf(p, g.g, it.k).days ? lbOf(p, g.g, it.k) : lbOf(rp, g.g, it.k);
+      const tag = (rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "") + (pv.inh || pr.inh ? `<span class="pm-tag inh">\u0645\u0646 \u0627\u0644\u062F\u0648\u0631</span>` : "");
+      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}${pv.inh || pr.inh ? " inh" : ""}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
           <span class="pm-name"><span>${esc(it.l)}</span>${tag}</span>
+          <span class="pm-lb"><select class="form-select" data-lb data-g="${g.g}" data-k="${it.k}" title="How far back this screen may read">${LB_CHOICES.map(([v, l]) => `<option value="${v}"${(lbv.mode === "days" && v === String(lbv.days)) || (lbv.mode === v) || (lbv.mode === "" && v === "") ? " selected" : ""}>${l}</option>`).join("")}</select><span class="pm-lbc"${lbv.mode === "custom" ? "" : " hidden"}><input type="date" class="form-control" data-lbf data-g="${g.g}" data-k="${it.k}" value="${lbv.from}"><input type="date" class="form-control" data-lbt data-g="${g.g}" data-k="${it.k}" value="${lbv.to}"></span></span>
           <span class="pm-rng"><span>From</span><input type="date" class="form-control" data-rg="from" data-g="${g.g}" data-k="${it.k}" value="${rg.from}"><span>To</span><input type="date" class="form-control" data-rg="to" data-g="${g.g}" data-k="${it.k}" value="${rg.to}"></span></label>`;
     }).join("")}</div></div>`;
   }).join("");
@@ -14765,6 +15619,18 @@ function readForm(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => {
     data[cb.dataset.g][cb.dataset.k] = !!cb.checked;
   });
+  host.querySelectorAll("select[data-lb]").forEach((s2) => {
+    const g = s2.dataset.g, k = s2.dataset.k, v = s2.value || "";
+    const cell = data.ranges[g] && data.ranges[g][k];
+    if (!cell) return;
+    if (!v) cell.lb = { mode: "", days: 0, from: "", to: "" };
+    else if (v === "custom") {
+      const f4 = host.querySelector('input[data-lbf][data-g="' + g + '"][data-k="' + k + '"]');
+      const t5 = host.querySelector('input[data-lbt][data-g="' + g + '"][data-k="' + k + '"]');
+      cell.lb = { mode: "custom", days: 0, from: f4 && f4.value || "", to: t5 && t5.value || "" };
+    } else if (v === "all") cell.lb = { mode: "all", days: 0, from: "", to: "" };
+    else cell.lb = { mode: "days", days: Number(v) || 0, from: "", to: "" };
+  });
   host.querySelectorAll("input[data-rg]").forEach((i) => {
     if (data.ranges[i.dataset.g] && data.ranges[i.dataset.g][i.dataset.k]) data.ranges[i.dataset.g][i.dataset.k][i.dataset.rg] = i.value || "";
   });
@@ -14778,22 +15644,31 @@ function readForm(host) {
 function paint(host) {
   const u = userOf(), p = permsOf(st3.uid), n = restrictedCount(p);
   host.innerHTML = pageHead("Permissions", "", "") + `<div class="card-x"><div class="pm-top">
-      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
+      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">${u.isRole ? "Role" : "User"}</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} \u2014 ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
           <input id="pm-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026">
           <div class="pm-cnt" id="pm-cnt"></div>
           <div id="pm-list" class="pm-list"></div></div></div>
-      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-addrole"><i class="bi bi-plus-lg ms-1"></i> Add role</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> ${u.isRole ? "Clear role matrix" : "Reset to default"}</button></div>
       <div class="pm-fit"><button class="btn btn-gold" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
     </div>
-    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now."} \xB7 Changes reach the user immediately without signing in again.</div></div>
+    <div class="pm-state" id="pm-state">${u.isRole ? (n ? `<b style="color:var(--gold,#C9A24B)">This role is restricted (${n} items)</b>` : "This role has no restrictions \u2014 everyone on it sees everything.") + " \xB7 Applies to every user with this role; a personal exception on the user wins over it." : (n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now.") + " \xB7 Changes reach the user immediately without signing in again."}</div></div>
     <div class="card-x mt-3" id="pm-body">${bodyHtml()}</div>`;
   const panel = $("#pm-panel", host), qi = $("#pm-q", host), list3 = $("#pm-list", host);
   const fill = () => {
     const shown = st3.users.filter((x3) => matches(x3, qi.value));
     $("#pm-cnt", host).textContent = qi.value ? shown.length ? shown.length + " results" : "No results" : "";
-    list3.innerHTML = shown.map((x3) => `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`).join("");
+    let hdr = "";
+    list3.innerHTML = shown.map((x3) => {
+      let pre = "";
+      if (x3.isRole && !hdr) {
+        hdr = "1";
+        pre = `<div class="pm-hd">Roles</div>`;
+      }
+      return pre + `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`;
+    }).join("");
     list3.querySelectorAll(".pm-item").forEach((el) => el.onclick = () => {
       st3.uid = el.dataset.uid;
       paint(host);
@@ -14826,25 +15701,53 @@ function paint(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => cb.onchange = () => {
     cb.closest(".pm-row").classList.toggle("off", !cb.checked);
   });
+  host.querySelectorAll("select[data-lb]").forEach((s2) => s2.onchange = () => {
+    const box = s2.parentElement.querySelector(".pm-lbc");
+    if (box) box.hidden = s2.value !== "custom";
+  });
   $("#pm-save", host).onclick = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
     try {
       const data = readForm(host);
-      await savePerms(st3.uid, data);
-      st3.all.set(st3.uid, data);
+      const sel = userOf();
+      const rp2 = rolePermsOf(sel);
+      const payload = rp2 ? stripInherited(data, rp2) : data;
+      if (rp2) {
+        await wqSet((0, shared_fb_exports.doc)(db, "perms", st3.uid), { ...payload, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid }, {});
+      } else {
+        await savePerms(st3.uid, payload);
+      }
+      st3.all.set(st3.uid, payload);
       const alt = userOf().alt;
       if (alt) {
         st3.all.delete(alt);
         clearPerms(alt).catch(() => {
         });
       }
+      if (sel.isRole && st3.roles && !st3.roles.some((r) => r.uid === st3.uid)) {
+        st3.roles.push({ uid: st3.uid, role: "mgr", isRole: true, key: st3.uid.slice(5), name: st3.uid.slice(5), sub: "Role matrix" });
+        st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
+      }
       paint(host);
-      toast2("Permissions saved and updated for the user immediately", "ok");
+      toast2(sel.isRole ? "Role matrix saved \u2014 applies to every user on this role" : "Permissions saved and updated for the user immediately", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
     }
+  };
+  $("#pm-addrole", host).onclick = () => {
+    const raw = window.prompt("New role name (same word used in the user's role field, e.g. accountant)", "");
+    const nm = String(raw || "").trim();
+    if (!nm) return;
+    const uid = "role-" + nm;
+    if (!st3.users.some((x4) => x4.uid === uid)) {
+      st3.roles = st3.roles || [];
+      st3.roles.push({ uid, role: "mgr", isRole: true, key: nm, name: nm, sub: "Role matrix \xB7 " + nm });
+      st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
+    }
+    st3.uid = uid;
+    paint(host);
   };
   $("#pm-reset", host).onclick = async (e) => {
     const b = e.currentTarget;
@@ -14859,7 +15762,7 @@ function paint(host) {
         });
       }
       paint(host);
-      toast2("User returned to default permissions (everything allowed)", "ok");
+      toast2(userOf().isRole ? "Role matrix cleared (this role allows everything again)" : "User returned to default permissions (everything allowed)", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
@@ -15646,7 +16549,7 @@ var pendingUnsub = null;
 function startPendingWatch() {
   if (pendingUnsub || !signedIn) return;
   const target = isSup() ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("managerId", "==", state.uid)) : (0, shared_fb_exports.collection)(db, REQUEST_COLLECTION);
-  pendingUnsub = snapShared2(target, (snap) => {
+  pendingUnsub = liveSnap(target, (snap) => {
     const m = {};
     snap.docs.forEach((d) => {
       const v = d.data() || {};
@@ -15823,7 +16726,7 @@ function renderShell() {
       if (!document.getElementById("net-dot-css")) {
         const st = document.createElement("style");
         st.id = "net-dot-css";
-        st.textContent = ".tb-net{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto}.tb-net i{width:8px;height:8px;border-radius:50%;background:#f0a13a;box-shadow:0 0 0 2px rgba(240,161,58,.18);transition:background .2s ease,box-shadow .2s ease;display:block}.tb-net.on i{background:#2eb872;box-shadow:0 0 0 2px rgba(46,184,114,.18)}@media(max-width:575.98px){.tb-net{width:14px;height:14px}.tb-net i{width:7px;height:7px}}"+"";
+        st.textContent = ".tb-net{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto}.tb-net i{width:8px;height:8px;border-radius:50%;background:#f0a13a;box-shadow:0 0 0 2px rgba(240,161,58,.18);transition:background .2s ease,box-shadow .2s ease;display:block}.tb-net.on i{background:#2eb872;box-shadow:0 0 0 2px rgba(46,184,114,.18)}.tb-net.q i{animation:netpulse 1.1s ease-in-out infinite}@keyframes netpulse{0%,100%{opacity:1}50%{opacity:.35}}@media(max-width:575.98px){.tb-net{width:14px;height:14px}.tb-net i{width:7px;height:7px}}";
         document.head.appendChild(st);
       }
       const tools = document.querySelector(".tb-tools");
@@ -15835,9 +16738,10 @@ function renderShell() {
       tools.insertBefore(dot, tools.firstChild);
       const paintNet = () => {
         const online = typeof navigator === "undefined" || navigator.onLine !== false;
-        const ok = online && firstSnapAt > 0;
+        const ok = online && liveSnapSeen && wqPending === 0;
         dot.classList.toggle("on", ok);
-        const label = ok ? "Connected" : online ? "Connecting" : "Offline";
+        dot.classList.toggle("q", wqPending > 0);
+        const label = ok ? "Connected" : online ? "Waiting for data" : "Offline";
         dot.title = label;
         dot.setAttribute("aria-label", label);
       };

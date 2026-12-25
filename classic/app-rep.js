@@ -23,6 +23,257 @@ import {
   initializeFirestore,
   memoryLocalCache
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+var WQ_DB = "pt-wq";
+var WQ_STORE = "q";
+var wqPending = 0;
+function wqOpen() {
+  return new Promise((resolve, reject) => {
+    try {
+      const req = indexedDB.open(WQ_DB, 1);
+      req.onupgradeneeded = () => {
+        try {
+          const st = req.result.createObjectStore(WQ_STORE, { keyPath: "id", autoIncrement: true });
+          st.createIndex("ts", "ts");
+        } catch (e) {
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (e) {
+      reject(e);
+    }
+  });
+}
+function wqAll() {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readonly");
+      const g = tx.objectStore(WQ_STORE).getAll();
+      g.onsuccess = () => {
+        d.close();
+        const rows = g.result || [];
+        rows.sort((a, b) => a.ts - b.ts || a.id - b.id);
+        resolve(rows);
+      };
+      g.onerror = () => {
+        d.close();
+        resolve([]);
+      };
+    } catch (e) {
+      d.close();
+      resolve([]);
+    }
+  })).catch(() => []);
+}
+function wqPut(row) {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readwrite");
+      tx.objectStore(WQ_STORE).put(row);
+      tx.oncomplete = () => {
+        d.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        d.close();
+        resolve(false);
+      };
+    } catch (e) {
+      d.close();
+      resolve(false);
+    }
+  })).catch(() => false);
+}
+function wqDel(id) {
+  return wqOpen().then((d) => new Promise((resolve) => {
+    try {
+      const tx = d.transaction(WQ_STORE, "readwrite");
+      tx.objectStore(WQ_STORE).delete(id);
+      tx.oncomplete = () => {
+        d.close();
+        resolve(true);
+      };
+      tx.onerror = () => {
+        d.close();
+        resolve(false);
+      };
+    } catch (e) {
+      d.close();
+      resolve(false);
+    }
+  })).catch(() => false);
+}
+function wqBump(id) {
+  return wqAll().then((rows) => {
+    const r = rows.find((x) => x.id === id);
+    if (!r) return false;
+    r.tries = (r.tries || 0) + 1;
+    r.nextAt = Date.now() + Math.min(3e5, 5e3 * Math.pow(2, r.tries));
+    return wqPut(r);
+  }).catch(() => false);
+}
+function wqReplacer(k, v) {
+  try {
+    if (v && typeof v === "object") {
+      if (typeof v._methodName === "string") return { __fv: v._methodName, args: v._arguments || v._elements || [] };
+      if (typeof v.seconds === "number" && typeof v.nanoseconds === "number") return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function wqReviver(k, v) {
+  try {
+    if (v && typeof v === "object") {
+      if (typeof v.__ts === "number") return shared_fb_exports.Timestamp.fromMillis(v.__ts);
+      if (typeof v.__fv === "string") {
+        const fn = shared_fb_exports[v.__fv];
+        if (typeof fn === "function") return fn.apply(null, Array.isArray(v.args) ? v.args : []);
+      }
+    }
+  } catch (e) {
+  }
+  return v;
+}
+function wqOffline() {
+  try {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+  } catch (e) {
+    return false;
+  }
+}
+function wqPathOf(ref) {
+  try {
+    return ref && typeof ref.path === "string" ? ref.path : "";
+  } catch (e) {
+    return "";
+  }
+}
+function wqEnqueue(op, ref, data, opts) {
+  try {
+    const path = wqPathOf(ref);
+    if (!path) return;
+    const row = { op, path, ts: Date.now(), tries: 0, nextAt: 0, src: "rep" };
+    if (op !== "del") {
+      row.data = JSON.stringify(data === void 0 ? null : data, wqReplacer);
+      row.opts = opts ? JSON.stringify(opts, wqReplacer) : "";
+    }
+    wqPut(row).then(() => {
+      wqPending++;
+      wqPaint();
+    });
+  } catch (e) {
+  }
+}
+function wqRefFor(path) {
+  const parts = String(path).split("/").filter(Boolean);
+  return shared_fb_exports.doc(db, ...parts);
+}
+var wqBusy = false;
+async function wqFlush() {
+  if (wqBusy || wqOffline()) return;
+  wqBusy = true;
+  try {
+    const rows = await wqAll();
+    wqPending = rows.length;
+    wqPaint();
+    for (const r of rows) {
+      if (r.nextAt && Date.now() < r.nextAt) continue;
+      try {
+        const ref = wqRefFor(r.path);
+        if (r.op === "set") {
+          const data = r.data ? JSON.parse(r.data, wqReviver) : {};
+          const opts = r.opts ? JSON.parse(r.opts, wqReviver) : void 0;
+          await (opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data));
+        } else if (r.op === "upd") {
+          const data = r.data ? JSON.parse(r.data, wqReviver) : {};
+          await shared_fb_exports.updateDoc(ref, data);
+        } else if (r.op === "del") {
+          await shared_fb_exports.deleteDoc(ref);
+        }
+        await wqDel(r.id);
+        wqPending = Math.max(0, wqPending - 1);
+      } catch (e) {
+        const code = String(e && (e.code || e.message) || "");
+        if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
+          await wqDel(r.id);
+          wqPending = Math.max(0, wqPending - 1);
+        } else {
+          await wqBump(r.id);
+        }
+      }
+      wqPaint();
+    }
+  } catch (e) {
+  }
+  wqBusy = false;
+}
+function wqPaint() {
+  try {
+    const el = document.getElementById("net-dot");
+    if (el) el.classList.toggle("q", wqPending > 0);
+    document.documentElement.setAttribute("data-wq", String(wqPending));
+    if (wqPending > 0) document.documentElement.setAttribute("data-wq-wait", "1");
+    else document.documentElement.removeAttribute("data-wq-wait");
+  } catch (e) {
+  }
+}
+function wqSet(ref, data, opts) {
+  if (wqOffline()) wqEnqueue("set", ref, data, opts);
+  return opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
+}
+function wqUpd(ref, data) {
+  if (wqOffline()) wqEnqueue("upd", ref, data);
+  return shared_fb_exports.updateDoc(ref, data);
+}
+function wqDel2(ref) {
+  if (wqOffline()) wqEnqueue("del", ref);
+  return shared_fb_exports.deleteDoc(ref);
+}
+function wqBatch(dbArg) {
+  const real = shared_fb_exports.writeBatch(dbArg);
+  const ops = [];
+  const wrap = {
+    set(ref, data, opts) {
+      ops.push({ op: "set", path: wqPathOf(ref), data, opts });
+      real.set(ref, data, opts);
+      return wrap;
+    },
+    update(ref, data) {
+      ops.push({ op: "upd", path: wqPathOf(ref), data });
+      real.update(ref, data);
+      return wrap;
+    },
+    delete(ref) {
+      ops.push({ op: "del", path: wqPathOf(ref) });
+      real.delete(ref);
+      return wrap;
+    },
+    commit() {
+      if (wqOffline()) {
+        ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
+        return Promise.resolve();
+      }
+      return real.commit();
+    }
+  };
+  return wrap;
+}
+function wqBoot() {
+  try {
+    wqAll().then((rows) => {
+      wqPending = rows.length;
+      wqPaint();
+      if (rows.length) wqFlush();
+    });
+    window.addEventListener("online", () => setTimeout(wqFlush, 1200));
+    setInterval(() => {
+      if (!wqOffline() && wqPending > 0) wqFlush();
+    }, 3e4);
+  } catch (e) {
+  }
+}
+
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
   authDomain: "sernovamandop.firebaseapp.com",
@@ -34,6 +285,7 @@ var firebaseConfig = {
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
 var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+wqBoot();
 
 // shared-fb.js
 var shared_fb_exports = {};
@@ -1175,7 +1427,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.202";
+var APP_BUILD = "6.225";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2081,7 +2333,7 @@ async function performLogin(code, pin) {
           } catch (e) {
           }
           try {
-            await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "accounts", u0.uid));
+            await wqDel2((0, shared_fb_exports.doc)(db, "accounts", u0.uid));
           } catch (e) {
           }
           try {
@@ -2115,7 +2367,7 @@ async function performLogin(code, pin) {
       if (!idx || !idx.exists()) idx = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", c.toUpperCase())).catch(() => null);
       const rid = idx && idx.exists() && idx.data() ? idx.data().repId : "";
       if (u && rid) {
-        await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "profiles", u.uid), { role: "rep", repId: rid, code: c });
+        await wqSet((0, shared_fb_exports.doc)(db, "profiles", u.uid), { role: "rep", repId: rid, code: c });
         if (await linked()) {
           finish2();
           await enterFromCurrent();
@@ -2219,7 +2471,7 @@ async function markPasswordChanged(newPw = "") {
   let lastErr = null;
   for (let i = 0; i < 2; i++) {
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", id), patch);
+      await wqUpd((0, shared_fb_exports.doc)(db, "users", id), patch);
       return { ok: true, error: null };
     } catch (e) {
       lastErr = e;
@@ -2229,7 +2481,7 @@ async function markPasswordChanged(newPw = "") {
   const u = auth.currentUser;
   if (u && u.uid && String(u.uid) !== id) {
     try {
-      await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", u.uid), patch);
+      await wqUpd((0, shared_fb_exports.doc)(db, "users", u.uid), patch);
       return { ok: true, error: null };
     } catch (e) {
       lastErr = lastErr || e;
@@ -2512,7 +2764,7 @@ function startListeners() {
 async function markNotifsRead() {
   const un = state.notifs.filter((n) => !n.read);
   if (!un.length) return;
-  const b = (0, shared_fb_exports.writeBatch)(db);
+  const b = wqBatch(db);
   un.forEach((n) => b.update((0, shared_fb_exports.doc)(db, "notifs", n.id), { read: true }));
   await b.commit().catch(() => {
   });
@@ -2802,14 +3054,14 @@ async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorI
       })()
     } : {}
   };
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
+  await wqSet((0, shared_fb_exports.doc)(db, "plans", id), data, { merge: true });
   await confirmPlanWrite(id, submit ? { dayKey, dayStatus: "submitted", status: "submitted" } : {});
   addLog("submit_plan", { weekStart, day: dayKey });
 }
 async function savePhoto(dataUrl) {
   if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:image/")) throw new Error("The image is not valid");
   if (dataUrl.length > 4e5) throw new Error("The image is too large. Try another one.");
-  await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "users", state.repId), { photo: dataUrl });
+  await wqUpd((0, shared_fb_exports.doc)(db, "users", state.repId), { photo: dataUrl });
   state.rep.photo = dataUrl;
   addLog("update_photo", {});
 }
@@ -2925,7 +3177,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
     ...nmock ? { mockLocation: !!nmock.flag } : {}
   };
   return confirmServerSave(saveAttempt, async () => {
-    const batch = (0, shared_fb_exports.writeBatch)(db);
+    const batch = wqBatch(db);
     batch.set(vref, data);
     if (ev.status === "reference" && !pos.lowAccuracy && !(nmock && nmock.flag)) {
       batch.update((0, shared_fb_exports.doc)(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: (0, shared_fb_exports.serverTimestamp)(), refVisitId: vref.id });
@@ -2963,7 +3215,7 @@ var tokenKey = (tk) => {
 };
 async function saveDeviceToken(token) {
   if (!token || !state.uid || !state.repId) return "";
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "devices", tokenKey(token)), {
+  await wqSet((0, shared_fb_exports.doc)(db, "devices", tokenKey(token)), {
     uid: state.uid,
     token,
     role: "rep",
@@ -2978,7 +3230,7 @@ async function saveDeviceToken(token) {
         const snap = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "devices"), (0, shared_fb_exports.where)("uid", "==", uid)));
         const stale = snap.docs.filter((d) => d.id !== mine && String((d.data() || {}).ua || "") === ua);
         if (stale.length) {
-          const b = (0, shared_fb_exports.writeBatch)(db);
+          const b = wqBatch(db);
           stale.forEach((d) => b.delete(d.ref));
           await b.commit();
         }
@@ -3529,11 +3781,11 @@ async function submitRequest(rec, attempt = {}) {
   return confirmServerSave(attempt, async () => {
     if (!attempt.written) {
       try {
-        await (0, shared_fb_exports.setDoc)(ref, rec);
+        await wqSet(ref, rec);
       } catch (e) {
         const compat = /permission-denied/i.test(String(e && e.code || "")) ? compatRequestDoc(rec) : null;
         if (!compat) throw e;
-        await (0, shared_fb_exports.setDoc)(ref, compat);
+        await wqSet(ref, compat);
       }
       attempt.written = true;
     }
@@ -3605,9 +3857,9 @@ async function requestProblems(rec) {
 }
 async function rulesAreCurrent() {
   try {
-    await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "ruleProbe", state.uid), { v: APP_BUILD, at: (0, shared_fb_exports.serverTimestamp)() });
+    await wqSet((0, shared_fb_exports.doc)(db, "ruleProbe", state.uid), { v: APP_BUILD, at: (0, shared_fb_exports.serverTimestamp)() });
     try {
-      await (0, shared_fb_exports.deleteDoc)((0, shared_fb_exports.doc)(db, "ruleProbe", state.uid));
+      await wqDel2((0, shared_fb_exports.doc)(db, "ruleProbe", state.uid));
     } catch (e) {
     }
     return true;
@@ -6038,7 +6290,7 @@ async function logAppSession() {
     const d = deviceNow();
     const inApp2 = !!(caps && (caps.model || caps.androidVersion || caps.appVer));
     const platform = inApp2 || /android/i.test(ua) ? "Android" : /iphone|ipad|ipod/i.test(ua) ? "iPhone" : "Browser";
-    await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "appSessions")), {
+    await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "appSessions")), {
       uid,
       name: String(state.me?.name || state.rep?.name || "").slice(0, 120),
       role: String(state.me?.role || "rep").slice(0, 20),
@@ -6223,7 +6475,7 @@ function openReviewSheet(id) {
     (sheet, close) => {
       const doReview = async (status) => {
         try {
-          await (0, shared_fb_exports.updateDoc)((0, shared_fb_exports.doc)(db, "visits", v.id), { review: { status, by: String(state.uid), byName: String(state.me?.name || "Manager").slice(0, 120), note: "" } });
+          await wqUpd((0, shared_fb_exports.doc)(db, "visits", v.id), { review: { status, by: String(state.uid), byName: String(state.me?.name || "Manager").slice(0, 120), note: "" } });
           v.review = { status, by: state.uid, byName: state.me?.name || "" };
           bump();
           close();

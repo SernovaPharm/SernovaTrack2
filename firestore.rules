@@ -474,8 +474,11 @@ service cloud.firestore {
     // مصفوفة الصلاحيات: يعدّلها المدير العام فقط، ويقرأ كل مستخدم صلاحياته هو
     // (المستخدم بلا مستند هنا = كل الصلاحيات مفتوحة، فلا يتأثر أحد حتى تبدأ التقييد)
     match /perms/{uid} {
+      // 6.223: كل مستخدم يقرأ مصفوفة دوره (perms/role-<role>) عشان يستخدمها في الواجهة.
       allow get: if signedIn() && (request.auth.uid == uid || isFull()
-        || (hasProf() && prof().get('repId', '') == uid));
+        || (hasProf() && prof().get('repId', '') == uid)
+        || (uid is string && uid.size() > 5 && uid[0:5] == 'role-' && hasProf()
+            && uid == 'role-' + role()));
       allow list: if isFull();
       allow create, update: if isFull()
         && request.resource.data.get('areas', []) is list
