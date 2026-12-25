@@ -376,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.231";
+var APP_BUILD = "6.237";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2760,10 +2760,54 @@ async function syncLoginMap() {
   log("sync_login_map", { count: Object.keys(want).length });
   return { changed: true, count: Object.keys(want).length };
 }
+var visitsBackfillDone = false;
+function backfillDayKey() {
+  try {
+    return localStorage.getItem("pt-backfill-day") || "";
+  } catch (e) {
+    return "";
+  }
+}
+async function backfillVisits(todayKey) {
+  if (visitsBackfillDone) return;
+  if (backfillDayKey() === todayKey) return;
+  visitsBackfillDone = true;
+  if (state.me && state.me.role === "supervisor") return;
+  try {
+    const from = addDays(todayKey, -35);
+    const to = addDays(todayKey, -15);
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(
+      (0, shared_fb_exports.collection)(db, "visits"),
+      (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(new Date(from + "T00:00:00"))),
+      (0, shared_fb_exports.where)("serverTime", "<=", shared_fb_exports.Timestamp.fromDate(new Date(to + "T23:59:59.999")))
+    ));
+    const rows = s.docs.map((d) => normVisit(d.id, d.data()));
+    try {
+      localStorage.setItem("pt-backfill-day", todayKey);
+    } catch (e) {
+    }
+    if (!rows.length) return;
+    state.visitsOlder = rows;
+    const seen = /* @__PURE__ */ new Set();
+    state.visits = (state.visits || []).concat(rows).filter((v) => {
+      if (!v || seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    state.ready.visits = true;
+    notify2();
+  } catch (e) {
+    visitsBackfillDone = false;
+    try {
+      localStorage.removeItem("pt-backfill-day");
+    } catch (e2) {
+    }
+  }
+}
 function start() {
   stop();
   const today2 = dayKeyOf();
-  state.cacheFrom = addDays(today2, -62);
+  state.cacheFrom = addDays(today2, -14);
   const mark = (k) => {
     state.ready[k] = true;
     delete state.errors[k];
@@ -2865,8 +2909,16 @@ function start() {
     state.perms = null;
   }));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
-    state.visits = s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
+    const older = state.visitsOlder || [];
+    const seen = /* @__PURE__ */ new Set();
+    state.visits = liveRows.concat(older).filter((v) => {
+      if (!v || seen.has(v.id)) return false;
+      seen.add(v.id);
+      return true;
+    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     mark("visits");
+    backfillVisits(today2);
   }, err("visits")));
 }
 function stop() {
@@ -8180,7 +8232,7 @@ function flattenRec(v, prefix, out, depth) {
   try {
     if (depth > 4 || v === void 0 || v === null) return;
     if (isTs(v)) {
-      out[prefix] = tsText(v);
+      out[prefix] = v;
       return;
     }
     if (Array.isArray(v)) {
@@ -8188,6 +8240,14 @@ function flattenRec(v, prefix, out, depth) {
       return;
     }
     if (typeof v === "object") {
+      if (typeof v.latitude === "number" && typeof v.longitude === "number") {
+        out[prefix] = v;
+        return;
+      }
+      if (typeof v.path === "string") {
+        out[prefix] = v;
+        return;
+      }
       const ks = Object.keys(v);
       if (!ks.length) return;
       ks.forEach((k) => flattenRec(v[k], prefix ? prefix + "." + k : k, out, depth + 1));
@@ -8201,6 +8261,104 @@ function flattenOne(r) {
   const out = {};
   flattenRec(r, "", out, 0);
   return out;
+}
+var TECH_KEYS = ["id", "_id", "docid", "uid", "authuid", "password", "pass", "pin", "hash", "salt", "token", "fcmtoken", "devicetoken", "loginindex", "schemaversion", "migratedat", "rev", "createdat", "updatedat", "createdby", "updatedby", "builtby", "builtat", "deviceid", "rowkey"];
+var LABELS = { geo: "Location (lat, lng)", location: "Location (lat, lng)", serverTime: "Visit Date", deviceTime: "Device Time", dayKey: "Day", planDate: "Plan Date", weekStart: "Week Start", repId: "Rep Name", doctorId: "Doctor Name", managerId: "Manager Name", teamId: "Team Name", productId: "Product Name", employeeId: "Employee Name", withManagerId: "Accompanying Manager", repName: "Rep Name", doctorName: "Doctor Name", managerName: "Manager Name", refDistance: "Distance (m)", accuracy: "Accuracy (m)", locationStatus: "Location Status", visitType: "Visit Type", approvedCount: "Approved", withManager: "With Manager", customerName: "Customer Name", employeeName: "Employee Name", eventDate: "Event Date", inviteeCount: "Invitees", costPerDoctor: "Cost per Doctor", totalCost: "Total Cost", rejectReason: "Reason", jobTitle: "Job Title", title: "Title", name: "Name", code: "Code", area: "Area", phone: "Phone", email: "Email", status: "Status", amount: "Amount", type: "Type", notes: "Notes", description: "Notes", frequency: "Frequency", specialty: "Specialty", governorate: "Governorate", brick: "Brick", address: "Address" };
+function isTechKey(k) {
+  const s = String(k || "");
+  if (!s) return true;
+  if (s.charAt(0) === "_") return true;
+  const leaf = s.split(".").pop().toLowerCase();
+  return TECH_KEYS.indexOf(leaf) >= 0;
+}
+function labelFor(k) {
+  const s = String(k || "");
+  if (LABELS[s]) return LABELS[s];
+  const parts = s.split(".");
+  const leaf = parts.pop();
+  const human = (w) => String(w).replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase());
+  if (LABELS[leaf]) return LABELS[leaf];
+  if (parts.length) return human(parts[parts.length - 1]) + " " + human(leaf);
+  return human(leaf);
+}
+function tsText2(v) {
+  try {
+    const d = typeof v.toDate === "function" ? v.toDate() : new Date((v.seconds || 0) * 1e3);
+    if (!d || isNaN(d.getTime())) return "";
+    const p = (n) => String(n).padStart(2, "0");
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  } catch (e) {
+    return "";
+  }
+}
+function nameById(field, id) {
+  const v = String(id == null ? "" : id);
+  if (!v) return "";
+  try {
+    if (field === "repId") return (state.reps.get(v) || {}).name || "";
+    if (field === "doctorId") return (state.doctors.get(v) || {}).name || "";
+    if (field === "productId") return (state.products.get(v) || {}).name || "";
+    if (field === "managerId") {
+      const m = asArray(state.managers).find((x) => String(x.id || x.uid || "") === v);
+      if (m) return m.name || "";
+      const e = asArray(ff.managers).find((x) => String(x.id || "") === v);
+      return (e && e.name) || "";
+    }
+    if (field === "teamId") {
+      const t = asArray(ff.teams).find((x) => String(x.id || "") === v);
+      return (t && t.name) || "";
+    }
+    if (field === "employeeId" || field === "withManagerId") {
+      const e = asArray(ff.employees).find((x) => String(x.id || "") === v);
+      return (e && e.name) || "";
+    }
+  } catch (e) {
+  }
+  return "";
+}
+function fmtCell(v, field) {
+  try {
+    if (v === void 0 || v === null) return "";
+    const f4 = String(field || "");
+    if (/Id$/.test(f4) && f4 !== "id") {
+      const nm = nameById(f4, v);
+      return nm || "";
+    }
+    if (typeof v === "number") return isFinite(v) ? v : "";
+    if (typeof v === "boolean") return v ? "Yes" : "No";
+    if (typeof v === "string") return v;
+    if (isTs(v)) return tsText2(v);
+    if (Array.isArray(v)) return v.map((x) => x && typeof x === "object" ? "" : String(x)).filter(Boolean).join(" \xB7 ");
+    if (typeof v === "object") {
+      if (typeof v.latitude === "number" && typeof v.longitude === "number") return v.latitude.toFixed(6) + ", " + v.longitude.toFixed(6);
+      if (typeof v.path === "string") return v.path.split("/").pop();
+      return "";
+    }
+    return "";
+  } catch (e) {
+    return "";
+  }
+}
+function dropEmptyColumns(sheet) {
+  try {
+    const keep = [];
+    sheet.headers.forEach((h, j) => {
+      const has = sheet.rows.some((r) => {
+        const v = r[j];
+        return v !== "" && v !== null && v !== void 0;
+      });
+      if (has) keep.push(j);
+    });
+    if (keep.length === sheet.headers.length) return sheet;
+    return {
+      name: sheet.name,
+      color: sheet.color,
+      headers: keep.map((j) => sheet.headers[j]),
+      rows: sheet.rows.map((r) => keep.map((j) => r[j]))
+    };
+  } catch (e) {
+    return sheet;
+  }
 }
 function mappedAll(name, records, color, headers, rowFn) {
   let recs = [];
@@ -8217,14 +8375,19 @@ function mappedAll(name, records, color, headers, rowFn) {
   }
   const seen = /* @__PURE__ */ new Set();
   headers.forEach((h) => seen.add(h));
+  const usedLabels = new Set(headers.map((h) => String(h).toLowerCase()));
   const extra = [];
   flat.forEach((f) => Object.keys(f).forEach((k) => {
     if (seen.has(k)) return;
+    if (isTechKey(k)) return;
+    const lb = String(labelFor(k)).toLowerCase();
+    if (usedLabels.has(lb)) return;
+    usedLabels.add(lb);
     seen.add(k);
     extra.push(k);
   }));
   extra.sort((a, b) => a.localeCompare(b));
-  const allHeaders = headers.concat(extra);
+  const allHeaders = headers.concat(extra.map(labelFor));
   const rows2 = recs.map((r, i) => {
     let base;
     try {
@@ -8233,11 +8396,20 @@ function mappedAll(name, records, color, headers, rowFn) {
       base = headers.map(() => "");
     }
     while (base.length < headers.length) base.push("");
-    return base.concat(extra.map((k) => cellOf(flat[i] ? flat[i][k] : "")));
+    return base.concat(extra.map((k) => fmtCell(flat[i] ? flat[i][k] : "", k)));
   });
-  return { name, headers: allHeaders, rows: rows2, color };
+  return dropEmptyColumns({ name, headers: allHeaders, rows: rows2, color });
 }
 function mapped(name, records, color, headers, rowFn) {
+  const keepIdx = headers.map((h, j) => j).filter((j) => !isTechKey(headers[j]));
+  if (keepIdx.length !== headers.length) {
+    const nh = keepIdx.map((j) => headers[j]);
+    const wrapped = (r) => {
+      const full = (rowFn(r) || []).map(cellOf);
+      return keepIdx.map((j) => full[j]);
+    };
+    return mappedAll(name, records, color, nh, wrapped);
+  }
   let recs = [];
   try {
     recs = asArray(records).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
@@ -8453,9 +8625,9 @@ async function fullSystemSheets() {
   const summary = {
     name: "Summary",
     color: "1F4E79",
-    headers: ["Collection", "Records", "Columns", "Exported at", "App build"],
-    rows: sheets.map((s2) => [s2.name, s2.rows.length, s2.headers.length, stamp, APP_BUILD])
-      .concat([["All data", allRows2.length, allData.headers.length, stamp, APP_BUILD]])
+    headers: ["Collection", "Records", "Columns", "Exported at"],
+    rows: sheets.map((s2) => [s2.name, s2.rows.length, s2.headers.length, stamp])
+      .concat([["All data", allRows2.length, allData.headers.length, stamp]])
   };
   return [summary].concat(sheets, [allData]);
 }

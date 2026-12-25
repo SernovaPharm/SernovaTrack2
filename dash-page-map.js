@@ -1,14 +1,14 @@
-import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.231";
-import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.231";
-import { drawTracking } from "./shared-visit-tracking.js?v=6.231";
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.231";
-import { state, visitsRange } from "./dash-data.js?v=6.231";
-import { managerRequestRows, carPoints } from "./shared-work-requests.js?v=6.231";
-import { visitsIn } from "./dash-analytics.js?v=6.231";
-import { ensureLeaflet } from "./shared-libs.js?v=6.231";
-import { $, filterBar, bindFilters, skeleton } from "./dash-ui.js?v=6.231";
-import { esc, weekStartOf } from "./shared-utils.js?v=6.231";
-import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.231";
+import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.237";
+import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.237";
+import { drawTracking } from "./shared-visit-tracking.js?v=6.237";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.237";
+import { state, visitsRange } from "./dash-data.js?v=6.237";
+import { managerRequestRows, carPoints } from "./shared-work-requests.js?v=6.237";
+import { visitsIn } from "./dash-analytics.js?v=6.237";
+import { ensureLeaflet } from "./shared-libs.js?v=6.237";
+import { $, filterBar, bindFilters, skeleton } from "./dash-ui.js?v=6.237";
+import { esc, weekStartOf } from "./shared-utils.js?v=6.237";
+import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.237";
 // v1.73 fix: L() من dash-common بيحجب L العام بتاع Leaflet، فالخريطة كانت بتضرب
 const Leaflet = () => window.L;   // lazy: المكتبة بتتحمّل عند فتح الشاشة
 

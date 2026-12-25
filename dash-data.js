@@ -4,26 +4,26 @@ export async function nextManagerCode() {
   let n = 1; while (used.has(n)) n += 1;
   return "M-" + String(n).padStart(4, "0");
 }
-import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js?v=6.231";
-import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js?v=6.231";
-import { loadBranding, writeBranding } from "./shared-branding.js?v=6.231";
+import { app, auth, db, firebaseConfig } from "./shared-firebase-config.js?v=6.237";
+import { MANAGER_DIRECTORY, currentManagerProfiles, directoryRecord, readManagerDirectory } from "./shared-manager-roster.js?v=6.237";
+import { loadBranding, writeBranding } from "./shared-branding.js?v=6.237";
 import {
   collection, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, setDoc, updateDoc, deleteDoc, query, where, onSnapshot, writeBatch, runTransaction, serverTimestamp, deleteField, Timestamp,
   signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, getAuth, initializeApp, deleteApp
-} from "./shared-fb.js?v=6.231";
-import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan, serverIso, refDistanceM, locStatusOf } from "./shared-utils.js?v=6.231";
+} from "./shared-fb.js?v=6.237";
+import { drName, stripDr, drDays, normCode, repEmail, loginSuffix, doctorId, dayKeyOf, addDays, chunk, planItems, S, validDayKey, serverDayKey, employeeFor, sweepPlan, serverIso, refDistanceM, locStatusOf } from "./shared-utils.js?v=6.237";
 // v2.76: الدخول بالكود العادي — خريطة الكود → بريد الحساب في settings/branding
-import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js?v=6.231";
-import { PIN_LENGTH, MATCH_RADIUS_M } from "./shared-constants.js?v=6.231";
+import { emailsForCode, writeLoginMapping, replaceLoginMap, readLoginMap, removeLoginMapping } from "./shared-login-map.js?v=6.237";
+import { PIN_LENGTH, MATCH_RADIUS_M } from "./shared-constants.js?v=6.237";
 // v2.74: الباسورد الافتراضي البسيط (أول 3 حروف من الاسم + 5 أرقام) وتغييره إجباري أول دخول
-import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js?v=6.231";
-import { guardAction } from "./shared-updater.js?v=6.231";
-import { ff, startFF, onFF } from "./shared-ff.js?v=6.231";
+import { PASSWORD_MIN, defaultPassword, passwordProblem, isDefaultPassword, changeOwnPassword } from "./shared-password.js?v=6.237";
+import { guardAction } from "./shared-updater.js?v=6.237";
+import { ff, startFF, onFF } from "./shared-ff.js?v=6.237";
 // v2.78: حذف/إيقاف حساب الدخول نفسه في Firebase Authentication (REST، من غير ما المدير يتطرد)
-import { setSessionPw } from "./shared-logins.js?v=6.231";
-import { primeDeletionService } from "./shared-auth-admin.js?v=6.231";
-import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js?v=6.231";
-import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js?v=6.231";
+import { setSessionPw } from "./shared-logins.js?v=6.237";
+import { primeDeletionService } from "./shared-auth-admin.js?v=6.237";
+import { deleteAuthAccount, disableAuthAccount } from "./shared-auth-admin.js?v=6.237";
+import { can as canPerm, areaOk as areaOkPerm, areaList as areaListPerm } from "./shared-perms.js?v=6.237";
 
 export const state = { uid: null, me: null, perms: null, live: { reps: false }, branding: { name: 'PharmaTrack', logo: '' }, reps: new Map(), doctors: new Map(), plans: new Map(), visits: [], products: new Map(), managers: [], managerDirectoryReady: false, ready: {}, cacheFrom: null, unsubs: [], errors: {} };
 
