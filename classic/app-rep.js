@@ -21,7 +21,9 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -33,7 +35,18 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var db = (function() {
+  try {
+    return initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch (e) {
+    try {
+      return initializeFirestore(app, { localCache: memoryLocalCache() });
+    } catch (e2) {
+      return initializeFirestore(app, {});
+    }
+  }
+})();
+var dbPersistent = true;
 
 // shared-fb.js
 var shared_fb_exports = {};
@@ -260,6 +273,7 @@ async function wqFlush() {
       } catch (e) {
         const code = String(e && (e.code || e.message) || "");
         if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
+          wqRejected++;
           await wqDel(r.id);
           wqPending = Math.max(0, wqPending - 1);
         } else {
@@ -272,21 +286,157 @@ async function wqFlush() {
   }
   wqBusy = false;
 }
-function wqPaint() {
+var wqRejected = 0;
+var lampState = "ok";
+function lampPaint() {
   try {
-    const el = document.getElementById("net-dot");
-    if (!el) return;
-    el.classList.toggle("q", wqPending > 0);
+    var el = document.getElementById("net-lamp");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "net-lamp";
+      el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;top:8px;left:8px;z-index:2147483000;min-width:10px;height:10px;line-height:10px;border-radius:6px;font:700 9px/10px Arial,sans-serif;color:#fff;text-align:center;padding:0 2px;box-sizing:content-box;box-shadow:0 0 0 2px rgba(255,255,255,.65),0 1px 3px rgba(0,0,0,.25);transition:background .25s";
+      document.body.appendChild(el);
+    }
+    var st = "ok", title = "Synced";
+    var off = false;
+    try {
+      off = typeof navigator !== "undefined" && navigator.onLine === false;
+    } catch (e) {
+      off = false;
+    }
+    if (wqRejected > 0) {
+      st = "rejected";
+      title = wqRejected + " change(s) were rejected";
+    } else if (wqPending > 0) {
+      st = "pending";
+      title = wqPending + " change(s) waiting to upload";
+    } else if (off) {
+      st = "offline";
+      title = "No connection";
+    }
+    el.style.background = st === "ok" ? "#2ecc71" : st === "pending" ? "#f39c12" : st === "offline" ? "#9aa4b2" : "#e74c3c";
+    el.style.minWidth = st === "rejected" ? "16px" : "10px";
+    el.textContent = st === "rejected" ? String(wqRejected) : "";
+    el.title = title;
+    el.setAttribute("aria-label", title);
+    el.dataset.state = st;
+    lampState = st;
   } catch (e) {
+  }
+}
+function lampBoot() {
+  try {
+    lampPaint();
+    window.addEventListener("online", lampPaint);
+    window.addEventListener("offline", lampPaint);
+  } catch (e) {
+  }
+}
+function wqPaint() {
+  lampPaint();
+}
+var wqTimer = null;
+function wqSchedule() {
+  try {
+    if (!wqTimer) {
+      wqTimer = setInterval(function() {
+        wqFlush();
+      }, 15000);
+      window.addEventListener("online", function() {
+        wqFlush();
+      });
+      document.addEventListener("visibilitychange", function() {
+        try {
+          if (!document.hidden) wqFlush();
+        } catch (e) {
+        }
+      });
+    }
+    wqFlush();
+  } catch (e) {
+  }
+}
+function cacheGuardOnce() {
+  try {
+    if (localStorage.getItem("pt-cache-build") === APP_BUILD) return;
+    wqAll().then(function(rows) {
+      if (rows && rows.length) {
+        setTimeout(cacheGuardOnce, 3e4);
+        return;
+      }
+      var finish = function() {
+        try {
+          localStorage.setItem("pt-cache-build", APP_BUILD);
+        } catch (e) {
+        }
+        lampPaint();
+      };
+      try {
+        if (!indexedDB || typeof indexedDB.databases !== "function") return finish();
+        indexedDB.databases().then(function(dbs) {
+          var names = (dbs || []).map(function(d) {
+            return d && d.name;
+          }).filter(function(n) {
+            return n && n.indexOf("firestore/") === 0;
+          });
+          if (!names.length) return finish();
+          var left = names.length;
+          names.forEach(function(n) {
+            try {
+              var rq = indexedDB.deleteDatabase(n);
+              rq.onsuccess = rq.onerror = rq.onblocked = function() {
+                left--;
+                if (left <= 0) finish();
+              };
+            } catch (e) {
+              left--;
+              if (left <= 0) finish();
+            }
+          });
+          setTimeout(function() {
+            if (left > 0) finish();
+          }, 4e3);
+        }).catch(finish);
+      } catch (e) {
+        finish();
+      }
+    }).catch(function() {
+    });
+  } catch (e) {
+  }
+}
+
+setTimeout(function() {
+  lampBoot();
+  wqSchedule();
+  cacheGuardOnce();
+}, 1200);
+function wqNoteError(e) {
+  try {
+    const code = String(e && (e.code || e.message) || "");
+    if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0) {
+      wqRejected++;
+      lampPaint();
+    }
+  } catch (e2) {
   }
 }
 function wqSet(ref, data, opts) {
   if (wqOffline()) wqEnqueue("set", ref, data, opts);
-  return opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
+  const p = opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
+  return p && p.catch ? p.catch((e) => {
+    wqNoteError(e);
+    throw e;
+  }) : p;
 }
 function wqUpd(ref, data) {
   if (wqOffline()) wqEnqueue("upd", ref, data);
-  return shared_fb_exports.updateDoc(ref, data);
+  const p = shared_fb_exports.updateDoc(ref, data);
+  return p && p.catch ? p.catch((e) => {
+    wqNoteError(e);
+    throw e;
+  }) : p;
 }
 function wqDel2(ref) {
   if (wqOffline()) wqEnqueue("del", ref);
@@ -1452,7 +1602,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.238";
+var APP_BUILD = "6.241";
 
 // shared-updater.js
 var VURL = "version.json";

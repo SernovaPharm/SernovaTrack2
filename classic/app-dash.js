@@ -257,6 +257,7 @@ async function wqFlush() {
       } catch (e) {
         const code = String(e && (e.code || e.message) || "");
         if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
+          wqRejected++;
           await wqDel(r.id);
           wqPending = Math.max(0, wqPending - 1);
         } else {
@@ -269,14 +270,57 @@ async function wqFlush() {
   }
   wqBusy = false;
 }
-function wqPaint() {
+var wqRejected = 0;
+var lampState = "ok";
+function lampPaint() {
   try {
-    const el = document.getElementById("net-dot");
-    if (!el) return;
-    el.classList.toggle("q", wqPending > 0);
+    var el = document.getElementById("net-lamp");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "net-lamp";
+      el.setAttribute("role", "status");
+      el.style.cssText = "position:fixed;top:8px;left:8px;z-index:2147483000;min-width:10px;height:10px;line-height:10px;border-radius:6px;font:700 9px/10px Arial,sans-serif;color:#fff;text-align:center;padding:0 2px;box-sizing:content-box;box-shadow:0 0 0 2px rgba(255,255,255,.65),0 1px 3px rgba(0,0,0,.25);transition:background .25s";
+      document.body.appendChild(el);
+    }
+    var st = "ok", title = "Synced";
+    var off = false;
+    try {
+      off = typeof navigator !== "undefined" && navigator.onLine === false;
+    } catch (e) {
+      off = false;
+    }
+    if (wqRejected > 0) {
+      st = "rejected";
+      title = wqRejected + " change(s) were rejected";
+    } else if (wqPending > 0) {
+      st = "pending";
+      title = wqPending + " change(s) waiting to upload";
+    } else if (off) {
+      st = "offline";
+      title = "No connection";
+    }
+    el.style.background = st === "ok" ? "#2ecc71" : st === "pending" ? "#f39c12" : st === "offline" ? "#9aa4b2" : "#e74c3c";
+    el.style.minWidth = st === "rejected" ? "16px" : "10px";
+    el.textContent = st === "rejected" ? String(wqRejected) : "";
+    el.title = title;
+    el.setAttribute("aria-label", title);
+    el.dataset.state = st;
+    lampState = st;
   } catch (e) {
   }
 }
+function lampBoot() {
+  try {
+    lampPaint();
+    window.addEventListener("online", lampPaint);
+    window.addEventListener("offline", lampPaint);
+  } catch (e) {
+  }
+}
+function wqPaint() {
+  lampPaint();
+}
+setTimeout(lampBoot, 1200);
 function wqSet(ref, data, opts) {
   if (wqOffline()) wqEnqueue("set", ref, data, opts);
   return opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
@@ -376,7 +420,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.238";
+var APP_BUILD = "6.241";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2406,6 +2450,47 @@ function todayKey(d) {
   return x3.getFullYear() + "-" + String(x3.getMonth() + 1).padStart(2, "0") + "-" + String(x3.getDate()).padStart(2, "0");
 }
 var DK = /^\d{4}-\d{2}-\d{2}$/;
+var LB_CHOICES = [["", "No limit"], ["1", "Day"], ["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"], ["180", "180 days"], ["all", "Everything"], ["custom", "Custom from/to"]];
+function lbOf(perms, g, k) {
+  const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
+  const lb = r && r.lb;
+  if (!lb || typeof lb !== "object") return { mode: "", days: 0, from: "", to: "" };
+  const mode = String(lb.mode || "");
+  if (mode === "custom") return { mode, days: 0, from: DK.test(lb.from || "") ? lb.from : "", to: DK.test(lb.to || "") ? lb.to : "" };
+  if (mode === "all") return { mode, days: 0, from: "", to: "" };
+  const d = Number(lb.days || 0);
+  return { mode: d > 0 ? "days" : "", days: d > 0 ? d : 0, from: "", to: "" };
+}
+function clampRange(perms, g, k, from, to, today2) {
+  const t3 = today2 || todayKey();
+  const lb = lbOf(perms, g, k);
+  let f4 = from || "", t5 = to || "", clamped = false;
+  if (lb.mode === "custom") {
+    if (lb.from && (!f4 || f4 < lb.from)) {
+      f4 = lb.from;
+      clamped = true;
+    }
+    if (lb.to && (!t5 || t5 > lb.to)) {
+      t5 = lb.to;
+      clamped = true;
+    }
+  } else if (lb.mode === "days" && lb.days > 0) {
+    const min = addDays(t3, -(lb.days - 1));
+    if (!f4 || f4 < min) {
+      f4 = min;
+      clamped = true;
+    }
+    if (t5 > t3) {
+      t5 = t3;
+      clamped = true;
+    }
+  }
+  if (f4 && t5 && f4 > t5) {
+    f4 = t5;
+    clamped = true;
+  }
+  return { from: f4, to: t5, clamped, lb };
+}
 function rangeOf(perms, g, k) {
   const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
   if (!r || typeof r !== "object") return { from: "", to: "" };
@@ -2733,6 +2818,23 @@ function watchAuth(onUser, onNone, onError) {
         } catch (e) {
         }
       }, 45e3);
+      setTimeout(() => {
+        try {
+          const rl = state.me && state.me.role;
+          if (!rl) return;
+          loadRolePerms(rl).then((d) => {
+            if (!d) return;
+            state.perms = mergeRolePerms(state.permsUser, rl);
+            try {
+              window.dispatchEvent(new CustomEvent("pt-perms"));
+            } catch (e) {
+            }
+            notify2();
+          }).catch(() => {
+          });
+        } catch (e) {
+        }
+      }, 400);
     } catch (e) {
       stop();
       onError(e);
@@ -2802,6 +2904,59 @@ async function backfillVisits(todayKey) {
       localStorage.removeItem("pt-backfill-day");
     } catch (e2) {
     }
+  }
+}
+var rolePermsCache = /* @__PURE__ */ new Map();
+function permGroupsOf(obj) {
+  const out = {};
+  if (!obj || typeof obj !== "object") return out;
+  Object.keys(obj).forEach((g) => {
+    if (g === "ranges") return;
+    if (obj[g] && typeof obj[g] === "object") out[g] = obj[g];
+  });
+  return out;
+}
+function mergeRolePerms(userPerms, role) {
+  const base = rolePermsCache.get(String(role || "")) || null;
+  if (!base && !userPerms) return null;
+  const out = { ranges: {} };
+  const put = (src) => {
+    if (!src || typeof src !== "object") return;
+    const groups = permGroupsOf(src);
+    Object.keys(groups).forEach((g) => {
+      out[g] = out[g] || {};
+      Object.keys(groups[g]).forEach((k) => {
+        if (groups[g][k] === void 0) return;
+        out[g][k] = groups[g][k];
+      });
+    });
+    const rr = src.ranges && typeof src.ranges === "object" ? src.ranges : {};
+    Object.keys(rr).forEach((g) => {
+      out.ranges[g] = out.ranges[g] || {};
+      Object.keys(rr[g] || {}).forEach((k) => {
+        const uv = rr[g][k];
+        const empty = !uv || typeof uv !== "object" || (!uv.from && !uv.to && !uv.lb);
+        const prev = out.ranges[g][k];
+        const prevHas = prev && typeof prev === "object" && (prev.from || prev.to || prev.lb);
+        if (empty && prevHas) return;
+        out.ranges[g][k] = uv;
+      });
+    });
+  };
+  put(base);
+  put(userPerms);
+  return out;
+}
+async function loadRolePerms(role) {
+  const key = String(role || "");
+  if (!key) return null;
+  try {
+    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "perms", "role-" + key));
+    const data = s && s.exists() ? s.data() : null;
+    rolePermsCache.set(key, data);
+    return data;
+  } catch (e) {
+    return null;
   }
 }
 function start() {
@@ -2898,7 +3053,12 @@ function start() {
     });
   }, (e) => console.warn("manager profile sync", e)));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
-    state.perms = s.exists() ? s.data() : null;
+    state.permsUser = s.exists() ? s.data() : null;
+    try {
+      state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
+    } catch (e) {
+      state.perms = state.permsUser;
+    }
     try {
       window.dispatchEvent(new CustomEvent("pt-perms"));
     } catch (e) {
@@ -2908,7 +3068,8 @@ function start() {
     console.warn("perms", e);
     state.perms = null;
   }));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
+  const visitsSince = () => shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00"));
+  const onVisitsSnap = (s) => {
     const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
     const older = state.visitsOlder || [];
     const seen = /* @__PURE__ */ new Set();
@@ -2919,7 +3080,22 @@ function start() {
     }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     mark("visits");
     backfillVisits(today2);
-  }, err("visits")));
+  };
+  const onVisitsErr = (e) => {
+    const c = String(e && (e.code || e.message) || "");
+    if (sup && !state.supVisitsWide && c.indexOf("failed-precondition") >= 0) {
+      state.supVisitsWide = true;
+      console.warn("visits: the composite index is not enabled yet, using the wide supervisor query");
+      state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)), onVisitsSnap, err("visits")));
+      return;
+    }
+    err("visits")(e);
+  };
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)(
+    sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())),
+    onVisitsSnap,
+    onVisitsErr
+  ));
 }
 function stop() {
   state.unsubs.forEach((u) => u());
@@ -2938,14 +3114,22 @@ function stop() {
   syncOnce = false;
 }
 async function visitsRange(from, to) {
-  if (state.me?.role === "supervisor") return state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
+  const sup = state.me?.role === "supervisor";
   if (from >= state.cacheFrom) return state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
-  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(
-    (0, shared_fb_exports.collection)(db, "visits"),
-    (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(from + "T00:00:00"))),
-    (0, shared_fb_exports.where)("serverTime", "<=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(to + "T23:59:59.999")))
-  ));
-  return s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+  try {
+    const parts = [
+      (0, shared_fb_exports.collection)(db, "visits"),
+      (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(from + "T00:00:00"))),
+      (0, shared_fb_exports.where)("serverTime", "<=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(to + "T23:59:59.999")))
+    ];
+    if (sup) parts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...parts));
+    return s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+  } catch (e) {
+    const c = String(e && (e.code || e.message) || "");
+    console.warn("visits range", c);
+    return sup ? state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to) : [];
+  }
 }
 async function plansRange(from, to) {
   if (state.me?.role === "supervisor") {
@@ -6778,6 +6962,9 @@ var dash_page_overview_default = {
       host.innerHTML = pageHead("Performance summary", "") + `<div class="card-x"><div class="text-secondary">Loading history for ${esc(f.from)} to ${esc(f.to)}\u2026</div></div>`;
       if (!rangeBusy) {
         rangeBusy = true;
+        const cp = clampRange(state.perms, "pages", "plans", f.from, f.to);
+        f.from = cp.from;
+        f.to = cp.to;
         Promise.all([visitsRange(f.from, f.to), plansRange(f.from, f.to)]).then(([vs, ps]) => {
           rangeVisits = vs || [];
           rangePlans = ps || [];
@@ -7403,6 +7590,9 @@ var dash_page_visits_default = {
       x.text = e.target.value;
       draw3();
     };
+    const cv = clampRange(state.perms, "pages", "visits", f2.from, f2.to);
+    f2.from = cv.from;
+    f2.to = cv.to;
     const base = await visitsRange(f2.from, f2.to);
     let rows2 = [];
     // 6.163: device changes for the export/print parts (devChg2 is local to draw3)
@@ -7777,6 +7967,9 @@ var dash_page_map_default = {
       map = null;
     }
     map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
+    const cv3 = clampRange(state.perms, "pages", "visits", f3.from, f3.to);
+    f3.from = cv3.from;
+    f3.to = cv3.to;
     const base = await visitsRange(f3.from, f3.to);
     if (my !== token || !map) return;
     const vs = visitsIn(base, f3.from, f3.to, f3).filter((v) => !manager || managerOfVisit(manager, v));
@@ -7900,7 +8093,8 @@ var cellOf = (v) => {
   }
 };
 var enc = new TextEncoder();
-var xesc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+var xesc = (s) => String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" })[c]);
+var XLSX_MAX_TEXT = 32767;
 var colName = (i) => {
   let s = "", n = i + 1;
   while (n > 0) {
@@ -8511,7 +8705,7 @@ function settingsRows() {
 }
 async function activityLogRows() {
   try {
-    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(3000)));
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(1000)));
     return s.docs.map((d) => d.data() || {});
   } catch (e) {
     return [];
@@ -9022,7 +9216,9 @@ var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 function xlCell(ref, style, v) {
   if (v === "" || v === void 0 || v === null) return `<c r="${ref}" s="${style}"/>`;
   if (typeof v === "number" && isFinite(v)) return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
-  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xesc(String(v))}</t></is></c>`;
+  let txt = xesc(String(v));
+  if (txt.length > XLSX_MAX_TEXT) txt = txt.slice(0, XLSX_MAX_TEXT);
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${txt}</t></is></c>`;
 }
 function colWidths(headers, rows) {
   return headers.map((h, j) => {
@@ -9058,8 +9254,8 @@ function cardBands(nc, count, perBand) {
   let i = 0;
   while (i < count) {
     const n = Math.min(perBand, count - i);
-    const base = Math.floor(nc / n);
-    let extra = nc - base * n;
+    const base = Math.max(1, Math.floor(nc / n));
+    let extra = Math.max(0, nc - base * n);
     const spans = [];
     for (let k = 0; k < n; k++) {
       spans.push(base + (extra > 0 ? 1 : 0));
@@ -9077,8 +9273,10 @@ function sheetXmlRich(sheet) {
   const nc = Math.max(1, headers.length);
   const lastCol = colName(nc - 1);
   const widths = colWidths(headers, rows);
+  while (widths.length < nc) widths.push(14);
   const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
-  const bands = kpis.length ? cardBands(nc, kpis.length, kpis.length <= 5 ? kpis.length : 4) : [];
+  const perBand = !kpis.length ? 1 : kpis.length <= 5 && nc >= kpis.length * 2 ? kpis.length : Math.max(1, Math.min(4, Math.floor(nc / 2)));
+  const bands = kpis.length ? cardBands(nc, kpis.length, perBand) : [];
   const merges = [`<mergeCell ref="A1:${lastCol}1"/>`, `<mergeCell ref="A2:${lastCol}2"/>`];
   const parts = [];
   parts.push(`<row r="1" ht="32" customHeight="1">${xlCell("A1", 3, sheet.name)}</row>`);
@@ -9093,8 +9291,10 @@ function sheetXmlRich(sheet) {
       const c1 = colName(col), c2 = colName(col + sp - 1), card = kpis[ci++];
       vCells.push(xlCell(`${c1}${vRow}`, 10, card.value));
       lCells.push(xlCell(`${c1}${lRow}`, 11, card.label));
-      merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
-      merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      if (sp > 1) {
+        merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
+        merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      }
       col += sp;
     });
     parts.push(`<row r="${vRow}" ht="34" customHeight="1">${vCells.join("")}</row>`);
@@ -9132,8 +9332,8 @@ function sheetXmlRich(sheet) {
 <sheetFormatPr defaultRowHeight="16"/>
 <cols>${cols2}</cols>
 <sheetData>${parts.join("")}</sheetData>
-<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>
 <autoFilter ref="A${headRow}:${lastCol}${headRow + rows.length}"/>
+${merges.length ? `${merges.length ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>` : ""}` : ""}
 <pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
@@ -9159,8 +9359,10 @@ function summaryXmlRich(sheet) {
       const c1 = colName(col), c2 = colName(col + sp - 1), card = cards[ci++];
       vCells.push(xlCell(`${c1}${vRow}`, 10, card.value));
       lCells.push(xlCell(`${c1}${lRow}`, 11, card.label));
-      merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
-      merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      if (sp > 1) {
+        merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
+        merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      }
       col += sp;
     });
     parts.push(`<row r="${vRow}" ht="36" customHeight="1">${vCells.join("")}</row>`);
@@ -9190,7 +9392,7 @@ function summaryXmlRich(sheet) {
 <sheetFormatPr defaultRowHeight="16"/>
 <cols>${cols2}</cols>
 <sheetData>${parts.join("")}</sheetData>
-<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>
+${merges.length ? `<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>` : ""}
 <pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
@@ -9407,7 +9609,16 @@ function range() {
 var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", LOC_STATUS[v.locationStatus]?.label, fmtDist(v.refDistance), (v.products || []).join(", "), v.notes];
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
 async function build() {
-  const [from, to] = range(), t3 = today(), f4 = { rep: st.rep, area: st.area };
+  const [rf, rt] = range();
+  const cr = clampRange(state.perms, "reports", st.type, rf, rt);
+  const res = await buildRange(cr.from, cr.to);
+  res.clamped = cr.clamped;
+  res.wantFrom = rf;
+  res.wantTo = rt;
+  return res;
+}
+async function buildRange(from, to) {
+  const t3 = today(), f4 = { rep: st.rep, area: st.area };
   const mgr = state.managers.find((m) => managerValue(m) === st.manager);
   const base = await visitsRange(from, to);
   const vsAll = base;
@@ -9610,7 +9821,7 @@ var dash_page_reports_default = {
       out.innerHTML = skeleton(2);
       try {
         const rep = await build();
-        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
+        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
           <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
@@ -15892,6 +16103,20 @@ function importModal() {
 
 // dash-page-perms.js
 var st3 = { uid: "", users: [], all: /* @__PURE__ */ new Map(), ready: false, areas: [], q: "" };
+function stripInherited(data, rp) {
+  const out = JSON.parse(JSON.stringify(data));
+  GROUPS.forEach((g) => {
+    g.items.forEach((it) => {
+      const mine = data[g.g] && data[g.g][it.k];
+      const base = rp[g.g] && rp[g.g][it.k];
+      if (base !== void 0 && mine === base) delete out[g.g][it.k];
+      const mr = data.ranges && data.ranges[g.g] && data.ranges[g.g][it.k];
+      const br = rp.ranges && rp.ranges[g.g] && rp.ranges[g.g][it.k];
+      if (br && mr && JSON.stringify(mr) === JSON.stringify(br)) delete out.ranges[g.g][it.k];
+    });
+  });
+  return out;
+}
 var norm7 = (t3) => String(t3 || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
 var matches = (u, q2) => {
   const n = norm7(q2);
@@ -15922,7 +16147,11 @@ function css2() {
 .pm-sec h6{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:.92rem}
 .pm-sec h6 .badge-soft{font-weight:700}
 .pm-rows{display:flex;flex-direction:column;gap:4px}
-.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;grid-template-areas:"cb name range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
+.pm-lb{grid-area:lb;display:flex;gap:6px;align-items:center}
+.pm-lb select{width:118px;padding:1px 6px;font-size:.75rem;height:26px}
+.pm-lbc{display:flex;gap:4px}
+.pm-lbc input[type=date]{width:112px;padding:1px 6px;font-size:.75rem;height:26px}
+.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;grid-template-areas:"cb name lb range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
 .pm-row.off{opacity:.5}
 .pm-row>input[type=checkbox]{grid-area:cb;width:18px;height:18px;margin:0;cursor:pointer}
 .pm-name{grid-area:name;font-size:.9rem;display:flex;align-items:center;gap:6px;min-width:0}
@@ -15933,11 +16162,15 @@ function css2() {
 .pm-tag.act{background:rgba(201,162,75,.18);color:var(--gold,#C9A24B)}
 .pm-tag.exp{background:rgba(220,80,80,.18);color:#e07a7a}
 .pm-tag.bef{background:rgba(120,150,220,.18);color:#8fb0ee}
+.pm-tag.inh{background:rgba(150,150,170,.16);color:#a9b3c6}
+.pm-row.inh{opacity:.62}
+.pm-row.inh:hover{opacity:.85}
+.pm-hd{font-size:.74rem;font-weight:700;color:var(--muted,#9aa7bd);padding:6px 8px 2px;letter-spacing:.02em}
 .pm-areas{display:flex;flex-wrap:wrap;gap:8px}
 .pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.86rem;margin:0}
 .pm-chip input{width:16px;height:16px;margin:0}
 @media (max-width:900px){
-  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "range range"}
+  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "lb lb" "range range"}
   .pm-rng{justify-content:flex-start}
   .pm-rng input[type=date]{width:calc(50% - 34px);min-width:110px}
 }`;
@@ -15948,7 +16181,17 @@ async function load() {
   st3.all = all;
   const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
   const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager · " + (s.code || "") })));
-  st3.users = mgrs.concat(reps);
+  const roleBase = ["admin", "manager", "supervisor", "rep"];
+  const roleNames = roleBase.slice();
+  [...st3.all.keys()].forEach((k) => {
+    const s = String(k);
+    if (s.indexOf("role-") === 0 && roleNames.indexOf(s.slice(5)) < 0 && s.length > 5) roleNames.push(s.slice(5));
+  });
+  st3.roles = roleNames.map((r) => {
+    const label = r === "admin" ? "\u0623\u062F\u0645\u0646" : r === "manager" ? "\u0645\u062F\u064A\u0631" : r === "supervisor" ? "\u0645\u0634\u0631\u0641" : r === "rep" ? "\u0645\u0646\u062F\u0648\u0628" : r;
+    return { uid: "role-" + r, role: r === "rep" ? "rep" : "mgr", isRole: true, key: r, name: label, sub: "Role matrix · " + r, extra: r };
+  });
+  st3.users = st3.roles.concat(mgrs, reps);
   st3.users.forEach((u) => {
     u.q = norm7([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" "));
   });
@@ -15961,19 +16204,38 @@ var permsOf = (uid) => {
   const u = st3.users.find((x3) => x3.uid === uid);
   return st3.all.get(uid) || u && u.alt && st3.all.get(u.alt) || null;
 };
+function rolePermsOf(u) {
+  if (!u || u.isRole || !u.role) return null;
+  return st3.all.get("role-" + u.role) || null;
+}
+function permVal(p, rp, g, k) {
+  if (p && p[g] && p[g][k] !== void 0) return { v: p[g][k], inh: false };
+  if (rp && rp[g] && rp[g][k] !== void 0) return { v: rp[g][k], inh: true };
+  return { v: void 0, inh: false };
+}
+function permRange(p, rp, g, k) {
+  const a = rangeOf(p, g, k);
+  if ((a.from || a.to) || !rp) return { r: a, inh: false };
+  const b = rangeOf(rp, g, k);
+  return (b.from || b.to) ? { r: b, inh: true } : { r: a, inh: false };
+}
 function bodyHtml() {
-  const u = userOf(), p = permsOf(st3.uid);
+  const u = userOf(), p = permsOf(st3.uid), rp = rolePermsOf(u);
   const groups = GROUPS.filter((g) => g.who === "any" || g.who === (u.role === "rep" ? "rep" : "mgr"));
-  const areasSel = areaList(p) || [];
+  const areasSel = areaList(p) || areaList(rp) || [];
+  const areasInh = !areaList(p) && !!areaList(rp);
   const secs = groups.map((g) => {
     const off = g.items.filter((it) => !can(p, g.g, it.k)).length;
     return `<div class="pm-sec"><h6>${esc(g.l)}<span class="badge-soft b-${off ? "danger" : "success"}">${off ? off + " blocked" : "All allowed"}</span></h6>
       <div class="pm-rows">${g.items.map((it) => {
-      const on = p && p[g.g] && p[g.g][it.k] === false ? false : true;
-      const rg = rangeOf(p, g.g, it.k), rs = rangeState(p, g.g, it.k);
-      const tag = rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "";
-      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
+      const pv = permVal(p, rp, g.g, it.k);
+      const on = pv.v === false ? false : true;
+      const pr = permRange(p, rp, g.g, it.k), rg = pr.r, rs = rangeState(pr.inh ? rp : p, g.g, it.k);
+      const lbv = lbOf(p, g.g, it.k).mode || lbOf(p, g.g, it.k).days ? lbOf(p, g.g, it.k) : lbOf(rp, g.g, it.k);
+      const tag = (rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "") + (pv.inh || pr.inh ? `<span class="pm-tag inh">\u0645\u0646 \u0627\u0644\u062F\u0648\u0631</span>` : "");
+      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}${pv.inh || pr.inh ? " inh" : ""}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
           <span class="pm-name"><span>${esc(it.l)}</span>${tag}</span>
+          <span class="pm-lb"><select class="form-select" data-lb data-g="${g.g}" data-k="${it.k}" title="How far back this screen may read">${LB_CHOICES.map(([v, l]) => `<option value="${v}"${(lbv.mode === "days" && v === String(lbv.days)) || (lbv.mode === v) || (lbv.mode === "" && v === "") ? " selected" : ""}>${l}</option>`).join("")}</select><span class="pm-lbc"${lbv.mode === "custom" ? "" : " hidden"}><input type="date" class="form-control" data-lbf data-g="${g.g}" data-k="${it.k}" value="${lbv.from}"><input type="date" class="form-control" data-lbt data-g="${g.g}" data-k="${it.k}" value="${lbv.to}"></span></span>
           <span class="pm-rng"><span>From</span><input type="date" class="form-control" data-rg="from" data-g="${g.g}" data-k="${it.k}" value="${rg.from}"><span>To</span><input type="date" class="form-control" data-rg="to" data-g="${g.g}" data-k="${it.k}" value="${rg.to}"></span></label>`;
     }).join("")}</div></div>`;
   }).join("");
@@ -15996,6 +16258,18 @@ function readForm(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => {
     data[cb.dataset.g][cb.dataset.k] = !!cb.checked;
   });
+  host.querySelectorAll("select[data-lb]").forEach((s2) => {
+    const g = s2.dataset.g, k = s2.dataset.k, v = s2.value || "";
+    const cell = data.ranges[g] && data.ranges[g][k];
+    if (!cell) return;
+    if (!v) cell.lb = { mode: "", days: 0, from: "", to: "" };
+    else if (v === "custom") {
+      const f4 = host.querySelector('input[data-lbf][data-g="' + g + '"][data-k="' + k + '"]');
+      const t5 = host.querySelector('input[data-lbt][data-g="' + g + '"][data-k="' + k + '"]');
+      cell.lb = { mode: "custom", days: 0, from: f4 && f4.value || "", to: t5 && t5.value || "" };
+    } else if (v === "all") cell.lb = { mode: "all", days: 0, from: "", to: "" };
+    else cell.lb = { mode: "days", days: Number(v) || 0, from: "", to: "" };
+  });
   host.querySelectorAll("input[data-rg]").forEach((i) => {
     if (data.ranges[i.dataset.g] && data.ranges[i.dataset.g][i.dataset.k]) data.ranges[i.dataset.g][i.dataset.k][i.dataset.rg] = i.value || "";
   });
@@ -16009,22 +16283,31 @@ function readForm(host) {
 function paint(host) {
   const u = userOf(), p = permsOf(st3.uid), n = restrictedCount(p);
   host.innerHTML = pageHead("Permissions", "", "") + `<div class="card-x"><div class="pm-top">
-      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
+      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">${u.isRole ? "Role" : "User"}</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} \u2014 ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
           <input id="pm-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026">
           <div class="pm-cnt" id="pm-cnt"></div>
           <div id="pm-list" class="pm-list"></div></div></div>
-      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-addrole"><i class="bi bi-plus-lg ms-1"></i> Add role</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> ${u.isRole ? "Clear role matrix" : "Reset to default"}</button></div>
       <div class="pm-fit"><button class="btn btn-gold" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
     </div>
-    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now."} · Changes reach the user immediately without signing in again.</div></div>
+    <div class="pm-state" id="pm-state">${u.isRole ? (n ? `<b style="color:var(--gold,#C9A24B)">This role is restricted (${n} items)</b>` : "This role has no restrictions \u2014 everyone on it sees everything.") + " · Applies to every user with this role; a personal exception on the user wins over it." : (n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now.") + " · Changes reach the user immediately without signing in again."}</div></div>
     <div class="card-x mt-3" id="pm-body">${bodyHtml()}</div>`;
   const panel = $("#pm-panel", host), qi = $("#pm-q", host), list3 = $("#pm-list", host);
   const fill = () => {
     const shown = st3.users.filter((x3) => matches(x3, qi.value));
     $("#pm-cnt", host).textContent = qi.value ? shown.length ? shown.length + " results" : "No results" : "";
-    list3.innerHTML = shown.map((x3) => `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`).join("");
+    let hdr = "";
+    list3.innerHTML = shown.map((x3) => {
+      let pre = "";
+      if (x3.isRole && !hdr) {
+        hdr = "1";
+        pre = `<div class="pm-hd">Roles</div>`;
+      }
+      return pre + `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`;
+    }).join("");
     list3.querySelectorAll(".pm-item").forEach((el) => el.onclick = () => {
       st3.uid = el.dataset.uid;
       paint(host);
@@ -16057,25 +16340,49 @@ function paint(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => cb.onchange = () => {
     cb.closest(".pm-row").classList.toggle("off", !cb.checked);
   });
+  host.querySelectorAll("select[data-lb]").forEach((s2) => s2.onchange = () => {
+    const box = s2.parentElement.querySelector(".pm-lbc");
+    if (box) box.hidden = s2.value !== "custom";
+  });
   $("#pm-save", host).onclick = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
     try {
       const data = readForm(host);
-      await savePerms(st3.uid, data);
-      st3.all.set(st3.uid, data);
+      const sel = userOf();
+      const rp2 = rolePermsOf(sel);
+      const payload = rp2 ? stripInherited(data, rp2) : data;
+      await savePerms(st3.uid, payload);
+      st3.all.set(st3.uid, payload);
       const alt = userOf().alt;
       if (alt) {
         st3.all.delete(alt);
         clearPerms(alt).catch(() => {
         });
       }
+      if (sel.isRole && st3.roles && !st3.roles.some((r) => r.uid === st3.uid)) {
+        st3.roles.push({ uid: st3.uid, role: "mgr", isRole: true, key: st3.uid.slice(5), name: st3.uid.slice(5), sub: "Role matrix" });
+        st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
+      }
       paint(host);
-      toast2("Permissions saved and updated for the user immediately", "ok");
+      toast2(sel.isRole ? "Role matrix saved \u2014 applies to every user on this role" : "Permissions saved and updated for the user immediately", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
     }
+  };
+  $("#pm-addrole", host).onclick = () => {
+    const raw = window.prompt("New role name (same word used in the user's role field, e.g. accountant)", "");
+    const nm = String(raw || "").trim();
+    if (!nm) return;
+    const uid = "role-" + nm;
+    if (!st3.users.some((x4) => x4.uid === uid)) {
+      st3.roles = st3.roles || [];
+      st3.roles.push({ uid, role: "mgr", isRole: true, key: nm, name: nm, sub: "Role matrix \xB7 " + nm });
+      st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
+    }
+    st3.uid = uid;
+    paint(host);
   };
   $("#pm-reset", host).onclick = async (e) => {
     const b = e.currentTarget;
@@ -16090,7 +16397,7 @@ function paint(host) {
         });
       }
       paint(host);
-      toast2("User returned to default permissions (everything allowed)", "ok");
+      toast2(userOf().isRole ? "Role matrix cleared (this role allows everything again)" : "User returned to default permissions (everything allowed)", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
