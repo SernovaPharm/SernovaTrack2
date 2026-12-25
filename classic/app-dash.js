@@ -376,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.229";
+var APP_BUILD = "6.231";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8176,6 +8176,67 @@ function asArray(x) {
 function collValues(m) {
   return asArray(m);
 }
+function flattenRec(v, prefix, out, depth) {
+  try {
+    if (depth > 4 || v === void 0 || v === null) return;
+    if (isTs(v)) {
+      out[prefix] = tsText(v);
+      return;
+    }
+    if (Array.isArray(v)) {
+      out[prefix] = v.map((x) => x && typeof x === "object" ? JSON.stringify(x) : String(x)).join(" \xB7 ");
+      return;
+    }
+    if (typeof v === "object") {
+      const ks = Object.keys(v);
+      if (!ks.length) return;
+      ks.forEach((k) => flattenRec(v[k], prefix ? prefix + "." + k : k, out, depth + 1));
+      return;
+    }
+    out[prefix] = v;
+  } catch (e) {
+  }
+}
+function flattenOne(r) {
+  const out = {};
+  flattenRec(r, "", out, 0);
+  return out;
+}
+function mappedAll(name, records, color, headers, rowFn) {
+  let recs = [];
+  try {
+    recs = asArray(records).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
+  } catch (e) {
+    recs = [];
+  }
+  let flat = [];
+  try {
+    flat = recs.map(flattenOne);
+  } catch (e) {
+    flat = recs.map(() => ({}));
+  }
+  const seen = /* @__PURE__ */ new Set();
+  headers.forEach((h) => seen.add(h));
+  const extra = [];
+  flat.forEach((f) => Object.keys(f).forEach((k) => {
+    if (seen.has(k)) return;
+    seen.add(k);
+    extra.push(k);
+  }));
+  extra.sort((a, b) => a.localeCompare(b));
+  const allHeaders = headers.concat(extra);
+  const rows2 = recs.map((r, i) => {
+    let base;
+    try {
+      base = (rowFn(r) || []).map(cellOf);
+    } catch (e) {
+      base = headers.map(() => "");
+    }
+    while (base.length < headers.length) base.push("");
+    return base.concat(extra.map((k) => cellOf(flat[i] ? flat[i][k] : "")));
+  });
+  return { name, headers: allHeaders, rows: rows2, color };
+}
 function mapped(name, records, color, headers, rowFn) {
   let recs = [];
   try {
@@ -8221,6 +8282,23 @@ var REQ_SPEC = {
   }
 };
 var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
+function settingsRows() {
+  const out = [];
+  try {
+    const add = (prefix, obj) => {
+      if (!obj || typeof obj !== "object") return;
+      Object.keys(obj).forEach((k) => {
+        const v = obj[k];
+        if (v && typeof v === "object" && !isTs(v)) out.push({ key: prefix + "." + k, value: listText(v) });
+        else out.push({ key: prefix + "." + k, value: isTs(v) ? tsText(v) : v });
+      });
+    };
+    add("branding", state.branding);
+    add("leavePolicy", state.leavePolicy);
+  } catch (e) {
+  }
+  return out;
+}
 async function activityLogRows() {
   try {
     const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(3000)));
@@ -8252,49 +8330,49 @@ async function fullSystemSheets() {
     });
   });
   const sheets = [
-    mapped(
+    mappedAll(
       "Doctors",
       collValues(state.doctors),
       "1F4E79",
       ["Doctor", "Specialty", "Area", "Governorate", "Brick", "Address", "Phone", "Rep", "Frequency"],
       (r) => [r.name, r.specialty, r.area, r.governorate, r.brick, r.address, r.phone, r.repName || nameOfRep(r.repId), r.frequency]
     ),
-    mapped(
+    mappedAll(
       "Reps",
       collValues(state.reps),
       "2E75B6",
       ["Rep", "Code", "Area", "Phone", "Email", "Status", "Manager"],
       (r) => [r.name, r.code, r.area, r.phone, r.email, titleCase(r.status), r.managerName || nameOfEmployee(r.managerId)]
     ),
-    mapped(
+    mappedAll(
       "Employees",
       asArray(ff.employees),
       "548235",
       ["Employee", "Code", "Job title", "Manager", "Area", "Phone"],
       (r) => [r.name, r.code, r.title, r.manager, r.area, r.phone]
     ),
-    mapped(
+    mappedAll(
       "Managers",
       asArray(ff.managers),
       "375623",
       ["Manager", "Code", "Area", "Phone"],
       (r) => [r.name, r.code, r.area, r.phone]
     ),
-    mapped(
+    mappedAll(
       "Teams",
       asArray(ff.teams),
       "7F6000",
       ["Team", "Code", "Products", "Specialties"],
       (r) => [r.name, r.code, listText(r.products), listText(r.specialties)]
     ),
-    mapped(
+    mappedAll(
       "Products",
       collValues(state.products),
       "BF8F00",
       ["Product", "Code", "Notes"],
       (r) => [r.name, r.code, r.notes]
     ),
-    mapped(
+    mappedAll(
       "Visits",
       visits,
       "C55A11",
@@ -8315,7 +8393,7 @@ async function fullSystemSheets() {
         r.notes
       ]
     ),
-    mapped(
+    mappedAll(
       "Plans",
       plans2,
       "843C0C",
@@ -8324,10 +8402,10 @@ async function fullSystemSheets() {
     ),
     ...KIND_SHEETS.map(([name, kind, color], i) => {
       const spec = reqSpec(kind);
-      return mapped(name, reqs[i] || [], color, spec.h, spec.f);
+      return mappedAll(name, reqs[i] || [], color, spec.h, spec.f);
     }),
-    mapped("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
-    mapped("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
+    mappedAll("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
+    mappedAll("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
       r.at ? dateOf(r.at) : "",
       r.at ? timeOf(r.at) : "",
       r.name || "",
@@ -8340,16 +8418,55 @@ async function fullSystemSheets() {
     ])
   ].filter((s) => s.headers.length);
   if (!sheets.length) return [];
-  return sheets;
+  const SOURCES = [
+    ["Doctors", collValues(state.doctors)],
+    ["Reps", collValues(state.reps)],
+    ["Employees", asArray(ff.employees)],
+    ["Managers", asArray(ff.managers)],
+    ["Teams", asArray(ff.teams)],
+    ["Products", collValues(state.products)],
+    ["Visits", visits],
+    ["Plans", plans2],
+    ...KIND_SHEETS.map(([name], i2) => [name, reqs[i2] || []]),
+    ["Approvals", approvalRows],
+    ["Activity log", acts],
+    ["Settings", settingsRows()]
+  ];
+  const allRows2 = [];
+  const freq = /* @__PURE__ */ new Map();
+  SOURCES.forEach(([nm, recs]) => {
+    asArray(recs).forEach((r) => {
+      if (!r || typeof r !== "object") return;
+      const f4 = flattenOne(r);
+      allRows2.push([nm, f4]);
+      Object.keys(f4).forEach((k) => freq.set(k, (freq.get(k) || 0) + 1));
+    });
+  });
+  const allKeys = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 150).map((x3) => x3[0]);
+  const allData = {
+    name: "All data",
+    color: "404040",
+    headers: ["_collection"].concat(allKeys),
+    rows: allRows2.map(([nm, f4]) => [nm].concat(allKeys.map((k) => cellOf(f4[k]))))
+  };
+  const stamp = fmtDateTime(/* @__PURE__ */ new Date());
+  const summary = {
+    name: "Summary",
+    color: "1F4E79",
+    headers: ["Collection", "Records", "Columns", "Exported at", "App build"],
+    rows: sheets.map((s2) => [s2.name, s2.rows.length, s2.headers.length, stamp, APP_BUILD])
+      .concat([["All data", allRows2.length, allData.headers.length, stamp, APP_BUILD]])
+  };
+  return [summary].concat(sheets, [allData]);
 }
 
 var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>
-<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<fonts count="3"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
+<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill></fills>
 <borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
+<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
 function sheetXmlPlain(sheet) {
@@ -8378,7 +8495,7 @@ function sheetXmlPlain(sheet) {
 <sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
 <sheetFormatPr defaultRowHeight="15"/>
 <cols>${cols2}</cols>
-<sheetData><row r="1">${head}</row>${body}</sheetData>
+<sheetData><row r="1" ht="22" customHeight="1">${head}</row>${body}</sheetData>
 <autoFilter ref="A1:${last2}"/>
 <pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
@@ -8552,7 +8669,7 @@ async function fullSystemPrint() {
     title: "Full system report",
     sub: "Every part of the system \xB7 A4",
     meta: [{ k: "Date", v: today() }],
-    parts: sheets.map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
+    parts: sheets.filter((s) => s.name !== "All data").map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
   });
   return "print";
 }
