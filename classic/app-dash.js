@@ -78,43 +78,6 @@ function liveSnap(ref, a, b, c) {
       return "";
     }
   })();
-  if (SLOW_COLS.indexOf(refPath) >= 0) {
-    const noSnap = snapAge === Infinity;
-    const snapWait = noSnap ? 0 : Math.max(0, SNAP_TTL - snapAge);
-    const wait = noSnap ? 0 : Math.max(3e4, snapWait, fullGateWait());
-    let unsub = null;
-    let cancelled = false;
-    let timer = null;
-    const onVis = () => {
-      if (cancelled || document.hidden) return;
-      document.removeEventListener("visibilitychange", onVis);
-      arm(1500);
-    };
-    const arm = (ms) => {
-      timer = setTimeout(() => {
-        if (cancelled) return;
-        if (typeof document !== "undefined" && document.hidden) {
-          document.addEventListener("visibilitychange", onVis);
-          return;
-        }
-        markFullRefresh();
-        unsub = liveSnap(ref, a, b, c);
-      }, ms);
-    };
-    arm(wait);
-    return () => {
-      cancelled = true;
-      try {
-        clearTimeout(timer);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("visibilitychange", onVis);
-      } catch (e) {
-      }
-      if (unsub) unsub();
-    };
-  }
   const wrapped = (snap) => {
     try {
       if (!snap || !snap.metadata || snap.metadata.fromCache !== true) {
@@ -125,8 +88,81 @@ function liveSnap(ref, a, b, c) {
     }
     return cb(snap);
   };
-  return opts === void 0 ? shared_fb_exports.onSnapshot(ref, wrapped, err) : shared_fb_exports.onSnapshot(ref, opts, wrapped, err);
+  const startLive = () => opts === void 0 ? shared_fb_exports.onSnapshot(ref, wrapped, err) : shared_fb_exports.onSnapshot(ref, opts, wrapped, err);
+  if (SLOW_COLS.indexOf(refPath) >= 0) {
+    let unsub = null;
+    let cancelled = false;
+    let timer = null;
+    const fire = () => {
+      if (cancelled || unsub) return;
+      markFullRefresh();
+      unsub = startLive();
+    };
+    const onVis = () => {
+      if (cancelled || document.hidden) return;
+      document.removeEventListener("visibilitychange", onVis);
+      fire();
+    };
+    const later = (ms) => {
+      timer = setTimeout(() => {
+        if (cancelled || unsub) return;
+        if (typeof document !== "undefined" && document.hidden) {
+          document.addEventListener("visibilitychange", onVis);
+          return;
+        }
+        fire();
+      }, ms);
+    };
+    timer = setTimeout(() => {
+      if (cancelled || unsub) return;
+      try {
+        if (snapHydrated && (state.ready.reps || state.ready.visits || state.ready.plans)) {
+          const snapWait = snapAge === Infinity ? 0 : Math.max(0, SNAP_TTL - snapAge);
+          later(Math.min(6e5, Math.max(3e4, snapWait, fullGateWait())));
+        } else {
+          fire();
+        }
+      } catch (e) {
+        fire();
+      }
+    }, 700);
+    const guard = setTimeout(() => {
+      if (cancelled || unsub) return;
+      try {
+        if (!state.ready.reps && !state.ready.visits && !state.ready.plans) {
+          console.warn("no data after 9s, starting the live listener early:", refPath);
+          clearTimeout(timer);
+          fire();
+        }
+      } catch (e) {
+      }
+    }, 9e3);
+    return () => {
+      cancelled = true;
+      try {
+        clearTimeout(timer);
+      } catch (e) {
+      }
+      try {
+        clearTimeout(guard);
+      } catch (e) {
+      }
+      try {
+        document.removeEventListener("visibilitychange", onVis);
+      } catch (e) {
+      }
+      if (unsub) unsub();
+    };
+  }
+  return startLive();
 }
+function idbTimeout(pr, ms2, fallback) {
+  return Promise.race([
+    Promise.resolve(pr).catch(() => fallback),
+    new Promise((r) => setTimeout(() => r(fallback), ms2))
+  ]);
+}
+var IDB_MS = 800;
 var SNAP_DB = "pt-offline-snap";
 var SNAP_KEY = "last";
 function snapOpen() {
@@ -166,6 +202,9 @@ function snapSave(obj) {
   })).catch(() => false);
 }
 function snapLoad() {
+  return idbTimeout(snapLoadRaw(), IDB_MS, null);
+}
+function snapLoadRaw() {
   return snapOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction("snap", "readonly");
@@ -231,6 +270,7 @@ function snapHydrate(snap) {
   try {
     if (!snap || !snap.v || !snap.uid) return false;
     if (snap.uid !== state.uid) return false;
+    if (state.ready.reps || state.ready.visits || state.ready.plans) return false;
     state.reps = new Map(snap.reps || []);
     state.doctors = new Map(snap.doctors || []);
     state.plans = new Map(snap.plans || []);
@@ -252,12 +292,14 @@ function snapHydrate(snap) {
 }
 var SNAP_TTL = 30 * 6e4;
 var snapAge = Infinity;
+var snapHydrated = false;
 function snapReadAndHydrate() {
   return snapLoad().then((raw) => {
     if (!raw) return false;
     try {
       const obj = typeof raw === "string" ? JSON.parse(raw, snapReviver) : raw;
       const ok = snapHydrate(obj);
+      snapHydrated = !!ok;
       if (ok && obj.at) snapAge = Math.max(0, Date.now() - obj.at);
       return ok;
     } catch (e) {
@@ -302,7 +344,8 @@ function snapSchedule() {
 var WQ_DB = "pt-wq";
 var WQ_STORE = "q";
 var wqPending = 0;
-function wqOpen() {
+var wqMem = [];
+function wqOpenRaw() {
   return new Promise((resolve, reject) => {
     try {
       const req = indexedDB.open(WQ_DB, 1);
@@ -320,7 +363,14 @@ function wqOpen() {
     }
   });
 }
+function wqOpen() {
+  return idbTimeout(wqOpenRaw(), IDB_MS, null).then((d) => {
+    if (!d) throw new Error("queue storage unavailable");
+    return d;
+  });
+}
 function wqAll() {
+  if (!wqDbOk()) return Promise.resolve(wqMem.slice().sort((a, b) => a.ts - b.ts || (a.id || 0) - (b.id || 0)));
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readonly");
@@ -341,7 +391,22 @@ function wqAll() {
     }
   })).catch(() => []);
 }
+var wqSeq = 1;
+function wqDbOk() {
+  try {
+    return wqStorageOk !== false;
+  } catch (e) {
+    return false;
+  }
+}
+var wqStorageOk = true;
+function wqMemPut(row) {
+  row.id = wqSeq++;
+  wqMem.push(row);
+  return Promise.resolve(true);
+}
 function wqPut(row) {
+  if (!wqDbOk()) return wqMemPut(row);
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readwrite");
@@ -358,9 +423,16 @@ function wqPut(row) {
       d.close();
       resolve(false);
     }
-  })).catch(() => false);
+  })).catch(() => {
+    wqStorageOk = false;
+    return wqMemPut(row);
+  });
 }
 function wqDel(id) {
+  if (!wqDbOk()) {
+    wqMem = wqMem.filter((r) => r.id !== id);
+    return Promise.resolve(true);
+  }
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readwrite");
@@ -578,7 +650,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.225";
+var APP_BUILD = "6.226";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2969,10 +3041,9 @@ function watchAuth(onUser, onNone, onError) {
       logDashboardSession().catch(() => {
       });
       const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
-      try {
-        await snapReadAndHydrate();
-      } catch (e) {
-      }
+      start();
+      snapSchedule();
+      snapReadAndHydrate().catch(() => false);
       if (!offlineNow) {
         setTimeout(() => {
           try {
@@ -2981,8 +3052,6 @@ function watchAuth(onUser, onNone, onError) {
           }
         }, 8e3);
       }
-      start();
-      snapSchedule();
       setTimeout(() => {
         try {
           autoBackup();
@@ -8821,6 +8890,12 @@ var BK_DB = "pt-backups";
 var BK_STORE = "files";
 var BK_KEEP = 5;
 function bkOpen() {
+  return idbTimeout(bkOpenRaw(), IDB_MS, null).then((d) => {
+    if (!d) throw new Error("backup storage unavailable");
+    return d;
+  });
+}
+function bkOpenRaw() {
   return new Promise((res, rej) => {
     try {
       const r = indexedDB.open(BK_DB, 1);
