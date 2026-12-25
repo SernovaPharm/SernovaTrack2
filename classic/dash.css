@@ -1752,8 +1752,6 @@ table.lvt tbody tr:hover td{background:var(--soft)}
 .repband .rb-stats b{display:block;font-weight:800;font-size:.85rem;color:var(--title);line-height:1.1}
 .repband .rb-stats span{font-weight:700;font-size:.53rem;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
 
-.apv-rep{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;font-weight:700;color:var(--mut)}
-.apv-rep-pick{width:260px;max-width:100%}
 .apv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .apv-tab{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--title);border-radius:9px;padding:7px 11px;font-weight:700;font-size:.76rem;cursor:pointer}
 .apv-tab i{font-size:.85rem;color:var(--mut)}

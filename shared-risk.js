@@ -1,8 +1,8 @@
-import { t } from "./shared-i18n.js?v=6.269";
+import { t } from "./shared-i18n.js?v=6.262";
 // كشف الفيك لوكيشن — علامات مرجّحة مع سبب عربي لكل زيارة.
 // قاعدة أساسية: مفيش حكم من علامة واحدة. كل علامة ليها وزن، والمجموع هو اللي يحدد المستوى.
 // حد الويب: الـ Geolocation API مفيهوش أي علم عن mock، فده احتمال قوي مع سبب واضح، مش دليل قاطع.
-import { haversine } from "./shared-utils.js?v=6.269";
+import { haversine } from "./shared-utils.js?v=6.262";
 
 export const RISK_CHECK = 30;     // من هنا: يحتاج مراجعة (أصفر)
 export const RISK_SUSPECT = 60;   // من هنا: مشكوك فيه (أحمر)

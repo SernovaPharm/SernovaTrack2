@@ -349,7 +349,7 @@ function pwReqBadge() {
 }
 async function pwReqRefresh() {
   try {
-    if (!state.uid || !["manager", "supervisor"].includes(String(state.me?.role || ""))) return;
+    if (!state.uid || state.me?.role !== "manager") return;
     const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")));
     PWREQ = s.docs.map((d2) => Object.assign({ id: d2.id }, d2.data() || {}));
     pwReqBadge();
@@ -368,16 +368,8 @@ function pwReqModal() {
         btn.disabled = true;
         try {
           const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(code)) || null;
-          if (rep2) {
-            await resetPin(rep2, DEFAULT_REP_PASSWORD);
-          } else {
-            const mgr2 = collValues(state.managers || []).find((m) => normCode(m.code) === normCode(code)) || null;
-            if (!mgr2) throw new Error("No rep or manager with this code");
-            const res2 = await attachManagerLogin({ name: mgr2.name, code: String(mgr2.code || code), password: DEFAULT_REP_PASSWORD });
-            if (!res2 || res2.state === "error") throw new Error("Could not reset this manager password. Try again.");
-            await saveManagerLogin(mgr2.id, { email: res2.email || "", loginCode: String(mgr2.code || code), ...res2 }).catch(() => {
-            });
-          }
+          if (!rep2) throw new Error("No rep with this code");
+          await resetPin(rep2, DEFAULT_REP_PASSWORD);
           await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
           toast2(`Password for ${code} is now ${DEFAULT_REP_PASSWORD}`, "ok", 12e3);
           api.close();
@@ -626,7 +618,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.269";
+var APP_BUILD = "6.262";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1728,16 +1720,6 @@ function normMap(m) {
 async function readLoginMap(force = false) {
   if (!force && cache && Date.now() - cache.at < TTL) return cache.map;
   let map2 = cache ? cache.map : {};
-  if (!force && !Object.keys(map2).length) {
-    try {
-      const raw = localStorage.getItem("pt-login-map");
-      if (raw) {
-        const saved = JSON.parse(raw);
-        if (saved && saved.map && Date.now() - Number(saved.at || 0) < 6048e5) map2 = normMap(saved.map);
-      }
-    } catch (e) {
-    }
-  }
   try {
     const s = await (0, shared_fb_exports.getDoc)(brandingDoc());
     const d = s && s.exists() ? s.data() || {} : {};
@@ -1753,10 +1735,6 @@ async function readLoginMap(force = false) {
     }
   }
   cache = { map: map2, at: Date.now() };
-  try {
-    localStorage.setItem("pt-login-map", JSON.stringify({ map: map2, at: Date.now() }));
-  } catch (e) {
-  }
   return map2;
 }
 function mappedEmail(map2, code) {
@@ -3234,12 +3212,10 @@ function start() {
     });
   }));
   setTimeout(() => {
-    primeDeletionService();
-  }, 2e3);
-  setTimeout(() => {
     autoSweep().catch(() => {
     });
-  }, 12e3);
+    primeDeletionService();
+  }, 2e3);
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
@@ -4439,16 +4415,6 @@ var sweepBusy = false;
 async function autoSweep() {
   if (sweepBusy || sweepDone) return null;
   if (!state.uid || state.me?.role !== "manager") return null;
-  try {
-    const k = "pt-sweep-" + state.uid;
-    const last = Number(localStorage.getItem(k) || 0);
-    if (last && Date.now() - last < 864e5) {
-      sweepDone = true;
-      return null;
-    }
-    localStorage.setItem(k, String(Date.now()));
-  } catch (e) {
-  }
   sweepBusy = true;
   try {
     let emps, users, profiles, registry, mgrs, busy3 = [];
@@ -10958,9 +10924,9 @@ async function drawPlan(host, empId) {
     </div>
 
     <div class="pl-split" data-review-day="${esc(selKey)}">
-      ${halfHtml("AM")}
-      <div class="pl-div"></div>
       ${halfHtml("PM")}
+      <div class="pl-div"></div>
+      ${halfHtml("AM")}
     </div>
 
     <div class="pl-foot">
@@ -12567,7 +12533,7 @@ var trackingPeople = (rows2) => {
 };
 var visitsLogPage = (() => {
   let host = null, rows2 = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter2 = "", q2 = "", loaded2 = false, tableError = false, orgMgr = "";
-  let locFilter = "", riskFilter = "", typeFilter = "", quick = "week";
+  let area = "", locFilter = "", riskFilter = "", typeFilter = "", quick = "week";
   let map2 = null, mapDay = todayKey2(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
   let cachedMapDay = "", cachedMapRows = [], lastMapKey = "";
   async function load2() {
@@ -12670,6 +12636,7 @@ var visitsLogPage = (() => {
           <div class="lvfilters">
             <div><span class="lvhint">Manager</span><div id="v-orgmgr-pick"></div></div>
             <div><span class="lvhint">Rep</span><div id="v-picker"></div></div>
+            <div><span class="lvhint">Area</span><div id="v-area-pick"></div></div>
             <div><span class="lvhint">From date</span><input class="form-control form-control-sm" type="date" id="v-from" value="${esc(from)}"></div>
             <div><span class="lvhint">To date</span><input class="form-control form-control-sm" type="date" id="v-to" value="${esc(to)}"></div>
             ${lvCombo("v-quick", "Quick range", 170)}
@@ -12757,7 +12724,7 @@ var visitsLogPage = (() => {
     if (v) openMapVisitDetails(v, visitSequence(rows2, v), target);
   };
   const visitExport = (list3) => ({ name: "Visits Log", headers: titles, rows: list3.map(visitValues) });
-  let visibleRows = [], repPickerKey = "", repPicker, mgrPickerKey = "";
+  let visibleRows = [], repPickerKey = "", repPicker, areaPickerKey = "", mgrPickerKey = "";
   const remove = async (list3) => {
     const failed = /* @__PURE__ */ new Set(), successful = /* @__PURE__ */ new Set();
     for (let offset = 0; offset < list3.length; offset += 400) {
@@ -12810,6 +12777,18 @@ var visitsLogPage = (() => {
         drawTable();
       });
     }
+    const areas = [...new Set([...rows2.map((v) => v.area), ...collValues(state.reps).map((r) => r.area)].filter(Boolean))].sort();
+    if (area && !areas.includes(area)) areas.push(area);
+    const areaBox = $("#v-area-pick", host);
+    const areaKey = JSON.stringify(areas) + "|" + area;
+    if (areaBox && areaKey !== areaPickerKey) {
+      areaPickerKey = areaKey;
+      areaBox.innerHTML = picker({ id: "v-area", value: area, allLabel: "All areas", placeholder: "Search area", items: areas.map((a) => ({ v: a, label: a })) });
+      bindPicker(host, "v-area", (value) => {
+        area = value;
+        drawTable();
+      });
+    }
     const manager = state.managers.find((m) => managerValue(m) === managerFilter2);
     if (!manager) managerFilter2 = "";
     const mgrBox = $("#v-manager-pick", host);
@@ -12834,7 +12813,7 @@ var visitsLogPage = (() => {
       });
     }
     const needle = normText(q2);
-    const list3 = rows2.filter((v) => (!orgMgr || repInOrg(v.repId)) && (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter) && (!needle || normText([v.doctorName, v.notes, ...v.products || []].join(" ")).includes(needle))).map((v) => ({ ...v, _risk: riskForVisit(v, rows2, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
+    const list3 = rows2.filter((v) => (!orgMgr || repInOrg(v.repId)) && (!manager || managerOfVisit(manager, v)) && (!rep || v.repId === rep) && (!area || v.area === area) && (!locFilter || (v.locationStatus || "missing") === locFilter) && (!typeFilter || (v.visitType || "single") === typeFilter) && (!needle || normText([v.doctorName, v.notes, ...v.products || []].join(" ")).includes(needle))).map((v) => ({ ...v, _risk: riskForVisit(v, rows2, state.doctors.get(v.doctorId)?.refLocation) })).filter((v) => !riskFilter || (riskFilter === "flagged" ? ["suspect", "check"].includes(v._risk.level) : v._risk.level === riskFilter));
     visibleRows = loaded2 && !tableError && !state.errors.visits ? list3 : [];
     for (const selector of ["#v-print", "#v-export"]) {
       const btn = $(selector, host);
@@ -15335,7 +15314,7 @@ function ffPeoplePage(kind) {
             }
             return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}"${isDefault ? ' title="Default balance from the settings (no balance set for this employee)"' : ""}>${esc(String(val3))}</span>`;
           })()}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : ``}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : `<button class="btn btn-soft btn-sm" data-creds-emp="${esc(r.id)}" title="Login details, password and stop"><i class="bi bi-key"></i> Login</button>`}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
@@ -15375,6 +15354,12 @@ function ffPeoplePage(kind) {
             exp.disabled = false;
           }
         };
+        host.querySelectorAll("[data-creds-emp]").forEach((b) => {
+          b.onclick = async () => {
+            const r = rows2.find((x3) => x3.id === b.getAttribute("data-creds-emp"));
+            if (r) await empCredsModal(r, repOf(r), draw3);
+          };
+        });
         host.querySelectorAll("[data-team]").forEach((b) => {
           b.onclick = () => {
             const uid = b.getAttribute("data-team");
@@ -16938,7 +16923,7 @@ function repBand(rep) {
 
 /* ---------------- My Approvals ---------------- */
 var approvalsPageObj = (() => {
-  let host = null, all = [], loaded2 = false, err = null, tab = "all", q2 = "", repF = "", unwatch = null;
+  let host = null, all = [], loaded2 = false, err = null, tab = "all", q2 = "", unwatch = null;
   const KINDS = [
     { k: "all", l: "All pending", i: "bi-inboxes" },
     { k: "leave", l: "Leaves", i: "bi-suitcase2" },
@@ -16985,7 +16970,7 @@ var approvalsPageObj = (() => {
   };
   const whoOf = (r) => r.employeeName || r.customerName || "\u2014";
   const hay = (r) => [r.employeeName, r.customerName, r.code, r.type, r.leaveType, r.title, r.status, lvStatusWord(r), r.from, r.to, r.date, r.eventDate, r.targetDate, r.description, r.area, r.amount, r.managerName, r.doctorName, r.repName, r.branch, r.specialty, r.withManager, r.city, r.product].map((v) => S5(v)).join(" ").toLowerCase();
-  const rowsFor = (k) => all.filter((r) => k === "all" || reqKindOf(r) === k).filter((r) => !repF || S5(r.code) === repF).filter((r) => !q2 || hay(r).includes(q2));
+  const rowsFor = (k) => all.filter((r) => k === "all" || reqKindOf(r) === k).filter((r) => !q2 || hay(r).includes(q2));
   function draw() {
     if (!host || !host.isConnected) return;
     const counts = {};
@@ -16996,22 +16981,12 @@ var approvalsPageObj = (() => {
     host.innerHTML = `
       ${err ? `<div class="alert alert-warning py-2 small">Approvals did not load (${esc(errText(err))}). Use the reload icon.</div>` : ""}
       ${lvHeader("My Approvals", "Employee / customer / type", "")}
-      <div class="apv-rep"><span>Employee</span><div id="apv-rep" class="apv-rep-pick"></div></div>
       <div class="apv-tabs">${KINDS.map((k) => `<button type="button" class="apv-tab${tab === k.k ? " on" : ""}" data-apvtab="${k.k}"><i class="bi ${k.i}"></i><span>${esc(k.l)}</span><b>${counts[k.k] || 0}</b></button>`).join("")}</div>
       <div class="lvcard">
         <div id="apv-body"></div>
       </div>`;
     lvWireIcons(host, () => load(), "apv");
     wireReport(host, "apv", { title: "My Approvals", name: "Approvals", filename: `approvals-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${list3.length} pending`] });
-    const repBox = $("#apv-rep", host);
-    if (repBox) {
-      const repItems = [...state.reps.values()].map((r) => ({ v: S5(r.code), label: S5(r.name) || S5(r.code), sub: S5(r.code) })).sort((a, b) => a.label.localeCompare(b.label));
-      repBox.innerHTML = picker({ id: "apv-rep-pick", value: repF, allLabel: "All employees", placeholder: "Search employee name or code", items: repItems });
-      bindPicker(host, "apv-rep-pick", (value) => {
-        repF = value;
-        draw();
-      });
-    }
     const s2 = $("[data-lvsearch]", host);
     if (s2) {
       s2.value = q2;
@@ -17077,24 +17052,7 @@ var approvalsPageObj = (() => {
       const n = Math.max(0, Math.round((d2 - d1) / 864e5) + 1);
       return half && n === 1 ? 0.5 : n;
     };
-    const leaveDaysOf = (r) => {
-      const a = S5(r.from), b = S5(r.to) || a;
-      const d1 = new Date(a + "T00:00:00"), d2 = new Date(b + "T00:00:00");
-      if (isNaN(d1) || isNaN(d2)) return 0;
-      const n = Math.max(0, Math.round((d2 - d1) / 864e5) + 1);
-      const ss = S5(r.startShift).toUpperCase(), es = S5(r.endShift).toUpperCase();
-      if (!ss && !es) return n;
-      if (n === 1) return ss === "AM" && es === "PM" ? 1 : 0.5;
-      let out = n;
-      if (ss === "PM") out -= 0.5;
-      if (es === "AM") out -= 0.5;
-      return Math.max(0, out);
-    };
-    const nonDeductType = (x3) => {
-      const t4 = S5(x3.leaveType || x3.type).toLowerCase();
-      return t4 === "public" || t4.startsWith("instead of");
-    };
-    const leaveTakenFor = (r) => (all || []).filter((x3) => S5(x3.kind) === "leave" && lvStKey(x3) === "approved" && !nonDeductType(x3) && S5(x3.code) === S5(r.code) && S5(x3.from).slice(0, 4) === S5(r.from).slice(0, 4)).reduce((t3, x3) => t3 + leaveDaysOf(x3), 0);
+    const leaveTakenFor = (r) => (all || []).filter((x3) => S5(x3.kind) === "leave" && lvStKey(x3) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && S5(x3.code) === S5(r.code) && S5(x3.from).slice(0, 4) === S5(r.from).slice(0, 4)).reduce((t3, x3) => t3 + dayDiff(x3.from, x3.to || x3.from, !!(x3.startShift || x3.endShift)), 0);
     const colsFor = (k) => {
       if (k === "leave" || k === "timeoff") {
         return [
@@ -17338,7 +17296,7 @@ var calendarPageObj = (() => {
     if (tripRow) bars.push(bar("Travel", "bi-car-front", "tr", 0, `Travel expense · ${who(tripRow)} · ${money(tripRow.amount)}`, tripBody(tripRow)));
     if (evRow) bars.push(bar("Event", "bi-calendar2-event", "ev", 0, `${S5(evRow.title) || "Event"} · ${who(evRow)}`, evBody(evRow)));
     if (weekend) bars.push(bar("Weekend", "bi-sun-fill", "wk"));
-    {
+    else {
       const inAm = dv.filter((v) => S5(v.shift) !== "PM"), inPm = dv.filter((v) => S5(v.shift) === "PM");
       const vBody = (list3) => list3.map((v) => `${S5(v.doctorName) || "Visit"}${v.area ? " · " + S5(v.area) : ""}${v.repName ? " · " + S5(v.repName) : ""}`).slice(0, 6).join("|");
       bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am, am ? `${am} visit${am === 1 ? "" : "s"} · AM` : "No visits in the morning", am ? vBody(inAm) : ""));
@@ -17628,21 +17586,8 @@ function renderLogin(err = "", notice = "") {
     <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
     <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
     <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
-    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button>
-    <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
+    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button></form></div>`;
   $("#lp-lamp").onclick = () => $("#lpw").classList.toggle("lp-on");
-  const fg = $("#l-forgot");
-  if (fg) fg.onclick = async () => {
-    const typed = String(($("#l-e") || {}).value || "").trim();
-    if (!typed) return toast2("Type your code or email first, then tap Forgot password.", "err");
-    if (!await confirmBox(`Send a password reset request for <b>${esc(typed)}</b> to the general manager?`, "Forgot password", false)) return;
-    try {
-      await wqSet((0, shared_fb_exports.doc)(db, "passwordRequests", normCode(typed) || typed), { code: normCode(typed) || typed, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "dashboard", ua: String(navigator.userAgent || "").slice(0, 180) }, { merge: true });
-      toast2("Request sent. The general manager will reset it to " + DEFAULT_REP_PASSWORD + ".", "ok", 12e3);
-    } catch (e) {
-      toast2(errText(e), "err");
-    }
-  };
   translateTree($("#app"));
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
@@ -18743,7 +18688,7 @@ async function pvBuild(key, from, to) {
       let weekend = 0, leave = 0, holiday = 0, activity = 0, visit = 0, overtime = 0;
       cal.forEach((day) => {
         const d = new Date(day + "T00:00:00"), wd = d.getDay();
-        const isWeekend = wd === 4 || wd === 5;
+        const isWeekend = wd === 5 || wd === 6;
         if (isWeekend) weekend += 1;
         ["AM", "PM"].forEach((sh) => {
           const isLeave = has(leaveShifts, emp, day, sh);
@@ -18865,7 +18810,7 @@ async function pvBuild(key, from, to) {
       const emp = pvEmpOf(rid);
       cal.forEach((day) => {
         const d = new Date(day + "T00:00:00"), wd = d.getDay();
-        const isWeekend = wd === 4 || wd === 5;
+        const isWeekend = wd === 5 || wd === 6;
         ["AM", "PM"].forEach((sh) => {
           const n = visitBy.get(String(rid) + "|" + day + "|" + sh) || 0;
           const isVisit = n > 0;
