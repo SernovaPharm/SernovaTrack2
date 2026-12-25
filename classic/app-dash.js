@@ -376,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.237";
+var APP_BUILD = "6.238";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1900,7 +1900,7 @@ async function deleteEmployee(kind, id) {
 }
 async function saveTeam(f4, id, opts = {}) {
   const specs = Array.isArray(f4.specialties) ? f4.specialties.filter(Boolean) : f4.specialty ? [f4.specialty] : [];
-  const data = clean2({ name: f4.name, code: f4.code, products: f4.products || [], specialties: specs, specialty: specs.join(" \xB7 ") });
+  const data = clean2({ name: f4.name, code: f4.code, products: f4.products || [], specialties: specs, specialty: specs.join(" · ") });
   if (!data.name) throw new Error("Team name is required");
   if (!data.specialty) throw new Error("Specialty is required");
   if (id) {
@@ -2494,7 +2494,7 @@ function deviceNow() {
 }
 var deviceLabel = (d) => {
   if (!d) return "";
-  return [d.model, d.os, d.app].filter(Boolean).join(" \xB7 ") || "Unknown device";
+  return [d.model, d.os, d.app].filter(Boolean).join(" · ") || "Unknown device";
 };
 var t2 = (v) => Date.parse(v && v.deviceTime || "") || 0;
 function deviceChanges(visits) {
@@ -2659,7 +2659,7 @@ var dashLogged = false;
 var browserLabel = (ua) => {
   const b = /Edg\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Browser";
   const os = /Windows NT/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "macOS" : /Android/.test(ua) ? "Android" : /iPhone|iPad/.test(ua) ? "iOS" : /Linux/.test(ua) ? "Linux" : "";
-  return os ? `${b} \xB7 ${os}` : b;
+  return os ? `${b} · ${os}` : b;
 };
 async function logDashboardSession() {
   if (dashLogged || !state.uid) return;
@@ -3500,7 +3500,7 @@ var custFields = (f4) => {
   };
   if (Array.isArray(f4.specialties)) {
     out.specialties = f4.specialties.filter(Boolean);
-    out.specialty = out.specialties.join(" \xB7 ");
+    out.specialty = out.specialties.join(" · ");
   }
   if (f4.employeeId !== void 0) {
     out.employeeId = f4.employeeId || "";
@@ -3571,7 +3571,7 @@ async function importCustomers(items, defaultRepId, onProgress = () => {
         area: i.area,
         key: i.id,
         specialty: i.specialty || "",
-        specialties: String(i.specialty || "").split(" \xB7 ").filter(Boolean),
+        specialties: String(i.specialty || "").split(" · ").filter(Boolean),
         address: i.address || "",
         phone: i.phone || "",
         type: i.type || "",
@@ -4427,12 +4427,12 @@ function printReport({ title, sub = "", meta = [], parts = [], brand = {}, note 
     <div class="pr-head" style="display:flex;align-items:center;gap:12px;border-bottom:2px solid #000;padding:0 0 8px;margin:0 0 14px">
       ${br.logo ? `<img class="pr-logo" src="${esc(br.logo)}" alt="Sernova" style="width:120px;max-width:120px;height:auto;display:block;flex:0 0 auto;align-self:center">` : `<img class="pr-logo" src="${LOGO_BW_URL}" alt="Sernova" style="width:120px;max-width:120px;height:auto;display:block;flex:0 0 auto;align-self:center">`}
       <div class="pr-id" style="flex:1 1 auto;min-width:0"><h2 style="margin:0;font-size:15pt;font-weight:800;color:#000;line-height:1.15">${esc(br.name)}</h2><h4 style="margin:2px 0 0;font-size:11.5pt;font-weight:700;color:#000;line-height:1.2">${esc(tExact(title))}</h4></div>
-      ${sub || meta.length ? `<div class="pr-meta" style="flex:0 1 auto;max-width:40%;text-align:right;font-size:9pt;color:#333;line-height:1.35">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" \xB7 ")))}</div>` : ""}</div>` : ""}
+      ${sub || meta.length ? `<div class="pr-meta" style="flex:0 1 auto;max-width:40%;text-align:right;font-size:9pt;color:#333;line-height:1.35">${sub ? `<div class="pr-sub">${esc(bidi(sub))}</div>` : ""}${meta.length ? `<div class="pr-sub">${esc(bidi(meta.join(" · ")))}</div>` : ""}</div>` : ""}
     </div>
     ${filter ? `<div class="pr-filter">${esc(t("Filter"))}: ${esc(bidi(filter))}</div>` : ""}
     ${parts.map((p) => p.html ? `<h3>${esc(t(partTitle(p)))}</h3>${p.html}` : `<h3>${esc(t(partTitle(p)))} (${p.rows.length})</h3>${tableHtml(p, widths)}`).join("")}
     ${note ? `<div class="pr-note">${esc(t(note))}</div>` : ""}
-    <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} \xB7 ${esc(issued)}</div>`;
+    <div class="pr-foot">${esc(br.name)} \u2014 ${esc(lang === "en" ? "Rep tracking" : t("Rep visit tracking system"))} · ${esc(issued)}</div>`;
   root.classList.remove("pr-fit");
   root.style.width = page || dir || widths ? wide ? "272mm" : "185mm" : wide ? "274mm" : "187mm";
   if (root.scrollHeight <= (wide ? 700 : 1e3)) root.classList.add("pr-fit");
@@ -4764,7 +4764,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
   push(imgWrap(meas, title, F.title, AVAIL), F.title, "#0F2440", 6, 2);
   if (sub) push(imgWrap(meas, sub, F.sub, AVAIL), F.sub, "#5A6678", 2);
   if (filter) push(imgWrap(meas, filter, F.sub, AVAIL), F.sub, "#5A6678", 1);
-  const metaLine = (meta || []).filter(Boolean).join("  \xB7  ");
+  const metaLine = (meta || []).filter(Boolean).join("  ·  ");
   if (metaLine) push(imgWrap(meas, metaLine, F.sub, AVAIL), F.sub, "#5A6678", 1);
   blocks.push({ rule: true, h: 16, gapTop: 8 });
   const tables = [];
@@ -4877,7 +4877,7 @@ function reportImageData({ title = "Report", sub = "", filter = "", meta = [], p
   ctx.stroke();
   ctx.font = F.foot;
   ctx.fillStyle = "#6B7686";
-  ctx.fillText(`${br} \xB7 ${issued}`, PAD, cy + 16);
+  ctx.fillText(`${br} · ${issued}`, PAD, cy + 16);
   return cv.toDataURL("image/png");
 }
 function showReportImage(url, filename = "report.png") {
@@ -5403,7 +5403,7 @@ function destroyCharts() {
 }
 function filterBar({ reps, areas, f: f4, presets = true, extra = "" }) {
   return `<div class="card-x"><div class="filters">
-    <div><label>Rep</label>${picker({ id: "f-rep", allLabel: "All reps", placeholder: "Type a rep name", value: f4.rep || "", items: reps.map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
+    <div><label>Rep</label>${picker({ id: "f-rep", allLabel: "All reps", placeholder: "Type a rep name", value: f4.rep || "", items: reps.map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
     <div><label>Area</label>${picker({ id: "f-area", allLabel: "All areas", placeholder: "Search area", value: f4.area || "", items: areas.map((a) => ({ v: a, label: a })) })}</div>
     <div><label>From date</label><input type="date" class="form-control" id="f-from" value="${f4.from}"></div>
     <div><label>To date</label><input type="date" class="form-control" id="f-to" value="${f4.to}"></div>
@@ -6072,12 +6072,12 @@ function drawTracking(L2, map2, visits, style, { layer, repName, onVisit } = {})
     });
     colocated.forEach((list3) => list3.forEach(({ v, number, coords }, i) => {
       const px = (i - (list3.length - 1) / 2) * 30;
-      const title = `${number}. ${v.doctorName || "Visit"} \xB7 ${fmtTime(v.deviceTime || v.serverTime)}`;
+      const title = `${number}. ${v.doctorName || "Visit"} · ${fmtTime(v.deviceTime || v.serverTime)}`;
       const where7 = v.locationStatus === "matched" ? "matched" : v.locationStatus === "mismatch" ? "mismatch" : "reference";
       const check = v._risk?.level === "suspect" || v.risk?.level === "suspect";
       const icon = L2.divIcon({ className: `tracking-visit-icon tracking-${style.visit} location-${where7}${check ? " location-risk" : ""}`, iconSize: [30, 30], iconAnchor: [15 - px, 15], html: `<span style="--tracking-color:${color}"><b>${number}</b></span>` });
       const popup = document.createElement("span");
-      popup.textContent = `${title}${v.area ? ` \xB7 ${v.area}` : ""}`;
+      popup.textContent = `${title}${v.area ? ` · ${v.area}` : ""}`;
       const marker = L2.marker(coords, { icon, title, alt: title, riseOnHover: true }).addTo(layer).bindTooltip(esc(title));
       if (onVisit) marker.on("click", () => onVisit(v, number, marker.getElement()));
       else marker.bindPopup(popup);
@@ -6163,7 +6163,7 @@ function riskForVisit(v, all = [], ref = null) {
 function visitSource(v) {
   const g = v && v.geo, p = v && v.platform || {};
   if (g && (g.source === "android-native" || g.mock)) {
-    const ver = g.mock && g.mock.appVer ? " \xB7 " + g.mock.appVer : "";
+    const ver = g.mock && g.mock.appVer ? " · " + g.mock.appVer : "";
     return { app: true, type: "app", label: "Android app" + ver };
   }
   const ty = p.type || "";
@@ -6201,7 +6201,7 @@ function mockDeviceOf(v) {
   if (!m) return "";
   const dev = [m.manufacturer, m.model].filter(Boolean).join(" ").trim();
   const os = m.androidVersion ? "Android " + m.androidVersion : "";
-  return [dev, os].filter(Boolean).join(" \xB7 ");
+  return [dev, os].filter(Boolean).join(" · ");
 }
 function fakeProviderOf(v) {
   const m = v && v.geo && v.geo.mock;
@@ -6213,7 +6213,7 @@ function riskWhy(risk, v) {
   if (m && m.reason) return String(m.reason);
   const flags2 = risk && risk.flags || [];
   if (!flags2.length) return "";
-  return flags2.slice().sort((a, b) => b.weight - a.weight).map((f4) => f4.label).slice(0, 2).join(" \xB7 ");
+  return flags2.slice().sort((a, b) => b.weight - a.weight).map((f4) => f4.label).slice(0, 2).join(" · ");
 }
 function riskShort(risk) {
   if (!risk || !risk.flags || !risk.flags.length) return risk && risk.level === "unknown" ? "No location data" : "";
@@ -6227,9 +6227,9 @@ function visitDetail(v, onDone) {
   const doc10 = state.doctors.get(v.doctorId), ref = doc10?.refLocation;
   const risk = v._risk || riskForVisit(v, state.visits || [], ref);
   const flagged = risk.level === "suspect" || risk.level === "check";
-  const rvNow = v.review && REVIEW_STATUS[v.review.status] ? `<span class="badge-soft ${v.review.status === "approved" ? "b-success" : v.review.status === "rejected" ? "b-danger" : "b-gold"}">${esc(REVIEW_STATUS[v.review.status])}${v.review.byName ? " \xB7 " + esc(v.review.byName) : ""}</span>` : "";
+  const rvNow = v.review && REVIEW_STATUS[v.review.status] ? `<span class="badge-soft ${v.review.status === "approved" ? "b-success" : v.review.status === "rejected" ? "b-danger" : "b-gold"}">${esc(REVIEW_STATUS[v.review.status])}${v.review.byName ? " · " + esc(v.review.byName) : ""}</span>` : "";
   const riskBanner = flagged ? `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
-        <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">\xB7 Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
+        <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
         ${mockBox}
         <ul>${(risk.flags || []).map((f4) => `<li>${esc(f4.label)}</li>`).join("")}</ul>
         ${riskWhy(risk, v) && !(risk.flags || []).some((f4) => f4.label === riskWhy(risk, v)) ? `<div class="risk-why">${esc(riskWhy(risk, v))}</div>` : ""}
@@ -6256,7 +6256,7 @@ function visitDetail(v, onDone) {
     ["Doctor", v.doctorName + (v.specialty ? " (" + v.specialty + ")" : "")],
     ["Area", v.area],
     ["Address", v.address || "\u2014"],
-    ["Visit type", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.visitType === "double" ? v.withManager ? en(" \xB7 With manager: ", " \xB7 with manager: ") + v.withManager : "" : "")],
+    ["Visit type", (VISIT_TYPE[v.visitType] || VISIT_TYPE.single) + (v.visitType === "double" ? v.withManager ? en(" · With manager: ", " · with manager: ") + v.withManager : "" : "")],
     ["Visit status", VISIT_KIND[v.kind] || ""],
     ["Date & time", `${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`],
     ["Server time", v.serverTime ? fmtDateTime(v.serverTime) : "\u2014"],
@@ -6274,9 +6274,9 @@ function visitDetail(v, onDone) {
       ["OS mock location flag", v.geo.mock.flag ? "Mocked fix reported" : "No mock flag reported"],
       ["Selected mock app", fakeAppOf(v) || "Not reported by Android"],
       ["Known location-changing apps installed", mockAppsOf(v).join(", ") || "None matched"],
-      ["Device", [v.geo.mock.manufacturer, v.geo.mock.model, v.geo.mock.androidVersion ? "Android " + v.geo.mock.androidVersion : ""].filter(Boolean).join(" \xB7 ") || "Not reported"]
+      ["Device", [v.geo.mock.manufacturer, v.geo.mock.model, v.geo.mock.androidVersion ? "Android " + v.geo.mock.androidVersion : ""].filter(Boolean).join(" · ") || "Not reported"]
     ] : [],
-    ["GPS accuracy", gpsTxt + (v.lowAccuracy ? en(" \xB7 Low accuracy", " \xB7 weak accuracy") : "")],
+    ["GPS accuracy", gpsTxt + (v.lowAccuracy ? en(" · Low accuracy", " · weak accuracy") : "")],
     ["Latitude / Longitude", `${v.lat}, ${v.lng}`],
     ["Products", (v.products || []).join(", ") || "\u2014"],
     ["Samples", (v.samples || []).join(", ") || "\u2014"],
@@ -6292,13 +6292,13 @@ function visitDetail(v, onDone) {
         <span class="kd-tag kd-tag-rep"><i class="bi bi-person-badge"></i>${esc(t("Rep"))}</span>
         <span class="kd-av kd-av-rep" data-nt>${esc(ini2(v.repName))}</span>
         <b class="kd-nm">${esc(v.repName)}</b>
-        <span class="kd-when">${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)}</span>
+        <span class="kd-when">${esc(fmtShortDate(v.dayKey))} · ${fmtTime(v.deviceTime)}</span>
       </div>
       <div class="kd-visit-line">
         <span class="kd-tag kd-tag-doc"><i class="bi bi-person-vcard"></i>${esc(t("Doctor"))}</span>
         <span class="kd-av kd-av-doc" data-nt>${esc(ini2(v.doctorName))}</span>
         <b class="kd-nm">${esc(v.doctorName)}</b>
-        <span class="kd-sub2">${esc([v.specialty, v.area].filter(Boolean).join(" \xB7 "))}</span>
+        <span class="kd-sub2">${esc([v.specialty, v.area].filter(Boolean).join(" · "))}</span>
       </div>
       <div class="kd-visit-foot">
         ${locBadge(v)} <span class="badge-soft b-navy">${esc(VISIT_KIND[v.kind] || "")}</span>
@@ -6307,7 +6307,7 @@ function visitDetail(v, onDone) {
     </div>
     <div class="row g-3"><div class="col-md-6"><table class="table table-sm"><tbody>
       <tr><th>Rep</th><td>${esc(v.repName)}</td></tr><tr><th>Doctor</th><td>${esc(v.doctorName)} ${v.specialty ? "(" + esc(v.specialty) + ")" : ""}</td></tr>
-      <tr><th>Area</th><td>${esc(v.area)}</td></tr><tr><th>Visit type</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? v.withManager ? en(" \xB7 With manager: ", " \xB7 with manager: ") + esc(v.withManager) : "" : ""}</td></tr><tr><th>Date & time</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
+      <tr><th>Area</th><td>${esc(v.area)}</td></tr><tr><th>Visit type</th><td>${VISIT_TYPE[v.visitType] || VISIT_TYPE.single}${v.visitType === "double" ? v.withManager ? en(" · With manager: ", " · with manager: ") + esc(v.withManager) : "" : ""}</td></tr><tr><th>Date & time</th><td>${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}</td></tr>
       <tr><th>Server time</th><td>${v.serverTime ? fmtDateTime(v.serverTime) : "\u2014"}</td></tr>
       <tr><th>Device</th><td dir="ltr">${v.device ? esc(deviceLabel(v.device)) : "Not recorded (saved before device tracking)"}</td></tr>
       ${v.device ? `<tr><th>Device first seen</th><td>${(() => {
@@ -6349,7 +6349,7 @@ function visitDetail(v, onDone) {
         if (bc) bc.onclick = () => doReview("confirmed");
         if (ba) ba.onclick = () => doReview("approved");
         const part = kvPart("Visit data", rows2);
-        w.querySelector("#vd-print").onclick = () => printReport({ title: "Visit details", sub: `${v.doctorName} \xB7 ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [L(`Rep: ${v.repName}`, `Rep: ${v.repName}`), v.area || ""], parts: [part], brand: state.branding });
+        w.querySelector("#vd-print").onclick = () => printReport({ title: "Visit details", sub: `${v.doctorName} · ${fmtShortDate(v.dayKey)} ${fmtTime(v.deviceTime)}`, meta: [L(`Rep: ${v.repName}`, `Rep: ${v.repName}`), v.area || ""], parts: [part], brand: state.branding });
         w.querySelector("#vd-xls").onclick = () => exportOne(v, rows2);
         w.addEventListener("shown.bs.modal", async () => {
           const box = w.querySelector("#vd-map");
@@ -6403,7 +6403,7 @@ function openVisitMap(v) {
   }
   modal("Sernova map", `<div style="max-height:calc(100vh - 190px);overflow:auto"><div id="vm-map" style="height:520px;max-height:64vh;min-height:300px;border-radius:14px;background:#eef1f5"></div>
     <div class="mt-2 d-flex flex-wrap gap-2 justify-content-between align-items-center">
-      <small class="text-secondary">${esc(v.doctorName || "")} \xB7 ${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}${Number.isFinite(v.accuracy) ? " \xB7 \xB1" + Math.round(v.accuracy) + " m" : ""}</small>
+      <small class="text-secondary">${esc(v.doctorName || "")} · ${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}${Number.isFinite(v.accuracy) ? " · \xB1" + Math.round(v.accuracy) + " m" : ""}</small>
       <a class="btn btn-soft btn-sm" target="_blank" rel="noopener" href="${esc(mapsLink(v.lat, v.lng))}"><i class="bi bi-box-arrow-up-right ms-1"></i> Open in Google Maps</a>
     </div></div>`, {
     size: "modal-lg",
@@ -6520,13 +6520,13 @@ function visitRow(v) {
       <span class="kd-tag kd-tag-rep"><i class="bi bi-person-badge"></i>${esc(t("Rep"))}</span>
       <span class="kd-av kd-av-rep" data-nt>${esc(ini3(v.repName))}</span>
       <b class="kd-nm">${esc(v.repName)}</b>
-      <span class="kd-when">${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)}</span>
+      <span class="kd-when">${esc(fmtShortDate(v.dayKey))} · ${fmtTime(v.deviceTime)}</span>
     </div>
     <div class="kd-visit-line">
       <span class="kd-tag kd-tag-doc"><i class="bi bi-person-vcard"></i>${esc(t("Doctor"))}</span>
       <span class="kd-av kd-av-doc" data-nt>${esc(ini3(v.doctorName))}</span>
       <b class="kd-nm">${esc(v.doctorName)}</b>
-      <span class="kd-sub2">${esc([v.specialty, v.area].filter(Boolean).join(" \xB7 "))}</span>
+      <span class="kd-sub2">${esc([v.specialty, v.area].filter(Boolean).join(" · "))}</span>
     </div>
     <div class="kd-visit-foot">
       <span class="badge-soft b-navy">${esc(t(kind))}</span>
@@ -6553,7 +6553,7 @@ function personRow({ name, sub, val: val3, icon = "bi-person", color = "navy", t
 function openKpi(kind, ctx) {
   const { S: S7, f: f4, reps } = ctx;
   const inPeriod = `${esc(fmtShortDate(f4.from))} \u2014 ${esc(fmtShortDate(f4.to))}`;
-  const scope = [f4.rep ? state.reps.get(f4.rep)?.name || f4.rep : t("All reps"), f4.area ? f4.area : t("All areas")].join(" \xB7 ");
+  const scope = [f4.rep ? state.reps.get(f4.rep)?.name || f4.rep : t("All reps"), f4.area ? f4.area : t("All areas")].join(" · ");
   const doneSet = /* @__PURE__ */ new Set();
   S7.visits.forEach((v) => {
     if (v.planDate) doneSet.add(v.repId + "|" + v.planDate + "|" + v.doctorId);
@@ -6574,7 +6574,7 @@ function openKpi(kind, ctx) {
       icon: "bi-person-badge",
       color: "navy",
       tag: "Rep",
-      sub: `${esc(x3.r.area || "\u2014")} \xB7 ${esc(x3.r.status === "active" ? t("Active") : t("Suspended"))}${x3.last ? ` \xB7 ${esc(t("Last visit"))}: ${esc(fmtShortDate(x3.last.dayKey))}` : ""}`,
+      sub: `${esc(x3.r.area || "\u2014")} · ${esc(x3.r.status === "active" ? t("Active") : t("Suspended"))}${x3.last ? ` · ${esc(t("Last visit"))}: ${esc(fmtShortDate(x3.last.dayKey))}` : ""}`,
       val: `<b>${x3.n}</b><span>${esc(t("Visit"))}</span>`
     })).join("") : emptyRow("No data in this period");
   } else if (kind === "doctors") {
@@ -6588,7 +6588,7 @@ function openKpi(kind, ctx) {
       icon: "bi-person-vcard",
       color: "gold",
       tag: "Doctor",
-      sub: `${esc(d.area || "\u2014")}${d.specialty ? ` \xB7 ${esc(d.specialty)}` : ""}${d.repId ? ` \xB7 ${esc(t("Rep"))}: ${esc(state.reps.get(d.repId)?.name || "")}` : ""}`,
+      sub: `${esc(d.area || "\u2014")}${d.specialty ? ` · ${esc(d.specialty)}` : ""}${d.repId ? ` · ${esc(t("Rep"))}: ${esc(state.reps.get(d.repId)?.name || "")}` : ""}`,
       val: `<b>${S7.visits.filter((v) => v.doctorId === d.id).length}</b><span>${esc(t("Visit"))}</span>`
     })).join("") : emptyRow("No doctors");
   } else if (kind === "planned") {
@@ -6622,7 +6622,7 @@ function openKpi(kind, ctx) {
     const vs = S7.visits.slice().sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     value = S7.visits.length;
     const fromPlan = S7.visits.filter((v) => v.planDate).length;
-    sub = S7.due ? `${S7.visits.length} visits recorded in the period \xB7 of them ${fromPlan} of ${S7.due} due plan items \xB7 unplanned visits count here as completed visits` : `${S7.visits.length} visits recorded in the period \xB7 no plan items are due in this period (the plan rate is calculated from plans only)`;
+    sub = S7.due ? `${S7.visits.length} visits recorded in the period · of them ${fromPlan} of ${S7.due} due plan items · unplanned visits count here as completed visits` : `${S7.visits.length} visits recorded in the period · no plan items are due in this period (the plan rate is calculated from plans only)`;
     headers = ["Date", "Time", "Rep", "Doctor", "Area", "Visit type", "Location status", "GPS accuracy (m)", "Distance (m)"];
     rows2 = vs.map((v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area || "", VISIT_KIND[v.kind] || "", LOC_STATUS[v.locationStatus]?.label || "", v.accuracy ?? "", v.refDistance != null ? Math.round(v.refDistance) : ""]);
     html = vs.length ? vs.map(visitRow).join("") : emptyRow("No executed visits in this period");
@@ -6654,7 +6654,7 @@ function openKpi(kind, ctx) {
     html = per.length ? per.map((x3) => `<div class="kd-row">
         <div class="kd-ic kd-gold"><i class="bi bi-speedometer2"></i></div>
         <div class="kd-main"><span class="kd-tag kd-tag-gold">${esc(t("Rep"))}</span><b>${esc(x3.r.name)}</b>
-          <div class="kd-sub">${x3.ex} / ${x3.due} ${esc(t("executed of due"))} \xB7 ${esc(t("Planned"))}: ${x3.planned}</div>
+          <div class="kd-sub">${x3.ex} / ${x3.due} ${esc(t("executed of due"))} · ${esc(t("Planned"))}: ${x3.planned}</div>
           <div class="kd-prog"><i style="width:${x3.pct}%"></i></div></div>
         <div class="kd-val"><b>${x3.pct}%</b></div>
       </div>`).join("") : emptyRow("No plans in this period");
@@ -6690,7 +6690,7 @@ function openKpi(kind, ctx) {
         };
       });
       const part = { name: TITLES2[kind], headers, rows: rows2 };
-      wrap.querySelector("#kd-print").onclick = () => printReport({ title: TITLES2[kind], sub: kind === "executed" ? "" : sub, meta: [periodLine(f4.from, f4.to), [f4.rep ? state.reps.get(f4.rep)?.name || f4.rep : "", f4.area || ""].filter(Boolean).join(" \xB7 ")].filter(Boolean), parts: [part], brand: state.branding });
+      wrap.querySelector("#kd-print").onclick = () => printReport({ title: TITLES2[kind], sub: kind === "executed" ? "" : sub, meta: [periodLine(f4.from, f4.to), [f4.rep ? state.reps.get(f4.rep)?.name || f4.rep : "", f4.area || ""].filter(Boolean).join(" · ")].filter(Boolean), parts: [part], brand: state.branding });
       wrap.querySelector("#kd-xls").onclick = () => exportParts({ filename: `${TITLES2[kind]}-${f4.from}.xlsx`, parts: [part] });
     }
   });
@@ -6724,7 +6724,7 @@ function drawNeed(host, t3, visitsSrc) {
   box.innerHTML = list3.length ? list3.map((x3) => {
     const rep = state.reps.get(x3.d.repId), nm = rep ? rep.name : "Unassigned";
     const sev = x3.days === null || x3.days >= N * 2 ? "bad" : "warn";
-    const sub = [x3.d.specialty, x3.d.area].filter(Boolean).join(" \xB7 ");
+    const sub = [x3.d.specialty, x3.d.area].filter(Boolean).join(" · ");
     return `<div class="ow-row ow-${sev}"><span class="ow-av" data-nt>${esc(ini4(x3.d.name))}</span>
       <div class="ow-main"><b>${esc(x3.d.name)}</b><small>${esc(sub)}</small></div>
       <div class="ow-rep"><i class="bi bi-person-badge"></i>${esc(nm)}</div>
@@ -6742,7 +6742,7 @@ function drawToday(host, t3, visitsSrc) {
     const kc = v.kind === "unplanned" ? "warn" : v.kind === "late" ? "bad" : "mute";
     const lc = ls.cls === "success" ? "ok" : ls.cls === "danger" ? "bad" : ls.cls === "gold" ? "warn" : "mute";
     return `<div class="ow-row ow-${sev}"><span class="ow-av ow-av-rep" data-nt>${esc(ini4(v.repName))}</span>
-      <div class="ow-main"><b><span class="kd-tag kd-tag-doc kd-tag-xs"><i class="bi bi-person-vcard"></i>${esc(t("Doctor"))}</span>${esc(v.doctorName || "\u2014")}</b><small><span class="kd-tag kd-tag-rep kd-tag-xs"><i class="bi bi-person-badge"></i>${esc(t("Rep"))}</span>${esc(v.repName || "")} \xB7 ${esc(v.area || "")}</small></div>
+      <div class="ow-main"><b><span class="kd-tag kd-tag-doc kd-tag-xs"><i class="bi bi-person-vcard"></i>${esc(t("Doctor"))}</span>${esc(v.doctorName || "\u2014")}</b><small><span class="kd-tag kd-tag-rep kd-tag-xs"><i class="bi bi-person-badge"></i>${esc(t("Rep"))}</span>${esc(v.repName || "")} · ${esc(v.area || "")}</small></div>
       <div class="ow-time"><i class="bi bi-clock"></i>${esc(fmtTime(v.deviceTime))}</div>
       <div class="ow-chips"><span class="ow-pill ow-p-${kc} sm">${esc(kind)}</span>${ls.label ? `<span class="ow-pill ow-p-${lc} sm">${esc(ls.label)}</span>` : ""}</div></div>`;
   }).join("") : `<div class="empty"><i class="bi bi-calendar-check"></i>No visits recorded today</div>`;
@@ -6830,7 +6830,7 @@ var dash_page_overview_default = {
     const S7 = summarize(plansScoped, visitsScoped, f.from, f.to, t3, f);
     const doctorsCount = collValues(state.doctors).filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d) && inMgrScope(d)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
-    const suffix = rangeIsToday ? " \xB7 Today" : "";
+    const suffix = rangeIsToday ? " · Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
     const mgrList = state.managers || [];
     const mgrHit = ovFilter.mgr ? mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr) || S5(m.id) === S5(ovFilter.mgr) || S5(m.uid) === S5(ovFilter.mgr) || S5(m.loginUid) === S5(ovFilter.mgr) || S5(m.code) === S5(ovFilter.mgr) || mgrKeyOf(m.name) === mgrKeyOf(ovFilter.mgr)) || null : null;
@@ -6874,8 +6874,8 @@ var dash_page_overview_default = {
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
-        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.name || m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" \xB7 ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
-        <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
+        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.name || m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" · ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
+        <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" · ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
         <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
         <div class="quick" id="ov-quick"><button type="button" data-q="today" class="${rangeIsToday ? "on" : ""}">Today</button><button type="button" data-q="week">Week</button><button type="button" data-q="month">Month</button></div>
@@ -6947,7 +6947,7 @@ var dash_page_reps_default = {
       return;
     }
     const t3 = today(), mo = t3.slice(0, 8) + "01";
-    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> \xB7 <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print">${lvClearBtn()}<button class="btn btn-soft" id="r-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><div class="lvfilters"><input id="r-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026"></div><div id="r-tbl"></div></div>`;
+    host.innerHTML = pageHead("Reps", `<span>${state.reps.size} reps</span> · <span>Tap any rep to open his full profile</span>`, `<div class="d-flex gap-2 no-print">${lvClearBtn()}<button class="btn btn-soft" id="r-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-xls" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="r-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button>${state.me?.role === "manager" ? `<button class="btn btn-gold px-3" id="r-add"><i class="bi bi-person-plus ms-1"></i> Add rep</button>` : ""}</div>`) + `<div class="card-x"><div class="lvfilters"><input id="r-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026"></div><div id="r-tbl"></div></div>`;
     const rows2 = repsList().map((r) => {
       const s = summarize(state.plans, state.visits, mo, t3, t3, { rep: r.id });
       return { r, rate: s.rate, visits: s.visits.length };
@@ -6963,7 +6963,7 @@ var dash_page_reps_default = {
       drawTable(list3);
     };
     const drawTable = (list3) => dataTable($("#r-tbl", host), [
-      { t: "Rep", render: (x3) => `<span class="d-flex align-items-center gap-2">${repAvatar(x3.r, 38)}<span class="rep-name"><b>${esc(x3.r.name)}</b><br><small class="text-secondary rep-sub"><span>${esc(x3.r.phone || "")}</span><span class="rep-m2"><span>${esc(x3.r.title ? x3.r.title + " \xB7 " + (x3.r.area || "\u2014") : x3.r.area || "\u2014")}</span> \xB7 ${x3.visits} Visit</span></small></span></span>`, val: (x3) => x3.r.name },
+      { t: "Rep", render: (x3) => `<span class="d-flex align-items-center gap-2">${repAvatar(x3.r, 38)}<span class="rep-name"><b>${esc(x3.r.name)}</b><br><small class="text-secondary rep-sub"><span>${esc(x3.r.phone || "")}</span><span class="rep-m2"><span>${esc(x3.r.title ? x3.r.title + " · " + (x3.r.area || "\u2014") : x3.r.area || "\u2014")}</span> · ${x3.visits} Visit</span></small></span></span>`, val: (x3) => x3.r.name },
       { t: "Code", cls: "c-code", render: (x3) => `<code>${esc(x3.r.code)}</code>`, val: (x3) => x3.r.code },
       { t: "Area", cls: "c-area", render: (x3) => esc(x3.r.area || "\u2014"), val: (x3) => x3.r.area || "" },
       { t: "Status", cls: "c-st", render: (x3) => x3.r.status === "active" ? '<span class="badge-soft b-success">Active</span>' : '<span class="badge-soft b-danger">Suspended</span>', val: (x3) => x3.r.status },
@@ -7079,7 +7079,7 @@ var dash_page_plans_default = {
             const all2 = list3.every((v) => apprDays.has(dk) || apprVisits.has(`${dk}|${v.doctorId}`));
             const can3 = x3.p.status === "submitted" || x3.p.status === "approved";
             const back = (x3.p.rejectedDays || []).includes(d.key);
-            const title = `${list3.length} visit${list3.length === 1 ? "" : "s"}${all2 ? " \xB7 approved" : ""}${back ? " \xB7 returned for editing" : ""}`;
+            const title = `${list3.length} visit${list3.length === 1 ? "" : "s"}${all2 ? " · approved" : ""}${back ? " · returned for editing" : ""}`;
             return `<input type="checkbox" class="plan-day-ck" data-plan="${esc(x3.p.id)}" data-day="${esc(d.key)}" ${all2 ? "checked" : ""} ${can3 ? "" : "disabled"} title="${esc(title)}" aria-label="Approve ${d.name}">`;
           }
         };
@@ -7186,7 +7186,7 @@ function show(p, refresh) {
   const canApprove = p.status === "submitted" || p.status === "approved";
   const shiftBox = (dk, shift) => {
     const f4 = p.shifts?.[dk]?.[shift] || {};
-    return `<div class="small"><b>${shift}</b> start <b>${esc(fmtClock(f4.startTime) || "\u2014")}</b>${f4.startPoint ? ` \xB7 from ${esc(f4.startPoint)}` : ""}</div>`;
+    return `<div class="small"><b>${shift}</b> start <b>${esc(fmtClock(f4.startTime) || "\u2014")}</b>${f4.startPoint ? ` · from ${esc(f4.startPoint)}` : ""}</div>`;
   };
   const dayVisits2 = (dk) => (state.visits || []).filter((v) => v.repId === p.repId && v.dayKey === dk && Number.isFinite(v.lat) && Number.isFinite(v.lng)).sort((a, b) => String(a.deviceTime || "").localeCompare(String(b.deviceTime || "")));
   const totalVisits = Object.values(p.days || {}).reduce((n, a) => n + a.length, 0);
@@ -7230,7 +7230,7 @@ function show(p, refresh) {
     return `<div class="col-md-6 col-xl-4"><div class="daycol" data-day-box="${esc(d.key)}">
         <div class="d-flex align-items-start justify-content-between gap-2">
           <div><b>${d.name}</b> <small class="text-secondary">${esc(fmtShortDate(dk))}</small>
-            <div class="small text-secondary">Opened ${esc(dayOpened)} \xB7 Closed ${esc(closed)}</div></div>
+            <div class="small text-secondary">Opened ${esc(dayOpened)} · Closed ${esc(closed)}</div></div>
           <div class="text-end">
             ${L2.length && canApprove ? `<label class="plan-pick"><input type="checkbox" data-day="${esc(d.key)}" ${dayAll ? "checked" : ""}><span>Select day</span></label>` : ""}
             ${dayAll ? '<span class="badge-soft b-success d-block mt-1">Approved \u2713</span>' : ""}
@@ -7243,7 +7243,7 @@ function show(p, refresh) {
       const appr = isVisitApproved(d.key, x3);
       return `<div class="small mt-1 d-flex gap-2 align-items-start">
             ${canApprove ? `<input type="checkbox" class="plan-visit-ck" data-visit="${esc(d.key)}|${esc(x3.doctorId)}" data-day-of="${esc(d.key)}" ${appr ? "checked" : ""} aria-label="Approve this visit">` : ""}
-            <div class="flex-grow-1">${n + 1}. ${esc(x3.doctorName)}${x3.area ? ` \xB7 ${esc(x3.area)}` : ""}${x3.shift ? ` \xB7 ${esc(x3.shift)}` : ""}
+            <div class="flex-grow-1">${n + 1}. ${esc(x3.doctorName)}${x3.area ? ` · ${esc(x3.area)}` : ""}${x3.shift ? ` · ${esc(x3.shift)}` : ""}
               ${appr ? '<span class="badge-soft b-success">Approved \u2713</span>' : ""}
               ${rejectedVisits.has(`${d.key}|${x3.doctorId}`) ? '<span class="badge-soft b-danger">Returned</span>' : ""}
               ${p.status !== "draft" && dk <= t3 ? isDone2 ? '<span class="badge-soft b-success">Done</span>' : dk < t3 ? '<span class="badge-soft b-danger">Late</span>' : "" : ""}
@@ -7423,13 +7423,13 @@ var dash_page_visits_default = {
         { t: "Device", render: (v) => {
           const ch = devChg2.get(v.id);
           if (!v.device) return `<span style="color:var(--mut)">\u2014</span>`;
-          const model = [v.device.model, v.device.os].filter(Boolean).join(" \xB7 ") || deviceLabel(v.device);
+          const model = [v.device.model, v.device.os].filter(Boolean).join(" · ") || deviceLabel(v.device);
           return `<span class="dev-model" dir="ltr">${esc(model)}</span>` + (v.device.app ? `<div class="dev-os">${esc(v.device.app)}</div>` : "") + (ch ? `<div class="dev-chg" title="${esc("Previous device: " + deviceLabel(ch.prev))}"><i class="bi bi-phone-flip"></i> Device changed</div>` : "");
         }, val: (v) => v.device ? deviceLabel(v.device) : "" },
         { t: "Doctor", render: (v) => whoDocT(v.doctorName, v.specialty || ""), val: (v) => v.doctorName },
         { t: "Area", render: (v) => esc(v.area), val: (v) => v.area },
         { t: "Status", render: (v) => `<span class="badge-soft b-navy">${VISIT_KIND[v.kind]}</span>`, val: (v) => v.kind },
-        { t: "Single/Double", render: (v) => v.visitType === "double" ? `<span class="badge-soft b-gold">Double${v.withManager ? " \xB7 " + esc(v.withManager) : ""}</span>` : "Single", val: (v) => v.visitType || "single" },
+        { t: "Single/Double", render: (v) => v.visitType === "double" ? `<span class="badge-soft b-gold">Double${v.withManager ? " · " + esc(v.withManager) : ""}</span>` : "Single", val: (v) => v.visitType || "single" },
         { t: "Location", render: (v) => locBadge(v) + (riskPill(v._risk) ? `<div class="mt-1">${riskPill(v._risk)}</div>` : "") + (riskShort(v._risk) && v._risk.level !== "unknown" ? `<span class="risk-why">${esc(riskShort(v._risk))}</span>` : "") + (v._risk.level === "unknown" ? `<span class="risk-why" style="color:var(--mut)">No location data</span>` : ""), val: (v) => v._risk.score },
         { t: "GPS accuracy", render: (v) => (v.accuracy ?? "\u2014") + " m", val: (v) => v.accuracy },
         { t: "Distance from clinic", render: (v) => fmtDist(v.refDistance), val: (v) => v.refDistance ?? -1 },
@@ -7510,13 +7510,13 @@ function openMapVisitDetails(visit, number, origin) {
   if (!visit || document.querySelector(".track-visit-detail-modal.show")) return;
   const doctor = state.doctors.get(visit.doctorId);
   const repName = val2(visit.repName || state.reps.get(visit.repId)?.name), doctorName = val2(stripDr(visit.doctorName || doctor?.name || ""));
-  const address = [...new Set([visit.area || doctor?.area, visit.address || doctor?.address].filter(Boolean))].join(" \xB7 ");
+  const address = [...new Set([visit.area || doctor?.area, visit.address || doctor?.address].filter(Boolean))].join(" · ");
   const double = visit.visitType === "double", companion = double ? visit.withManager : "";
   const date = validDayKey(visit.dayKey) ? dateFmt.format(/* @__PURE__ */ new Date(`${visit.dayKey}T12:00:00`)) : "\u2014";
   const timestamp = toDate(visit.deviceTime) || toDate(visit.serverTime);
   const time = timestamp ? timeFmt.format(timestamp) : "\u2014";
   const source = visitSource(visit), platform = visit.platform || {}, version = visit.geo?.mock?.appVer;
-  const app2 = source.app ? ["Android app", version].filter(Boolean).join(" \xB7 ") : platform.type === "android" ? "Android browser" : platform.type === "ios" ? "iPhone browser" : platform.type || platform.desc ? "Web browser" : "\u2014";
+  const app2 = source.app ? ["Android app", version].filter(Boolean).join(" · ") : platform.type === "android" ? "Android browser" : platform.type === "ios" ? "iPhone browser" : platform.type || platform.desc ? "Web browser" : "\u2014";
   const products = Array.isArray(visit.products) ? visit.products.filter(Boolean) : [];
   const summary = [["Visit time", time], ["Location reference", locations[visit.locationStatus] || "\u2014"], ["Visit type", kinds[visit.kind] || "\u2014"]];
   const device2 = visit.geo?.mock?.model;
@@ -7524,8 +7524,8 @@ function openMapVisitDetails(visit, number, origin) {
   const distance = visit.refDistance;
   const limit2 = Number.isFinite(visit.radius) ? visit.radius : 150;
   const attempts = Number.isFinite(visit.attempts) && visit.attempts > 0 ? ` (${visit.attempts} ${visit.attempts === 1 ? "attempt" : "attempts"})` : "";
-  const detailType = double ? `Double \xB7 With manager: ${val2(companion)}` : "Single";
-  const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} \xB7 ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
+  const detailType = double ? `Double · With manager: ${val2(companion)}` : "Single";
+  const fields = [["Area", val2(visit.area)], ["Visit type", detailType], ["Date", date], ["Server time", server ? sec.format(server) : "\u2014"], ["App / device", device2 ? `${app2} · ${device2}` : app2], ["Distance from clinic", `${Number.isFinite(distance) ? Math.round(distance) + " m" : "\u2014"} (limit ${limit2} m)`], ["GPS accuracy", Number.isFinite(visit.accuracy) ? `${visit.accuracy} m${attempts}` : "\u2014"], ["Products", products.join(", ") || "\u2014"], ["Samples", Array.isArray(visit.samples) ? visit.samples.filter(Boolean).join(", ") || "\u2014" : "\u2014"], ["Notes", val2(visit.notes)]];
   const pairs = [["Visit number", Number.isFinite(number) ? String(number) : "\u2014"], ["Rep", repName], ["Doctor", doctorName], ["Area / street", val2(address)], ...summary, ...fields.map(([k, v]) => [k === "Visit type" ? "Single / double" : k, v])];
   const book = { name: "Visit details", headers: pairs.map(([label]) => label), rows: [pairs.map(([, value]) => value)] };
   const googleLink = mapsLink(visit.lat, visit.lng);
@@ -7544,7 +7544,7 @@ function openMapVisitDetails(visit, number, origin) {
     const app3 = fakeAppOf(visit), prov = fakeProviderOf(visit), why = riskWhy(risk, visit);
     const dev = mockDeviceOf(visit), apps = mockAppsOf(visit), mk = visit.geo && visit.geo.mock;
     return `<div class="risk-banner${risk.level === "check" ? " warn" : ""}">
-        <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">\xB7 Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
+        <div class="rb-h"><i class="bi bi-exclamation-triangle-fill"></i> ${risk.level === "suspect" ? 'Visit location flagged for review <span dir="ltr">· Fake GPS visit</span>' : "Visit location needs review"}<span class="risk-score">Risk score ${risk.score} out of 100</span></div>
         ${mk ? `<div class="risk-dev">
           <span><i class="bi bi-shield-exclamation"></i><em>OS mock location flag</em><b>${mk.flag ? "Mocked fix reported" : "No mock flag reported"}</b></span>
           ${dev ? `<span><i class="bi bi-phone"></i><em>Device</em><b>${esc(dev)}</b></span>` : ""}
@@ -7831,12 +7831,12 @@ var dash_page_map_default = {
       const pin = (label, color) => Lf.divIcon({ className: "car-trip-pin", iconSize: [26, 26], iconAnchor: [13, 13], html: `<span style="--pin:${color}">${label}</span>` });
       for (const t4 of list3) {
         const r = t4.r;
-        const title = `${r.employeeName || "Rep"} \xB7 ${r.date || ""}${r.km ? ` \xB7 ${r.km} km` : ""}${r.amount ? ` \xB7 ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
+        const title = `${r.employeeName || "Rep"} · ${r.date || ""}${r.km ? ` · ${r.km} km` : ""}${r.amount ? ` · ${Math.round(Number(r.amount)).toLocaleString("en-US")} EGP` : ""}`;
         if (t4.from && t4.to) Lf.polyline([[t4.from.lat, t4.from.lng], [t4.to.lat, t4.to.lng]], { color: "#7b3fa0", weight: 3, opacity: 0.85, dashArray: "7 6", interactive: false }).addTo(layer);
         const add = (pt, label, color, place) => {
           if (!pt) return;
-          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} \xB7 ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
-          m.bindPopup(`<b>${esc(label)}</b> \xB7 ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
+          const m = Lf.marker([pt.lat, pt.lng], { icon: pin(label, color), title: `${label} · ${title}`, alt: `${label} ${title}`, riseOnHover: true }).addTo(layer);
+          m.bindPopup(`<b>${esc(label)}</b> · ${esc(title)}<br><span class="small">${esc(place || "")}</span>`);
         };
         add(t4.from, "A", "#7b3fa0", r.from);
         add(t4.to, "B", "#c62f3e", r.to);
@@ -8171,11 +8171,10 @@ var nameOfEmployee = (id) => ((asArray(ff.employees)).find((e) => String(e.id) =
 var titleCase = (v) => String(v == null ? "" : v).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
 var dayText = (v) => {
   if (!v) return "";
-  if (isTs(v)) return tsText(v).split(",")[0];
+  if (isTs(v)) return dateOf(v);
   const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return String(v);
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+  return m[1] + "-" + m[2] + "-" + m[3];
 };
 var dateObjOf = (v) => {
   if (!v) return null;
@@ -8192,11 +8191,15 @@ var dateObjOf = (v) => {
 };
 var dateOf = (v) => {
   const d = dateObjOf(v);
-  return d ? d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" }) : dayText(v);
+  if (!d) return dayText(v);
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
 };
 var timeOf = (v) => {
   const d = dateObjOf(v);
-  return d ? d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }) : "";
+  if (!d) return "";
+  const p = (n) => String(n).padStart(2, "0");
+  return p(d.getHours()) + ":" + p(d.getMinutes());
 };
 var whenText = (v) => {
   const d = dateObjOf(v);
@@ -8205,8 +8208,8 @@ var whenText = (v) => {
 var listText = (v) => {
   if (!v) return "";
   try {
-    if (Array.isArray(v)) return v.map((x3) => x3 && typeof x3 === "object" ? x3.name || x3.productName || x3.title || "" : String(x3)).filter(Boolean).join(" \xB7 ");
-    if (typeof v === "object") return Object.entries(v).map(([k, x3]) => `${k}: ${typeof x3 === "object" ? listText(x3) : x3}`).join(" \xB7 ");
+    if (Array.isArray(v)) return v.map((x3) => x3 && typeof x3 === "object" ? x3.name || x3.productName || x3.title || "" : String(x3)).filter(Boolean).join(" · ");
+    if (typeof v === "object") return Object.entries(v).map(([k, x3]) => `${k}: ${typeof x3 === "object" ? listText(x3) : x3}`).join(" · ");
     return String(v);
   } catch (e) {
     return "";
@@ -8236,7 +8239,8 @@ function flattenRec(v, prefix, out, depth) {
       return;
     }
     if (Array.isArray(v)) {
-      out[prefix] = v.map((x) => x && typeof x === "object" ? JSON.stringify(x) : String(x)).join(" \xB7 ");
+      if (v.some((x) => x && typeof x === "object")) return;
+      out[prefix] = v.filter((x) => x !== null && x !== void 0 && typeof x !== "object").join(" · ");
       return;
     }
     if (typeof v === "object") {
@@ -8263,7 +8267,7 @@ function flattenOne(r) {
   return out;
 }
 var TECH_KEYS = ["id", "_id", "docid", "uid", "authuid", "password", "pass", "pin", "hash", "salt", "token", "fcmtoken", "devicetoken", "loginindex", "schemaversion", "migratedat", "rev", "createdat", "updatedat", "createdby", "updatedby", "builtby", "builtat", "deviceid", "rowkey"];
-var LABELS = { geo: "Location (lat, lng)", location: "Location (lat, lng)", serverTime: "Visit Date", deviceTime: "Device Time", dayKey: "Day", planDate: "Plan Date", weekStart: "Week Start", repId: "Rep Name", doctorId: "Doctor Name", managerId: "Manager Name", teamId: "Team Name", productId: "Product Name", employeeId: "Employee Name", withManagerId: "Accompanying Manager", repName: "Rep Name", doctorName: "Doctor Name", managerName: "Manager Name", refDistance: "Distance (m)", accuracy: "Accuracy (m)", locationStatus: "Location Status", visitType: "Visit Type", approvedCount: "Approved", withManager: "With Manager", customerName: "Customer Name", employeeName: "Employee Name", eventDate: "Event Date", inviteeCount: "Invitees", costPerDoctor: "Cost per Doctor", totalCost: "Total Cost", rejectReason: "Reason", jobTitle: "Job Title", title: "Title", name: "Name", code: "Code", area: "Area", phone: "Phone", email: "Email", status: "Status", amount: "Amount", type: "Type", notes: "Notes", description: "Notes", frequency: "Frequency", specialty: "Specialty", governorate: "Governorate", brick: "Brick", address: "Address" };
+var LABELS = { geo: "Location (lat, lng)", location: "Location (lat, lng)", dayKey: "Visit Date", deviceTime: "Visit Date", serverTime: "Visit Date", deviceTime: "Visit Date", dayKey: "Visit Date", planDate: "Plan Date", weekStart: "Week Start", repId: "Rep Name", doctorId: "Doctor Name", managerId: "Manager Name", teamId: "Team Name", productId: "Product Name", employeeId: "Employee Name", withManagerId: "Accompanying Manager", repName: "Rep Name", doctorName: "Doctor Name", managerName: "Manager Name", refDistance: "Distance (m)", accuracy: "Accuracy (m)", locationStatus: "Location Status", visitType: "Visit Type", approvedCount: "Approved", withManager: "With Manager", customerName: "Customer Name", employeeName: "Employee Name", eventDate: "Event Date", inviteeCount: "Invitees", costPerDoctor: "Cost per Doctor", totalCost: "Total Cost", rejectReason: "Reason", jobTitle: "Job Title", title: "Title", name: "Name", code: "Code", area: "Area", phone: "Phone", email: "Email", status: "Status", amount: "Amount", type: "Type", notes: "Notes", description: "Notes", frequency: "Frequency", specialty: "Specialty", governorate: "Governorate", brick: "Brick", address: "Address" };
 function isTechKey(k) {
   const s = String(k || "");
   if (!s) return true;
@@ -8290,6 +8294,35 @@ function tsText2(v) {
   } catch (e) {
     return "";
   }
+}
+function lookupPerson(id) {
+  const v = String(id == null ? "" : id);
+  if (!v) return "";
+  try {
+    for (const r of state.reps.values()) {
+      if (String(r.authUid || "") === v || String(r.uid || "") === v || String(r.id || "") === v) return r.name || "";
+    }
+  } catch (e) {
+  }
+  try {
+    const e2 = asArray(ff.employees).find((x) => String(x.id || "") === v || String(x.authUid || "") === v || String(x.uid || "") === v);
+    if (e2 && e2.name) return e2.name;
+  } catch (e) {
+  }
+  try {
+    const m = asArray(state.managers).find((x) => String(x.id || "") === v || String(x.uid || "") === v);
+    if (m && m.name) return m.name;
+  } catch (e) {
+  }
+  return "";
+}
+function looksLikeId(v) {
+  const s = String(v == null ? "" : v);
+  if (!s) return false;
+  if (/\|d_/.test(s)) return true;
+  if (/^d_/.test(s)) return true;
+  if (/^[A-Za-z0-9_-]{18,}$/.test(s)) return true;
+  return false;
 }
 function nameById(field, id) {
   const v = String(id == null ? "" : id);
@@ -8320,15 +8353,17 @@ function fmtCell(v, field) {
   try {
     if (v === void 0 || v === null) return "";
     const f4 = String(field || "");
+    if (/Ids$/.test(f4)) return "";
+    if (/By$/.test(f4)) return lookupPerson(v);
     if (/Id$/.test(f4) && f4 !== "id") {
       const nm = nameById(f4, v);
       return nm || "";
     }
     if (typeof v === "number") return isFinite(v) ? v : "";
     if (typeof v === "boolean") return v ? "Yes" : "No";
-    if (typeof v === "string") return v;
+    if (typeof v === "string") return looksLikeId(v) ? "" : v;
     if (isTs(v)) return tsText2(v);
-    if (Array.isArray(v)) return v.map((x) => x && typeof x === "object" ? "" : String(x)).filter(Boolean).join(" \xB7 ");
+    if (Array.isArray(v)) return v.map((x) => x && typeof x === "object" ? "" : String(x)).filter(Boolean).join(" · ");
     if (typeof v === "object") {
       if (typeof v.latitude === "number" && typeof v.longitude === "number") return v.latitude.toFixed(6) + ", " + v.longitude.toFixed(6);
       if (typeof v.path === "string") return v.path.split("/").pop();
@@ -8341,6 +8376,7 @@ function fmtCell(v, field) {
 }
 function dropEmptyColumns(sheet) {
   try {
+    if (sheet.keepAll) return sheet;
     const keep = [];
     sheet.headers.forEach((h, j) => {
       const has = sheet.rows.some((r) => {
@@ -8353,6 +8389,8 @@ function dropEmptyColumns(sheet) {
     return {
       name: sheet.name,
       color: sheet.color,
+      kind: sheet.kind,
+      kpis: sheet.kpis,
       headers: keep.map((j) => sheet.headers[j]),
       rows: sheet.rows.map((r) => keep.map((j) => r[j]))
     };
@@ -8479,6 +8517,76 @@ async function activityLogRows() {
     return [];
   }
 }
+var SHEET_ORDER = ["visits log", "visits plans", "doctors", "employees", "managers", "teams", "products", "leaves", "time off", "expenses", "car expenses", "customer requests", "events", "approvals", "activity log"];
+function orderSheets(sheets) {
+  const rank = (n) => {
+    const k = String(n).toLowerCase();
+    const i = SHEET_ORDER.indexOf(k);
+    return i < 0 ? 999 : i;
+  };
+  return sheets.slice().sort((a, b) => rank(a.name) - rank(b.name));
+}
+function collectObjectArrays(rec, prefix, out) {
+  try {
+    if (!rec || typeof rec !== "object" || Array.isArray(rec)) return;
+    Object.keys(rec).forEach((k) => {
+      const v = rec[k];
+      const path = prefix ? prefix + "." + k : k;
+      if (Array.isArray(v)) {
+        if (v.some((x) => x && typeof x === "object")) out.push({ path, rows: v.filter((x) => x && typeof x === "object") });
+        return;
+      }
+      if (v && typeof v === "object" && !isTs(v) && typeof v.latitude !== "number") collectObjectArrays(v, path, out);
+    });
+  } catch (e) {
+  }
+}
+function buildSubSheets(collection, records, color) {
+  const sheets = [];
+  try {
+    const recs = asArray(records).filter((r) => r && typeof r === "object");
+    const groups = /* @__PURE__ */ new Map();
+    recs.forEach((r) => {
+      const found = [];
+      collectObjectArrays(r, "", found);
+      found.forEach((f4) => {
+        const head = String(f4.path).split(".")[0];
+        if (!groups.has(head)) groups.set(head, []);
+        groups.get(head).push({ rec: r, path: f4.path, rows: f4.rows });
+      });
+    });
+    groups.forEach((items, head) => {
+      const keys = [];
+      const seen = /* @__PURE__ */ new Set();
+      const usedLabels = /* @__PURE__ */ new Set(["rep", "week start", "status", "day"]);
+      items.forEach((it) => it.rows.forEach((o) => Object.keys(o).forEach((k) => {
+        if (seen.has(k) || isTechKey(k)) return;
+        if (/Ids$/.test(k)) return;
+        const lb = String(labelFor(k)).toLowerCase();
+        if (usedLabels.has(lb)) return;
+        usedLabels.add(lb);
+        seen.add(k);
+        keys.push(k);
+      })));
+      const rows2 = [];
+      items.forEach((it) => {
+        const parent = [
+          it.rec.repName || (state.reps.get(String(it.rec.repId || "")) || {}).name || "",
+          dayText(it.rec.weekStart || it.rec.date || ""),
+          titleCase(it.rec.status)
+        ];
+        it.rows.forEach((o) => {
+          rows2.push(parent.concat([titleCase(String(it.path).split(".").pop())]).concat(keys.map((k) => fmtCell(o[k], k))));
+        });
+      });
+      const headers = ["Rep", "Week start", "Status", "Day"].concat(keys.map(labelFor));
+      const nm = (collection + " \u2014 " + labelFor(head)).slice(0, 31);
+      sheets.push(dropEmptyColumns({ name: nm, headers, rows: rows2, color }));
+    });
+  } catch (e) {
+  }
+  return sheets;
+}
 async function fullSystemSheets() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
@@ -8489,191 +8597,605 @@ async function fullSystemSheets() {
     withTimeout(activityLogRows(), 15e3, [])
   ]);
   const acts = reqs[KIND_SHEETS.length] || [];
-  const KIND_LABEL = { leave: "Leave", timeoff: "Time off", expense: "Expense", carexpense: "Car expense", crequest: "Customer request", event: "Event" };
-  const isPending = (s2) => {
-    const v = String(s2 || "").toLowerCase();
-    return v !== "approved" && v !== "rejected" && v !== "declined" && v !== "canceled" && v !== "cancelled";
+  const V = asArray(visits), P = asArray(plans2);
+  const T = (v) => String(v == null ? "" : v).trim();
+  const N = (v) => v === "" || v === null || v === void 0 || isNaN(Number(v)) ? "" : Number(v);
+  const D = (v) => v ? dateOf(v) : "";
+  const HH = (v) => v ? timeOf(v) : "";
+  const KIND_TXT = { planned: "Planned", unplanned: "Unplanned", late: "Late" };
+  const LOC_TXT = { matched: "Inside the clinic", mismatch: "Outside the clinic", reference: "Reference point", pending: "Not checked" };
+  const ST_TXT = { approved: "Approved", rejected: "Rejected", submitted: "Waiting your approval", draft: "Draft with rep" };
+  const riskOf = (v) => {
+    try {
+      return computeRisk(v && v.geo || {}, {});
+    } catch (e) {
+      return { score: 0, level: "unknown", flags: [] };
+    }
   };
+  const riskTxt = (r) => r.level === "suspect" ? "Suspected" : r.level === "check" ? "Needs review" : r.level === "ok" ? "No flag" : "No location data";
+  const cnt = (arr, fn) => arr.filter(fn).length;
+  const empByCode = /* @__PURE__ */ new Map();
+  asArray(ff.employees).forEach((e) => {
+    if (!e) return;
+    if (e.code) empByCode.set(String(e.code).toUpperCase(), e);
+    if (e.name) empByCode.set("N:" + String(e.name).trim().toLowerCase(), e);
+  });
+  const empOfRep = (name, code) => empByCode.get(String(code || "").toUpperCase()) || empByCode.get("N:" + String(name || "").trim().toLowerCase()) || null;
+  const repsAll = collValues(state.reps);
+  const mgrReps = (m) => {
+    const keys = [m.uid, m.id, m.loginUid, m.code].filter(Boolean).map((v) => String(v));
+    const nm = String(m.name || "").trim().toLowerCase();
+    return repsAll.filter((r) => {
+      const rid = String(r.managerId || r.managerUid || "");
+      if (rid && keys.indexOf(rid) >= 0) return true;
+      const rn = String(r.managerName || "").trim().toLowerCase();
+      return !!nm && rn === nm;
+    });
+  };
+  const days = (r) => Array.isArray(r) ? r : [];
+  const stTxt = (p) => !p.status ? "Not submitted" : p.partiallyApproved && p.status !== "approved" ? "Partially approved" : ST_TXT[p.status] || titleCase(p.status);
+  const todayKey = t3;
+
+  const visitHeaders = ["Risk", "Date", "Time", "Rep", "Device", "Doctor", "Area", "Status", "Single/Double", "Location", "GPS accuracy", "Distance from clinic", "Review", "Products", "Samples", "Notes"];
+  const visitRows = V.map((v) => {
+    const rk = riskOf(v);
+    return [
+      riskTxt(rk),
+      D(v.deviceTime) || dayText(v.dayKey),
+      HH(v.deviceTime),
+      T(v.repName) || nameOfRep(v.repId),
+      v.device ? deviceLabel(v.device) : "",
+      T(v.doctorName) || nameOfDoctor(v.doctorId),
+      T(v.area),
+      KIND_TXT[String(v.kind || "")] || titleCase(v.kind),
+      v.visitType === "double" ? "Double" + (v.withManager ? " · " + v.withManager : "") : "Single",
+      LOC_TXT[String(v.locationStatus || "")] || titleCase(v.locationStatus),
+      N(v.accuracy),
+      N(v.refDistance),
+      v.review && ST_TXT[v.review.status] ? ST_TXT[v.review.status] : "—",
+      listText(v.products),
+      listText(v.samples),
+      T(v.notes)
+    ];
+  });
+  const visitKpis = [
+    { label: "Total visits", value: V.length },
+    { label: "Today", value: cnt(V, (v) => v.dayKey === todayKey) },
+    { label: "Double visits", value: cnt(V, (v) => v.visitType === "double") },
+    { label: "Out of bounds", value: cnt(V, (v) => v.locationStatus === "mismatch") },
+    { label: "Fake GPS", value: V.filter((v) => riskOf(v).level === "suspect").length }
+  ];
+  const visitsSheet = dropEmptyColumns({ name: "Visits Log", keepAll: true, color: "C55A11", headers: visitHeaders, rows: visitRows, kpis: visitKpis });
+
+  const planHeaders = ["Employee", "Job title", "Manager"].concat(DAYS.map((d) => d.name.slice(0, 3))).concat(["Status", "Visits count", "Submitted at"]);
+  const planRows = P.map((p) => {
+    const nm = T(p.repName) || nameOfRep(p.repId);
+    const e = empOfRep(nm, p.repCode);
+    const pdays = p.days || {};
+    const dayVals = DAYS.map((d, i) => {
+      const list3 = days(pdays[d.key]);
+      if (!list3.length) return "";
+      let all2 = false;
+      try {
+        const dk = planDayKey(p.weekStart, i);
+        const apprD = new Set(p.approvedDays || []), apprV = new Set(p.approvedVisitIds || []);
+        all2 = list3.every((x) => apprD.has(dk) || apprV.has(dk + "|" + (x.doctorId || "")));
+      } catch (err) {
+        all2 = false;
+      }
+      return all2 ? String(list3.length) + " · approved" : list3.length;
+    });
+    return [nm, e && e.title ? e.title : "", e && e.manager ? e.manager : ""].concat(dayVals, [
+      stTxt(p),
+      planVisits(p),
+      p.submittedAt ? D(p.submittedAt) + " " + HH(p.submittedAt) : "—"
+    ]);
+  });
+  const planKpis = [
+    { label: "Plans in this file", value: P.length },
+    { label: "Approved", value: cnt(P, (p) => p.status === "approved") },
+    { label: "Waiting approval", value: cnt(P, (p) => p.status === "submitted") },
+    { label: "Draft with rep", value: cnt(P, (p) => !p.status || p.status === "draft") },
+    { label: "Visits planned", value: P.reduce((n, p) => n + planVisits(p), 0) }
+  ];
+  const plansSheet = dropEmptyColumns({ name: "Visits Plans", keepAll: true, color: "843C0C", headers: planHeaders, rows: planRows, kpis: planKpis });
+
+  const docs = collValues(state.doctors);
+  const docRows = docs.map((d) => [
+    T(d.name),
+    T(d.type),
+    listText(Array.isArray(d.specialties) && d.specialties.length ? d.specialties : d.specialty ? [d.specialty] : []),
+    T(d.area),
+    T(d.governorate),
+    T(d.brick),
+    T(d.address),
+    T(d.frequency),
+    d.repName ? T(d.repName) + (d.repCode ? " · " + d.repCode : "") : "Unassigned"
+  ]);
+  const docKpis = [
+    { label: "Total doctors", value: docs.length },
+    { label: "Specialties", value: new Set(docs.map((d) => T(d.specialty)).filter(Boolean)).size },
+    { label: "Areas", value: new Set(docs.map((d) => T(d.area)).filter(Boolean)).size },
+    { label: "Unassigned", value: cnt(docs, (d) => !d.repName && !d.repId) }
+  ];
+  const docsSheet = dropEmptyColumns({
+    name: "Doctors", keepAll: true,
+    color: "1F4E79",
+    headers: ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency", "Assigned to"],
+    rows: docRows,
+    kpis: docKpis
+  });
+
+  const emps = asArray(ff.employees);
+  const empRows = emps.map((e) => [
+    T(e.name),
+    T(e.code),
+    T(e.title),
+    listText(e.team || e.teamName || ""),
+    T(e.manager),
+    T(e.area),
+    listText(e.devices || e.lastDevices || e.device || ""),
+    D(e.hireDate || e.hiringDate),
+    N(e.leaveBalance)
+  ]);
+  const empsSheet = dropEmptyColumns({
+    name: "Employees", keepAll: true,
+    color: "548235",
+    headers: ["Full name", "Code", "Job title", "Team", "Manager", "Area", "Last devices", "Hiring date", "Leave balance"],
+    rows: empRows,
+    kpis: [
+      { label: "Employees", value: emps.length },
+      { label: "Active", value: cnt(emps, (e) => !["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted"].includes(String(e.status || "").trim().toLowerCase())) },
+      { label: "Teams", value: asArray(ff.teams).length },
+      { label: "With a manager", value: cnt(emps, (e) => !!T(e.manager)) }
+    ]
+  });
+
+  const mgrs = asArray(ff.managers);
+  const mgrRows = mgrs.map((m) => {
+    const team = mgrReps(m);
+    return [T(m.name), T(m.code), team.length, team.map((r) => T(r.name)).filter(Boolean).join(", ")];
+  });
+  const linkedReps = new Set();
+  mgrs.forEach((m) => mgrReps(m).forEach((r) => linkedReps.add(String(r.id))));
+  const mgrsSheet = dropEmptyColumns({
+    name: "Managers", keepAll: true,
+    color: "375623",
+    headers: ["Manager", "Code", "Team size", "Team"],
+    rows: mgrRows,
+    kpis: [
+      { label: "Managers", value: mgrs.length },
+      { label: "Reps linked to a manager", value: linkedReps.size },
+      { label: "Reps with no manager", value: Math.max(0, repsAll.length - linkedReps.size) },
+      { label: "Reps", value: repsAll.length }
+    ]
+  });
+
+  const teams = asArray(ff.teams);
+  const teamRows = teams.map((t) => [T(t.name), T(t.code), listText(t.products), listText(t.specialties)]);
+  const teamsSheet = dropEmptyColumns({
+    name: "Teams", keepAll: true,
+    color: "7F6000",
+    headers: ["Name", "Code", "Products", "Specialty"],
+    rows: teamRows,
+    kpis: [
+      { label: "Teams", value: teams.length },
+      { label: "Products", value: collValues(state.products).length },
+      { label: "Specialties", value: new Set(teams.map((t) => listText(t.specialties)).filter(Boolean)).size }
+    ]
+  });
+
+  const prods = collValues(state.products);
+  const prodRows = prods.map((p) => [T(p.name), N(p.price)]);
+  const prodsSheet = dropEmptyColumns({
+    name: "Products", keepAll: true,
+    color: "BF8F00",
+    headers: ["Name", "Price (EGP)"],
+    rows: prodRows,
+    kpis: [
+      { label: "Products", value: prods.length },
+      { label: "With a price", value: cnt(prods, (p) => Number(p.price) > 0) },
+      { label: "Average price", value: prods.length ? Math.round(prods.reduce((s, p) => s + (Number(p.price) || 0), 0) / prods.length) : 0 }
+    ]
+  });
+
+  const reqOf = (i) => asArray(reqs[i] || []);
+  const statusTxt = (r) => {
+    const v = String(r.status || "").toLowerCase();
+    if (v === "approved") return "Approved";
+    if (v === "rejected" || v === "declined") return "Rejected";
+    if (v === "canceled" || v === "cancelled") return "Cancelled";
+    return "Pending";
+  };
+  const leaveRows = reqOf(0).map((r) => [whoOf(r), T(r.code), titleCase(r.type), D(r.from), D(r.to), N(r.balance), N(r.taken), N(r.remaining), statusTxt(r)]);
+  const leavesSheet = dropEmptyColumns({
+    name: "Leaves", keepAll: true,
+    color: "7030A0",
+    headers: ["Employee", "Code", "Type", "From", "To", "Balance", "Taken", "Remaining", "Status"],
+    rows: leaveRows,
+    kpis: [
+      { label: "Leave requests", value: leaveRows.length },
+      { label: "Approved", value: cnt(reqOf(0), (r) => r.status === "approved") },
+      { label: "Pending", value: cnt(reqOf(0), (r) => isPending2(r.status)) },
+      { label: "Rejected", value: cnt(reqOf(0), (r) => r.status === "rejected") }
+    ]
+  });
+
+  const offRows = reqOf(1).map((r) => [whoOf(r), T(r.code), titleCase(r.type), D(r.from), D(r.to), statusTxt(r)]);
+  const offSheet = dropEmptyColumns({
+    name: "Time Off", keepAll: true,
+    color: "9E480E",
+    headers: ["Employee", "Code", "Type", "From", "To", "Status"],
+    rows: offRows,
+    kpis: [
+      { label: "Time-off requests", value: offRows.length },
+      { label: "Approved", value: cnt(reqOf(1), (r) => r.status === "approved") },
+      { label: "Pending", value: cnt(reqOf(1), (r) => isPending2(r.status)) }
+    ]
+  });
+
+  const expRows = reqOf(2).map((r) => [whoOf(r), T(r.code), D(r.from || r.date), titleCase(r.type), N(r.amount), statusTxt(r)]);
+  const expSheet = dropEmptyColumns({
+    name: "Expenses", keepAll: true,
+    color: "C00000",
+    headers: ["Employee", "Code", "Date", "Type", "Amount (EGP)", "Status"],
+    rows: expRows,
+    kpis: [
+      { label: "Expense claims", value: expRows.length },
+      { label: "Total claimed", value: Math.round(reqOf(2).reduce((s, r) => s + (Number(r.amount) || 0), 0)) },
+      { label: "Approved", value: cnt(reqOf(2), (r) => r.status === "approved") },
+      { label: "Pending", value: cnt(reqOf(2), (r) => isPending2(r.status)) }
+    ]
+  });
+
+  const carRows = reqOf(3).map((r) => [whoOf(r), T(r.code), D(r.from || r.date), T(r.fromPlace || r.from), T(r.toPlace || r.to), N(r.km), T(r.type), N(r.amount), statusTxt(r)]);
+  const carSheet = dropEmptyColumns({
+    name: "Car Expenses", keepAll: true,
+    color: "A61C00",
+    headers: ["Employee", "Code", "Date", "From", "To", "Distance", "Type", "Cost", "Status"],
+    rows: carRows,
+    kpis: [
+      { label: "Car claims", value: carRows.length },
+      { label: "Total distance (km)", value: Math.round(reqOf(3).reduce((s, r) => s + (Number(r.km) || 0), 0)) },
+      { label: "Total cost", value: Math.round(reqOf(3).reduce((s, r) => s + (Number(r.amount) || 0), 0)) },
+      { label: "Pending", value: cnt(reqOf(3), (r) => isPending2(r.status)) }
+    ]
+  });
+
+  const creqRows = reqOf(4).map((r) => {
+    const cost = Number(r.cost || r.amount || 0), rev = Number(r.revenue || r.rev || 0);
+    const roi = cost > 0 ? Math.round((rev - cost) / cost * 100) : "";
+    return [T(r.customerName), whoOf(r), D(r.date), N(cost), N(rev), roi === "" ? "" : roi + "%", statusTxt(r)];
+  });
+  const creqSheet = dropEmptyColumns({
+    name: "Customer Requests", keepAll: true,
+    color: "00B0F0",
+    headers: ["Customer name", "Employee", "Date", "Budget cost", "Rev", "ROI", "Status"],
+    rows: creqRows,
+    kpis: [
+      { label: "Requests", value: creqRows.length },
+      { label: "Total budget", value: Math.round(reqOf(4).reduce((s, r) => s + (Number(r.cost || r.amount) || 0), 0)) },
+      { label: "Pending", value: cnt(reqOf(4), (r) => isPending2(r.status)) }
+    ]
+  });
+
+  const evRows = reqOf(5).map((r) => [
+    T(r.title),
+    T(r.type),
+    D(r.eventDate || r.date),
+    whoOf(r),
+    listText(r.team),
+    N(r.inviteeCount || (Array.isArray(r.invitees) ? r.invitees.length : 0)),
+    N(r.costPerDoctor),
+    N(r.amount),
+    statusTxt(r)
+  ]);
+  const evSheet = dropEmptyColumns({
+    name: "Events", keepAll: true,
+    color: "FFC000",
+    headers: ["Title", "Type", "Event date", "Employee", "Team", "Invites", "Cost / doctor", "Total cost", "Status"],
+    rows: evRows,
+    kpis: [
+      { label: "Events", value: evRows.length },
+      { label: "Invited doctors", value: reqOf(5).reduce((s, r) => s + (Number(r.inviteeCount) || (Array.isArray(r.invitees) ? r.invitees.length : 0)), 0) },
+      { label: "Total cost", value: Math.round(reqOf(5).reduce((s, r) => s + (Number(r.amount) || 0), 0)) },
+      { label: "Pending", value: cnt(reqOf(5), (r) => isPending2(r.status)) }
+    ]
+  });
+
+  const KIND_LABEL = { leave: "Leave", timeoff: "Time off", expense: "Expense", carexpense: "Car expense", crequest: "Customer request", event: "Event" };
   const approvalRows = [];
   KIND_SHEETS.forEach(([, kind], i) => {
-    (reqs[i] || []).forEach((r) => {
-      if (!isPending(r.status)) return;
-      approvalRows.push([KIND_LABEL[kind] || kind, whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), dayText(r.to), r.amount != null ? r.amount : "", titleCase(r.status) || "Pending", r.description || ""]);
+    reqOf(i).forEach((r) => {
+      if (!isPending2(r.status)) return;
+      approvalRows.push([KIND_LABEL[kind] || kind, whoOf(r), T(r.code), titleCase(r.type), D(r.from || r.date || r.eventDate), D(r.to), N(r.amount), statusTxt(r), T(r.description)]);
     });
   });
-  const sheets = [
-    mappedAll(
-      "Doctors",
-      collValues(state.doctors),
-      "1F4E79",
-      ["Doctor", "Specialty", "Area", "Governorate", "Brick", "Address", "Phone", "Rep", "Frequency"],
-      (r) => [r.name, r.specialty, r.area, r.governorate, r.brick, r.address, r.phone, r.repName || nameOfRep(r.repId), r.frequency]
-    ),
-    mappedAll(
-      "Reps",
-      collValues(state.reps),
-      "2E75B6",
-      ["Rep", "Code", "Area", "Phone", "Email", "Status", "Manager"],
-      (r) => [r.name, r.code, r.area, r.phone, r.email, titleCase(r.status), r.managerName || nameOfEmployee(r.managerId)]
-    ),
-    mappedAll(
-      "Employees",
-      asArray(ff.employees),
-      "548235",
-      ["Employee", "Code", "Job title", "Manager", "Area", "Phone"],
-      (r) => [r.name, r.code, r.title, r.manager, r.area, r.phone]
-    ),
-    mappedAll(
-      "Managers",
-      asArray(ff.managers),
-      "375623",
-      ["Manager", "Code", "Area", "Phone"],
-      (r) => [r.name, r.code, r.area, r.phone]
-    ),
-    mappedAll(
-      "Teams",
-      asArray(ff.teams),
-      "7F6000",
-      ["Team", "Code", "Products", "Specialties"],
-      (r) => [r.name, r.code, listText(r.products), listText(r.specialties)]
-    ),
-    mappedAll(
-      "Products",
-      collValues(state.products),
-      "BF8F00",
-      ["Product", "Code", "Notes"],
-      (r) => [r.name, r.code, r.notes]
-    ),
-    mappedAll(
-      "Visits",
-      visits,
-      "C55A11",
-      ["Date", "Time", "Rep", "Doctor", "Area", "Kind", "Visit type", "With manager", "Location status", "Distance to doctor (m)", "Accuracy (m)", "Products", "Notes"],
-      (r) => [
-        r.deviceTime ? dateOf(r.deviceTime) : dayText(r.dayKey),
-        r.deviceTime ? timeOf(r.deviceTime) : "",
-        r.repName || nameOfRep(r.repId),
-        r.doctorName || nameOfDoctor(r.doctorId),
-        r.area,
-        titleCase(r.kind),
-        titleCase(r.visitType),
-        r.withManager ? "Yes" : "No",
-        titleCase(r.locationStatus),
-        r.refDistance != null ? Math.round(Number(r.refDistance)) : "",
-        r.accuracy != null ? Math.round(Number(r.accuracy)) : "",
-        listText(r.products),
-        r.notes
-      ]
-    ),
-    mappedAll(
-      "Plans",
-      plans2,
-      "843C0C",
-      ["Week start", "Rep", "Status", "Visits", "Approved", "Submitted at"],
-      (r) => [dayText(r.weekStart), r.repName || nameOfRep(r.repId), titleCase(r.status), planVisits(r), r.approvedCount != null ? r.approvedCount : "", whenText(r.submittedAt)]
-    ),
-    ...KIND_SHEETS.map(([name, kind, color], i) => {
-      const spec = reqSpec(kind);
-      return mappedAll(name, reqs[i] || [], color, spec.h, spec.f);
-    }),
-    mappedAll("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
-    mappedAll("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
-      r.at ? dateOf(r.at) : "",
-      r.at ? timeOf(r.at) : "",
-      r.name || "",
-      titleCase(r.role),
-      r.code || "",
-      r.model || "",
-      r.os || "",
-      r.appVer || "",
-      titleCase(r.surface)
-    ])
-  ].filter((s) => s.headers.length);
-  if (!sheets.length) return [];
-  const SOURCES = [
-    ["Doctors", collValues(state.doctors)],
-    ["Reps", collValues(state.reps)],
-    ["Employees", asArray(ff.employees)],
-    ["Managers", asArray(ff.managers)],
-    ["Teams", asArray(ff.teams)],
-    ["Products", collValues(state.products)],
-    ["Visits", visits],
-    ["Plans", plans2],
-    ...KIND_SHEETS.map(([name], i2) => [name, reqs[i2] || []]),
-    ["Approvals", approvalRows],
-    ["Activity log", acts],
-    ["Settings", settingsRows()]
+  const apprSheet = dropEmptyColumns({
+    name: "Approvals", keepAll: true,
+    color: "7F7F7F",
+    headers: ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"],
+    rows: approvalRows,
+    kpis: [
+      { label: "Waiting for a decision", value: approvalRows.length },
+      { label: "Money requests", value: cnt(approvalRows, (r) => typeof r[6] === "number") },
+      { label: "Total amount", value: Math.round(approvalRows.reduce((s, r) => s + (typeof r[6] === "number" ? r[6] : 0), 0)) }
+    ]
+  });
+
+  const actRows = asArray(acts).map((r) => [T(r.name), r.at ? D(r.at) + " " + HH(r.at) : "", T(r.model), T(r.os), T(r.appVer), ({ android: "Android app", ios: "iPhone app", web: "Browser" }[String(r.surface || "").toLowerCase()] || titleCase(r.surface))]);
+  const actSheet = dropEmptyColumns({
+    name: "Activity Log", keepAll: true,
+    color: "7F7F7F",
+    headers: ["Name", "When", "Phone", "System", "App version", "From"],
+    rows: actRows,
+    kpis: [
+      { label: "Sign-ins", value: actRows.length },
+      { label: "Today", value: cnt(asArray(acts), (r) => r.at && D(r.at) === todayKey) },
+      { label: "People", value: new Set(asArray(acts).map((r) => T(r.name)).filter(Boolean)).size }
+    ]
+  });
+
+  const screens = [visitsSheet, plansSheet, docsSheet, empsSheet, mgrsSheet, teamsSheet, prodsSheet, leavesSheet, offSheet, expSheet, carSheet, creqSheet, evSheet, apprSheet, actSheet].filter((s) => s.headers.length);
+  const ordered = orderSheets(screens);
+  const subs = [];
+  [["Visits", V], ["Visits Plans", P], ["Doctors", docs], ["Employees", emps], ["Teams", teams], ["Products", prods],
+    ["Leaves", reqOf(0)], ["Time Off", reqOf(1)], ["Expenses", reqOf(2)], ["Car Expenses", reqOf(3)],
+    ["Customer Requests", reqOf(4)], ["Events", reqOf(5)]].forEach(([nm, recs]) => {
+    try {
+      buildSubSheets(nm, recs, "7F7F7F").forEach((x) => subs.push(x));
+    } catch (e) {
+    }
+  });
+  subs.forEach((x) => ordered.push(x));
+
+  const S7 = (() => {
+    try {
+      return summarize(P, V, "2000-01-01", t3, t3, { from: "2000-01-01", to: t3, rep: "", area: "" });
+    } catch (e) {
+      return { visitsCount: V.length, planned: 0, plannedDone: 0, mismatch: cnt(V, (v) => v.locationStatus === "mismatch"), activeReps: new Set(V.map((v) => v.repId)).size };
+    }
+  })();
+  const unplanned = Math.max(0, (S7.visitsCount || V.length) - (S7.plannedDone || 0));
+  const cards = [
+    { label: "Total reps", value: repsAll.length },
+    { label: "Active reps", value: S7.activeReps != null ? S7.activeReps : new Set(V.map((v) => v.repId)).size },
+    { label: "Total registered doctors", value: docs.length },
+    { label: "Planned visits", value: S7.planned != null ? S7.planned : P.reduce((n, p) => n + planVisits(p), 0) },
+    { label: "Completed visits", value: S7.visitsCount != null ? S7.visitsCount : V.length },
+    { label: "Location-mismatch visits", value: S7.mismatch != null ? S7.mismatch : cnt(V, (v) => v.locationStatus === "mismatch") },
+    { label: "Unplanned visits", value: unplanned }
   ];
-  const allRows2 = [];
-  const freq = /* @__PURE__ */ new Map();
-  SOURCES.forEach(([nm, recs]) => {
-    asArray(recs).forEach((r) => {
-      if (!r || typeof r !== "object") return;
-      const f4 = flattenOne(r);
-      allRows2.push([nm, f4]);
-      Object.keys(f4).forEach((k) => freq.set(k, (freq.get(k) || 0) + 1));
-    });
-  });
-  const allKeys = [...freq.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 150).map((x3) => x3[0]);
-  const allData = {
-    name: "All data",
-    color: "404040",
-    headers: ["_collection"].concat(allKeys),
-    rows: allRows2.map(([nm, f4]) => [nm].concat(allKeys.map((k) => cellOf(f4[k]))))
-  };
-  const stamp = fmtDateTime(/* @__PURE__ */ new Date());
   const summary = {
     name: "Summary",
+    kind: "summary",
     color: "1F4E79",
-    headers: ["Collection", "Records", "Columns", "Exported at"],
-    rows: sheets.map((s2) => [s2.name, s2.rows.length, s2.headers.length, stamp])
-      .concat([["All data", allRows2.length, allData.headers.length, stamp]])
+    cards,
+    rows: ordered.map((s2) => [s2.name, s2.rows.length, s2.headers.length])
   };
-  return [summary].concat(sheets, [allData]);
+  return [summary].concat(ordered);
 }
-
+function isPending2(s2) {
+  const v = String(s2 || "").toLowerCase();
+  return v !== "approved" && v !== "rejected" && v !== "declined" && v !== "canceled" && v !== "cancelled";
+}
 var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="3"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>
-<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill></fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<numFmts count="2"><numFmt numFmtId="164" formatCode="#,##0"/><numFmt numFmtId="165" formatCode="#,##0.00"/></numFmts>
+<fonts count="8">
+<font><sz val="11"/><name val="Arial"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+<font><b/><sz val="16"/><color rgb="FFFFFFFF"/><name val="Arial"/></font>
+<font><i/><sz val="10"/><color rgb="FF555555"/><name val="Arial"/></font>
+<font><b/><sz val="11"/><color rgb="FF1F4E79"/><name val="Arial"/></font>
+<font><b/><sz val="12"/><color rgb="FF1F4E79"/><name val="Arial"/></font>
+<font><b/><sz val="15"/><color rgb="FF1F4E79"/><name val="Arial"/></font>
+<font><sz val="10"/><color rgb="FF404040"/><name val="Arial"/></font>
+</fonts>
+<fills count="5">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E79"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFF2F5F9"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F1"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>
+<border><top style="thin"><color rgb="FF1F4E79"/></top><left/><right/><bottom/><diagonal/></border>
+<border><left style="thin"><color rgb="FFB4C6E7"/></left><right style="thin"><color rgb="FFB4C6E7"/></right><top style="thin"><color rgb="FFB4C6E7"/></top><bottom style="thin"><color rgb="FFB4C6E7"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf></cellXfs>
+<cellXfs count="12">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="0" fontId="4" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="164" fontId="4" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
+<xf numFmtId="164" fontId="6" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="7" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
-function sheetXmlPlain(sheet) {
-  const nc4 = Math.max(1, sheet.headers.length);
-  const widths = sheet.headers.map((h, j) => {
-    const lens = sheet.rows.slice(0, 200).map((r) => String(r[j] == null ? "" : r[j]).length);
-    return Math.min(45, Math.max(9, String(h).length + 3, ...lens.map((l) => Math.min(l + 2, 45))));
+function xlCell(ref, style, v) {
+  if (v === "" || v === void 0 || v === null) return `<c r="${ref}" s="${style}"/>`;
+  if (typeof v === "number" && isFinite(v)) return `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
+  return `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xesc(String(v))}</t></is></c>`;
+}
+function colWidths(headers, rows) {
+  return headers.map((h, j) => {
+    let w = String(h).length;
+    rows.forEach((r) => {
+      const v = r[j];
+      if (v === "" || v === void 0 || v === null) return;
+      const len = String(v).length;
+      if (len > w) w = len;
+    });
+    return Math.min(60, Math.max(12, w + 3));
   });
+}
+var TOTAL_OK = /(visits|count|distance|amount|cost|total|invites|budget|rev|price|balance|taken|remaining|size|days|km|planned|claims|records|columns|sign-ins|people|requests|employees|doctors|managers|teams|products|expenses|events|leave)/i;
+var TOTAL_NO = /(accuracy|roi|%|date|time|year|rate|score|code|phone|version|id\b)/i;
+function totalsOf(headers, rows) {
+  const out = [];
+  let any = false;
+  headers.forEach((h, j) => {
+    const name = String(h);
+    const vals = rows.map((r) => r[j]).filter((v) => v !== "" && v !== void 0 && v !== null);
+    const nums = vals.filter((v) => typeof v === "number" && isFinite(v));
+    const ok = TOTAL_OK.test(name) && !TOTAL_NO.test(name);
+    if (ok && vals.length && nums.length === vals.length) {
+      out.push(nums.reduce((a, b) => a + b, 0));
+      any = true;
+    } else out.push("");
+  });
+  return any ? out : null;
+}
+function cardBands(nc, count, perBand) {
+  const bands = [];
+  let i = 0;
+  while (i < count) {
+    const n = Math.min(perBand, count - i);
+    const base = Math.floor(nc / n);
+    let extra = nc - base * n;
+    const spans = [];
+    for (let k = 0; k < n; k++) {
+      spans.push(base + (extra > 0 ? 1 : 0));
+      if (extra > 0) extra--;
+    }
+    bands.push(spans);
+    i += n;
+  }
+  return bands;
+}
+function sheetXmlRich(sheet) {
+  const headers = sheet.headers || [];
+  const kpis = sheet.kpis || [];
+  const rows = (sheet.rows || []).slice(0, MAX_ROWS);
+  const nc = Math.max(1, headers.length);
+  const lastCol = colName(nc - 1);
+  const widths = colWidths(headers, rows);
   const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
-  const head = sheet.headers.map((h, j) => `<c r="${colName(j)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xesc(h)}</t></is></c>`).join("");
-  const body = sheet.rows.map((r, i) => {
-    const rn = i + 2;
-    const cells = r.map((v, j) => {
-      const ref = `${colName(j)}${rn}`;
-      if (v === "" || v == null) return `<c r="${ref}"/>`;
-      if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
-      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
-    }).join("");
-    return `<row r="${rn}">${cells}</row>`;
-  }).join("");
-  const last2 = `${colName(nc4 - 1)}${sheet.rows.length + 1}`;
+  const bands = kpis.length ? cardBands(nc, kpis.length, kpis.length <= 5 ? kpis.length : 4) : [];
+  const merges = [`<mergeCell ref="A1:${lastCol}1"/>`, `<mergeCell ref="A2:${lastCol}2"/>`];
+  const parts = [];
+  parts.push(`<row r="1" ht="32" customHeight="1">${xlCell("A1", 3, sheet.name)}</row>`);
+  parts.push(`<row r="2" ht="16" customHeight="1">${xlCell("A2", 4, `${rows.length} record${rows.length === 1 ? "" : "s"} · exported ${fmtDateTime(/* @__PURE__ */ new Date())}`)}</row>`);
+  parts.push(`<row r="3" ht="6" customHeight="1"></row>`);
+  let ci = 0;
+  bands.forEach((spans, b) => {
+    const vRow = 4 + b * 3, lRow = vRow + 1;
+    const vCells = [], lCells = [];
+    let col = 0;
+    spans.forEach((sp) => {
+      const c1 = colName(col), c2 = colName(col + sp - 1), card = kpis[ci++];
+      vCells.push(xlCell(`${c1}${vRow}`, 10, card.value));
+      lCells.push(xlCell(`${c1}${lRow}`, 11, card.label));
+      merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
+      merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      col += sp;
+    });
+    parts.push(`<row r="${vRow}" ht="34" customHeight="1">${vCells.join("")}</row>`);
+    parts.push(`<row r="${lRow}" ht="24" customHeight="1">${lCells.join("")}</row>`);
+    parts.push(`<row r="${lRow + 1}" ht="6" customHeight="1"></row>`);
+  });
+  const headRow = 4 + bands.length * 3;
+  const firstData = headRow + 1;
+  parts.push(`<row r="${headRow}" ht="30" customHeight="1">${headers.map((h, j) => xlCell(`${colName(j)}${headRow}`, 1, h)).join("")}</row>`);
+  rows.forEach((r, i) => {
+    const rn = firstData + i;
+    const cells = [];
+    for (let j = 0; j < nc; j++) {
+      const v = r[j];
+      const style = typeof v === "number" && isFinite(v) ? 6 : 2;
+      cells.push(xlCell(`${colName(j)}${rn}`, style, v));
+    }
+    parts.push(`<row r="${rn}" ht="19" customHeight="1">${cells.join("")}</row>`);
+  });
+  const tot = totalsOf(headers, rows);
+  let totRn = 0;
+  if (tot) {
+    totRn = firstData + rows.length;
+    const cells = tot.map((v, j) => xlCell(`${colName(j)}${totRn}`, typeof v === "number" ? 7 : 5, j === 0 ? (v === "" ? "Total" : v) : v)).join("");
+    parts.push(`<row r="${totRn}" ht="22" customHeight="1">${cells}</row>`);
+  }
+  const dataEnd = totRn || (firstData + rows.length - 1);
+  const lastRef = `${lastCol}${Math.max(headRow, dataEnd)}`;
+  const pane = `<pane xSplit="1" ySplit="${headRow}" topLeftCell="B${firstData}" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="B${firstData}" sqref="B${firstData}"/>`;
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-<dimension ref="A1:${last2}"/>
-<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
-<sheetFormatPr defaultRowHeight="15"/>
+<dimension ref="A1:${lastRef}"/>
+<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0">${pane}</sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="16"/>
 <cols>${cols2}</cols>
-<sheetData><row r="1" ht="22" customHeight="1">${head}</row>${body}</sheetData>
-<autoFilter ref="A1:${last2}"/>
-<pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+<sheetData>${parts.join("")}</sheetData>
+<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>
+<autoFilter ref="A${headRow}:${lastCol}${headRow + rows.length}"/>
+<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
 <pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
 </worksheet>`;
 }
-function buildWorkbookPlain(sheets) {
+function summaryXmlRich(sheet) {
+  const rows = sheet.rows || [];
+  const cards = sheet.cards || [];
+  const NC = 12;
+  const widths = new Array(NC).fill(15);
+  const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
+  const merges = [`<mergeCell ref="A1:L1"/>`, `<mergeCell ref="A2:L2"/>`];
+  const parts = [];
+  parts.push(`<row r="1" ht="34" customHeight="1">${xlCell("A1", 3, "Sernova — system export")}</row>`);
+  parts.push(`<row r="2" ht="16" customHeight="1">${xlCell("A2", 4, `${rows.length} screens · exported ${fmtDateTime(/* @__PURE__ */ new Date())}`)}</row>`);
+  parts.push(`<row r="3" ht="6" customHeight="1"></row>`);
+  const bands = cards.length ? cardBands(NC, cards.length, 4) : [];
+  let ci = 0;
+  bands.forEach((spans, b) => {
+    const vRow = 4 + b * 3, lRow = vRow + 1;
+    const vCells = [], lCells = [];
+    let col = 0;
+    spans.forEach((sp) => {
+      const c1 = colName(col), c2 = colName(col + sp - 1), card = cards[ci++];
+      vCells.push(xlCell(`${c1}${vRow}`, 10, card.value));
+      lCells.push(xlCell(`${c1}${lRow}`, 11, card.label));
+      merges.push(`<mergeCell ref="${c1}${vRow}:${c2}${vRow}"/>`);
+      merges.push(`<mergeCell ref="${c1}${lRow}:${c2}${lRow}"/>`);
+      col += sp;
+    });
+    parts.push(`<row r="${vRow}" ht="36" customHeight="1">${vCells.join("")}</row>`);
+    parts.push(`<row r="${lRow}" ht="26" customHeight="1">${lCells.join("")}</row>`);
+    parts.push(`<row r="${lRow + 1}" ht="8" customHeight="1"></row>`);
+  });
+  const tblHead = 4 + bands.length * 3;
+  const headers = ["Screen", "Records", "Columns"];
+  const spans = [5, 4, 3];
+  const ranges = [];
+  let rc = 0;
+  spans.forEach((sp) => {
+    ranges.push([rc, rc + sp - 1]);
+    rc += sp;
+  });
+  parts.push(`<row r="${tblHead}" ht="26" customHeight="1">${ranges.map((rg, j) => xlCell(`${colName(rg[0])}${tblHead}`, 1, headers[j])).join("")}</row>`);
+  ranges.forEach((rg) => merges.push(`<mergeCell ref="${colName(rg[0])}${tblHead}:${colName(rg[1])}${tblHead}"/>`));
+  rows.forEach((r, i) => {
+    const rn = tblHead + 1 + i;
+    parts.push(`<row r="${rn}" ht="19" customHeight="1">${ranges.map((rg, j) => xlCell(`${colName(rg[0])}${rn}`, typeof r[j] === "number" ? 6 : 2, r[j])).join("")}</row>`);
+    ranges.forEach((rg) => merges.push(`<mergeCell ref="${colName(rg[0])}${rn}:${colName(rg[1])}${rn}"/>`));
+  });
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<sheetViews><sheetView rightToLeft="0" tabSelected="1" workbookViewId="0"><selection activeCell="A1" sqref="A1"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="16"/>
+<cols>${cols2}</cols>
+<sheetData>${parts.join("")}</sheetData>
+<mergeCells count="${merges.length}">${merges.join("")}</mergeCells>
+<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+}
+function buildWorkbookRich(sheets) {
   const names = sheets.map((s, i) => sheetNameSafe(s.name, i));
   const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
@@ -8692,11 +9214,13 @@ ${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" Co
 ${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n")}
 <Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`;
+  const defined = sheets.map((s, i) => (s.kind === "summary" ? "" : `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${names[i].replace(/'/g, "''")}'!$4:$4</definedName>`)).filter(Boolean).join("");
   const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <workbookPr/>
 <bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>
 <sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
+${defined ? `<definedNames>${defined}</definedNames>` : ""}
 </workbook>`;
   const files = [
     { name: "[Content_Types].xml", data: enc.encode(ct) },
@@ -8708,18 +9232,19 @@ ${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.open
   sheets.forEach((s, i) => {
     let xml;
     try {
-      xml = sheetXmlPlain(s);
+      xml = s.kind === "summary" ? summaryXmlRich(s) : sheetXmlRich(s);
     } catch (e) {
-      xml = sheetXmlPlain({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]] });
+      xml = sheetXmlRich({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]] });
     }
     files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(xml) });
   });
   return zipStore(files);
 }
+
 async function fullSystemWorkbook() {
   const sheets = await fullSystemSheets();
   if (!sheets.length) return "empty";
-  const bytes = buildWorkbookPlain(sheets);
+  const bytes = buildWorkbookRich(sheets);
   saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
   return "xlsx";
 }
@@ -8839,7 +9364,7 @@ async function fullSystemPrint() {
   if (!sheets.length) return "empty";
   printReport({
     title: "Full system report",
-    sub: "Every part of the system \xB7 A4",
+    sub: "Every part of the system · A4",
     meta: [{ k: "Date", v: today() }],
     parts: sheets.filter((s) => s.name !== "All data").map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
   });
@@ -8999,7 +9524,7 @@ var dash_page_reports_default = {
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
-      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().filter(rpInOrg).map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" \xB7 ") })) })}</div>
+      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().filter(rpInOrg).map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
       <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
       <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
@@ -9301,7 +9826,7 @@ var dash_page_settings_default = {
       const st4 = balanceState();
       const bad = ["rep", "manager"].filter((r) => !st4[r].ok);
       if (bad.length) {
-        const msg = bad.map((r) => `${r === "rep" ? "Reps" : "Managers"}: ${fmtDays(st4[r].sum)} of ${fmtDays(st4[r].bal)} (${st4[r].diff > 0 ? fmtDays(st4[r].diff) + " left" : fmtDays(-st4[r].diff) + " over"})`).join(" \xB7 ");
+        const msg = bad.map((r) => `${r === "rep" ? "Reps" : "Managers"}: ${fmtDays(st4[r].sum)} of ${fmtDays(st4[r].bal)} (${st4[r].diff > 0 ? fmtDays(st4[r].diff) + " left" : fmtDays(-st4[r].diff) + " over"})`).join(" · ");
         toast2(`Not saved \u2014 the days of the types must equal the leave balance. ${msg}`, "err", 11e3);
         paintSum();
         return;
@@ -9423,7 +9948,7 @@ var dash_page_settings_default = {
             btn.disabled = false;
             return;
           }
-          toast2(`Cleaned up ${out.removed} account record${out.removed === 1 ? "" : "s"}${out.kept ? ` \xB7 ${out.kept} kept` : ""}`, out.kept ? "inf" : "ok", 9e3);
+          toast2(`Cleaned up ${out.removed} account record${out.removed === 1 ? "" : "s"}${out.kept ? ` · ${out.kept} kept` : ""}`, out.kept ? "inf" : "ok", 9e3);
           await paintLeftovers();
         };
       };
@@ -9799,10 +10324,10 @@ function drawList(host, arg) {
           const arr = dayOf(x3.plan, d.key);
           const n = Array.isArray(arr) ? arr.length : 0;
           const lab = `${(DAY_EN[d.key] || d.key).slice(0, 3)} ${esc(dk.slice(8))}`;
-          if (!n) return `<span class="badge-soft b-secondary">${lab} \xB7 0</span>`;
+          if (!n) return `<span class="badge-soft b-secondary">${lab} · 0</span>`;
           const apprIds = x3.plan.approvedVisits?.[d.key] || [];
           const all = (x3.plan.approvedDays || []).includes(d.key) || apprIds.length >= n;
-          return `<label class="badge-soft ${all ? "b-success" : "b-gold"} d-inline-flex align-items-center gap-1 mb-0"><input type="checkbox" class="bp-pick-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""}> ${lab} \xB7 ${n}</label>`;
+          return `<label class="badge-soft ${all ? "b-success" : "b-gold"} d-inline-flex align-items-center gap-1 mb-0"><input type="checkbox" class="bp-pick-ck" data-plan="${esc(x3.plan.id)}" data-day="${esc(d.key)}" data-rep="${esc(x3.rep?.id || "")}" ${all ? "checked" : ""}> ${lab} · ${n}</label>`;
         }).join("");
         return `<div class="mb-3"><div class="d-flex align-items-center gap-2 mb-1"><b>${esc(x3.e.name || "\u2014")}</b>${badge(x3.plan)}</div><div class="d-flex flex-wrap gap-2">${chips}</div></div>`;
       }).join("");
@@ -9928,7 +10453,7 @@ async function drawPlan(host, empId) {
     const stPoint = startPointOf(plan, selDate, selKey, sh);
     const acts = canDecide && list3.length ? `<span class="pl-shacts"><button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button><button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return the ${sh} visits"><i class="bi bi-x-lg"></i> Return</button></span>` : "";
     const rows5 = list3.map((v, i) => {
-      const meta = [specOf(v), S4(v.area)].filter(Boolean).join(" \xB7 ");
+      const meta = [specOf(v), S4(v.area)].filter(Boolean).join(" · ");
       return `<div class="pl-v"><span class="pl-n">${i + 1}</span><span class="pl-vn"><b>${esc(v.doctorName || v.name || "")}</b><small>${esc(meta || "\u2014")}</small></span>${isOk(v) ? '<span class="badge-soft b-success">Approved</span>' : '<span class="badge-soft b-gold">Pending</span>'}</div>`;
     }).join("");
     return `<div class="pl-half ${sh.toLowerCase()}">
@@ -9938,7 +10463,7 @@ async function drawPlan(host, empId) {
         ${chip}
         ${acts}
       </div>
-      <div class="pl-start"><i class="bi bi-geo-alt"></i> Start <b>${esc(stTime || "\u2014")}</b> \xB7 ${esc(stPoint || "no start point")}</div>
+      <div class="pl-start"><i class="bi bi-geo-alt"></i> Start <b>${esc(stTime || "\u2014")}</b> · ${esc(stPoint || "no start point")}</div>
       ${rows5 || '<div class="pl-empty">No visits planned in this shift</div>'}
     </div>`;
   };
@@ -10001,7 +10526,7 @@ async function drawPlan(host, empId) {
     return !st5 ? "none" : st5.c === "b-success" ? "ok" : st5.c === "b-danger" ? "bad" : "wait";
   })()}"></i>
       <span class="pl-dayt">${esc(DAY_EN[selKey] || selKey)} ${esc(fmtShortDate(selDate))}</span>
-      <span class="pl-daym">${selList.length} visits${selList.length ? ` \xB7 AM ${selList.filter((v) => shOf(v) === "AM").length} \xB7 PM ${selList.filter((v) => shOf(v) === "PM").length}` : ""}</span>
+      <span class="pl-daym">${selList.length} visits${selList.length ? ` · AM ${selList.filter((v) => shOf(v) === "AM").length} · PM ${selList.filter((v) => shOf(v) === "PM").length}` : ""}</span>
       ${dayStatus(selKey) ? `<span class="badge-soft ${dayStatus(selKey).c} ms-auto">${dayStatus(selKey).t}</span>` : `<span class="badge-soft b-secondary ms-auto">No visits</span>`}
     </div>
 
@@ -10012,7 +10537,7 @@ async function drawPlan(host, empId) {
     </div>
 
     <div class="pl-foot">
-      <span class="pl-chip">1 day selected \xB7 ${selList.length} visits</span>
+      <span class="pl-chip">1 day selected · ${selList.length} visits</span>
       <span class="pl-gap"></span>
       ${canDecide && selList.length ? `<button type="button" class="pl-sb undo" data-dayclear="1" title="Clear the approval of this day"><i class="bi bi-arrow-counterclockwise"></i> Clear this day</button>
       <button type="button" class="pl-sb no" data-dayno="${esc(selKey)}"><i class="bi bi-x-lg"></i> Return for editing</button>
@@ -10152,7 +10677,7 @@ async function drawPlan(host, empId) {
   };
   wireReport(host, "bpd", {
     title: `Visits plan \u2014 ${e.name || ""}`.trim(),
-    sub: `${e.code || "\u2014"} \xB7 ${e.title || "\u2014"} \xB7 Manager: ${e.manager || "\u2014"} \xB7 Week ${fmtShortDate(ws2)} \u2013 ${fmtShortDate(addDays(ws2, 6))}`,
+    sub: `${e.code || "\u2014"} · ${e.title || "\u2014"} · Manager: ${e.manager || "\u2014"} · Week ${fmtShortDate(ws2)} \u2013 ${fmtShortDate(addDays(ws2, 6))}`,
     meta: () => [
       `Expected visits: ${total}`,
       `Days confirmed: ${confirmed}`,
@@ -10612,12 +11137,12 @@ function lvDrawerEsc(e) {
 function lvFmtAt(v) {
   const d = v && v.toDate ? v.toDate() : v instanceof Date ? v : v ? new Date(v) : null;
   if (!d || isNaN(d.getTime())) return "";
-  return `${d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} \xB7 ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`;
+  return `${d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true })}`;
 }
 function lvWhoCard(kind, p) {
   const icon = { req: "bi-person", ok: "bi-check2", wait: "bi-hourglass-split", no: "bi-x-lg" }[kind] || "bi-person";
   const when = p.at ? lvFmtAt(p.at) : "";
-  const sub = p.sub != null ? p.sub : [p.code, p.role].filter(Boolean).join(" \xB7 ");
+  const sub = p.sub != null ? p.sub : [p.code, p.role].filter(Boolean).join(" · ");
   return `<div class="lvwho ${kind}"><div class="dot"><i class="bi ${icon}"></i></div><div class="body">
       <div class="nm">${esc(p.name || "\u2014")}</div>
       <div class="role">${esc(sub)}</div>
@@ -10631,7 +11156,7 @@ function approvalTrail(o) {
   else if (status === "rejected") html += `<div class="lvsec">Rejected by</div>` + lvWhoCard("no", o.decidedBy || {});
   else {
     const w = o.pendingWith || {};
-    html += `<div class="lvsec">Approval</div>` + lvWhoCard("wait", { name: "Waiting for approval", sub: [w.name, w.code, w.role].filter(Boolean).join(" \xB7 ") });
+    html += `<div class="lvsec">Approval</div>` + lvWhoCard("wait", { name: "Waiting for approval", sub: [w.name, w.code, w.role].filter(Boolean).join(" · ") });
   }
   return html;
 }
@@ -10748,12 +11273,12 @@ function makePage(kind) {
             return;
           }
           if (!isLeave) {
-            box.innerHTML = `<span class="hint">Date: ${esc(fmtDay(from))}${$("#rq-stime", w)?.value ? ` \xB7 ${esc($("#rq-stime", w).value)} \u2013 ${esc($("#rq-etime", w).value || "\u2014")}` : ""}</span>`;
+            box.innerHTML = `<span class="hint">Date: ${esc(fmtDay(from))}${$("#rq-stime", w)?.value ? ` · ${esc($("#rq-stime", w).value)} \u2013 ${esc($("#rq-etime", w).value || "\u2014")}` : ""}</span>`;
             return;
           }
           const n = daysBetween(from, to);
           const bal = type === "Annual" ? roleAllowance() - usedAnnual(rows2, e.code, yearOf(from)) : null;
-          box.innerHTML = `<span class="hint">${n ? `${n} day${n === 1 ? "" : "s"}` : "Pick the dates"}${bal != null ? ` \xB7 annual balance before this request: <b>${bal}</b> day${bal === 1 ? "" : "s"}` : ""}</span>`;
+          box.innerHTML = `<span class="hint">${n ? `${n} day${n === 1 ? "" : "s"}` : "Pick the dates"}${bal != null ? ` · annual balance before this request: <b>${bal}</b> day${bal === 1 ? "" : "s"}` : ""}</span>`;
         };
         if (!row2 && $("#rq-from", w)) $("#rq-from", w).value = dayKeyOf2(/* @__PURE__ */ new Date());
         ["#rq-emp", "#rq-type", "#rq-from", "#rq-to", "#rq-stime", "#rq-etime"].forEach((s) => {
@@ -10864,7 +11389,7 @@ function makePage(kind) {
     const emp = rowEmp(r) || {};
     const nm = r.employeeName || emp.name || "\u2014";
     const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
-    const sub = [nc2(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" \xB7 ");
+    const sub = [nc2(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" · ");
     const days = r.days ? String(r.days) : daysBetween(r.from, r.to || r.from) ? String(daysBetween(r.from, r.to || r.from)) : "\u2014";
     const tail = [
       ["Days", days],
@@ -10877,8 +11402,8 @@ function makePage(kind) {
       const left = a == null ? null : Math.max(0, a - tk);
       rowsOut = [
         ["Type", esc(typeOf(r))],
-        ["From", `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}`],
-        ["To", `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}`]
+        ["From", `${esc(fmtDay(r.from))}${r.startShift ? ` · ${esc(r.startShift)}` : r.startTime ? ` · ${esc(fmtClock(r.startTime))}` : ""}`],
+        ["To", `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` · ${esc(r.endShift)}` : r.endTime ? ` · ${esc(fmtClock(r.endTime))}` : ""}`]
       ].concat(tail.slice(0, 1), [
         ["Balance", a == null ? "\u2014" : String(a)],
         ["Taken", String(tk)],
@@ -10988,8 +11513,8 @@ function makePage(kind) {
       { t: "Employee", cell: (r) => `<span class="nm2">${esc(r.employeeName || (rowEmp(r) || {}).name || "\u2014")}</span>` },
       { t: "Code", cell: (r) => esc(r.code || "") },
       { t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(r.type || "\u2014")}</span>` },
-      { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}` },
-      { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}` },
+      { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` · ${esc(r.startShift)}` : r.startTime ? ` · ${esc(fmtClock(r.startTime))}` : ""}` },
+      { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` · ${esc(r.endShift)}` : r.endTime ? ` · ${esc(fmtClock(r.endTime))}` : ""}` },
       ...isLeave ? [{ t: "Balance", cls: "g", cell: (r) => {
         const a = allowOf(r);
         return a == null ? `<span class="lvhint">not set</span>` : `<span class="num">${a}</span>`;
@@ -11096,7 +11621,7 @@ function mountDoctorPicker(host, doctors, { initialNames = [], limit: limit2 = 1
   }
   const values = () => [...selected.values()];
   const renderSelection = () => {
-    count.textContent = `${selected.size} selected${selected.size >= limit2 ? ` \xB7 limit ${limit2}` : ""}`;
+    count.textContent = `${selected.size} selected${selected.size >= limit2 ? ` · limit ${limit2}` : ""}`;
     selectedList.innerHTML = values().map((r) => `<button type="button" data-doc-remove="${r.key}" class="doctor-picker-chip" aria-label="Remove ${esc(r.name)}${r.area ? `, ${esc(r.area)}` : ""}">${esc(r.name)}${r.area ? `<small>${esc(r.area)}</small>` : ""}<span aria-hidden="true">\xD7</span></button>`).join("");
     for (const check of result.querySelectorAll("[data-doc-key]")) {
       check.checked = selected.has(Number(check.dataset.docKey));
@@ -11665,14 +12190,14 @@ var visitsLogPage = (() => {
       el.hidden = false;
       map2 = L2.map(el, { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
       setTrackingViewport(map2, `visits:${mapDay}:${mapRep || "all"}`, coords, latest ? [latest.lat, latest.lng] : null);
-      const pointCount = points.length ? `${points.length} GPS ${points.length === 1 ? "point" : "points"} \xB7 Based on recorded visits` : latest ? "No visits in this view. Centered on the rep's last recorded visit." : "No recorded GPS points for this selection.";
+      const pointCount = points.length ? `${points.length} GPS ${points.length === 1 ? "point" : "points"} · Based on recorded visits` : latest ? "No visits in this view. Centered on the rep's last recorded visit." : "No recorded GPS points for this selection.";
       let track;
       setupMapStyle(L2, map2, panel, {
         draw: (appearance) => {
           track = drawTracking(L2, map2, points, appearance, { layer: track?.layer, repName: (id) => state.reps.get(id)?.name, onVisit: openMapVisitDetails });
         },
         onError: (message) => {
-          status.textContent = `${pointCount} \xB7 ${message || "Map tiles could not load."}`;
+          status.textContent = `${pointCount} · ${message || "Map tiles could not load."}`;
         },
         onReady: () => {
           status.textContent = pointCount;
@@ -11766,7 +12291,7 @@ var visitsLogPage = (() => {
     const print = $("#v-print", host), excel = $("#v-export", host);
     if (print) print.onclick = () => {
       const part = visitExport(visibleRows);
-      printReport({ title: "Visits Log", meta: [`${quick === "all" ? "All dates" : `${from} to ${to}`} \xB7 ${visibleRows.length} visits`], parts: [part], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5, 6, 4, 7, 8, 6, 6, 7, 10, 5, 5, 5, 7, 5, 14] });
+      printReport({ title: "Visits Log", meta: [`${quick === "all" ? "All dates" : `${from} to ${to}`} · ${visibleRows.length} visits`], parts: [part], brand: state.branding, page: "landscape", dir: "ltr", lang: "en", widths: [5, 6, 4, 7, 8, 6, 6, 7, 10, 5, 5, 5, 7, 5, 14] });
     };
     if (excel) excel.onclick = async () => {
       try {
@@ -11779,13 +12304,13 @@ var visitsLogPage = (() => {
   }
   const titles = ["Doctor", "Specialty", "Date", "Time", "Area", "Brick", "Employee", "Status", "Type", "Risk"];
   const visitLocation = (v) => ({ matched: "Matches reference", reference: "Reference location", mismatch: "Outside reference area" })[v.locationStatus] || "No location";
-  const locationText = (v) => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" \xB7 ");
+  const locationText = (v) => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" · ");
   const riskText = (v) => ({ suspect: "Suspected", check: "Needs review", unknown: "No detailed data", ok: "No flag" })[v._risk?.level] || "No flag";
   const reviewText = (v) => ({ approved: "Approved", rejected: "Rejected", confirmed: "Confirmed" })[v.review?.status] || "\u2014";
   const docOf = (v) => (v && (state.doctors.get(v.doctorId) || collValues(state.doctors).find((d) => S6(d.name) === S6(v.doctorName)))) || null;
   const visitValues = (v) => {
     const d = docOf(v);
-    return [stripDr(v.doctorName), (d && d.specialty) || "", fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area || (d && d.area) || "", (d && d.brick) || "", v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", riskText(v)];
+    return [stripDr(v.doctorName), (d && d.specialty) || "", fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area || (d && d.area) || "", (d && d.brick) || "", v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" · ") : "Single", riskText(v)];
   };
   const openRow = (v, target) => {
     if (v) openMapVisitDetails(v, visitSequence(rows2, v), target);
@@ -12146,7 +12671,7 @@ var movementPage = (() => {
     const coord = c ? `${c.lat.toFixed(5)}, ${c.lng.toFixed(5)}` : "";
     const open = c ? `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lng}` : "https://www.google.com/maps";
     const embed = c ? `<iframe class="map-fallback-frame" title="Map" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>` : "";
-    el.innerHTML = `<div class="map-fallback"><div class="map-fallback-bar"><i class="bi bi-map"></i><b>The interactive map could not load.</b><span>${esc(msg || "Check the connection and try again.")}</span>${c ? `<span class="map-fallback-coord">${esc(coord)} \xB7 ${c.n} points</span>` : ""}<a class="btn btn-soft btn-sm" href="${open}" target="_blank" rel="noopener">Open in Google Maps</a><button type="button" class="btn btn-soft btn-sm" data-mapretry>Try again</button></div>${embed}</div>`;
+    el.innerHTML = `<div class="map-fallback"><div class="map-fallback-bar"><i class="bi bi-map"></i><b>The interactive map could not load.</b><span>${esc(msg || "Check the connection and try again.")}</span>${c ? `<span class="map-fallback-coord">${esc(coord)} · ${c.n} points</span>` : ""}<a class="btn btn-soft btn-sm" href="${open}" target="_blank" rel="noopener">Open in Google Maps</a><button type="button" class="btn btn-soft btn-sm" data-mapretry>Try again</button></div>${embed}</div>`;
     const b = el.querySelector("[data-mapretry]");
     if (b) b.onclick = () => {
       el.innerHTML = "";
@@ -12292,7 +12817,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     const emp = rowEmp(r) || {};
     const nm = r.employeeName || emp.name || "\u2014";
     const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
-    const sub = [nc3(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" \xB7 ");
+    const sub = [nc3(r.code || emp.code), "Rep", emp.team || "", emp.manager ? `Manager: ${emp.manager}` : ""].filter(Boolean).join(" · ");
     const atts = Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : "";
     const rowsHtml = isCarKind
       ? [["Date", esc(fmtDay2(r.date))], ["From", esc(carPlace(r, "from") || "\u2014")], ["To", esc(carPlace(r, "to") || "\u2014")], ["Distance", r.km ? `${num4(r.km).toLocaleString("en-US")} km` : "\u2014"], ["Cost", `${lvNum(r.amount)} EGP`], ["Description", esc(r.description || "")], ["Attachment", atts]]
@@ -12627,7 +13152,7 @@ var carExpensesPageObj = expensesPage("carexpense", "Car Expenses", "Add car exp
   { t: "Distance", cls: "text-end", render: (r) => `${num4(r.km).toLocaleString("en-US")} km`, val: (r) => num4(r.km) },
   { t: "Cost", cls: "text-end", render: (r) => {
     const rv = reqRevenue(r), ro = reqRoi(r);
-    return `<b>${esc(money(r.amount))}</b><div class="hint">Rev ${esc(moneyOrDash(rv))} \xB7 ROI ${ro === null ? "\u2014" : esc(ro.toFixed(0)) + "%"}</div>`;
+    return `<b>${esc(money(r.amount))}</b><div class="hint">Rev ${esc(moneyOrDash(rv))} · ROI ${ro === null ? "\u2014" : esc(ro.toFixed(0)) + "%"}</div>`;
   }, val: (r) => num4(r.amount) },
   decisionCol,
   toolsCol
@@ -12681,7 +13206,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     const emp = rowEmp(r) || {};
     const nm = r.title || "Event";
     const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase();
-    const sub = [S5(r.venue), r.employeeName || emp.name, nc3(r.code || emp.code)].filter(Boolean).join(" \xB7 ");
+    const sub = [S5(r.venue), r.employeeName || emp.name, nc3(r.code || emp.code)].filter(Boolean).join(" · ");
     const atts = Array.isArray(r.attachments) && r.attachments.length ? `<i class="bi bi-paperclip"></i> ${r.attachments.length} file${r.attachments.length === 1 ? "" : "s"}` : "";
     lvDrawerOpen(
       lvDrawerHead(ini, nm, sub, S5(r.title || r.type || "").trim() || "Event", lvPill(r)) +
@@ -13086,13 +13611,13 @@ function doctorImpactBody(name, rows) {
   const evs = mine.length ? mine.slice().sort((a, b) => S6(b.date).localeCompare(S6(a.date))).map((r) => `
       <div class="drf-ev">
         <div class="d"><span>${esc(fmtDay2(r.date) || "\u2014")}</span><span>${esc(money(r.amount))}</span></div>
-        <div class="w">${esc(reqWanted(r) || "\u2014")}<small>${esc(r.employeeName || "\u2014")}${r.status ? ` \xB7 ${esc(String(r.status))}` : ""}</small></div>
+        <div class="w">${esc(reqWanted(r) || "\u2014")}<small>${esc(r.employeeName || "\u2014")}${r.status ? ` · ${esc(String(r.status))}` : ""}</small></div>
         <div class="m"><span>Revenue ${esc(moneyOrDash(reqRevenue(r)))}</span><span>ROI ${reqRoi(r) === null ? "\u2014" : esc(reqRoi(r).toFixed(0)) + "%"}</span></div>
       </div>`).join("") : `<div class="drf-ev"><div class="w">No requests recorded for this doctor yet.</div></div>`;
   return `
     <div class="drf-hero">
       <div class="av">${esc(reqInitials(name))}</div>
-      <div><h2>${esc(name || "Doctor")}</h2><p>${v.total} visits \xB7 visited by ${v.reps.length} reps \xB7 ${mine.length} requests</p></div>
+      <div><h2>${esc(name || "Doctor")}</h2><p>${v.total} visits · visited by ${v.reps.length} reps · ${mine.length} requests</p></div>
     </div>
     <div class="drf-grid">
       ${tile("Visits", v.total)}
@@ -13169,7 +13694,7 @@ function reqRowsHtml(rows) {
       const p = reqRoi(r);
       const key = esc(r.rowKey || r.id || "");
       return `<div class="req-row${p === null ? " na" : ""}" data-req-card="${key}">
-        <div class="req-who" data-doc="${esc(r.customerName || "")}" title="Open the doctor file"><b>${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " \xB7 " + esc(r.code) : ""}</small></div>
+        <div class="req-who" data-doc="${esc(r.customerName || "")}" title="Open the doctor file"><b>${esc(r.customerName || "\u2014")}</b><small>${esc(r.employeeName || "\u2014")}${r.code ? " · " + esc(r.code) : ""}</small></div>
         <div class="req-date">${esc(fmtDay2(r.date) || "\u2014")}</div>
         <div class="req-nums">
           <div class="req-num"><i>Cost</i><b>${esc(money(r.amount))}</b></div>
@@ -13265,7 +13790,7 @@ var dash_page_rep_default = {
         { t: "Date", render: (v) => `${esc(fmtShortDate(v.dayKey))} ${fmtTime(v.deviceTime)}`, val: (v) => v.dayKey },
         { t: "Doctor", render: (v) => whoDocT(v.doctorName, v.specialty || ""), val: (v) => v.doctorName },
         { t: "Area", render: (v) => esc(v.area || "\u2014") },
-        { t: "Type", render: (v) => (VISIT_KIND[v.kind] || "") + (v.visitType === "double" ? ` \xB7 <span class="badge-soft b-gold">Double${v.withManager ? " " + esc(v.withManager) : ""}</span>` : "") },
+        { t: "Type", render: (v) => (VISIT_KIND[v.kind] || "") + (v.visitType === "double" ? ` · <span class="badge-soft b-gold">Double${v.withManager ? " " + esc(v.withManager) : ""}</span>` : "") },
         { t: "Location", render: (v) => locBadge(v) }
       ], vs, { onRow: visitDetail, sortIdx: 0, sortDir: -1, pageSize: 15 });
     } else if (tab === "plan") {
@@ -13922,7 +14447,7 @@ function form2(row2, refresh) {
         const multi = w.querySelector(".ff-multi");
         if (multi) multi.dataset.values = JSON.stringify(row2.products || []);
         const sp = w.querySelector(".ff-multi-sp");
-        if (sp) sp.dataset.values = JSON.stringify(row2.specialties || (row2.specialty ? String(row2.specialty).split(" \xB7 ") : []));
+        if (sp) sp.dataset.values = JSON.stringify(row2.specialties || (row2.specialty ? String(row2.specialty).split(" · ") : []));
       }
       wireFF(w);
       $("#ff-save", w).onclick = async () => {
@@ -13947,7 +14472,7 @@ function form2(row2, refresh) {
           }
           const recId = row2 ? row2.id : newRecordId("teams");
           const specs = (f4.specialties || []).filter(Boolean);
-          const before = ffUpsert("teams", { id: recId, name: f4.name, code: f4.code, products: f4.products || [], specialties: specs, specialty: specs.join(" \xB7 ") });
+          const before = ffUpsert("teams", { id: recId, name: f4.name, code: f4.code, products: f4.products || [], specialties: specs, specialty: specs.join(" · ") });
           api.close();
           toast2(isEdit ? "Saved" : "Added", "ok");
           refresh();
@@ -14339,7 +14864,7 @@ function ffPeoplePage(kind) {
                 <td>${(() => {
             const dh = devs.get((repOf(r) || {}).id) || devs.get(r.id) || [];
             if (!dh.length) return '<span class="text-secondary">\u2014</span>';
-            const first = dh.slice(0, 2).map((d) => `<div class="dev-cell" dir="ltr">${esc(d.label)}</div><div class="dev-when">${esc(fmtShortDate(new Date(d.last).toISOString().slice(0, 10)))}${d.count > 1 ? ` \xB7 ${d.count} visits` : ""}</div>`).join("");
+            const first = dh.slice(0, 2).map((d) => `<div class="dev-cell" dir="ltr">${esc(d.label)}</div><div class="dev-when">${esc(fmtShortDate(new Date(d.last).toISOString().slice(0, 10)))}${d.count > 1 ? ` · ${d.count} visits` : ""}</div>`).join("");
             const more = dh.length > 2 ? `<div class="dev-when">+${dh.length - 2} more device${dh.length - 2 === 1 ? "" : "s"}</div>` : "";
             return first + more;
           })()}</td>
@@ -14398,7 +14923,7 @@ function ffPeoplePage(kind) {
               parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: stripMeta(empOut) }, { name: "Managers", headers: LOGIN_HEADERS, rows: stripMeta(mgrOut) }]
             });
             const tempCount = [...sessionPw.values()].filter(Boolean).length;
-            toast2(`Logins exported: ${emp2.total + mgr2.total} records \xB7 ${tempCount ? `${tempCount} temporary password${tempCount === 1 ? "" : "s"} in the \u201C\u0628\u0627\u0633\u0648\u0631\u062F \u0645\u0624\u0642\u062A\u201D column` : "no temporary passwords in this session (press New temp password on a row first)"}${written === "csv" ? " \xB7 CSV (the Excel library did not load)" : ""}`, "ok", 12e3);
+            toast2(`Logins exported: ${emp2.total + mgr2.total} records · ${tempCount ? `${tempCount} temporary password${tempCount === 1 ? "" : "s"} in the \u201C\u0628\u0627\u0633\u0648\u0631\u062F \u0645\u0624\u0642\u062A\u201D column` : "no temporary passwords in this session (press New temp password on a row first)"}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12e3);
           } catch (e) {
             toast2(errText(e) || "Could not export the logins", "err", 8e3);
           } finally {
@@ -14749,7 +15274,7 @@ var dash_page_applog_default = {
     const today2 = rows2.filter((r) => r._ts >= (/* @__PURE__ */ new Date()).setHours(0, 0, 0, 0)).length;
     const last2 = rows2[0];
     host.innerHTML = pageHead("App sign-ins", "", `${lvClearBtn()}<span class="badge-soft b-gold" id="al-n">${rows2.length} sign-ins</span><span class="badge-soft b-navy" id="al-today">${today2} today</span><span class="badge-soft b-secondary" id="al-people">${people} people</span>${reportButtons("apl")}`)
-      + `${last2 && last2._ts ? `<div class="lvhint mb-2">Last sign-in: <b>${esc(last2.name || "\u2014")}</b> \xB7 ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}`
+      + `${last2 && last2._ts ? `<div class="lvhint mb-2">Last sign-in: <b>${esc(last2.name || "\u2014")}</b> · ${esc(dayOf2(last2._ts))} ${esc(timeOf2(last2._ts))}</div>` : ""}`
       + `<div class="card-x"><div class="lvfilters no-print">
         <div style="flex:2;min-width:220px"><label class="small text-secondary">Search (name / code / phone)</label><input id="al-q" class="form-control" placeholder="Type a name, code or phone model" value="${esc(x2.q)}"></div>
         ${lvCombo("al-period", "Period", 180)}
@@ -14861,7 +15386,7 @@ var list2 = () => collValues(state.doctors).map((d) => {
     name: d.name || "",
     type: d.type || "",
     specialty: d.specialty || "",
-    specialties: Array.isArray(d.specialties) ? d.specialties : d.specialty ? String(d.specialty).split(" \xB7 ") : [],
+    specialties: Array.isArray(d.specialties) ? d.specialties : d.specialty ? String(d.specialty).split(" · ") : [],
     employeeName: d.employeeName || "",
     employeeCode: d.employeeCode || "",
     repId: d.repId || "",
@@ -14926,7 +15451,7 @@ var dash_page_customers_default = {
       const repItems = empsInMgr.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
         v: "emp:" + e.empId,
         label: e.name || "",
-        sub: [e.code, `${counts.get(String(e.empId))} doctor${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" \xB7 ")
+        sub: [e.code, `${counts.get(String(e.empId))} doctor${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
       }));
       if (oldCount) repItems.push({ v: "__old", label: "Not linked to an employee", sub: `${oldCount} doctor${oldCount === 1 ? "" : "s"}` });
       if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} doctor${noneCount === 1 ? "" : "s"}` });
@@ -15053,7 +15578,7 @@ var dash_page_customers_default = {
           ["Assigned to", r.repName ? `${r.repName}${r.repCode ? ` (${r.repCode})` : ""}` : "Unassigned"],
           ["Manager", r.manager || ""],
           ["Visits recorded", String(visits.length)],
-          ["Last visit", last ? `${fmtDay2(last.dayKey)} \xB7 ${fmtTime(visitTime(last))}` : ""]
+          ["Last visit", last ? `${fmtDay2(last.dayKey)} · ${fmtTime(visitTime(last))}` : ""]
         ];
         modal(esc(r.name || "Doctor"), `<div class="rq-head"><b>${esc(r.name || "")}</b></div><dl class="row rq-dl">${pairs.filter(([, v]) => v != null && v !== "" && v !== "\u2014").map(([k, v]) => `<dt class="col-5">${esc(k)}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl><div class="lvtrial rq-history"><div class="lvsec">History</div><div class="rq-nohist">No history yet.</div></div>`, { size: "modal-lg", footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
       };
@@ -15149,7 +15674,7 @@ function form3(refresh, row2) {
       <div class="col-md-6"><label class="form-label">Brick</label><input class="form-control" id="cu-brick" value="${esc(row2 ? row2.brick : "")}"></div>
       <div class="col-md-8"><label class="form-label">Address</label><input class="form-control" id="cu-addr" value="${esc(row2 ? row2.address : "")}"></div>
       <div class="col-md-4"><label class="form-label">Frequency</label><input class="form-control" id="cu-freq" placeholder="e.g. 2 per month" value="${esc(row2 ? row2.frequency : "")}"></div>
-      <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search employee name or code", items: repsList().map((e) => ({ v: "emp:" + e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" \xB7 ") })), value: row2 && row2.empId ? "emp:" + row2.empId : "" })}</div>
+      <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search employee name or code", items: repsList().map((e) => ({ v: "emp:" + e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") })), value: row2 && row2.empId ? "emp:" + row2.empId : "" })}</div>
     </div>`;
   modal(row2 ? "Edit doctor" : "Add doctor", body, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-save">Save</button>`,
@@ -15263,7 +15788,7 @@ var ST = { ok: ["Ready", "success"], incomplete: ["Missing data", "danger"], dup
 function importModal() {
   let parsed = null;
   startFF();
-  const empItems = () => (asArray(ff.employees)).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" \xB7 ") }));
+  const empItems = () => (asArray(ff.employees)).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") }));
   const emps = empItems();
   modal(
     "Import from Excel",
@@ -15421,8 +15946,8 @@ function css2() {
 async function load() {
   const [sups, all] = await Promise.all([listSupervisors().catch(() => []), listPerms().catch(() => /* @__PURE__ */ new Map())]);
   st3.all = all;
-  const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep \xB7 ${r.code || ""}${r.area ? " \xB7 " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
-  const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager \xB7 " + (s.code || "") })));
+  const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
+  const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager · " + (s.code || "") })));
   st3.users = mgrs.concat(reps);
   st3.users.forEach((u) => {
     u.q = norm7([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" "));
@@ -15493,7 +16018,7 @@ function paint(host) {
       <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
       <div class="pm-fit"><button class="btn btn-gold" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
     </div>
-    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now."} \xB7 Changes reach the user immediately without signing in again.</div></div>
+    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now."} · Changes reach the user immediately without signing in again.</div></div>
     <div class="card-x mt-3" id="pm-body">${bodyHtml()}</div>`;
   const panel = $("#pm-panel", host), qi = $("#pm-q", host), list3 = $("#pm-list", host);
   const fill = () => {
@@ -15775,7 +16300,7 @@ function repBand(rep) {
   const nm = rep.name || "";
   const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase() || "?";
   const role = rep.role === "manager" || rep.isManager ? "Manager" : "Rep";
-  const area = [rep.area, rep.governorate].filter(Boolean).join(" \xB7 ");
+  const area = [rep.area, rep.governorate].filter(Boolean).join(" · ");
   const docs = state.doctors ? collValues(state.doctors).filter((d) => S5(d.repId) === S5(rep.id)).length : 0;
   const vwk = (state.visits || []).filter((v) => S5(v.repId) === S5(rep.id)).length;
   return `<div class="repband">
@@ -15831,7 +16356,7 @@ var approvalsPageObj = (() => {
   };
   const whenOf = (r) => {
     if (r.kind === "leave" || r.kind === "timeoff") return `${esc(fmtDay2(r.from))}${r.to && r.to !== r.from ? ` \u2192 ${esc(fmtDay2(r.to))}` : ""}`;
-    if (r.kind === "carexpense") return `${esc(fmtDay2(r.date))} \xB7 ${num4(r.km).toLocaleString("en-US")} km`;
+    if (r.kind === "carexpense") return `${esc(fmtDay2(r.date))} · ${num4(r.km).toLocaleString("en-US")} km`;
     if (r.kind === "event") return esc(fmtDay2(r.eventDate || r.date));
     return esc(fmtDay2(r.date));
   };
@@ -15926,8 +16451,8 @@ var approvalsPageObj = (() => {
           { t: "Employee", cell: (r) => `<span class="nm2">${esc(r.employeeName || "\u2014")}</span>` },
           { t: "Code", cell: (r) => esc(r.code || "") },
           { t: "Type", cls: "g", cell: (r) => `<span class="lvtag">${esc(S5(r.leaveType || r.type || "").trim() || "\u2014")}</span>` },
-          { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` \xB7 ${esc(r.startShift)}` : r.startTime ? ` \xB7 ${esc(fmtClock(r.startTime))}` : ""}` },
-          { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` \xB7 ${esc(r.endShift)}` : r.endTime ? ` \xB7 ${esc(fmtClock(r.endTime))}` : ""}` },
+          { t: "From", cls: "g", cell: (r) => `${esc(fmtDay(r.from))}${r.startShift ? ` · ${esc(r.startShift)}` : r.startTime ? ` · ${esc(fmtClock(r.startTime))}` : ""}` },
+          { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` · ${esc(r.endShift)}` : r.endTime ? ` · ${esc(fmtClock(r.endTime))}` : ""}` },
           ...k === "leave" ? [{ t: "Balance", cls: "g", cell: (r) => {
             const a = leaveAllowOf(r);
             return a == null ? `<span class="lvhint">not set</span>` : `<span class="num">${a}</span>`;
@@ -16130,7 +16655,7 @@ var calendarPageObj = (() => {
         <div class="c2-top wk1">
           <div class="c2-rep">
             <span class="av">${esc(repIni || "ALL")}</span>
-            <div><b>${esc(repObj ? repObj.name || "" : "All employees")}</b><small>${esc(repObj ? [repObj.code, repObj.area].filter(Boolean).join(" \xB7 ") : `${repRows().length} employees`)}</small></div>
+            <div><b>${esc(repObj ? repObj.name || "" : "All employees")}</b><small>${esc(repObj ? [repObj.code, repObj.area].filter(Boolean).join(" · ") : `${repRows().length} employees`)}</small></div>
             <span class="pl-chip">${esc(repObj ? "Rep" : "All")}</span>
           </div>
           <div class="c2-nav">
@@ -16152,22 +16677,22 @@ var calendarPageObj = (() => {
     const lvRow = lvMine.find((r) => inSpan(r, key));
     const toRow = toMine.find((r) => inSpan(r, key));
     const bars = [];
-    const span = (r) => `${fmtDay2(r.from)}${S5(r.to) && S5(r.to) !== S5(r.from) ? " \u2192 " + fmtDay2(r.to) : ""}${S5(r.startShift) ? " \xB7 " + S5(r.startShift) : ""}${S5(r.endShift) ? " \u2192 " + S5(r.endShift) : ""}`;
+    const span = (r) => `${fmtDay2(r.from)}${S5(r.to) && S5(r.to) !== S5(r.from) ? " \u2192 " + fmtDay2(r.to) : ""}${S5(r.startShift) ? " · " + S5(r.startShift) : ""}${S5(r.endShift) ? " \u2192 " + S5(r.endShift) : ""}`;
     const who = (r) => r.employeeName || (state.reps.get(r.repId) || {}).name || "";
     const tripRow = trips.find((r) => S5(r.date) === key && matchRep(r));
     const evRow = events2.find((r) => S5(r.eventDate || r.date) === key && matchRep(r));
-    const tripBody = (r) => [`${who(r)}`, `${num4(r.km).toLocaleString("en-US")} km${r.fromName || r.toName ? ` \xB7 ${S5(r.fromName) || "\u2014"} \u2192 ${S5(r.toName) || "\u2014"}` : ""}`, `${money(r.amount)} \xB7 ${lvStatusWord(r)}`].join("|");
-    const evBody = (r) => [`${S5(r.title) || "Event"}`, `${who(r)}${r.area ? " \xB7 " + S5(r.area) : ""}`, `${S5(r.type) || "Event"} \xB7 ${money(r.cost || r.totalCost)} \xB7 ${lvStatusWord(r)}`].join("|");
-    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv", 0, `${S5(lvRow.type) || "Leave"} \xB7 ${who(lvRow)} \xB7 ${span(lvRow)} \xB7 ${lvStatusWord(lvRow)}`, [`${who(lvRow)}`, span(lvRow), `${S5(lvRow.type) || "Leave"} \xB7 ${lvStatusWord(lvRow)}`].join("|")));
-    if (toRow) bars.push(bar(esc(S5(toRow.type || toRow.timeOffType) || "Time off"), "bi-hourglass-split", "to", 0, `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${who(toRow)} \xB7 ${span(toRow)} \xB7 ${lvStatusWord(toRow)}`, [`${who(toRow)}`, span(toRow), `${S5(toRow.type || toRow.timeOffType) || "Time off"} \xB7 ${lvStatusWord(toRow)}`].join("|")));
-    if (tripRow) bars.push(bar("Travel", "bi-car-front", "tr", 0, `Travel expense \xB7 ${who(tripRow)} \xB7 ${money(tripRow.amount)}`, tripBody(tripRow)));
-    if (evRow) bars.push(bar("Event", "bi-calendar2-event", "ev", 0, `${S5(evRow.title) || "Event"} \xB7 ${who(evRow)}`, evBody(evRow)));
+    const tripBody = (r) => [`${who(r)}`, `${num4(r.km).toLocaleString("en-US")} km${r.fromName || r.toName ? ` · ${S5(r.fromName) || "\u2014"} \u2192 ${S5(r.toName) || "\u2014"}` : ""}`, `${money(r.amount)} · ${lvStatusWord(r)}`].join("|");
+    const evBody = (r) => [`${S5(r.title) || "Event"}`, `${who(r)}${r.area ? " · " + S5(r.area) : ""}`, `${S5(r.type) || "Event"} · ${money(r.cost || r.totalCost)} · ${lvStatusWord(r)}`].join("|");
+    if (lvRow) bars.push(bar(esc(S5(lvRow.type) || "Leave"), "bi-sun", "lv", 0, `${S5(lvRow.type) || "Leave"} · ${who(lvRow)} · ${span(lvRow)} · ${lvStatusWord(lvRow)}`, [`${who(lvRow)}`, span(lvRow), `${S5(lvRow.type) || "Leave"} · ${lvStatusWord(lvRow)}`].join("|")));
+    if (toRow) bars.push(bar(esc(S5(toRow.type || toRow.timeOffType) || "Time off"), "bi-hourglass-split", "to", 0, `${S5(toRow.type || toRow.timeOffType) || "Time off"} · ${who(toRow)} · ${span(toRow)} · ${lvStatusWord(toRow)}`, [`${who(toRow)}`, span(toRow), `${S5(toRow.type || toRow.timeOffType) || "Time off"} · ${lvStatusWord(toRow)}`].join("|")));
+    if (tripRow) bars.push(bar("Travel", "bi-car-front", "tr", 0, `Travel expense · ${who(tripRow)} · ${money(tripRow.amount)}`, tripBody(tripRow)));
+    if (evRow) bars.push(bar("Event", "bi-calendar2-event", "ev", 0, `${S5(evRow.title) || "Event"} · ${who(evRow)}`, evBody(evRow)));
     if (weekend) bars.push(bar("Weekend", "bi-sun-fill", "wk"));
     else {
       const inAm = dv.filter((v) => S5(v.shift) !== "PM"), inPm = dv.filter((v) => S5(v.shift) === "PM");
-      const vBody = (list3) => list3.map((v) => `${S5(v.doctorName) || "Visit"}${v.area ? " \xB7 " + S5(v.area) : ""}${v.repName ? " \xB7 " + S5(v.repName) : ""}`).slice(0, 6).join("|");
-      bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am, am ? `${am} visit${am === 1 ? "" : "s"} \xB7 AM` : "No visits in the morning", am ? vBody(inAm) : ""));
-      bars.push(bar("PM", pm ? "bi-check2" : "bi-dash-lg", pm ? "ok" : "no", pm, pm ? `${pm} visit${pm === 1 ? "" : "s"} \xB7 PM` : "No visits in the evening", pm ? vBody(inPm) : ""));
+      const vBody = (list3) => list3.map((v) => `${S5(v.doctorName) || "Visit"}${v.area ? " · " + S5(v.area) : ""}${v.repName ? " · " + S5(v.repName) : ""}`).slice(0, 6).join("|");
+      bars.push(bar("AM", am ? "bi-check2" : "bi-dash-lg", am ? "ok" : "no", am, am ? `${am} visit${am === 1 ? "" : "s"} · AM` : "No visits in the morning", am ? vBody(inAm) : ""));
+      bars.push(bar("PM", pm ? "bi-check2" : "bi-dash-lg", pm ? "ok" : "no", pm, pm ? `${pm} visit${pm === 1 ? "" : "s"} · PM` : "No visits in the evening", pm ? vBody(inPm) : ""));
     }
     return `<div class="c2-cell${weekend ? " we" : ""}${key === today2 ? " today" : ""}">
       <div class="c2-dn"><span class="c2-dwl">${esc(WD[d.getDay()])}</span>${d.getDate()}${weekend ? '<span class="c2-wbadge">Weekend</span>' : ""}</div>
