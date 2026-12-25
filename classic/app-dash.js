@@ -306,6 +306,7 @@ function lampPaint() {
     el.setAttribute("aria-label", title);
     el.dataset.state = st;
     lampState = st;
+    cacheWarnPaint();
   } catch (e) {
   }
 }
@@ -320,7 +321,88 @@ function lampBoot() {
 function wqPaint() {
   lampPaint();
 }
+// 6.247: reps ask for a password reset from the login screen; the manager sees it here
+var PWREQ = [];
+function pwReqBadge() {
+  try {
+    var host = document.getElementById("bell");
+    var b = document.getElementById("pwreq-btn");
+    if (!b) {
+      if (!host || !host.parentNode) return;
+      b = document.createElement("button");
+      b.className = host.className;
+      b.id = "pwreq-btn";
+      b.title = "Password requests";
+      b.style.position = "relative";
+      b.innerHTML = '<i class="bi bi-key"></i><span id="pwreq-n" style="position:absolute;top:-3px;right:-3px;background:#e74c3c;color:#fff;border-radius:9px;font:700 10px/15px Arial;min-width:15px;height:15px;padding:0 3px"></span>';
+      b.onclick = pwReqModal;
+      host.parentNode.insertBefore(b, host.nextSibling);
+    }
+    var n = document.getElementById("pwreq-n");
+    if (n) {
+      n.textContent = PWREQ.length ? String(PWREQ.length) : "";
+      n.style.display = PWREQ.length ? "block" : "none";
+    }
+    b.style.display = PWREQ.length ? "" : "none";
+  } catch (e) {
+  }
+}
+async function pwReqRefresh() {
+  try {
+    if (!state.uid || state.me?.role !== "manager") return;
+    const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")));
+    PWREQ = s.docs.map((d2) => Object.assign({ id: d2.id }, d2.data() || {}));
+    pwReqBadge();
+  } catch (e) {
+  }
+}
+function pwReqModal() {
+  const rows = PWREQ.map((r) => `<tr><td><b>${esc(r.code || r.id)}</b></td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td><button class="btn btn-gold btn-sm" data-code="${esc(r.code || r.id)}">Reset to ${esc(DEFAULT_REP_PASSWORD)}</button></td></tr>`).join("");
+  modal("Password requests", `<p class="small text-secondary">A rep asked for a new password. Resetting sets it to <b>${esc(DEFAULT_REP_PASSWORD)}</b> and closes the request.</p>
+    <table class="table table-sm"><thead><tr><th>Code</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
+    footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>`,
+    onMount: (w, api) => {
+      w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
+        const code = btn.getAttribute("data-code");
+        if (!await confirmBox(`Reset the password of <b>${esc(code)}</b> to <b>${esc(DEFAULT_REP_PASSWORD)}</b>?`, "Reset password", true)) return;
+        btn.disabled = true;
+        try {
+          const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(code)) || null;
+          if (!rep2) throw new Error("No rep with this code");
+          await resetPin(rep2, DEFAULT_REP_PASSWORD);
+          await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
+          toast2(`Password for ${code} is now ${DEFAULT_REP_PASSWORD}`, "ok", 12e3);
+          api.close();
+          pwReqRefresh();
+        } catch (e) {
+          btn.disabled = false;
+          toast2(errText(e), "err");
+        }
+      });
+    }
+  });
+}
+setTimeout(function() {
+  pwReqRefresh();
+}, 6000);
+setInterval(function() {
+  try {
+    if (navigator.onLine) pwReqRefresh();
+  } catch (e) {
+  }
+}, 6e4);
 setTimeout(lampBoot, 1200);
+setTimeout(function() {
+  try {
+    (0, shared_fb_exports.getDocsFromCache)((0, shared_fb_exports.collection)(db, "users")).then(function(s) {
+      if (s && s.size > 0) console.log("[sernova] disk cache restored " + s.size + " user docs on this load");
+      else console.log("[sernova] disk cache empty on this load (normal on a first visit or after clearing site data)");
+    }, function(e) {
+      console.log("[sernova] disk cache read failed", e && (e.code || e.message));
+    });
+  } catch (e) {
+  }
+}, 3500);
 function wqSet(ref, data, opts) {
   if (wqOffline()) wqEnqueue("set", ref, data, opts);
   return opts ? shared_fb_exports.setDoc(ref, data, opts) : shared_fb_exports.setDoc(ref, data);
@@ -366,7 +448,9 @@ function wqBatch(dbArg) {
 
 import {
   initializeFirestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -378,7 +462,118 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var CACHE_KIND = "none";
+var CACHE_IDB_OK = true;
+var db = (function() {
+  try {
+    var d = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+    CACHE_KIND = "persistent";
+    return d;
+  } catch (e) {
+    try {
+      var d2 = initializeFirestore(app, { localCache: memoryLocalCache() });
+      CACHE_KIND = "memory";
+      console.warn("[sernova] persistent cache unavailable - memory cache only:", e && (e.message || e));
+      return d2;
+    } catch (e2) {
+      CACHE_KIND = "none";
+      return initializeFirestore(app, {});
+    }
+  }
+})();
+function cacheBroken() {
+  return CACHE_KIND !== "persistent" || !CACHE_IDB_OK;
+}
+function cacheWarnPaint() {
+  try {
+    var el = document.getElementById("cache-warn");
+    if (!cacheBroken()) {
+      if (el) el.remove();
+      return;
+    }
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "cache-warn";
+      el.style.cssText = "position:fixed;top:5px;left:24px;z-index:2147483000;background:#bdc3c7;color:#2c3e50;font:700 9px/12px Arial,sans-serif;padding:1px 5px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.2)";
+      el.textContent = "no offline cache";
+      if (document.body) document.body.appendChild(el);
+    }
+    el.title = CACHE_KIND !== "persistent" ? "This browser did not accept the offline cache, so nothing is saved for offline use" : "The browser is blocking storage, so nothing is saved for offline use";
+  } catch (e) {
+  }
+}
+function cacheIdbProbe() {
+  try {
+    if (typeof indexedDB === "undefined" || !indexedDB) {
+      CACHE_IDB_OK = false;
+      console.warn("[sernova] IndexedDB missing - nothing will be saved for offline use");
+      cacheWarnPaint();
+      return;
+    }
+    var req = indexedDB.open("sernova-cache-probe", 1);
+    req.onupgradeneeded = function() {
+      try { req.result.createObjectStore("t"); } catch (e) { }
+    };
+    req.onsuccess = function() {
+      try {
+        var d = req.result;
+        var tx = d.transaction("t", "readwrite");
+        tx.objectStore("t").put(Date.now(), "k");
+        tx.oncomplete = function() {
+          try { d.close(); } catch (e) { }
+          console.log("[sernova] cache=" + CACHE_KIND + " idb=ok");
+        };
+        tx.onerror = function() {
+          CACHE_IDB_OK = false;
+          console.warn("[sernova] IndexedDB write blocked - nothing will be saved for offline use");
+          cacheWarnPaint();
+        };
+      } catch (e) { }
+    };
+    req.onerror = function() {
+      CACHE_IDB_OK = false;
+      console.warn("[sernova] IndexedDB blocked - nothing will be saved for offline use");
+      cacheWarnPaint();
+    };
+  } catch (e) { }
+}
+setTimeout(cacheIdbProbe, 900);
+function emptyDocsSnap() {
+  return { docs: [], size: 0, empty: true, metadata: { fromCache: true, hasPendingWrites: false }, forEach: function() { } };
+}
+function emptyDocSnap() {
+  return { exists: function() { return false; }, data: function() { return void 0; }, metadata: { fromCache: true, hasPendingWrites: false } };
+}
+function srvDocs(q) {
+  var p;
+  try {
+    p = shared_fb_exports["getDocsFromServer"](q);
+  } catch (e) {
+    p = Promise.reject(e);
+  }
+  return Promise.resolve(p).catch(function() {
+    try {
+      return Promise.resolve(shared_fb_exports["getDocsFromCache"](q)).catch(function() { return emptyDocsSnap(); });
+    } catch (e2) {
+      return emptyDocsSnap();
+    }
+  });
+}
+function srvDoc(r) {
+  var p;
+  try {
+    p = shared_fb_exports["getDocFromServer"](r);
+  } catch (e) {
+    p = Promise.reject(e);
+  }
+  return Promise.resolve(p).catch(function() {
+    try {
+      return Promise.resolve(shared_fb_exports["getDocFromCache"](r)).catch(function() { return emptyDocSnap(); });
+    } catch (e2) {
+      return emptyDocSnap();
+    }
+  });
+}
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
 // shared-sections.js
@@ -420,7 +615,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.245";
+var APP_BUILD = "6.247";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1630,8 +1825,9 @@ var eightDigits = () => {
   else b[0] = Math.floor(Math.random() * 4294967296);
   return String(1e7 + b[0] % 9e7);
 };
+var DEFAULT_REP_PASSWORD = "12345678";
 function defaultPassword(name) {
-  return (namePrefix(name) || "usr") + eightDigits();
+  return DEFAULT_REP_PASSWORD;
 }
 function passwordProblem(pw, opts = {}) {
   const p = String(pw == null ? "" : pw);
@@ -2850,17 +3046,27 @@ async function syncLoginMap() {
     if (k && em && em.indexOf("@") > 0 && em !== repEmail(k)) want[k] = em;
   };
   for (const r of state.reps.values()) add(r.code, r.loginEmail);
-  const mgrs = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
+  const mgrs = await srvDocs((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
   if (mgrs) mgrs.docs.forEach((d) => {
     const m = d.data() || {};
     add(m.code, m.loginEmail);
   });
   const cur2 = await readLoginMap(true).catch(() => ({}));
-  const sig = (o) => Object.keys(o).sort().map((k) => k + "=" + o[k]).join("|");
-  if (sig(cur2) === sig(want)) return { changed: false, count: Object.keys(want).length };
-  await replaceLoginMap(want);
-  log("sync_login_map", { count: Object.keys(want).length });
-  return { changed: true, count: Object.keys(want).length };
+  // 6.247: this used to REPLACE the whole code -> email map with whatever it could rebuild from the
+  // current screen. Anything it could not see (a record without loginEmail, a failed read) lost its
+  // mapping for good, and that code stopped signing in. Now it only adds and corrects, never drops.
+  const next = Object.assign({}, normMap(cur2));
+  let changed = false;
+  for (const k of Object.keys(want)) {
+    if (next[k] !== want[k]) {
+      next[k] = want[k];
+      changed = true;
+    }
+  }
+  if (!changed) return { changed: false, count: Object.keys(next).length };
+  await replaceLoginMap(next);
+  log("sync_login_map", { count: Object.keys(next).length });
+  return { changed: true, count: Object.keys(next).length };
 }
 var visitsBackfillDone = false;
 function backfillDayKey() {
@@ -3340,7 +3546,7 @@ async function prepareRepLogin(o) {
   return { status: "prepared", code, uid, email, repId, pin };
 }
 async function fetchManagerProfiles() {
-  const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"));
+  const s = await srvDocs((0, shared_fb_exports.collection)(db, "profiles"));
   return s.docs.map((d) => ({ ...d.data(), uid: d.id }));
 }
 async function listSupervisors() {
@@ -3352,8 +3558,8 @@ var directoryRescan = false;
 var roleKey = (p) => String(p?.role || "").trim().toLowerCase();
 var nameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
 async function directoryView(rev) {
-  const before = (await (0, shared_fb_exports.getDocFromServer)(rev)).data()?.revision || "";
-  const [profiles, present] = await Promise.all([fetchManagerProfiles(), (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY))]);
+  const before = (await srvDoc(rev)).data()?.revision || "";
+  const [profiles, present] = await Promise.all([fetchManagerProfiles(), srvDocs((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY))]);
   return { before, profiles, present };
 }
 async function directoryDiff(profiles, present) {
@@ -4073,9 +4279,9 @@ async function removeRepAccount(rep, opts = {}) {
 }
 async function accountLeftovers() {
   const [acc, users, profiles] = await Promise.all([
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "accounts")),
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "users")),
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"))
+    srvDocs((0, shared_fb_exports.collection)(db, "accounts")),
+    srvDocs((0, shared_fb_exports.collection)(db, "users")),
+    srvDocs((0, shared_fb_exports.collection)(db, "profiles"))
   ]);
   const live = /* @__PURE__ */ new Set([...users.docs.map((d) => d.id), ...profiles.docs.map((d) => d.id)]);
   const all = acc.docs.map((d) => ({ id: d.id, code: S((d.data() || {}).code).toUpperCase() }));
@@ -4202,14 +4408,14 @@ async function autoSweep() {
     let emps, users, profiles, registry, mgrs, busy3 = [];
     try {
       const [e, u, p, a, m, v, pl, nf] = await Promise.all([
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "employees")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "users")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "accounts")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "visits")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "plans")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "notifs"))
+        srvDocs((0, shared_fb_exports.collection)(db, "employees")),
+        srvDocs((0, shared_fb_exports.collection)(db, "users")),
+        srvDocs((0, shared_fb_exports.collection)(db, "profiles")),
+        srvDocs((0, shared_fb_exports.collection)(db, "accounts")),
+        srvDocs((0, shared_fb_exports.collection)(db, "managers")),
+        srvDocs((0, shared_fb_exports.collection)(db, "visits")),
+        srvDocs((0, shared_fb_exports.collection)(db, "plans")),
+        srvDocs((0, shared_fb_exports.collection)(db, "notifs"))
       ]);
       busy3 = [...v.docs, ...pl.docs, ...nf.docs].map((d) => S((d.data() || {}).repId)).filter(Boolean);
       emps = e.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -4226,54 +4432,22 @@ async function autoSweep() {
       console.warn("auto sweep skipped:", plan.skip);
       return null;
     }
-    let removed = 0, failed = 0;
-    for (const t3 of plan.targets) {
-      try {
-        if (t3.kind === "rep") await removeRepAccount(normRep(t3.doc.id, t3.doc));
-        else {
-          if (t3.reassignTo) {
-            const mine = users.filter((u) => String(u.managerId || "") === String(t3.doc.id || ""));
-            for (const u of mine) await setRepManager(u.id, t3.reassignTo);
-          }
-          await removeManagerAccount(t3.doc);
-        }
-        removed += 1;
-      } catch (e) {
-        failed += 1;
-        console.warn("auto sweep", t3.doc.code || t3.doc.name, e);
-      }
-    }
-    const legacy = [];
-    const hasLegacy = (d) => d && ("defaultPw" in d || "pwCurrent" in d || "pwSource" in d || "loginPw" in d);
-    for (const u of users) if (hasLegacy(u)) legacy.push((0, shared_fb_exports.doc)(db, "users", u.id));
-    for (const p of profiles) if (hasLegacy(p)) legacy.push((0, shared_fb_exports.doc)(db, "profiles", p.id));
-    for (const m of mgrs) if (hasLegacy(m)) legacy.push((0, shared_fb_exports.doc)(db, "managers", m.id));
-    for (const part of chunk(legacy, 400)) {
-      const lb = wqBatch(db);
-      part.forEach((ref) => lb.update(ref, { defaultPw: (0, shared_fb_exports.deleteField)(), pwCurrent: (0, shared_fb_exports.deleteField)(), pwSource: (0, shared_fb_exports.deleteField)(), loginPw: (0, shared_fb_exports.deleteField)() }));
-      try {
-        await lb.commit();
-      } catch (e) {
-        console.warn("password field cleanup", e);
-      }
-    }
-    for (const t3 of registry) {
-      if (!("tempPw" in (t3.data() || {}))) continue;
-      try {
-        await wqUpd((0, shared_fb_exports.doc)(db, "accounts", t3.id), { tempPw: (0, shared_fb_exports.deleteField)() });
-      } catch (e) {
-      }
+    // 6.247: this used to DELETE the sign-in account of every rep/manager it could not match to an
+    // employees/managers record, and to delete the stored password fields. That is what made a
+    // password "disappear" after a reload. Nothing is deleted here any more: it only reports.
+    const orphans = (plan.targets || []).map((t3) => ({ kind: t3.kind, code: S(t3.doc.code), name: S(t3.doc.name), id: S(t3.doc.id) }));
+    if (orphans.length) {
+      console.warn("auto sweep: " + orphans.length + " account(s) look orphaned and were left alone (review them on the Accounts page):", orphans.map((o) => (o.code || o.name || o.id)));
     }
     sweepDone = true;
     const kept = (plan.kept || []).map((k) => S(k.code)).filter(Boolean);
-    if (removed || failed || kept.length) {
-      notify2();
+    if (orphans.length || kept.length) {
       try {
-        window.dispatchEvent(new CustomEvent("pt-swept", { detail: { removed, failed, kept } }));
+        window.dispatchEvent(new CustomEvent("pt-swept", { detail: { removed: 0, failed: 0, kept, orphans } }));
       } catch (e) {
       }
     }
-    return { removed, failed };
+    return { removed: 0, failed: 0, orphans: orphans.length };
   } finally {
     sweepBusy = false;
   }
@@ -14885,10 +15059,26 @@ async function empCredsModal(row2, u, refresh) {
     <div class="small mt-2">${stateBadge(login2.state)}</div>`,
     // v2.96: النافذة فيها الكود والباسورد و«Reset password» بس — إيقاف/تفعيل الدخول اتشال
     {
-      footer: `<button class="btn btn-soft px-3" id="ld-temp"><i class="bi bi-shuffle ms-1"></i> New temp password</button><button class="btn btn-soft px-3" id="ld-newpw">${login2.password ? "Reset password" : "Create the login"}</button>
+      footer: `<button class="btn btn-soft px-3" id="ld-def"><i class="bi bi-arrow-counterclockwise ms-1"></i> Default ${esc(DEFAULT_REP_PASSWORD)}</button><button class="btn btn-soft px-3" id="ld-temp"><i class="bi bi-shuffle ms-1"></i> New temp password</button><button class="btn btn-soft px-3" id="ld-newpw">${login2.password ? "Reset password" : "Create the login"}</button>
         <button class="btn btn-gold px-4" data-bs-dismiss="modal">Done</button>`,
       onMount: (w, api) => {
         wireLoginBox(w);
+        const dfn = w.querySelector("#ld-def");
+        if (dfn) dfn.onclick = async () => {
+          if (!await confirmBox(`Reset the password of <b>${esc(row2.name)}</b> to the default <b>${esc(DEFAULT_REP_PASSWORD)}</b>? His current password stops working immediately.`, "Reset to default", true)) return;
+          dfn.disabled = true;
+          try {
+            const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(row2.code)) || null;
+            if (rep2) await resetPin(rep2, DEFAULT_REP_PASSWORD);
+            else await prepareRepLogin({ code: row2.code, name: row2.name, area: row2.area, employeeId: row2.id, pin: DEFAULT_REP_PASSWORD });
+            toast2(`Password for ${row2.code} is now ${DEFAULT_REP_PASSWORD}`, "ok", 12e3);
+            api.close();
+            refresh();
+          } catch (e) {
+            dfn.disabled = false;
+            toast2(errText(e), "err");
+          }
+        };
         const b = w.querySelector("#ld-newpw");
         if (b) b.onclick = () => {
           api.close();
@@ -15390,7 +15580,7 @@ var delMany = async (ids) => {
 var clearAllLog = async () => {
   let gone = 0;
   for (let round = 0; round < 40; round++) {
-    const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(400)));
+    const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(400)));
     const ids = s.docs.map((d) => d.id);
     if (!ids.length) break;
     await delMany(ids);
@@ -15460,7 +15650,7 @@ var dash_page_applog_default = {
     let rows2 = [];
     let err = "";
     try {
-      const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
+      const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
       rows2 = s.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
     } catch (e) {
       err = String(e && (e.code || e.message) || e);
@@ -17571,7 +17761,8 @@ function showHealth() {
 }
 window.addEventListener("pt-swept", (ev) => {
   const d = ev && ev.detail || {};
-  const n = (d.removed || 0) + (d.authOnly || 0);
+  const n = 0;
+  if ((d.orphans || []).length) toast2(`${d.orphans.length} account(s) look orphaned. Nothing was deleted - review them on the Accounts page.`, "inf", 9e3);
   if (n) toast2(`${n} login account${n === 1 ? "" : "s"} removed automatically`, "ok", 6e3);
   const kept = d.kept || [];
   if (kept.length) toast2(`${kept.length} account${kept.length === 1 ? "" : "s"} kept because ${kept.length === 1 ? "it has" : "they have"} data: ${kept.slice(0, 12).join(", ")}${kept.length > 12 ? " +" + (kept.length - 12) : ""} - delete them by hand from the rep or manager record`, "inf", 9e3);
