@@ -219,13 +219,8 @@ service cloud.firestore {
           && (!d.keys().hasAny(['toName']) || isStr(d.toName, 120));
       }
       function customerOk(d) {
-        // 6.116: طلب العميل بقى فيه فترة استهداف (من/إلى) وجدول منتجات وإجمالي
-        return keysOk(d, ['date','type','customerId','customerName','mobile','targetDate','amount','targetFrom','targetTo','products','grandTotal'])
+        return keysOk(d, ['date','type','customerId','customerName','mobile','targetDate','amount'])
           && dateOk(d.date) && (d.targetDate == '' || dateOk(d.targetDate)) && amountOk(d.amount)
-          && (!d.keys().hasAny(['targetFrom']) || d.targetFrom == '' || dateOk(d.targetFrom))
-          && (!d.keys().hasAny(['targetTo']) || d.targetTo == '' || dateOk(d.targetTo))
-          && (!d.keys().hasAny(['products']) || d.products is list && d.products.size() <= 50)
-          && (!d.keys().hasAny(['grandTotal']) || amountOk(d.grandTotal))
           && d.type in ['AV action','Conference Participation','SAM','Engagement','ROI activity']
           && isStr(d.customerId, 128) && isStr(d.customerName, 120) && textOk(d.mobile, 40)
           && get(/databases/$(database)/documents/doctors/$(d.customerId)).data.repId == repId();
@@ -474,11 +469,8 @@ service cloud.firestore {
     // مصفوفة الصلاحيات: يعدّلها المدير العام فقط، ويقرأ كل مستخدم صلاحياته هو
     // (المستخدم بلا مستند هنا = كل الصلاحيات مفتوحة، فلا يتأثر أحد حتى تبدأ التقييد)
     match /perms/{uid} {
-      // 6.223: كل مستخدم يقرأ مصفوفة دوره (perms/role-<role>) عشان يستخدمها في الواجهة.
       allow get: if signedIn() && (request.auth.uid == uid || isFull()
-        || (hasProf() && prof().get('repId', '') == uid)
-        || (uid is string && uid.size() > 5 && uid[0:5] == 'role-' && hasProf()
-            && uid == 'role-' + role()));
+        || (hasProf() && prof().get('repId', '') == uid));
       allow list: if isFull();
       allow create, update: if isFull()
         && request.resource.data.get('areas', []) is list

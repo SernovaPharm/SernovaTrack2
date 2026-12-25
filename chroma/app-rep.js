@@ -93,10 +93,47 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+var firebaseConfig = {
+  apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
+  authDomain: "sernovamandop.firebaseapp.com",
+  projectId: "sernovamandop",
+  storageBucket: "sernovamandop.firebasestorage.app",
+  messagingSenderId: "319320270890",
+  appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
+};
+var app = initializeApp(firebaseConfig);
+var auth = getAuth(app);
+var __offlineCache = null;
+try {
+  __offlineCache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
+} catch (e) {
+  __offlineCache = memoryLocalCache();
+}
+var db = initializeFirestore(app, { localCache: __offlineCache });
+
+// shared-fb.js
+var shared_fb_exports = {};
+__export(shared_fb_exports, {
+  deleteApp: () => deleteApp,
+  initializeApp: () => initializeApp2
+});
+__reExport(shared_fb_exports, firebase_firestore_star);
+__reExport(shared_fb_exports, firebase_auth_star);
+import * as firebase_firestore_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import * as firebase_auth_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeApp as initializeApp2, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+function idbTimeout(pr, ms2, fallback) {
+  return Promise.race([
+    Promise.resolve(pr).catch(() => fallback),
+    new Promise((r) => setTimeout(() => r(fallback), ms2))
+  ]);
+}
+var IDB_MS = 800;
 var WQ_DB = "pt-wq";
 var WQ_STORE = "q";
 var wqPending = 0;
-function wqOpen() {
+var wqMem = [];
+function wqOpenRaw() {
   return new Promise((resolve, reject) => {
     try {
       const req = indexedDB.open(WQ_DB, 1);
@@ -114,7 +151,14 @@ function wqOpen() {
     }
   });
 }
+function wqOpen() {
+  return idbTimeout(wqOpenRaw(), IDB_MS, null).then((d) => {
+    if (!d) throw new Error("queue storage unavailable");
+    return d;
+  });
+}
 function wqAll() {
+  if (!wqDbOk()) return Promise.resolve(wqMem.slice().sort((a, b) => a.ts - b.ts || (a.id || 0) - (b.id || 0)));
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readonly");
@@ -135,7 +179,22 @@ function wqAll() {
     }
   })).catch(() => []);
 }
+var wqSeq = 1;
+function wqDbOk() {
+  try {
+    return wqStorageOk !== false;
+  } catch (e) {
+    return false;
+  }
+}
+var wqStorageOk = true;
+function wqMemPut(row) {
+  row.id = wqSeq++;
+  wqMem.push(row);
+  return Promise.resolve(true);
+}
 function wqPut(row) {
+  if (!wqDbOk()) return wqMemPut(row);
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readwrite");
@@ -152,9 +211,16 @@ function wqPut(row) {
       d.close();
       resolve(false);
     }
-  })).catch(() => false);
+  })).catch(() => {
+    wqStorageOk = false;
+    return wqMemPut(row);
+  });
 }
 function wqDel(id) {
+  if (!wqDbOk()) {
+    wqMem = wqMem.filter((r) => r.id !== id);
+    return Promise.resolve(true);
+  }
   return wqOpen().then((d) => new Promise((resolve) => {
     try {
       const tx = d.transaction(WQ_STORE, "readwrite");
@@ -185,8 +251,12 @@ function wqBump(id) {
 function wqReplacer(k, v) {
   try {
     if (v && typeof v === "object") {
-      if (typeof v._methodName === "string") return { __fv: v._methodName, args: v._arguments || v._elements || [] };
-      if (typeof v.seconds === "number" && typeof v.nanoseconds === "number") return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
+      if (typeof v._methodName === "string") {
+        return { __fv: v._methodName, args: v._arguments || v._elements || [] };
+      }
+      if (typeof v.seconds === "number" && typeof v.nanoseconds === "number") {
+        return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
+      }
     }
   } catch (e) {
   }
@@ -223,7 +293,7 @@ function wqEnqueue(op, ref, data, opts) {
   try {
     const path = wqPathOf(ref);
     if (!path) return;
-    const row = { op, path, ts: Date.now(), tries: 0, nextAt: 0, src: "rep" };
+    const row = { op, path, ts: Date.now(), tries: 0, nextAt: 0 };
     if (op !== "del") {
       row.data = JSON.stringify(data === void 0 ? null : data, wqReplacer);
       row.opts = opts ? JSON.stringify(opts, wqReplacer) : "";
@@ -281,10 +351,8 @@ async function wqFlush() {
 function wqPaint() {
   try {
     const el = document.getElementById("net-dot");
-    if (el) el.classList.toggle("q", wqPending > 0);
-    document.documentElement.setAttribute("data-wq", String(wqPending));
-    if (wqPending > 0) document.documentElement.setAttribute("data-wq-wait", "1");
-    else document.documentElement.removeAttribute("data-wq-wait");
+    if (!el) return;
+    el.classList.toggle("q", wqPending > 0);
   } catch (e) {
   }
 }
@@ -329,51 +397,8 @@ function wqBatch(dbArg) {
   };
   return wrap;
 }
-function wqBoot() {
-  try {
-    wqAll().then((rows) => {
-      wqPending = rows.length;
-      wqPaint();
-      if (rows.length) wqFlush();
-    });
-    window.addEventListener("online", () => setTimeout(wqFlush, 1200));
-    setInterval(() => {
-      if (!wqOffline() && wqPending > 0) wqFlush();
-    }, 3e4);
-  } catch (e) {
-  }
-}
 
-var firebaseConfig = {
-  apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
-  authDomain: "sernovamandop.firebaseapp.com",
-  projectId: "sernovamandop",
-  storageBucket: "sernovamandop.firebasestorage.app",
-  messagingSenderId: "319320270890",
-  appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
-};
-var app = initializeApp(firebaseConfig);
-var auth = getAuth(app);
-var __offlineCache = null;
-try {
-  __offlineCache = persistentLocalCache({ tabManager: persistentMultipleTabManager() });
-} catch (e) {
-  __offlineCache = memoryLocalCache();
-}
-var db = initializeFirestore(app, { localCache: __offlineCache });
-wqBoot();
 
-// shared-fb.js
-var shared_fb_exports = {};
-__export(shared_fb_exports, {
-  deleteApp: () => deleteApp,
-  initializeApp: () => initializeApp2
-});
-__reExport(shared_fb_exports, firebase_firestore_star);
-__reExport(shared_fb_exports, firebase_auth_star);
-import * as firebase_firestore_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import * as firebase_auth_star from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeApp as initializeApp2, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 
 // shared-sections.js
 var SECTION_FLAGS = [
@@ -1575,7 +1600,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.226";
+var APP_BUILD = "6.227";
 
 // shared-updater.js
 var VURL = "version.json";

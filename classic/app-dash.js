@@ -43,119 +43,6 @@ var init_shared_fb = __esm({
 // shared-firebase-config.js
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {
-  initializeFirestore,
-  memoryLocalCache
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-var firebaseConfig = {
-  apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
-  authDomain: "sernovamandop.firebaseapp.com",
-  projectId: "sernovamandop",
-  storageBucket: "sernovamandop.firebasestorage.app",
-  messagingSenderId: "319320270890",
-  appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
-};
-var app = initializeApp(firebaseConfig);
-var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
-var liveSnapSeen = false;
-function liveSnap(ref, a, b, c) {
-  var cb, err, opts;
-  if (typeof a === "function") {
-    cb = a;
-    err = b;
-  } else {
-    opts = a;
-    cb = b;
-    err = c;
-  }
-  if (typeof cb !== "function") return shared_fb_exports.onSnapshot(ref, a, b, c);
-  const SLOW_COLS = ["doctors", "products", "users", "profiles", "employees", "managers", "teams", "managerDirectory"];
-  const refPath = (() => {
-    try {
-      return ref && typeof ref.path === "string" ? ref.path : "";
-    } catch (e) {
-      return "";
-    }
-  })();
-  const wrapped = (snap) => {
-    try {
-      if (!snap || !snap.metadata || snap.metadata.fromCache !== true) {
-        liveSnapSeen = true;
-        if (wqPending > 0) setTimeout(wqFlush, 400);
-      }
-    } catch (e) {
-    }
-    return cb(snap);
-  };
-  const startLive = () => opts === void 0 ? shared_fb_exports.onSnapshot(ref, wrapped, err) : shared_fb_exports.onSnapshot(ref, opts, wrapped, err);
-  if (SLOW_COLS.indexOf(refPath) >= 0) {
-    let unsub = null;
-    let cancelled = false;
-    let timer = null;
-    const fire = () => {
-      if (cancelled || unsub) return;
-      markFullRefresh();
-      unsub = startLive();
-    };
-    const onVis = () => {
-      if (cancelled || document.hidden) return;
-      document.removeEventListener("visibilitychange", onVis);
-      fire();
-    };
-    const later = (ms) => {
-      timer = setTimeout(() => {
-        if (cancelled || unsub) return;
-        if (typeof document !== "undefined" && document.hidden) {
-          document.addEventListener("visibilitychange", onVis);
-          return;
-        }
-        fire();
-      }, ms);
-    };
-    timer = setTimeout(() => {
-      if (cancelled || unsub) return;
-      try {
-        if (snapHydrated && (state.ready.reps || state.ready.visits || state.ready.plans)) {
-          const snapWait = snapAge === Infinity ? 0 : Math.max(0, SNAP_TTL - snapAge);
-          later(Math.min(6e5, Math.max(3e4, snapWait, fullGateWait())));
-        } else {
-          fire();
-        }
-      } catch (e) {
-        fire();
-      }
-    }, 700);
-    const guard = setTimeout(() => {
-      if (cancelled || unsub) return;
-      try {
-        if (!state.ready.reps && !state.ready.visits && !state.ready.plans) {
-          console.warn("no data after 9s, starting the live listener early:", refPath);
-          clearTimeout(timer);
-          fire();
-        }
-      } catch (e) {
-      }
-    }, 9e3);
-    return () => {
-      cancelled = true;
-      try {
-        clearTimeout(timer);
-      } catch (e) {
-      }
-      try {
-        clearTimeout(guard);
-      } catch (e) {
-      }
-      try {
-        document.removeEventListener("visibilitychange", onVis);
-      } catch (e) {
-      }
-      if (unsub) unsub();
-    };
-  }
-  return startLive();
-}
 function idbTimeout(pr, ms2, fallback) {
   return Promise.race([
     Promise.resolve(pr).catch(() => fallback),
@@ -163,184 +50,6 @@ function idbTimeout(pr, ms2, fallback) {
   ]);
 }
 var IDB_MS = 800;
-var SNAP_DB = "pt-offline-snap";
-var SNAP_KEY = "last";
-function snapOpen() {
-  return new Promise((resolve, reject) => {
-    try {
-      const req = indexedDB.open(SNAP_DB, 1);
-      req.onupgradeneeded = () => {
-        try {
-          req.result.createObjectStore("snap");
-        } catch (e) {
-        }
-      };
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    } catch (e) {
-      reject(e);
-    }
-  });
-}
-function snapSave(obj) {
-  return snapOpen().then((d) => new Promise((resolve) => {
-    try {
-      const tx = d.transaction("snap", "readwrite");
-      tx.objectStore("snap").put(obj, SNAP_KEY);
-      tx.oncomplete = () => {
-        d.close();
-        resolve(true);
-      };
-      tx.onerror = () => {
-        d.close();
-        resolve(false);
-      };
-    } catch (e) {
-      d.close();
-      resolve(false);
-    }
-  })).catch(() => false);
-}
-function snapLoad() {
-  return idbTimeout(snapLoadRaw(), IDB_MS, null);
-}
-function snapLoadRaw() {
-  return snapOpen().then((d) => new Promise((resolve) => {
-    try {
-      const tx = d.transaction("snap", "readonly");
-      const g = tx.objectStore("snap").get(SNAP_KEY);
-      g.onsuccess = () => {
-        d.close();
-        resolve(g.result || null);
-      };
-      g.onerror = () => {
-        d.close();
-        resolve(null);
-      };
-    } catch (e) {
-      d.close();
-      resolve(null);
-    }
-  })).catch(() => null);
-}
-function snapReplacer(k, v) {
-  try {
-    if (v && typeof v === "object" && typeof v.seconds === "number" && typeof v.nanoseconds === "number") {
-      return { __ts: v.seconds * 1e3 + Math.floor(v.nanoseconds / 1e6) };
-    }
-  } catch (e) {
-  }
-  return v;
-}
-function snapReviver(k, v) {
-  try {
-    if (v && typeof v === "object" && typeof v.__ts === "number") {
-      return shared_fb_exports.Timestamp.fromMillis(v.__ts);
-    }
-  } catch (e) {
-  }
-  return v;
-}
-function snapOfState() {
-  return {
-    v: 1,
-    at: Date.now(),
-    uid: state.uid,
-    branding: state.branding,
-    managers: state.managers,
-    visits: state.visits,
-    reps: [...state.reps.entries()],
-    doctors: [...state.doctors.entries()],
-    plans: [...state.plans.entries()],
-    products: [...state.products.entries()],
-    ready: Object.keys(state.ready)
-  };
-}
-function snapWrite() {
-  try {
-    if (!state.uid) return;
-    if (!state.ready.reps && !state.ready.visits && !state.ready.plans) return;
-    const raw = JSON.stringify(snapOfState(), snapReplacer);
-    if (raw.length > 12e6) return;
-    snapSave(raw);
-  } catch (e) {
-  }
-}
-function snapHydrate(snap) {
-  try {
-    if (!snap || !snap.v || !snap.uid) return false;
-    if (snap.uid !== state.uid) return false;
-    if (state.ready.reps || state.ready.visits || state.ready.plans) return false;
-    state.reps = new Map(snap.reps || []);
-    state.doctors = new Map(snap.doctors || []);
-    state.plans = new Map(snap.plans || []);
-    state.products = new Map(snap.products || []);
-    state.visits = snap.visits || [];
-    state.managers = snap.managers || [];
-    if (snap.branding) state.branding = snap.branding;
-    (snap.ready || []).forEach((k) => {
-      state.ready[k] = true;
-    });
-    try {
-      notify2();
-    } catch (e) {
-    }
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-var SNAP_TTL = 30 * 6e4;
-var snapAge = Infinity;
-var snapHydrated = false;
-function snapReadAndHydrate() {
-  return snapLoad().then((raw) => {
-    if (!raw) return false;
-    try {
-      const obj = typeof raw === "string" ? JSON.parse(raw, snapReviver) : raw;
-      const ok = snapHydrate(obj);
-      snapHydrated = !!ok;
-      if (ok && obj.at) snapAge = Math.max(0, Date.now() - obj.at);
-      return ok;
-    } catch (e) {
-      return false;
-    }
-  }).catch(() => false);
-}
-function snapFresh() {
-  return snapAge < SNAP_TTL;
-}
-var FULL_EVERY = 30 * 6e4;
-function lastFullAt() {
-  try {
-    return +localStorage.getItem("pt-full-at") || 0;
-  } catch (e) {
-    return 0;
-  }
-}
-function markFullRefresh() {
-  try {
-    if (Date.now() - lastFullAt() > 6e4) localStorage.setItem("pt-full-at", String(Date.now()));
-  } catch (e) {
-  }
-}
-function fullGateWait() {
-  const d = Date.now() - lastFullAt();
-  return d >= FULL_EVERY ? 0 : FULL_EVERY - d;
-}
-var snapTimer = null;
-function snapSchedule() {
-  try {
-    if (snapTimer) clearInterval(snapTimer);
-    setTimeout(snapWrite, 7e3);
-    snapTimer = setInterval(snapWrite, 3e5);
-    window.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "hidden") snapWrite();
-    });
-    window.addEventListener("pagehide", snapWrite);
-  } catch (e) {
-  }
-}
 var WQ_DB = "pt-wq";
 var WQ_STORE = "q";
 var wqPending = 0;
@@ -609,6 +318,23 @@ function wqBatch(dbArg) {
   };
   return wrap;
 }
+
+
+import {
+  initializeFirestore,
+  memoryLocalCache
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+var firebaseConfig = {
+  apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
+  authDomain: "sernovamandop.firebaseapp.com",
+  projectId: "sernovamandop",
+  storageBucket: "sernovamandop.firebasestorage.app",
+  messagingSenderId: "319320270890",
+  appId: "1:319320270890:web:0a7c4e5e7b34f55d287b53"
+};
+var app = initializeApp(firebaseConfig);
+var auth = getAuth(app);
+var db = initializeFirestore(app, { localCache: memoryLocalCache() });
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
 // shared-sections.js
@@ -636,7 +362,7 @@ function watchSections(fn) {
   subscribers.add(fn);
   if (!started) {
     started = true;
-    liveSnap((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
+    (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
       const next = clean(snapshot.data()?.enabledSections);
       if (JSON.stringify(flags) === JSON.stringify(next)) return;
       flags = next;
@@ -650,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.226";
+var APP_BUILD = "6.227";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1613,7 +1339,7 @@ async function loadBranding() {
 }
 function watchBranding(onData) {
   try {
-    return liveSnap((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
+    return (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
       try {
         onData(parseBranding(snap.exists() ? snap.data() || {} : {}));
       } catch (e) {
@@ -1998,7 +1724,7 @@ var started3 = false;
 function startFF() {
   if (started3) return;
   started3 = true;
-  const w = (name, key, field) => liveSnap((0, shared_fb_exports.collection)(db, name), (s) => {
+  const w = (name, key, field) => (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, name), (s) => {
     ff[key] = s.docs.map((d) => {
       const v = { id: d.id, ...d.data() };
       if (v.code) v.code = String(v.code).toUpperCase();
@@ -2680,47 +2406,6 @@ function todayKey(d) {
   return x3.getFullYear() + "-" + String(x3.getMonth() + 1).padStart(2, "0") + "-" + String(x3.getDate()).padStart(2, "0");
 }
 var DK = /^\d{4}-\d{2}-\d{2}$/;
-var LB_CHOICES = [["", "No limit"], ["1", "Day"], ["7", "7 days"], ["14", "14 days"], ["30", "30 days"], ["60", "60 days"], ["90", "90 days"], ["180", "180 days"], ["all", "Everything"], ["custom", "Custom from/to"]];
-function lbOf(perms, g, k) {
-  const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
-  const lb = r && r.lb;
-  if (!lb || typeof lb !== "object") return { mode: "", days: 0, from: "", to: "" };
-  const mode = String(lb.mode || "");
-  if (mode === "custom") return { mode, days: 0, from: DK.test(lb.from || "") ? lb.from : "", to: DK.test(lb.to || "") ? lb.to : "" };
-  if (mode === "all") return { mode, days: 0, from: "", to: "" };
-  const d = Number(lb.days || 0);
-  return { mode: d > 0 ? "days" : "", days: d > 0 ? d : 0, from: "", to: "" };
-}
-function clampRange(perms, g, k, from, to, today2) {
-  const t3 = today2 || todayKey();
-  const lb = lbOf(perms, g, k);
-  let f4 = from || "", t5 = to || "", clamped = false;
-  if (lb.mode === "custom") {
-    if (lb.from && (!f4 || f4 < lb.from)) {
-      f4 = lb.from;
-      clamped = true;
-    }
-    if (lb.to && (!t5 || t5 > lb.to)) {
-      t5 = lb.to;
-      clamped = true;
-    }
-  } else if (lb.mode === "days" && lb.days > 0) {
-    const min = addDays(t3, -(lb.days - 1));
-    if (!f4 || f4 < min) {
-      f4 = min;
-      clamped = true;
-    }
-    if (t5 > t3) {
-      t5 = t3;
-      clamped = true;
-    }
-  }
-  if (f4 && t5 && f4 > t5) {
-    f4 = t5;
-    clamped = true;
-  }
-  return { from: f4, to: t5, clamped, lb };
-}
 function rangeOf(perms, g, k) {
   const r = perms && perms.ranges && perms.ranges[g] && perms.ranges[g][k];
   if (!r || typeof r !== "object") return { from: "", to: "" };
@@ -3040,38 +2725,7 @@ function watchAuth(onUser, onNone, onError) {
       if (state.me.pwDefault) dueMark(u.uid, true);
       logDashboardSession().catch(() => {
       });
-      const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
       start();
-      snapSchedule();
-      snapReadAndHydrate().catch(() => false);
-      if (!offlineNow) {
-        setTimeout(() => {
-          try {
-            if (!state.ready.reps && !state.ready.visits) snapReadAndHydrate();
-          } catch (e) {
-          }
-        }, 8e3);
-      }
-      setTimeout(() => {
-        try {
-          autoBackup();
-        } catch (e) {
-        }
-      }, 45e3);
-      try {
-        wqAll().then((rows) => {
-          wqPending = rows.length;
-          wqPaint();
-          if (rows.length) wqFlush();
-        });
-        window.addEventListener("online", () => {
-          setTimeout(wqFlush, 1200);
-        });
-        setInterval(() => {
-          if (!wqOffline() && wqPending > 0) wqFlush();
-        }, 3e4);
-      } catch (e) {
-      }
       onUser(state.me);
     } catch (e) {
       stop();
@@ -3100,116 +2754,10 @@ async function syncLoginMap() {
   log("sync_login_map", { count: Object.keys(want).length });
   return { changed: true, count: Object.keys(want).length };
 }
-var visitsBackfillDone = false;
-function backfillDayKey() {
-  try {
-    return localStorage.getItem("pt-backfill-day") || "";
-  } catch (e) {
-    return "";
-  }
-}
-async function backfillVisits(todayKey) {
-  if (visitsBackfillDone) return;
-  if (backfillDayKey() === todayKey) return;
-  visitsBackfillDone = true;
-  if (snapFresh() && state.visits && state.visits.length) return;
-  if (state.me && state.me.role === "supervisor") return;
-  try {
-    const from = addDays(todayKey, -35);
-    const to = addDays(todayKey, -15);
-    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(
-      (0, shared_fb_exports.collection)(db, "visits"),
-      (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(new Date(from + "T00:00:00"))),
-      (0, shared_fb_exports.where)("serverTime", "<=", shared_fb_exports.Timestamp.fromDate(new Date(to + "T23:59:59.999")))
-    ));
-    const rows = s.docs.map((d) => normVisit(d.id, d.data()));
-    if (!rows.length) return;
-    state.visitsOlder = rows;
-    try {
-      localStorage.setItem("pt-backfill-day", todayKey);
-    } catch (e) {
-    }
-    const seen = /* @__PURE__ */ new Set();
-    state.visits = (state.visits || []).concat(rows).filter((v) => {
-      if (!v || seen.has(v.id)) return false;
-      seen.add(v.id);
-      return true;
-    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
-    try {
-      notify2();
-    } catch (e) {
-    }
-  } catch (e) {
-    visitsBackfillDone = false;
-  }
-}
-var rolePermsCache = /* @__PURE__ */ new Map();
-function permGroupsOf(obj) {
-  const out = {};
-  if (!obj || typeof obj !== "object") return out;
-  Object.keys(obj).forEach((g) => {
-    if (g === "ranges") return;
-    if (obj[g] && typeof obj[g] === "object") out[g] = obj[g];
-  });
-  return out;
-}
-function mergeRolePerms(userPerms, role) {
-  const base = rolePermsCache.get(String(role || "")) || null;
-  if (!base && !userPerms) return null;
-  const out = { ranges: {} };
-  const put = (src) => {
-    if (!src || typeof src !== "object") return;
-    const groups = permGroupsOf(src);
-    Object.keys(groups).forEach((g) => {
-      out[g] = out[g] || {};
-      Object.keys(groups[g]).forEach((k) => {
-        if (groups[g][k] === void 0) return;
-        out[g][k] = groups[g][k];
-      });
-    });
-    const rr = src.ranges && typeof src.ranges === "object" ? src.ranges : {};
-    Object.keys(rr).forEach((g) => {
-      out.ranges[g] = out.ranges[g] || {};
-      Object.keys(rr[g] || {}).forEach((k) => {
-        const uv = rr[g][k];
-        const empty = !uv || typeof uv !== "object" || (!uv.from && !uv.to);
-        const prev = out.ranges[g][k];
-        const prevHas = prev && typeof prev === "object" && (prev.from || prev.to);
-        if (empty && prevHas) return;
-        out.ranges[g][k] = uv;
-      });
-    });
-  };
-  put(base);
-  put(userPerms);
-  return out;
-}
-async function loadRolePerms(role) {
-  const key = String(role || "");
-  if (!key) return null;
-  try {
-    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "perms", "role-" + key));
-    const data = s && s.exists() ? s.data() : null;
-    rolePermsCache.set(key, data);
-    return data;
-  } catch (e) {
-    return null;
-  }
-}
 function start() {
   stop();
-  if (state.me && state.me.role && !rolePermsCache.has(String(state.me.role))) {
-    loadRolePerms(state.me.role).then(() => {
-      try {
-        state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
-        notify2();
-        window.dispatchEvent(new CustomEvent("pt-perms"));
-      } catch (e) {
-      }
-    });
-  }
   const today2 = dayKeyOf();
-  state.cacheFrom = addDays(today2, -14);
+  state.cacheFrom = addDays(today2, -62);
   const mark = (k) => {
     state.ready[k] = true;
     delete state.errors[k];
@@ -3223,7 +2771,7 @@ function start() {
   };
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
-  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
     if (!s.metadata.fromCache) state.live.reps = true;
@@ -3245,7 +2793,7 @@ function start() {
     });
     primeDeletionService();
   }, 2e3);
-  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
     state.visits.forEach((v) => {
@@ -3265,20 +2813,20 @@ function start() {
     });
     mark("doctors");
   }, err("doctors")));
-  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -30))), (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
     state.plans = new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]));
     mark("plans");
   }, err("plans")));
-  state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, "products"), (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "products"), (s) => {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
-  state.unsubs.push(liveSnap((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
     state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify2();
   }, () => {
   }));
-  state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
     state.managerDirectoryReady = directory !== null;
@@ -3289,7 +2837,7 @@ function start() {
     notify2();
   }));
   let managerFingerprint;
-  if (!sup) state.unsubs.push(liveSnap((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
+  if (!sup) state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
     if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
     const fingerprint = JSON.stringify(s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => [d.id, d.data()]));
     if (fingerprint === managerFingerprint) return;
@@ -3299,9 +2847,8 @@ function start() {
       console.warn("manager directory", e);
     });
   }, (e) => console.warn("manager profile sync", e)));
-  state.unsubs.push(liveSnap((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
-    state.permsUser = s.exists() ? s.data() : null;
-    state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
+    state.perms = s.exists() ? s.data() : null;
     try {
       window.dispatchEvent(new CustomEvent("pt-perms"));
     } catch (e) {
@@ -3311,17 +2858,9 @@ function start() {
     console.warn("perms", e);
     state.perms = null;
   }));
-  state.unsubs.push(liveSnap(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
-    const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
-    const older = state.visitsOlder || [];
-    const seen = /* @__PURE__ */ new Set();
-    state.visits = liveRows.concat(older).filter((v) => {
-      if (!v || seen.has(v.id)) return false;
-      seen.add(v.id);
-      return true;
-    }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
+    state.visits = s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     mark("visits");
-    backfillVisits(today2);
   }, err("visits")));
 }
 function stop() {
@@ -4069,24 +3608,16 @@ async function dropNotifsFor({ planId = "", visitIds = [] } = {}) {
   } catch (e) {
   }
 }
-async function planDocFresh(id) {
-  try {
-    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "plans", id));
-    return s && s.exists() ? normPlan(s.id, s.data()) : null;
-  } catch (e) {
-    return null;
-  }
-}
 async function approvePlan(id) {
   await guardAction();
-  const p = state.plans.get(id) || await planDocFresh(id);
+  const p = state.plans.get(id);
   await wqUpd((0, shared_fb_exports.doc)(db, "plans", id), { status: "approved", approvedAt: (0, shared_fb_exports.serverTimestamp)(), approvedBy: state.uid });
   log("approve_plan", { planId: id });
   if (p) await notifyRep(p.repId, `The manager approved your plan for week ${id.split("_")[1] || ""}. You can start it now.`, "plan", { planId: id });
 }
 async function approvePlanSelection(id, { days = [], visits = [] } = {}) {
   await guardAction();
-  const p = state.plans.get(id) || await planDocFresh(id);
+  const p = state.plans.get(id);
   if (!p) throw new Error("This plan is no longer available.");
   const daySet = /* @__PURE__ */ new Set([...p.approvedDays || [], ...days]);
   const visitSet = /* @__PURE__ */ new Set([...p.approvedVisitIds || [], ...visits]);
@@ -7189,9 +6720,6 @@ var dash_page_overview_default = {
       host.innerHTML = pageHead("Performance summary", "") + `<div class="card-x"><div class="text-secondary">Loading history for ${esc(f.from)} to ${esc(f.to)}\u2026</div></div>`;
       if (!rangeBusy) {
         rangeBusy = true;
-        const cp = clampRange(state.perms, "pages", "plans", f.from, f.to);
-        f.from = cp.from;
-        f.to = cp.to;
         Promise.all([visitsRange(f.from, f.to), plansRange(f.from, f.to)]).then(([vs, ps]) => {
           rangeVisits = vs || [];
           rangePlans = ps || [];
@@ -7817,9 +7345,6 @@ var dash_page_visits_default = {
       x.text = e.target.value;
       draw3();
     };
-    const cv = clampRange(state.perms, "pages", "visits", f2.from, f2.to);
-    f2.from = cv.from;
-    f2.to = cv.to;
     const base = await visitsRange(f2.from, f2.to);
     let rows2 = [];
     // 6.163: device changes for the export/print parts (devChg2 is local to draw3)
@@ -8119,7 +7644,7 @@ function watchRequests(fn, managerId = "") {
         }
       });
     };
-    const unsub = liveSnap(target, () => fire(null), (e) => fire(e));
+    const unsub = (0, shared_fb_exports.onSnapshot)(target, () => fire(null), (e) => fire(e));
     entry = { subs, unsub };
     liveMap.set(key, entry);
   }
@@ -8194,9 +7719,6 @@ var dash_page_map_default = {
       map = null;
     }
     map = Leaflet().map("map", { scrollWheelZoom: false, minZoom: 4, maxZoom: 19 });
-    const cv3 = clampRange(state.perms, "pages", "visits", f3.from, f3.to);
-    f3.from = cv3.from;
-    f3.to = cv3.to;
     const base = await visitsRange(f3.from, f3.to);
     if (my !== token || !map) return;
     const vs = visitsIn(base, f3.from, f3.to, f3).filter((v) => !manager || managerOfVisit(manager, v));
@@ -8672,36 +8194,14 @@ var REQ_SPEC = {
   }
 };
 var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
-async function activityLogRows() {
-  try {
-    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(3000)));
-    return s.docs.map((d) => d.data() || {});
-  } catch (e) {
-    return [];
-  }
-}
-async function fullSystemSheets() {
+async function fullSystemWorkbook() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
   const [visits, plans2, ...reqs] = await Promise.all([
     withTimeout(visitsRange("2000-01-01", t3), 2e4, []),
     withTimeout(plansRange("2000-01-01", addDays(t3, 400)), 2e4, []),
-    ...KIND_SHEETS.map(([, kind]) => load2(kind)),
-    withTimeout(activityLogRows(), 15e3, [])
+    ...KIND_SHEETS.map(([, kind]) => load2(kind))
   ]);
-  const acts = reqs[KIND_SHEETS.length] || [];
-  const KIND_LABEL = { leave: "Leave", timeoff: "Time off", expense: "Expense", carexpense: "Car expense", crequest: "Customer request", event: "Event" };
-  const isPending = (s2) => {
-    const v = String(s2 || "").toLowerCase();
-    return v !== "approved" && v !== "rejected" && v !== "declined" && v !== "canceled" && v !== "cancelled";
-  };
-  const approvalRows = [];
-  KIND_SHEETS.forEach(([, kind], i) => {
-    (reqs[i] || []).forEach((r) => {
-      if (!isPending(r.status)) return;
-      approvalRows.push([KIND_LABEL[kind] || kind, whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), dayText(r.to), r.amount != null ? r.amount : "", titleCase(r.status) || "Pending", r.description || ""]);
-    });
-  });
   const sheets = [
     mapped(
       "Doctors",
@@ -8776,239 +8276,57 @@ async function fullSystemSheets() {
     ...KIND_SHEETS.map(([name, kind, color], i) => {
       const spec = reqSpec(kind);
       return mapped(name, reqs[i] || [], color, spec.h, spec.f);
-    }),
-    mapped("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
-    mapped("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
-      r.at ? dateOf(r.at) : "",
-      r.at ? timeOf(r.at) : "",
-      r.name || "",
-      titleCase(r.role),
-      r.code || "",
-      r.model || "",
-      r.os || "",
-      r.appVer || "",
-      titleCase(r.surface)
-    ])
+    })
   ].filter((s) => s.headers.length);
-  if (!sheets.length) return [];
-  return sheets;
-}
-
-// ---- data-only workbook (6.224): no dashboard, no colours, no decoration ----
-var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>
-<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
-<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
-<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
-</styleSheet>`;
-function sheetXmlPlain(sheet) {
-  const nc4 = Math.max(1, sheet.headers.length);
-  const widths = sheet.headers.map((h, j) => {
-    const lens = sheet.rows.slice(0, 200).map((r) => String(r[j] == null ? "" : r[j]).length);
-    return Math.min(45, Math.max(9, String(h).length + 3, ...lens.map((l) => Math.min(l + 2, 45))));
-  });
-  const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
-  const head = sheet.headers.map((h, j) => `<c r="${colName(j)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xesc(h)}</t></is></c>`).join("");
-  const body = sheet.rows.map((r, i) => {
-    const rn = i + 2;
-    const cells = r.map((v, j) => {
-      const ref = `${colName(j)}${rn}`;
-      if (v === "" || v == null) return `<c r="${ref}"/>`;
-      if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
-      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
-    }).join("");
-    return `<row r="${rn}">${cells}</row>`;
-  }).join("");
-  const last2 = `${colName(nc4 - 1)}${sheet.rows.length + 1}`;
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
-<dimension ref="A1:${last2}"/>
-<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
-<sheetFormatPr defaultRowHeight="15"/>
-<cols>${cols2}</cols>
-<sheetData><row r="1">${head}</row>${body}</sheetData>
-<autoFilter ref="A1:${last2}"/>
-<pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
-<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
-</worksheet>`;
-}
-function buildWorkbookPlain(sheets) {
-  const names = sheets.map((s, i) => sheetNameSafe(s.name, i));
-  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="xml" ContentType="application/xml"/>
-<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n")}
-</Types>`;
-  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
-</Relationships>`;
-  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n")}
-<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>`;
-  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<workbookPr/>
-<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>
-<sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
-</workbook>`;
-  const files = [
-    { name: "[Content_Types].xml", data: enc.encode(ct) },
-    { name: "_rels/.rels", data: enc.encode(rels) },
-    { name: "xl/workbook.xml", data: enc.encode(wb) },
-    { name: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRels) },
-    { name: "xl/styles.xml", data: enc.encode(PLAIN_STYLES) }
-  ];
-  sheets.forEach((s, i) => {
-    let xml;
-    try {
-      xml = sheetXmlPlain(s);
-    } catch (e) {
-      xml = sheetXmlPlain({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]] });
-    }
-    files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(xml) });
-  });
-  return zipStore(files);
-}
-async function fullSystemWorkbook() {
-  const sheets = await fullSystemSheets();
   if (!sheets.length) return "empty";
-  const bytes = buildWorkbookPlain(sheets);
-  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
+  const n = (x3) => Array.isArray(x3) ? x3.length : x3 && x3.size || 0;
+  const kpis = [
+    { label: "Doctors", value: n(state.doctors) },
+    { label: "Employees", value: n(ff.employees) },
+    { label: "Managers", value: n(ff.managers) },
+    { label: "Teams", value: n(ff.teams) },
+    { label: "Products", value: n(state.products) },
+    { label: "Visits", value: n(visits) },
+    { label: "Plans", value: n(plans2) },
+    { label: "Leaves", value: n(reqs[0]) },
+    { label: "Expenses", value: n(reqs[2]) },
+    { label: "Car expenses", value: n(reqs[3]) },
+    { label: "Customer requests", value: n(reqs[4]) },
+    { label: "Events", value: n(reqs[5]) }
+  ];
+  const DESC = {
+    Doctors: "Every doctor: specialty, area, brick, address and the rep who covers him",
+    Reps: "Rep accounts: code, area, contact, status and manager",
+    Employees: "Employee list used for teams and assignments",
+    Managers: "Managers and their codes",
+    Teams: "Teams with their products and specialties",
+    Products: "Products the reps present",
+    Visits: "Every logged visit with time, location status and notes",
+    Plans: "Weekly plans with their status",
+    Leaves: "Leave requests with type, dates and approval",
+    "Time off territory": "Time off territory requests",
+    Expenses: "Expense requests with amounts and approval",
+    "Car expenses": "Car expense requests with distance and amount",
+    "Customer requests": "Customer requests (AV actions and others)",
+    Events: "Events with venue, invitees and amount"
+  };
+  const dash = {
+    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
+    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${fmtDateTime(/* @__PURE__ */ new Date())}`,
+    kpis,
+    sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
+  };
+  const bytes = buildWorkbook(sheets, dash);
+  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `SernovaTrack-full-system-${t3}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
   return "xlsx";
 }
-var BK_DB = "pt-backups";
-var BK_STORE = "files";
-var BK_KEEP = 5;
-function bkOpen() {
-  return idbTimeout(bkOpenRaw(), IDB_MS, null).then((d) => {
-    if (!d) throw new Error("backup storage unavailable");
-    return d;
-  });
-}
-function bkOpenRaw() {
-  return new Promise((res, rej) => {
-    try {
-      const r = indexedDB.open(BK_DB, 1);
-      r.onupgradeneeded = () => {
-        const d = r.result;
-        if (!d.objectStoreNames.contains(BK_STORE)) d.createObjectStore(BK_STORE);
-      };
-      r.onsuccess = () => res(r.result);
-      r.onerror = () => rej(r.error);
-    } catch (e) {
-      rej(e);
-    }
-  });
-}
-async function bkKeys() {
-  const d = await bkOpen();
-  return new Promise((res, rej) => {
-    const tx = d.transaction(BK_STORE, "readonly");
-    const q = tx.objectStore(BK_STORE).getAllKeys();
-    q.onsuccess = () => res(q.result || []);
-    q.onerror = () => rej(q.error);
-  });
-}
-async function bkPut(k, v) {
-  const d = await bkOpen();
-  return new Promise((res, rej) => {
-    const tx = d.transaction(BK_STORE, "readwrite");
-    tx.objectStore(BK_STORE).put(v, k);
-    tx.oncomplete = () => res(true);
-    tx.onerror = () => rej(tx.error);
-  });
-}
-async function bkDel(k) {
-  const d = await bkOpen();
-  return new Promise((res, rej) => {
-    const tx = d.transaction(BK_STORE, "readwrite");
-    tx.objectStore(BK_STORE).delete(k);
-    tx.oncomplete = () => res(true);
-    tx.onerror = () => rej(tx.error);
-  });
-}
-function backupPayload() {
-  const slim = (arr, keys2) => (arr || []).map((r) => {
-    const o = {};
-    keys2.forEach((k) => {
-      const v = r && r[k];
-      if (v == null || typeof v === "function") return;
-      o[k] = isTs(v) ? tsText(v) : typeof v === "object" ? listText(v) : v;
-    });
-    return o;
-  });
-  return {
-    at: (/* @__PURE__ */ new Date()).toISOString(),
-    build: APP_BUILD,
-    role: state.me && state.me.role || "",
-    user: state.me && state.me.name || "",
-    counts: {
-      doctors: state.doctors.size,
-      reps: state.reps.size,
-      visits: (state.visits || []).length,
-      plans: state.plans.size,
-      products: state.products.size
-    },
-    doctors: slim([...state.doctors.values()], ["id", "name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
-    reps: slim([...state.reps.values()], ["id", "name", "code", "area", "phone", "email", "status", "managerName"]),
-    products: slim([...state.products.values()], ["id", "name", "code", "notes"]),
-    visits: slim(state.visits || [], ["id", "dayKey", "deviceTime", "repId", "repName", "doctorId", "doctorName", "area", "kind", "visitType", "locationStatus", "notes"]),
-    plans: slim([...state.plans.values()], ["id", "weekStart", "repId", "repName", "status"])
-  };
-}
-async function backupNow(quiet) {
-  try {
-    const payload = backupPayload();
-    const key = "backup-" + today();
-    await bkPut(key, payload);
-    const keys2 = (await bkKeys()).filter((k) => String(k).indexOf("backup-") === 0).sort();
-    while (keys2.length > BK_KEEP) {
-      const old = keys2.shift();
-      await bkDel(old);
-    }
-    try {
-      localStorage.setItem("pt-last-backup", (/* @__PURE__ */ new Date()).toISOString());
-    } catch (e) {
-    }
-    if (!quiet) toast2("Backup saved on this device (" + keys2.length + " kept)", "ok");
-    return "ok";
-  } catch (e) {
-    if (!quiet) toast2("Backup failed: " + String(e && e.message || e).slice(0, 80), "err", 7e3);
-    return "err";
-  }
-}
-async function autoBackup() {
-  try {
-    if (!state.me || state.me.role !== "manager") return "skip";
-    const keys2 = await bkKeys();
-    if (keys2.some((k) => String(k) === "backup-" + today())) return "skip";
-    return await backupNow(true);
-  } catch (e) {
-    return "err";
-  }
-}
-async function fullSystemPrint() {
-  const sheets = await fullSystemSheets();
-  if (!sheets.length) return "empty";
-  printReport({
-    title: "Full system report",
-    sub: "Every part of the system · A4",
-    meta: [{ k: "Date", v: today() }],
-    parts: sheets.map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
-  });
-  return "print";
-}
-
 
 // dash-page-reports.js
 var TYPES = {
@@ -9045,16 +8363,7 @@ function range() {
 var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", LOC_STATUS[v.locationStatus]?.label, fmtDist(v.refDistance), (v.products || []).join(", "), v.notes];
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
 async function build() {
-  const [rf, rt] = range();
-  const cr = clampRange(state.perms, "reports", st.type, rf, rt);
-  const res = await buildRange(cr.from, cr.to);
-  res.clamped = cr.clamped;
-  res.wantFrom = rf;
-  res.wantTo = rt;
-  return res;
-}
-async function buildRange(from, to) {
-  const t3 = today(), f4 = { rep: st.rep, area: st.area };
+  const [from, to] = range(), t3 = today(), f4 = { rep: st.rep, area: st.area };
   const mgr = state.managers.find((m) => managerValue(m) === st.manager);
   const base = await visitsRange(from, to);
   const vsAll = base;
@@ -9166,7 +8475,7 @@ var dash_page_reports_default = {
     host.innerHTML = pageHead(
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
-      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
+      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file with every part of the system, a sheet for each" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : "")
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
@@ -9196,31 +8505,6 @@ var dash_page_reports_default = {
       } finally {
         fb.disabled = false;
         fb.innerHTML = old;
-      }
-    };
-    const fbp = $("#rp-full-print", host);
-    if (fbp) fbp.onclick = async () => {
-      const old = fbp.innerHTML;
-      fbp.disabled = true;
-      fbp.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
-      try {
-        const r = await fullSystemPrint();
-        if (r === "empty") toast2("No data to print yet.", "inf");
-      } catch (e) {
-        console.error("full print failed", e);
-        toast2("Print failed: " + String(e && e.message || e).slice(0, 90), "err", 9e3);
-      } finally {
-        fbp.disabled = false;
-        fbp.innerHTML = old;
-      }
-    };
-    const fbk = $("#rp-bk", host);
-    if (fbk) fbk.onclick = async () => {
-      fbk.disabled = true;
-      try {
-        await backupNow(false);
-      } finally {
-        fbk.disabled = false;
       }
     };
     bindPicker(host, "rp-m", (v) => {
@@ -9257,7 +8541,7 @@ var dash_page_reports_default = {
       out.innerHTML = skeleton(2);
       try {
         const rep = await build();
-        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
+        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small></h6>
           <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
@@ -15539,20 +14823,6 @@ function importModal() {
 
 // dash-page-perms.js
 var st3 = { uid: "", users: [], all: /* @__PURE__ */ new Map(), ready: false, areas: [], q: "" };
-function stripInherited(data, rp) {
-  const out = JSON.parse(JSON.stringify(data));
-  GROUPS.forEach((g) => {
-    g.items.forEach((it) => {
-      const mine = data[g.g] && data[g.g][it.k];
-      const base = rp[g.g] && rp[g.g][it.k];
-      if (base !== void 0 && mine === base) delete out[g.g][it.k];
-      const mr = data.ranges && data.ranges[g.g] && data.ranges[g.g][it.k];
-      const br = rp.ranges && rp.ranges[g.g] && rp.ranges[g.g][it.k];
-      if (br && mr && JSON.stringify(mr) === JSON.stringify(br)) delete out.ranges[g.g][it.k];
-    });
-  });
-  return out;
-}
 var norm7 = (t3) => String(t3 || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
 var matches = (u, q2) => {
   const n = norm7(q2);
@@ -15583,11 +14853,7 @@ function css2() {
 .pm-sec h6{display:flex;align-items:center;gap:8px;margin:0 0 6px;font-size:.92rem}
 .pm-sec h6 .badge-soft{font-weight:700}
 .pm-rows{display:flex;flex-direction:column;gap:4px}
-.pm-lb{grid-area:lb;display:flex;gap:6px;align-items:center}
-.pm-lb select{width:118px;padding:1px 6px;font-size:.75rem;height:26px}
-.pm-lbc{display:flex;gap:4px}
-.pm-lbc input[type=date]{width:112px;padding:1px 6px;font-size:.75rem;height:26px}
-.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;grid-template-areas:"cb name lb range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
+.pm-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;grid-template-areas:"cb name range";align-items:center;gap:10px;background:var(--soft,rgba(255,255,255,.04));border:1px solid var(--line,rgba(255,255,255,.08));border-radius:9px;padding:5px 10px;margin:0;cursor:pointer}
 .pm-row.off{opacity:.5}
 .pm-row>input[type=checkbox]{grid-area:cb;width:18px;height:18px;margin:0;cursor:pointer}
 .pm-name{grid-area:name;font-size:.9rem;display:flex;align-items:center;gap:6px;min-width:0}
@@ -15598,15 +14864,11 @@ function css2() {
 .pm-tag.act{background:rgba(201,162,75,.18);color:var(--gold,#C9A24B)}
 .pm-tag.exp{background:rgba(220,80,80,.18);color:#e07a7a}
 .pm-tag.bef{background:rgba(120,150,220,.18);color:#8fb0ee}
-.pm-tag.inh{background:rgba(150,150,170,.16);color:#a9b3c6}
-.pm-row.inh{opacity:.62}
-.pm-row.inh:hover{opacity:.85}
-.pm-hd{font-size:.74rem;font-weight:700;color:var(--muted,#9aa7bd);padding:6px 8px 2px;letter-spacing:.02em}
 .pm-areas{display:flex;flex-wrap:wrap;gap:8px}
 .pm-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:999px;padding:6px 12px;cursor:pointer;font-size:.86rem;margin:0}
 .pm-chip input{width:16px;height:16px;margin:0}
 @media (max-width:900px){
-  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "lb lb" "range range"}
+  .pm-row{grid-template-columns:22px minmax(0,1fr);grid-template-areas:"cb name" "range range"}
   .pm-rng{justify-content:flex-start}
   .pm-rng input[type=date]{width:calc(50% - 34px);min-width:110px}
 }`;
@@ -15617,17 +14879,7 @@ async function load() {
   st3.all = all;
   const reps = [...state.reps.values()].map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep \xB7 ${r.code || ""}${r.area ? " \xB7 " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
   const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager \xB7 " + (s.code || "") })));
-  const roleBase = ["admin", "manager", "supervisor", "rep"];
-  const roleNames = roleBase.slice();
-  [...st3.all.keys()].forEach((k) => {
-    const s = String(k);
-    if (s.indexOf("role-") === 0 && roleNames.indexOf(s.slice(5)) < 0 && s.length > 5) roleNames.push(s.slice(5));
-  });
-  st3.roles = roleNames.map((r) => {
-    const label = r === "admin" ? "\u0623\u062F\u0645\u0646" : r === "manager" ? "\u0645\u062F\u064A\u0631" : r === "supervisor" ? "\u0645\u0634\u0631\u0641" : r === "rep" ? "\u0645\u0646\u062F\u0648\u0628" : r;
-    return { uid: "role-" + r, role: r === "rep" ? "rep" : "mgr", isRole: true, key: r, name: label, sub: "Role matrix \xB7 " + r, extra: r };
-  });
-  st3.users = st3.roles.concat(mgrs, reps);
+  st3.users = mgrs.concat(reps);
   st3.users.forEach((u) => {
     u.q = norm7([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" "));
   });
@@ -15640,38 +14892,19 @@ var permsOf = (uid) => {
   const u = st3.users.find((x3) => x3.uid === uid);
   return st3.all.get(uid) || u && u.alt && st3.all.get(u.alt) || null;
 };
-function rolePermsOf(u) {
-  if (!u || u.isRole || !u.role) return null;
-  return st3.all.get("role-" + u.role) || null;
-}
-function permVal(p, rp, g, k) {
-  if (p && p[g] && p[g][k] !== void 0) return { v: p[g][k], inh: false };
-  if (rp && rp[g] && rp[g][k] !== void 0) return { v: rp[g][k], inh: true };
-  return { v: void 0, inh: false };
-}
-function permRange(p, rp, g, k) {
-  const a = rangeOf(p, g, k);
-  if ((a.from || a.to) || !rp) return { r: a, inh: false };
-  const b = rangeOf(rp, g, k);
-  return (b.from || b.to) ? { r: b, inh: true } : { r: a, inh: false };
-}
 function bodyHtml() {
-  const u = userOf(), p = permsOf(st3.uid), rp = rolePermsOf(u);
+  const u = userOf(), p = permsOf(st3.uid);
   const groups = GROUPS.filter((g) => g.who === "any" || g.who === (u.role === "rep" ? "rep" : "mgr"));
-  const areasSel = areaList(p) || areaList(rp) || [];
-  const areasInh = !areaList(p) && !!areaList(rp);
+  const areasSel = areaList(p) || [];
   const secs = groups.map((g) => {
     const off = g.items.filter((it) => !can(p, g.g, it.k)).length;
     return `<div class="pm-sec"><h6>${esc(g.l)}<span class="badge-soft b-${off ? "danger" : "success"}">${off ? off + " blocked" : "All allowed"}</span></h6>
       <div class="pm-rows">${g.items.map((it) => {
-      const pv = permVal(p, rp, g.g, it.k);
-      const on = pv.v === false ? false : true;
-      const pr = permRange(p, rp, g.g, it.k), rg = pr.r, rs = rangeState(pr.inh ? rp : p, g.g, it.k);
-      const lbv = lbOf(p, g.g, it.k).mode || lbOf(p, g.g, it.k).days ? lbOf(p, g.g, it.k) : lbOf(rp, g.g, it.k);
-      const tag = (rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "") + (pv.inh || pr.inh ? `<span class="pm-tag inh">\u0645\u0646 \u0627\u0644\u062F\u0648\u0631</span>` : "");
-      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}${pv.inh || pr.inh ? " inh" : ""}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
+      const on = p && p[g.g] && p[g.g][it.k] === false ? false : true;
+      const rg = rangeOf(p, g.g, it.k), rs = rangeState(p, g.g, it.k);
+      const tag = rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "";
+      return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
           <span class="pm-name"><span>${esc(it.l)}</span>${tag}</span>
-          <span class="pm-lb"><select class="form-select" data-lb data-g="${g.g}" data-k="${it.k}" title="How far back this screen may read">${LB_CHOICES.map(([v, l]) => `<option value="${v}"${(lbv.mode === "days" && v === String(lbv.days)) || (lbv.mode === v) || (lbv.mode === "" && v === "") ? " selected" : ""}>${l}</option>`).join("")}</select><span class="pm-lbc"${lbv.mode === "custom" ? "" : " hidden"}><input type="date" class="form-control" data-lbf data-g="${g.g}" data-k="${it.k}" value="${lbv.from}"><input type="date" class="form-control" data-lbt data-g="${g.g}" data-k="${it.k}" value="${lbv.to}"></span></span>
           <span class="pm-rng"><span>From</span><input type="date" class="form-control" data-rg="from" data-g="${g.g}" data-k="${it.k}" value="${rg.from}"><span>To</span><input type="date" class="form-control" data-rg="to" data-g="${g.g}" data-k="${it.k}" value="${rg.to}"></span></label>`;
     }).join("")}</div></div>`;
   }).join("");
@@ -15694,18 +14927,6 @@ function readForm(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => {
     data[cb.dataset.g][cb.dataset.k] = !!cb.checked;
   });
-  host.querySelectorAll("select[data-lb]").forEach((s2) => {
-    const g = s2.dataset.g, k = s2.dataset.k, v = s2.value || "";
-    const cell = data.ranges[g] && data.ranges[g][k];
-    if (!cell) return;
-    if (!v) cell.lb = { mode: "", days: 0, from: "", to: "" };
-    else if (v === "custom") {
-      const f4 = host.querySelector('input[data-lbf][data-g="' + g + '"][data-k="' + k + '"]');
-      const t5 = host.querySelector('input[data-lbt][data-g="' + g + '"][data-k="' + k + '"]');
-      cell.lb = { mode: "custom", days: 0, from: f4 && f4.value || "", to: t5 && t5.value || "" };
-    } else if (v === "all") cell.lb = { mode: "all", days: 0, from: "", to: "" };
-    else cell.lb = { mode: "days", days: Number(v) || 0, from: "", to: "" };
-  });
   host.querySelectorAll("input[data-rg]").forEach((i) => {
     if (data.ranges[i.dataset.g] && data.ranges[i.dataset.g][i.dataset.k]) data.ranges[i.dataset.g][i.dataset.k][i.dataset.rg] = i.value || "";
   });
@@ -15719,31 +14940,22 @@ function readForm(host) {
 function paint(host) {
   const u = userOf(), p = permsOf(st3.uid), n = restrictedCount(p);
   host.innerHTML = pageHead("Permissions", "", "") + `<div class="card-x"><div class="pm-top">
-      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">${u.isRole ? "Role" : "User"}</label>
+      <div class="pm-cb"><label class="form-label fw-bold" for="pm-btn">User</label>
         <button type="button" id="pm-btn" class="form-select pm-btn">${esc(u.name)} \u2014 ${esc(u.sub)}</button>
         <div id="pm-panel" class="pm-panel" hidden>
           <input id="pm-q" class="form-control lvsearch" type="search" autocomplete="off" placeholder="Search name, code or anything\u2026">
           <div class="pm-cnt" id="pm-cnt"></div>
           <div id="pm-list" class="pm-list"></div></div></div>
-      <div class="pm-fit"><button class="btn btn-soft" id="pm-addrole"><i class="bi bi-plus-lg ms-1"></i> Add role</button></div>
-      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> ${u.isRole ? "Clear role matrix" : "Reset to default"}</button></div>
+      <div class="pm-fit"><button class="btn btn-soft" id="pm-reset"><i class="bi bi-arrow-counterclockwise ms-1"></i> Reset to default</button></div>
       <div class="pm-fit"><button class="btn btn-gold" id="pm-save"><i class="bi bi-check2-circle ms-1"></i> Save permissions</button></div>
     </div>
-    <div class="pm-state" id="pm-state">${u.isRole ? (n ? `<b style="color:var(--gold,#C9A24B)">This role is restricted (${n} items)</b>` : "This role has no restrictions \u2014 everyone on it sees everything.") + " \xB7 Applies to every user with this role; a personal exception on the user wins over it." : (n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now.") + " \xB7 Changes reach the user immediately without signing in again."}</div></div>
+    <div class="pm-state" id="pm-state">${n ? `<b style="color:var(--gold,#C9A24B)">This user is restricted now (${n} items)</b>` : "This user has no restrictions \u2014 they see everything as it is now."} \xB7 Changes reach the user immediately without signing in again.</div></div>
     <div class="card-x mt-3" id="pm-body">${bodyHtml()}</div>`;
   const panel = $("#pm-panel", host), qi = $("#pm-q", host), list3 = $("#pm-list", host);
   const fill = () => {
     const shown = st3.users.filter((x3) => matches(x3, qi.value));
     $("#pm-cnt", host).textContent = qi.value ? shown.length ? shown.length + " results" : "No results" : "";
-    let hdr = "";
-    list3.innerHTML = shown.map((x3) => {
-      let pre = "";
-      if (x3.isRole && !hdr) {
-        hdr = "1";
-        pre = `<div class="pm-hd">Roles</div>`;
-      }
-      return pre + `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`;
-    }).join("");
+    list3.innerHTML = shown.map((x3) => `<div class="pm-item ${x3.uid === st3.uid ? "cur" : ""}" data-uid="${esc(x3.uid)}"><b>${esc(x3.name)}</b><small>${esc(x3.sub)}</small></div>`).join("");
     list3.querySelectorAll(".pm-item").forEach((el) => el.onclick = () => {
       st3.uid = el.dataset.uid;
       paint(host);
@@ -15776,53 +14988,25 @@ function paint(host) {
   host.querySelectorAll("input[type=checkbox][data-g]").forEach((cb) => cb.onchange = () => {
     cb.closest(".pm-row").classList.toggle("off", !cb.checked);
   });
-  host.querySelectorAll("select[data-lb]").forEach((s2) => s2.onchange = () => {
-    const box = s2.parentElement.querySelector(".pm-lbc");
-    if (box) box.hidden = s2.value !== "custom";
-  });
   $("#pm-save", host).onclick = async (e) => {
     const b = e.currentTarget;
     b.disabled = true;
     try {
       const data = readForm(host);
-      const sel = userOf();
-      const rp2 = rolePermsOf(sel);
-      const payload = rp2 ? stripInherited(data, rp2) : data;
-      if (rp2) {
-        await wqSet((0, shared_fb_exports.doc)(db, "perms", st3.uid), { ...payload, updatedAt: (0, shared_fb_exports.serverTimestamp)(), updatedBy: state.uid }, {});
-      } else {
-        await savePerms(st3.uid, payload);
-      }
-      st3.all.set(st3.uid, payload);
+      await savePerms(st3.uid, data);
+      st3.all.set(st3.uid, data);
       const alt = userOf().alt;
       if (alt) {
         st3.all.delete(alt);
         clearPerms(alt).catch(() => {
         });
       }
-      if (sel.isRole && st3.roles && !st3.roles.some((r) => r.uid === st3.uid)) {
-        st3.roles.push({ uid: st3.uid, role: "mgr", isRole: true, key: st3.uid.slice(5), name: st3.uid.slice(5), sub: "Role matrix" });
-        st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
-      }
       paint(host);
-      toast2(sel.isRole ? "Role matrix saved \u2014 applies to every user on this role" : "Permissions saved and updated for the user immediately", "ok");
+      toast2("Permissions saved and updated for the user immediately", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
     }
-  };
-  $("#pm-addrole", host).onclick = () => {
-    const raw = window.prompt("New role name (same word used in the user's role field, e.g. accountant)", "");
-    const nm = String(raw || "").trim();
-    if (!nm) return;
-    const uid = "role-" + nm;
-    if (!st3.users.some((x4) => x4.uid === uid)) {
-      st3.roles = st3.roles || [];
-      st3.roles.push({ uid, role: "mgr", isRole: true, key: nm, name: nm, sub: "Role matrix \xB7 " + nm });
-      st3.users = st3.roles.concat(st3.users.filter((x4) => !x4.isRole));
-    }
-    st3.uid = uid;
-    paint(host);
   };
   $("#pm-reset", host).onclick = async (e) => {
     const b = e.currentTarget;
@@ -15837,7 +15021,7 @@ function paint(host) {
         });
       }
       paint(host);
-      toast2(userOf().isRole ? "Role matrix cleared (this role allows everything again)" : "User returned to default permissions (everything allowed)", "ok");
+      toast2("User returned to default permissions (everything allowed)", "ok");
     } catch (x3) {
       toast2(x3.message || String(x3), "err", 5e3);
       b.disabled = false;
@@ -16624,7 +15808,7 @@ var pendingUnsub = null;
 function startPendingWatch() {
   if (pendingUnsub || !signedIn) return;
   const target = isSup() ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("managerId", "==", state.uid)) : (0, shared_fb_exports.collection)(db, REQUEST_COLLECTION);
-  pendingUnsub = liveSnap(target, (snap) => {
+  pendingUnsub = (0, shared_fb_exports.onSnapshot)(target, (snap) => {
     const m = {};
     snap.docs.forEach((d) => {
       const v = d.data() || {};
@@ -16796,37 +15980,6 @@ function renderShell() {
         <span class="tb-date"><i class="bi bi-calendar3 me-1"></i>${esc((/* @__PURE__ */ new Date()).toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
       </div></div><div class="page" id="page"></div></div>`;
   $("#out").onclick = logout;
-  (() => {
-    try {
-      if (!document.getElementById("net-dot-css")) {
-        const st = document.createElement("style");
-        st.id = "net-dot-css";
-        st.textContent = ".tb-net{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto}.tb-net i{width:8px;height:8px;border-radius:50%;background:#f0a13a;box-shadow:0 0 0 2px rgba(240,161,58,.18);transition:background .2s ease,box-shadow .2s ease;display:block}.tb-net.on i{background:#2eb872;box-shadow:0 0 0 2px rgba(46,184,114,.18)}.tb-net.q i{animation:netpulse 1.1s ease-in-out infinite}@keyframes netpulse{0%,100%{opacity:1}50%{opacity:.35}}@media(max-width:575.98px){.tb-net{width:14px;height:14px}.tb-net i{width:7px;height:7px}}";
-        document.head.appendChild(st);
-      }
-      const tools = document.querySelector(".tb-tools");
-      if (!tools || document.getElementById("net-dot")) return;
-      const dot = document.createElement("span");
-      dot.id = "net-dot";
-      dot.className = "tb-net";
-      dot.innerHTML = "<i></i>";
-      tools.insertBefore(dot, tools.firstChild);
-      const paintNet = () => {
-        const online = typeof navigator === "undefined" || navigator.onLine !== false;
-        const ok = online && liveSnapSeen && wqPending === 0;
-        dot.classList.toggle("on", ok);
-        dot.classList.toggle("q", wqPending > 0);
-        const label = ok ? "Connected" : online ? "Waiting for data" : "Offline";
-        dot.title = label;
-        dot.setAttribute("aria-label", label);
-      };
-      paintNet();
-      window.addEventListener("online", paintNet);
-      window.addEventListener("offline", paintNet);
-      setInterval(paintNet, 3e3);
-    } catch (e) {
-    }
-  })();
   const thBtn = $("#theme-btn");
   const paintTheme = () => {
     const t3 = effective(), toDark = t3 !== "dark";
