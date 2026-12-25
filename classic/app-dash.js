@@ -47,8 +47,7 @@ import {
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
-  persistentMultipleTabManager,
-  clearIndexedDbPersistence
+  persistentSingleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -60,46 +59,107 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var CACHE_UID_KEY = "st-cache-uid";
-var CACHE_RESET_KEY = "st-cache-reset";
-var CACHE_DB_NAME = "firestore/[DEFAULT]/sernovamandop/main";
-var cacheWipe = null;
-function cacheOwner() {
+var CACHE_FAIL_KEY = "st-cache-fail";
+var cacheMode = "memory";
+try {
+  if (new URLSearchParams(location.search).get("nocache") === "1") {
+    cacheMode = "memory";
+  } else if (localStorage.getItem(CACHE_FAIL_KEY) === "1") {
+    cacheMode = "memory";
+  } else {
+    cacheMode = "persistent";
+  }
+} catch (e) {
+  cacheMode = "memory";
+}
+var db = initializeFirestore(app, {
+  localCache: cacheMode === "persistent" ? persistentLocalCache({ cacheSizeBytes: 40 * 1024 * 1024, tabManager: persistentSingleTabManager() }) : memoryLocalCache()
+});
+var snapShared = /* @__PURE__ */ new Map();
+var firstSnapAt = 0;
+function snapKeyOf(ref, opts) {
   try {
-    return String(localStorage.getItem(CACHE_UID_KEY) || "");
+    var path = ref && ref.path ? String(ref.path) : "";
+    var q = ref && (ref._query || ref._delegate && ref._delegate._query);
+    if (!path && q && q.path && q.path.canonicalString) path = q.path.canonicalString();
+    if (!path) return "";
+    var parts = [path, opts ? "meta" : ""];
+    if (q) {
+      parts.push(String(q.limit == null ? "" : q.limit));
+      var fl = (q.filters || []).map((f) => {
+        var fld = f && f.field && f.field.canonicalString ? f.field.canonicalString() : String(f && f.field);
+        var val = f && f.value && typeof f.value === "object" && "value" in f.value ? f.value.value : f && f.value;
+        if (val && typeof val === "object" && typeof val.toMillis === "function") val = val.toMillis();
+        return fld + ":" + String(f && f.op) + ":" + JSON.stringify(val === void 0 ? null : val);
+      });
+      parts.push(fl.sort().join("&"));
+      parts.push((q.explicitOrderBy || []).map((o) => (o && o.field && o.field.canonicalString ? o.field.canonicalString() : "") + (o && o.dir || "")).join(","));
+    }
+    return parts.join("|");
   } catch (e) {
     return "";
   }
 }
-function dropCacheDb() {
-  return new Promise((resolve) => {
-    let done = false;
-    const fin = (status) => {
-      if (!done) {
-        done = true;
-        resolve(status);
-      }
-    };
-    try {
-      const req = indexedDB.deleteDatabase(CACHE_DB_NAME);
-      req.onsuccess = () => fin("ok");
-      req.onerror = () => fin("error");
-      req.onblocked = () => fin("blocked");
-      setTimeout(() => fin("timeout"), 2500);
-    } catch (e) {
-      fin();
-    }
-  });
-}
-try {
-  if (sessionStorage.getItem(CACHE_RESET_KEY) === "1") {
-    sessionStorage.removeItem(CACHE_RESET_KEY);
-    cacheWipe = dropCacheDb();
+function snapShared2(ref, a, b, c) {
+  var cb, err, opts;
+  if (typeof a === "function") {
+    cb = a;
+    err = b;
+  } else {
+    opts = a;
+    cb = b;
+    err = c;
   }
-} catch (e) {
-  cacheWipe = null;
+  if (typeof cb !== "function") return shared_fb_exports.onSnapshot(ref, a, b, c);
+  var key = snapKeyOf(ref, opts);
+  if (!key) return shared_fb_exports.onSnapshot(ref, a, b, c);
+  var entry = snapShared.get(key);
+  if (!entry) {
+    entry = { cbs: /* @__PURE__ */ new Set(), errs: /* @__PURE__ */ new Set(), unsub: null, last: null };
+    snapShared.set(key, entry);
+  }
+  entry.cbs.add(cb);
+  if (typeof err === "function") entry.errs.add(err);
+  var live = entry;
+  if (!live.unsub) {
+    var onSnap = (snap) => {
+      if (!firstSnapAt) firstSnapAt = Date.now();
+      live.last = snap;
+      live.cbs.forEach((f) => {
+        try {
+          f(snap);
+        } catch (e) {
+        }
+      });
+    };
+    var onErr = (e2) => {
+      live.errs.forEach((f) => {
+        try {
+          f(e2);
+        } catch (e) {
+        }
+      });
+    };
+    live.unsub = opts === void 0 ? shared_fb_exports.onSnapshot(ref, onSnap, onErr) : shared_fb_exports.onSnapshot(ref, opts, onSnap, onErr);
+  } else if (live.last) {
+    try {
+      cb(live.last);
+    } catch (e) {
+    }
+  }
+  return () => {
+    live.cbs.delete(cb);
+    if (typeof err === "function") live.errs.delete(err);
+    if (!live.cbs.size && live.unsub) {
+      try {
+        live.unsub();
+      } catch (e) {
+      }
+      live.unsub = null;
+      snapShared.delete(key);
+    }
+  };
 }
-var db = initializeFirestore(app, { localCache: persistentLocalCache({ cacheSizeBytes: 40 * 1024 * 1024, tabManager: persistentMultipleTabManager() }) });
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
 // shared-sections.js
@@ -127,7 +187,7 @@ function watchSections(fn) {
   subscribers.add(fn);
   if (!started) {
     started = true;
-    (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
+    snapShared2((0, shared_fb_exports.doc)(db, "settings", "branding"), (snapshot) => {
       const next = clean(snapshot.data()?.enabledSections);
       if (JSON.stringify(flags) === JSON.stringify(next)) return;
       flags = next;
@@ -141,7 +201,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.213";
+var APP_BUILD = "6.215";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1104,7 +1164,7 @@ async function loadBranding() {
 }
 function watchBranding(onData) {
   try {
-    return (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
+    return snapShared2((0, shared_fb_exports.doc)(db, "settings", "branding"), (snap) => {
       try {
         onData(parseBranding(snap.exists() ? snap.data() || {} : {}));
       } catch (e) {
@@ -1489,7 +1549,7 @@ var started3 = false;
 function startFF() {
   if (started3) return;
   started3 = true;
-  const w = (name, key, field) => (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, name), (s) => {
+  const w = (name, key, field) => snapShared2((0, shared_fb_exports.collection)(db, name), (s) => {
     ff[key] = s.docs.map((d) => {
       const v = { id: d.id, ...d.data() };
       if (v.code) v.code = String(v.code).toUpperCase();
@@ -2413,20 +2473,10 @@ async function markOwnPasswordChanged(newPw = "") {
     return { ok: false, error: e };
   }
 }
-async function __wipeLocalCache() {
-  try {
-    await clearIndexedDbPersistence(db);
-  } catch (e) {
-  }
-  try {
-    location.reload();
-  } catch (e) {
-  }
-}
 function logout() {
   stop();
   typedPw = "";
-  return (0, shared_fb_exports.signOut)(auth).then(() => __wipeLocalCache());
+  return (0, shared_fb_exports.signOut)(auth);
 }
 var pendingNotice = "";
 var peekNotice = () => pendingNotice;
@@ -2460,43 +2510,8 @@ async function logDashboardSession() {
   } catch (e) {
   }
 }
-async function cacheGuardFor(uid) {
-  const prev = cacheOwner();
-  if (!prev) {
-    try {
-      localStorage.setItem(CACHE_UID_KEY, uid);
-    } catch (e) {
-    }
-    return false;
-  }
-  if (prev === uid) return false;
-  try {
-    localStorage.setItem(CACHE_UID_KEY, uid);
-    sessionStorage.setItem(CACHE_RESET_KEY, "1");
-  } catch (e) {
-  }
-  try {
-    location.reload();
-  } catch (e) {
-  }
-  return true;
-}
 function watchAuth(onUser, onNone, onError) {
   return (0, shared_fb_exports.onAuthStateChanged)(auth, async (u) => {
-    if (cacheWipe) {
-      let wipeStatus = "";
-      try {
-        wipeStatus = await cacheWipe;
-      } catch (e) {
-      }
-      cacheWipe = null;
-      if (wipeStatus === "blocked" || wipeStatus === "timeout") {
-        try {
-          await clearIndexedDbPersistence(db);
-        } catch (e) {
-        }
-      }
-    }
     if (!u) {
       stop();
       return onNone();
@@ -2518,7 +2533,19 @@ function watchAuth(onUser, onNone, onError) {
         return onNone();
       }
       pendingNotice = "";
-      if (await cacheGuardFor(u.uid)) return;
+      if (cacheMode === "persistent") {
+        setTimeout(() => {
+          try {
+            if (firstSnapAt) return;
+            if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+            if (sessionStorage.getItem("st-cache-retry") === "1") return;
+            sessionStorage.setItem("st-cache-retry", "1");
+            localStorage.setItem(CACHE_FAIL_KEY, "1");
+            location.reload();
+          } catch (e) {
+          }
+        }, 8000);
+      }
       state.uid = u.uid;
       state.me = {
         uid: u.uid,
@@ -2553,7 +2580,7 @@ async function syncLoginMap() {
     if (k && em && em.indexOf("@") > 0 && em !== repEmail(k)) want[k] = em;
   };
   for (const r of state.reps.values()) add(r.code, r.loginEmail);
-  const mgrs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
+  const mgrs = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
   if (mgrs) mgrs.docs.forEach((d) => {
     const m = d.data() || {};
     add(m.code, m.loginEmail);
@@ -2582,7 +2609,7 @@ function start() {
   };
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
+  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
     if (!s.metadata.fromCache) state.live.reps = true;
@@ -2604,7 +2631,7 @@ function start() {
     });
     primeDeletionService();
   }, 2e3);
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
+  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
     state.visits.forEach((v) => {
@@ -2624,20 +2651,20 @@ function start() {
     });
     mark("doctors");
   }, err("doctors")));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
+  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
     state.plans = new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]));
     mark("plans");
   }, err("plans")));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "products"), (s) => {
+  state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, "products"), (s) => {
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+  state.unsubs.push(snapShared2((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
     state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify2();
   }, () => {
   }));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
+  state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
     state.managerDirectoryReady = directory !== null;
@@ -2648,7 +2675,7 @@ function start() {
     notify2();
   }));
   let managerFingerprint;
-  if (!sup) state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
+  if (!sup) state.unsubs.push(snapShared2((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
     if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
     const fingerprint = JSON.stringify(s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => [d.id, d.data()]));
     if (fingerprint === managerFingerprint) return;
@@ -2658,7 +2685,7 @@ function start() {
       console.warn("manager directory", e);
     });
   }, (e) => console.warn("manager profile sync", e)));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
+  state.unsubs.push(snapShared2((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
     state.perms = s.exists() ? s.data() : null;
     try {
       window.dispatchEvent(new CustomEvent("pt-perms"));
@@ -2669,7 +2696,7 @@ function start() {
     console.warn("perms", e);
     state.perms = null;
   }));
-  state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
+  state.unsubs.push(snapShared2(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00")))), (s) => {
     state.visits = s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
     mark("visits");
   }, err("visits")));
@@ -2909,7 +2936,7 @@ async function prepareRepLogin(o) {
   return { status: "prepared", code, uid, email, repId, pin };
 }
 async function fetchManagerProfiles() {
-  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "profiles"));
+  const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"));
   return s.docs.map((d) => ({ ...d.data(), uid: d.id }));
 }
 async function listSupervisors() {
@@ -7455,7 +7482,7 @@ function watchRequests(fn, managerId = "") {
         }
       });
     };
-    const unsub = (0, shared_fb_exports.onSnapshot)(target, () => fire(null), (e) => fire(e));
+    const unsub = snapShared2(target, () => fire(null), (e) => fire(e));
     entry = { subs, unsub };
     liveMap.set(key, entry);
   }
@@ -13991,7 +14018,7 @@ var dash_page_applog_default = {
     let rows2 = [];
     let err = "";
     try {
-      const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
+      const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
       rows2 = s.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
     } catch (e) {
       err = String(e && (e.code || e.message) || e);
@@ -15619,7 +15646,7 @@ var pendingUnsub = null;
 function startPendingWatch() {
   if (pendingUnsub || !signedIn) return;
   const target = isSup() ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("managerId", "==", state.uid)) : (0, shared_fb_exports.collection)(db, REQUEST_COLLECTION);
-  pendingUnsub = (0, shared_fb_exports.onSnapshot)(target, (snap) => {
+  pendingUnsub = snapShared2(target, (snap) => {
     const m = {};
     snap.docs.forEach((d) => {
       const v = d.data() || {};
@@ -15791,6 +15818,36 @@ function renderShell() {
         <span class="tb-date"><i class="bi bi-calendar3 me-1"></i>${esc((/* @__PURE__ */ new Date()).toLocaleDateString(dateLoc(), { weekday: "long", day: "numeric", month: "long" }))}</span>
       </div></div><div class="page" id="page"></div></div>`;
   $("#out").onclick = logout;
+  (() => {
+    try {
+      if (!document.getElementById("net-dot-css")) {
+        const st = document.createElement("style");
+        st.id = "net-dot-css";
+        st.textContent = ".tb-net{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto}.tb-net i{width:8px;height:8px;border-radius:50%;background:#f0a13a;box-shadow:0 0 0 2px rgba(240,161,58,.18);transition:background .2s ease,box-shadow .2s ease;display:block}.tb-net.on i{background:#2eb872;box-shadow:0 0 0 2px rgba(46,184,114,.18)}@media(max-width:575.98px){.tb-net{width:14px;height:14px}.tb-net i{width:7px;height:7px}}"+"";
+        document.head.appendChild(st);
+      }
+      const tools = document.querySelector(".tb-tools");
+      if (!tools || document.getElementById("net-dot")) return;
+      const dot = document.createElement("span");
+      dot.id = "net-dot";
+      dot.className = "tb-net";
+      dot.innerHTML = "<i></i>";
+      tools.insertBefore(dot, tools.firstChild);
+      const paintNet = () => {
+        const online = typeof navigator === "undefined" || navigator.onLine !== false;
+        const ok = online && firstSnapAt > 0;
+        dot.classList.toggle("on", ok);
+        const label = ok ? "Connected" : online ? "Connecting" : "Offline";
+        dot.title = label;
+        dot.setAttribute("aria-label", label);
+      };
+      paintNet();
+      window.addEventListener("online", paintNet);
+      window.addEventListener("offline", paintNet);
+      setInterval(paintNet, 3e3);
+    } catch (e) {
+    }
+  })();
   const thBtn = $("#theme-btn");
   const paintTheme = () => {
     const t3 = effective(), toDark = t3 !== "dark";
