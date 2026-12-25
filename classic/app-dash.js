@@ -366,7 +366,9 @@ function wqBatch(dbArg) {
 
 import {
   initializeFirestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -378,7 +380,19 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var db = (function() {
+  try {
+    return initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+  } catch (e) {
+    try {
+      return initializeFirestore(app, { localCache: memoryLocalCache() });
+    } catch (e2) {
+      return initializeFirestore(app, {});
+    }
+  }
+})();
+var srvDocs = (q) => wqOffline() ? (0, shared_fb_exports.getDocs)(q) : srvDocs(q);
+var srvDoc = (r) => wqOffline() ? (0, shared_fb_exports.getDoc)(r) : srvDoc(r);
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
 // shared-sections.js
@@ -420,7 +434,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.242";
+var APP_BUILD = "6.244";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2850,7 +2864,7 @@ async function syncLoginMap() {
     if (k && em && em.indexOf("@") > 0 && em !== repEmail(k)) want[k] = em;
   };
   for (const r of state.reps.values()) add(r.code, r.loginEmail);
-  const mgrs = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
+  const mgrs = await srvDocs((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
   if (mgrs) mgrs.docs.forEach((d) => {
     const m = d.data() || {};
     add(m.code, m.loginEmail);
@@ -2977,6 +2991,7 @@ function start() {
   const opt = { includeMetadataChanges: false };
   const sup = state.me?.role === "supervisor", myUid = state.uid;
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
     if (!s.metadata.fromCache) state.live.reps = true;
@@ -2999,6 +3014,7 @@ function start() {
     primeDeletionService();
   }, 2e3);
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "doctors"), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.doctors = new Map(s.docs.map((d) => [d.id, normDoc(d.id, d.data())]));
     state.visits.forEach(applyRef);
     state.visits.forEach((v) => {
@@ -3019,19 +3035,23 @@ function start() {
     mark("doctors");
   }, err("doctors")));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("weekStart", ">=", addDays(today2, -70))), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.plans = new Map(s.docs.map((d) => [d.id, normPlan(d.id, d.data())]));
     mark("plans");
   }, err("plans")));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "products"), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.products = new Map(s.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
     notify2();
   }, err("products")));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "settings", "leavePolicy"), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.leavePolicy = s.exists() ? s.data() || {} : null;
     notify2();
   }, () => {
   }));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
     state.managerDirectoryReady = directory !== null;
@@ -3053,6 +3073,7 @@ function start() {
     });
   }, (e) => console.warn("manager profile sync", e)));
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.doc)(db, "perms", myUid), (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     state.permsUser = s.exists() ? s.data() : null;
     try {
       state.perms = mergeRolePerms(state.permsUser, state.me && state.me.role);
@@ -3070,6 +3091,7 @@ function start() {
   }));
   const visitsSince = () => shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00"));
   const onVisitsSnap = (s) => {
+    if (s.metadata.fromCache && !wqOffline()) return;
     const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
     const older = state.visitsOlder || [];
     const seen = /* @__PURE__ */ new Set();
@@ -3340,7 +3362,7 @@ async function prepareRepLogin(o) {
   return { status: "prepared", code, uid, email, repId, pin };
 }
 async function fetchManagerProfiles() {
-  const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"));
+  const s = await srvDocs((0, shared_fb_exports.collection)(db, "profiles"));
   return s.docs.map((d) => ({ ...d.data(), uid: d.id }));
 }
 async function listSupervisors() {
@@ -3352,8 +3374,8 @@ var directoryRescan = false;
 var roleKey = (p) => String(p?.role || "").trim().toLowerCase();
 var nameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
 async function directoryView(rev) {
-  const before = (await (0, shared_fb_exports.getDocFromServer)(rev)).data()?.revision || "";
-  const [profiles, present] = await Promise.all([fetchManagerProfiles(), (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY))]);
+  const before = (await srvDoc(rev)).data()?.revision || "";
+  const [profiles, present] = await Promise.all([fetchManagerProfiles(), srvDocs((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY))]);
   return { before, profiles, present };
 }
 async function directoryDiff(profiles, present) {
@@ -4073,9 +4095,9 @@ async function removeRepAccount(rep, opts = {}) {
 }
 async function accountLeftovers() {
   const [acc, users, profiles] = await Promise.all([
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "accounts")),
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "users")),
-    (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"))
+    srvDocs((0, shared_fb_exports.collection)(db, "accounts")),
+    srvDocs((0, shared_fb_exports.collection)(db, "users")),
+    srvDocs((0, shared_fb_exports.collection)(db, "profiles"))
   ]);
   const live = /* @__PURE__ */ new Set([...users.docs.map((d) => d.id), ...profiles.docs.map((d) => d.id)]);
   const all = acc.docs.map((d) => ({ id: d.id, code: S((d.data() || {}).code).toUpperCase() }));
@@ -4202,14 +4224,14 @@ async function autoSweep() {
     let emps, users, profiles, registry, mgrs, busy3 = [];
     try {
       const [e, u, p, a, m, v, pl, nf] = await Promise.all([
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "employees")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "users")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "accounts")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "visits")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "plans")),
-        (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "notifs"))
+        srvDocs((0, shared_fb_exports.collection)(db, "employees")),
+        srvDocs((0, shared_fb_exports.collection)(db, "users")),
+        srvDocs((0, shared_fb_exports.collection)(db, "profiles")),
+        srvDocs((0, shared_fb_exports.collection)(db, "accounts")),
+        srvDocs((0, shared_fb_exports.collection)(db, "managers")),
+        srvDocs((0, shared_fb_exports.collection)(db, "visits")),
+        srvDocs((0, shared_fb_exports.collection)(db, "plans")),
+        srvDocs((0, shared_fb_exports.collection)(db, "notifs"))
       ]);
       busy3 = [...v.docs, ...pl.docs, ...nf.docs].map((d) => S((d.data() || {}).repId)).filter(Boolean);
       emps = e.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -15390,7 +15412,7 @@ var delMany = async (ids) => {
 var clearAllLog = async () => {
   let gone = 0;
   for (let round = 0; round < 40; round++) {
-    const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(400)));
+    const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(400)));
     const ids = s.docs.map((d) => d.id);
     if (!ids.length) break;
     await delMany(ids);
@@ -15460,7 +15482,7 @@ var dash_page_applog_default = {
     let rows2 = [];
     let err = "";
     try {
-      const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
+      const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
       rows2 = s.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
     } catch (e) {
       err = String(e && (e.code || e.message) || e);
