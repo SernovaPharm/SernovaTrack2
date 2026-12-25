@@ -328,8 +328,15 @@ function lampPaint() {
 function lampBoot() {
   try {
     lampPaint();
-    window.addEventListener("online", lampPaint);
-    window.addEventListener("offline", lampPaint);
+    offlineHint();
+    window.addEventListener("online", function() {
+      lampPaint();
+      offlineHint();
+    });
+    window.addEventListener("offline", function() {
+      lampPaint();
+      offlineHint();
+    });
   } catch (e) {
   }
 }
@@ -1602,7 +1609,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.241";
+var APP_BUILD = "6.242";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2356,6 +2363,47 @@ var repDocOf = async (u) => {
 };
 function notify() {
   subs.forEach((f) => f());
+  try {
+    offlineHint();
+  } catch (e) {
+  }
+}
+function hasCachedData() {
+  try {
+    return (state.visits && state.visits.length > 0) || (state.plans && state.plans.size > 0) || (state.doctors && state.doctors.size > 0);
+  } catch (e) {
+    return true;
+  }
+}
+function offlineHint() {
+  try {
+    if (!state.uid && !state.repId) {
+      var e0 = document.getElementById("offline-hint");
+      if (e0 && e0.parentNode) e0.parentNode.removeChild(e0);
+      return;
+    }
+  } catch (e1) {
+  }
+  var off = false;
+  try {
+    off = navigator.onLine === false;
+  } catch (e) {
+    off = false;
+  }
+  var el = document.getElementById("offline-hint");
+  if (!off || hasCachedData()) {
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+    return;
+  }
+  if (el) return;
+  el = document.createElement("div");
+  el.id = "offline-hint";
+  el.style.cssText = "position:fixed;left:8px;right:8px;bottom:12px;z-index:2147482000;background:#1f4e79;color:#fff;font:600 13px/1.5 Arial,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:center";
+  el.textContent = "\u0627\u062a\u0635\u0644 \u0628\u0627\u0644\u0646\u062a \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0639\u0634\u0627\u0646 \u0628\u064a\u0627\u0646\u0627\u062a\u0643 \u062a\u0646\u0632\u0644";
+  try {
+    document.body.appendChild(el);
+  } catch (e) {
+  }
 }
 var bump = () => notify();
 var can2 = (g, k) => can(state.perms, g, k);
@@ -2793,10 +2841,33 @@ async function checkAccount() {
     if (pd && pd.repId) rid = pd.repId;
   }
   try {
-    let r = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid));
-    if (!r.exists() && uid && rid !== uid) {
-      const alt = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", uid)).catch(() => null);
-      if (alt && alt.exists()) r = alt;
+    let r = null;
+    try {
+      r = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", rid));
+    } catch (e) {
+      r = null;
+    }
+    if (!r || !r.exists()) {
+      try {
+        const cached2 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", uid || rid));
+        if (cached2 && cached2.exists()) r = cached2;
+      } catch (e) {
+      }
+    }
+    if ((!r || !r.exists()) && !wqOffline()) {
+      r = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", rid));
+      if (!r.exists() && uid && rid !== uid) {
+        const alt = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "users", uid)).catch(() => null);
+        if (alt && alt.exists()) r = alt;
+      }
+    }
+    if (!r || !r.exists()) {
+      if (wqOffline()) return { ok: true, offline: true };
+      try {
+        await (0, shared_fb_exports.signOut)(auth);
+      } catch (e) {
+      }
+      return { ok: false, message: MSG_GONE };
     }
     if (!r.exists()) {
       try {
@@ -3018,6 +3089,7 @@ var withTimeout = (p, ms2) => Promise.race([
 ]);
 async function refreshRepData() {
   if (!state.repId || state.refreshing) return false;
+  if (wqOffline()) return false;
   const rid = state.repId, session = dataSession;
   state.refreshing = true;
   notify();
