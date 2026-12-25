@@ -615,7 +615,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.248";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -9371,7 +9371,7 @@ var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <border><top style="thin"><color rgb="FF1F4E79"/></top><left/><right/><bottom/><diagonal/></border>
 <border><left style="thin"><color rgb="FFB4C6E7"/></left><right style="thin"><color rgb="FFB4C6E7"/></right><top style="thin"><color rgb="FFB4C6E7"/></top><bottom style="thin"><color rgb="FFB4C6E7"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="12">
+<cellXfs count="17">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="center"/></xf>
@@ -9384,6 +9384,11 @@ var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>
 <xf numFmtId="164" fontId="6" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
 <xf numFmtId="0" fontId="7" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="2" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="3" borderId="2" xfId="0" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center" wrapText="1"/></xf>
+<xf numFmtId="164" fontId="0" fillId="3" borderId="2" xfId="0" applyNumberFormat="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>
+<xf numFmtId="0" fontId="1" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>
 </cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`;
@@ -9477,13 +9482,14 @@ function sheetXmlRich(sheet) {
   });
   const headRow = 4 + bands.length * 3;
   const firstData = headRow + 1;
-  parts.push(`<row r="${headRow}" ht="30" customHeight="1">${headers.map((h, j) => xlCell(`${colName(j)}${headRow}`, 1, h)).join("")}</row>`);
+  parts.push(`<row r="${headRow}" ht="30" customHeight="1">${headers.map((h, j) => xlCell(`${colName(j)}${headRow}`, 16, h)).join("")}</row>`);
   rows.forEach((r, i) => {
     const rn = firstData + i;
     const cells = [];
     for (let j = 0; j < nc; j++) {
       const v = r[j];
-      const style = typeof v === "number" && isFinite(v) ? 6 : 2;
+      const num = typeof v === "number" && isFinite(v);
+      const style = i % 2 === 0 ? num ? 13 : 12 : num ? 15 : 14;
       cells.push(xlCell(`${colName(j)}${rn}`, style, v));
     }
     parts.push(`<row r="${rn}" ht="19" customHeight="1">${cells.join("")}</row>`);
@@ -9621,7 +9627,7 @@ async function fullSystemWorkbook() {
   const sheets = await fullSystemSheets();
   if (!sheets.length) return "empty";
   const bytes = buildWorkbookRich(sheets);
-  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
+  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}-${String((/* @__PURE__ */ new Date()).getHours()).padStart(2, "0")}${String((/* @__PURE__ */ new Date()).getMinutes()).padStart(2, "0")}.xlsx`);
   return "xlsx";
 }
 var BK_DB = "pt-backups";
