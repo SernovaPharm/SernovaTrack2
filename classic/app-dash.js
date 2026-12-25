@@ -45,7 +45,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   initializeFirestore,
-  memoryLocalCache
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  clearIndexedDbPersistence
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 var firebaseConfig = {
   apiKey: "AIzaSyC-yteBa9HM-W8_nExCNQgnGi4530QXo5Q",
@@ -57,7 +60,7 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
-var db = initializeFirestore(app, { localCache: memoryLocalCache() });
+var db = initializeFirestore(app, { localCache: persistentLocalCache({ cacheSizeBytes: 40 * 1024 * 1024, tabManager: persistentMultipleTabManager() }) });
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
 // shared-sections.js
@@ -99,7 +102,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.202";
+var APP_BUILD = "6.212";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2371,10 +2374,20 @@ async function markOwnPasswordChanged(newPw = "") {
     return { ok: false, error: e };
   }
 }
+async function __wipeLocalCache() {
+  try {
+    await clearIndexedDbPersistence(db);
+  } catch (e) {
+  }
+  try {
+    location.reload();
+  } catch (e) {
+  }
+}
 function logout() {
   stop();
   typedPw = "";
-  return (0, shared_fb_exports.signOut)(auth);
+  return (0, shared_fb_exports.signOut)(auth).then(() => __wipeLocalCache());
 }
 var pendingNotice = "";
 var peekNotice = () => pendingNotice;
@@ -2465,7 +2478,7 @@ async function syncLoginMap() {
     if (k && em && em.indexOf("@") > 0 && em !== repEmail(k)) want[k] = em;
   };
   for (const r of state.reps.values()) add(r.code, r.loginEmail);
-  const mgrs = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
+  const mgrs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "managers")).catch(() => null);
   if (mgrs) mgrs.docs.forEach((d) => {
     const m = d.data() || {};
     add(m.code, m.loginEmail);
@@ -2821,7 +2834,7 @@ async function prepareRepLogin(o) {
   return { status: "prepared", code, uid, email, repId, pin };
 }
 async function fetchManagerProfiles() {
-  const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.collection)(db, "profiles"));
+  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "profiles"));
   return s.docs.map((d) => ({ ...d.data(), uid: d.id }));
 }
 async function listSupervisors() {
@@ -13903,7 +13916,7 @@ var dash_page_applog_default = {
     let rows2 = [];
     let err = "";
     try {
-      const s = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
+      const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.orderBy)("at", "desc"), (0, shared_fb_exports.limit)(500)));
       rows2 = s.docs.map((d) => ({ id: d.id, ...d.data() || {} }));
     } catch (e) {
       err = String(e && (e.code || e.message) || e);
