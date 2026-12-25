@@ -1610,7 +1610,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.261";
+var APP_BUILD = "6.249";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2976,18 +2976,7 @@ function startListeners() {
         if (session === dataSession) acceptData(key, snap);
       },
       (error) => {
-        if (session !== dataSession) return;
-        if (REP_LIMITS[key] && !REP_FALLBACK[key] && String(error && error.code || "").includes("failed-precondition")) {
-          REP_FALLBACK[key] = true;
-          console.warn("[sernova] the index for " + DATA_COLLECTIONS[key] + " is not published yet - reading without the date cap until it is. Open this link to create it: " + String(error && error.message || ""));
-          state.listeners.push((0, shared_fb_exports.onSnapshot)(repQuery(key, rid), opt, (s2) => {
-            if (session === dataSession) acceptData(key, s2);
-          }, (e2) => {
-            if (session === dataSession) reportDataError(key, e2);
-          }));
-          return;
-        }
-        reportDataError(key, error);
+        if (session === dataSession) reportDataError(key, error);
       }
     ));
   }
@@ -3049,18 +3038,7 @@ async function markNotifsRead() {
 var DATA_COLLECTIONS = { d: "doctors", p: "plans", v: "visits" };
 var DATA_PROPS = { d: "doctors", p: "plans", v: "visits" };
 var dataSession = 0;
-// 6.251: كل فتحة كانت بتقرا تاريخ المندوب كله (زيارات وخطط بلا حد). بقى ليه سقف:
-// آخر 300 زيارة وآخر 26 خطة. لو الـindex المركّب لسه مش منشور، Firestore بيرفض الاستعلام
-// (failed-precondition) والتطبيق بيرجع للاستعلام القديم بدل ما الشاشة تفضل فاضية.
-var REP_LIMITS = { v: { f: "dayKey", n: 300 }, p: { f: "weekStart", n: 26 } };
-var REP_FALLBACK = {};
-var repQuery = (key, rid) => {
-  const lim = REP_LIMITS[key];
-  if (lim && !REP_FALLBACK[key]) {
-    return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid), (0, shared_fb_exports.orderBy)(lim.f, "desc"), (0, shared_fb_exports.limit)(lim.n));
-  }
-  return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
-};
+var repQuery = (key, rid) => (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
 function repVisit(x) {
   const o = { ...x };
   delete o.risk;

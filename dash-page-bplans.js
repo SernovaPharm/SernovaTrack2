@@ -1,13 +1,13 @@
 // Planning — Visits Plans: the weekly plan list, and the plan screen (week grid Saturday → Thursday).
 // Data: plans/{repId}_{weekStart} (the collection the rep app already writes). Manager screens only.
-import { db } from "./shared-firebase-config.js?v=6.261";
-import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.261";
-import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.261";
-import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./dash-ui.js?v=6.261";
-import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js?v=6.261";
-import { dateLoc } from "./shared-i18n.js?v=6.261";
-import { DAYS } from "./shared-constants.js?v=6.261";
-import { state, subscribe, notifyRep, dropNotifsFor } from "./dash-data.js?v=6.261";
+import { db } from "./shared-firebase-config.js?v=6.249";
+import { collection, doc, getDocs, query, where, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.249";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.249";
+import { $, $$, toast, confirmBox, skeleton, empty, dataTable, modal } from "./dash-ui.js?v=6.249";
+import { esc, weekStartOf, addDays, fmtShortDate, fmtTime, toDate, planDayKey } from "./shared-utils.js?v=6.249";
+import { dateLoc } from "./shared-i18n.js?v=6.249";
+import { DAYS } from "./shared-constants.js?v=6.249";
+import { state, subscribe, notifyRep, dropNotifsFor } from "./dash-data.js?v=6.249";
 
 const S = (v) => (v == null ? "" : String(v));
 // الحذف والتعديل للمدير العام (admin) بس — المشرف (sub-manager) له الاعتماد والرفض فقط

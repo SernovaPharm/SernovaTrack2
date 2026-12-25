@@ -1,12 +1,12 @@
 // نوافذ تفاصيل بطاقات الملخص (الكرات) في الرئيسية — بنفس أسلوب نافذة تفاصيل الموقع
-import { state } from "./dash-data.js?v=6.261";
-import { modal } from "./dash-ui.js?v=6.261";
-import { visitDetail } from "./dash-visitdetail.js?v=6.261";
-import { esc, fmtShortDate, fmtTime, fmtDist } from "./shared-utils.js?v=6.261";
-import { LOC_STATUS, VISIT_KIND } from "./shared-constants.js?v=6.261";
-import { t } from "./shared-i18n.js?v=6.261";
-import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.261";
-import { repOk } from "./dash-common.js?v=6.261";
+import { state } from "./dash-data.js?v=6.249";
+import { modal } from "./dash-ui.js?v=6.249";
+import { visitDetail } from "./dash-visitdetail.js?v=6.249";
+import { esc, fmtShortDate, fmtTime, fmtDist } from "./shared-utils.js?v=6.249";
+import { LOC_STATUS, VISIT_KIND } from "./shared-constants.js?v=6.249";
+import { t } from "./shared-i18n.js?v=6.249";
+import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.249";
+import { repOk } from "./dash-common.js?v=6.249";
 
 const ICONS = {
   reps: "bi-people", activeReps: "bi-person-check", doctors: "bi-person-vcard", planned: "bi-calendar-check",

@@ -1,11 +1,11 @@
 // Reset data — مسح كل الداتا القديمة بضغطة واحدة من الأدمن، بعد عرض الأرقام وتأكيد صريح.
 // يستثني: سجلات الموظفين (employees)، حساب الأدمن اللي داخل بيه، وأي حساب مطابق لسجل موظف بالكود والاسم.
-import { state } from "./dash-data.js?v=6.261";
-import { db } from "./shared-firebase-config.js?v=6.261";
-import { collection, doc, getDocs, writeBatch } from "./shared-fb.js?v=6.261";
-import { $, toast, modal } from "./dash-ui.js?v=6.261";
-import { esc, normCode } from "./shared-utils.js?v=6.261";
-import { ff } from "./shared-ff.js?v=6.261";
+import { state } from "./dash-data.js?v=6.249";
+import { db } from "./shared-firebase-config.js?v=6.249";
+import { collection, doc, getDocs, writeBatch } from "./shared-fb.js?v=6.249";
+import { $, toast, modal } from "./dash-ui.js?v=6.249";
+import { esc, normCode } from "./shared-utils.js?v=6.249";
+import { ff } from "./shared-ff.js?v=6.249";
 
 const CHUNK = 400;
 const nOf = async (c) => (await getDocs(collection(db, c))).size;
