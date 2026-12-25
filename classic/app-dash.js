@@ -376,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.227";
+var APP_BUILD = "6.228";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2727,6 +2727,12 @@ function watchAuth(onUser, onNone, onError) {
       });
       start();
       onUser(state.me);
+      setTimeout(() => {
+        try {
+          autoBackup();
+        } catch (e) {
+        }
+      }, 45e3);
     } catch (e) {
       stop();
       onError(e);
@@ -8194,14 +8200,36 @@ var REQ_SPEC = {
   }
 };
 var reqSpec = (kind) => REQ_SPEC[kind] || REQ_SPEC.leave;
-async function fullSystemWorkbook() {
+async function activityLogRows() {
+  try {
+    const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "appSessions"), (0, shared_fb_exports.limit)(3000)));
+    return s.docs.map((d) => d.data() || {});
+  } catch (e) {
+    return [];
+  }
+}
+async function fullSystemSheets() {
   const t3 = today();
   const load2 = (kind) => withTimeout(managerRequestRows(kind, COL, {}), 15e3, []);
   const [visits, plans2, ...reqs] = await Promise.all([
     withTimeout(visitsRange("2000-01-01", t3), 2e4, []),
     withTimeout(plansRange("2000-01-01", addDays(t3, 400)), 2e4, []),
-    ...KIND_SHEETS.map(([, kind]) => load2(kind))
+    ...KIND_SHEETS.map(([, kind]) => load2(kind)),
+    withTimeout(activityLogRows(), 15e3, [])
   ]);
+  const acts = reqs[KIND_SHEETS.length] || [];
+  const KIND_LABEL = { leave: "Leave", timeoff: "Time off", expense: "Expense", carexpense: "Car expense", crequest: "Customer request", event: "Event" };
+  const isPending = (s2) => {
+    const v = String(s2 || "").toLowerCase();
+    return v !== "approved" && v !== "rejected" && v !== "declined" && v !== "canceled" && v !== "cancelled";
+  };
+  const approvalRows = [];
+  KIND_SHEETS.forEach(([, kind], i) => {
+    (reqs[i] || []).forEach((r) => {
+      if (!isPending(r.status)) return;
+      approvalRows.push([KIND_LABEL[kind] || kind, whoOf(r), r.code || "", titleCase(r.type), dayText(r.from || r.date || r.eventDate), dayText(r.to), r.amount != null ? r.amount : "", titleCase(r.status) || "Pending", r.description || ""]);
+    });
+  });
   const sheets = [
     mapped(
       "Doctors",
@@ -8276,57 +8304,238 @@ async function fullSystemWorkbook() {
     ...KIND_SHEETS.map(([name, kind, color], i) => {
       const spec = reqSpec(kind);
       return mapped(name, reqs[i] || [], color, spec.h, spec.f);
-    })
+    }),
+    mapped("Approvals", approvalRows, "7F7F7F", ["Kind", "Employee", "Code", "Type", "From", "To", "Amount", "Status", "Notes"], (r) => r),
+    mapped("Activity log", acts, "7F7F7F", ["Date", "Time", "Name", "Role", "Code", "Phone model", "System", "App version", "Where"], (r) => [
+      r.at ? dateOf(r.at) : "",
+      r.at ? timeOf(r.at) : "",
+      r.name || "",
+      titleCase(r.role),
+      r.code || "",
+      r.model || "",
+      r.os || "",
+      r.appVer || "",
+      titleCase(r.surface)
+    ])
   ].filter((s) => s.headers.length);
-  if (!sheets.length) return "empty";
-  const n = (x3) => Array.isArray(x3) ? x3.length : x3 && x3.size || 0;
-  const kpis = [
-    { label: "Doctors", value: n(state.doctors) },
-    { label: "Employees", value: n(ff.employees) },
-    { label: "Managers", value: n(ff.managers) },
-    { label: "Teams", value: n(ff.teams) },
-    { label: "Products", value: n(state.products) },
-    { label: "Visits", value: n(visits) },
-    { label: "Plans", value: n(plans2) },
-    { label: "Leaves", value: n(reqs[0]) },
-    { label: "Expenses", value: n(reqs[2]) },
-    { label: "Car expenses", value: n(reqs[3]) },
-    { label: "Customer requests", value: n(reqs[4]) },
-    { label: "Events", value: n(reqs[5]) }
+  if (!sheets.length) return [];
+  return sheets;
+}
+
+var PLAIN_STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<fonts count="2"><font><sz val="10"/><name val="Calibri"/></font><font><b/><sz val="10"/><name val="Calibri"/></font></fonts>
+<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills>
+<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+function sheetXmlPlain(sheet) {
+  const nc4 = Math.max(1, sheet.headers.length);
+  const widths = sheet.headers.map((h, j) => {
+    const lens = sheet.rows.slice(0, 200).map((r) => String(r[j] == null ? "" : r[j]).length);
+    return Math.min(45, Math.max(9, String(h).length + 3, ...lens.map((l) => Math.min(l + 2, 45))));
+  });
+  const cols2 = widths.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("");
+  const head = sheet.headers.map((h, j) => `<c r="${colName(j)}1" s="1" t="inlineStr"><is><t xml:space="preserve">${xesc(h)}</t></is></c>`).join("");
+  const body = sheet.rows.map((r, i) => {
+    const rn = i + 2;
+    const cells = r.map((v, j) => {
+      const ref = `${colName(j)}${rn}`;
+      if (v === "" || v == null) return `<c r="${ref}"/>`;
+      if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join("");
+    return `<row r="${rn}">${cells}</row>`;
+  }).join("");
+  const last2 = `${colName(nc4 - 1)}${sheet.rows.length + 1}`;
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:${last2}"/>
+<sheetViews><sheetView rightToLeft="1" tabSelected="0" workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="15"/>
+<cols>${cols2}</cols>
+<sheetData><row r="1">${head}</row>${body}</sheetData>
+<autoFilter ref="A1:${last2}"/>
+<pageMargins left="0.35" right="0.35" top="0.5" bottom="0.5" header="0.2" footer="0.2"/>
+<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+}
+function buildWorkbookPlain(sheets) {
+  const names = sheets.map((s, i) => sheetNameSafe(s.name, i));
+  const ct = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("\n")}
+</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>`;
+  const wbRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+${sheets.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("\n")}
+<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<workbookPr/>
+<bookViews><workbookView activeTab="0" firstSheet="0"/></bookViews>
+<sheets>${names.map((n, i) => `<sheet name="${xesc(n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>
+</workbook>`;
+  const files = [
+    { name: "[Content_Types].xml", data: enc.encode(ct) },
+    { name: "_rels/.rels", data: enc.encode(rels) },
+    { name: "xl/workbook.xml", data: enc.encode(wb) },
+    { name: "xl/_rels/workbook.xml.rels", data: enc.encode(wbRels) },
+    { name: "xl/styles.xml", data: enc.encode(PLAIN_STYLES) }
   ];
-  const DESC = {
-    Doctors: "Every doctor: specialty, area, brick, address and the rep who covers him",
-    Reps: "Rep accounts: code, area, contact, status and manager",
-    Employees: "Employee list used for teams and assignments",
-    Managers: "Managers and their codes",
-    Teams: "Teams with their products and specialties",
-    Products: "Products the reps present",
-    Visits: "Every logged visit with time, location status and notes",
-    Plans: "Weekly plans with their status",
-    Leaves: "Leave requests with type, dates and approval",
-    "Time off territory": "Time off territory requests",
-    Expenses: "Expense requests with amounts and approval",
-    "Car expenses": "Car expense requests with distance and amount",
-    "Customer requests": "Customer requests (AV actions and others)",
-    Events: "Events with venue, invitees and amount"
-  };
-  const dash = {
-    title: `${state.branding?.name || "Sernova"} \u2014 Sernova system dashboard`,
-    subtitle: `Full system export \xB7 ${sheets.length + 1} sheets \xB7 generated ${fmtDateTime(/* @__PURE__ */ new Date())}`,
-    kpis,
-    sheets: sheets.map((sh) => ({ name: sh.name, desc: DESC[sh.name] || "" }))
-  };
-  const bytes = buildWorkbook(sheets, dash);
-  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `SernovaTrack-full-system-${t3}.xlsx`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4e3);
+  sheets.forEach((s, i) => {
+    let xml;
+    try {
+      xml = sheetXmlPlain(s);
+    } catch (e) {
+      xml = sheetXmlPlain({ name: s.name, headers: ["Note"], rows: [["This sheet could not be built"]] });
+    }
+    files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: enc.encode(xml) });
+  });
+  return zipStore(files);
+}
+async function fullSystemWorkbook() {
+  const sheets = await fullSystemSheets();
+  if (!sheets.length) return "empty";
+  const bytes = buildWorkbookPlain(sheets);
+  saveBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }), `SernovaTrack-data-${today()}.xlsx`);
   return "xlsx";
 }
+var BK_DB = "pt-backups";
+var BK_STORE = "files";
+var BK_KEEP = 5;
+function bkOpen() {
+  return idbTimeout(bkOpenRaw(), IDB_MS, null).then((d) => {
+    if (!d) throw new Error("backup storage unavailable");
+    return d;
+  });
+}
+function bkOpenRaw() {
+  return new Promise((res, rej) => {
+    try {
+      const r = indexedDB.open(BK_DB, 1);
+      r.onupgradeneeded = () => {
+        const d = r.result;
+        if (!d.objectStoreNames.contains(BK_STORE)) d.createObjectStore(BK_STORE);
+      };
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    } catch (e) {
+      rej(e);
+    }
+  });
+}
+async function bkKeys() {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readonly");
+    const q = tx.objectStore(BK_STORE).getAllKeys();
+    q.onsuccess = () => res(q.result || []);
+    q.onerror = () => rej(q.error);
+  });
+}
+async function bkPut(k, v) {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readwrite");
+    tx.objectStore(BK_STORE).put(v, k);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+async function bkDel(k) {
+  const d = await bkOpen();
+  return new Promise((res, rej) => {
+    const tx = d.transaction(BK_STORE, "readwrite");
+    tx.objectStore(BK_STORE).delete(k);
+    tx.oncomplete = () => res(true);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+function backupPayload() {
+  const slim = (arr, keys2) => (arr || []).map((r) => {
+    const o = {};
+    keys2.forEach((k) => {
+      const v = r && r[k];
+      if (v == null || typeof v === "function") return;
+      o[k] = isTs(v) ? tsText(v) : typeof v === "object" ? listText(v) : v;
+    });
+    return o;
+  });
+  return {
+    at: (/* @__PURE__ */ new Date()).toISOString(),
+    build: APP_BUILD,
+    role: state.me && state.me.role || "",
+    user: state.me && state.me.name || "",
+    counts: {
+      doctors: state.doctors.size,
+      reps: state.reps.size,
+      visits: (state.visits || []).length,
+      plans: state.plans.size,
+      products: state.products.size
+    },
+    doctors: slim([...state.doctors.values()], ["id", "name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
+    reps: slim([...state.reps.values()], ["id", "name", "code", "area", "phone", "email", "status", "managerName"]),
+    products: slim([...state.products.values()], ["id", "name", "code", "notes"]),
+    visits: slim(state.visits || [], ["id", "dayKey", "deviceTime", "repId", "repName", "doctorId", "doctorName", "area", "kind", "visitType", "locationStatus", "notes"]),
+    plans: slim([...state.plans.values()], ["id", "weekStart", "repId", "repName", "status"])
+  };
+}
+async function backupNow(quiet) {
+  try {
+    const payload = backupPayload();
+    const key = "backup-" + today();
+    await bkPut(key, payload);
+    const keys2 = (await bkKeys()).filter((k) => String(k).indexOf("backup-") === 0).sort();
+    while (keys2.length > BK_KEEP) {
+      const old = keys2.shift();
+      await bkDel(old);
+    }
+    try {
+      localStorage.setItem("pt-last-backup", (/* @__PURE__ */ new Date()).toISOString());
+    } catch (e) {
+    }
+    if (!quiet) toast2("Backup saved on this device (" + keys2.length + " kept)", "ok");
+    return "ok";
+  } catch (e) {
+    if (!quiet) toast2("Backup failed: " + String(e && e.message || e).slice(0, 80), "err", 7e3);
+    return "err";
+  }
+}
+async function autoBackup() {
+  try {
+    if (!state.me || state.me.role !== "manager") return "skip";
+    const keys2 = await bkKeys();
+    if (keys2.some((k) => String(k) === "backup-" + today())) return "skip";
+    return await backupNow(true);
+  } catch (e) {
+    return "err";
+  }
+}
+async function fullSystemPrint() {
+  const sheets = await fullSystemSheets();
+  if (!sheets.length) return "empty";
+  printReport({
+    title: "Full system report",
+    sub: "Every part of the system \xB7 A4",
+    meta: [{ k: "Date", v: today() }],
+    parts: sheets.map((s) => ({ name: s.name, headers: s.headers, rows: s.rows }))
+  });
+  return "print";
+}
+
 
 // dash-page-reports.js
 var TYPES = {
@@ -8475,7 +8684,7 @@ var dash_page_reports_default = {
     host.innerHTML = pageHead(
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
-      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file with every part of the system, a sheet for each" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : "")
+      lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
@@ -8505,6 +8714,31 @@ var dash_page_reports_default = {
       } finally {
         fb.disabled = false;
         fb.innerHTML = old;
+      }
+    };
+    const fbp = $("#rp-full-print", host);
+    if (fbp) fbp.onclick = async () => {
+      const old = fbp.innerHTML;
+      fbp.disabled = true;
+      fbp.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+      try {
+        const r = await fullSystemPrint();
+        if (r === "empty") toast2("No data to print yet.", "inf");
+      } catch (e) {
+        console.error("full print failed", e);
+        toast2("Print failed: " + String(e && e.message || e).slice(0, 90), "err", 9e3);
+      } finally {
+        fbp.disabled = false;
+        fbp.innerHTML = old;
+      }
+    };
+    const fbk = $("#rp-bk", host);
+    if (fbk) fbk.onclick = async () => {
+      fbk.disabled = true;
+      try {
+        await backupNow(false);
+      } finally {
+        fbk.disabled = false;
       }
     };
     bindPicker(host, "rp-m", (v) => {
