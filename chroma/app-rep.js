@@ -704,7 +704,7 @@ function planItems(plan) {
   const out = [];
   DAYS.forEach((d, i) => {
     (Array.isArray(plan.days[d.key]) ? plan.days[d.key] : []).forEach((it, order) => {
-      if (plan.status === "approved" && plan.approvedVisits && !plan.approvedVisits[d.key]?.includes(it.doctorId)) return;
+      if (plan.status === "approved" && plan.approvedVisits && Object.prototype.hasOwnProperty.call(plan.approvedVisits, d.key) && Array.isArray(plan.approvedVisits[d.key]) && !plan.approvedVisits[d.key].includes(it.doctorId)) return;
       out.push({ ...it, dayKey: planDayKey(plan.weekStart, i), order, planId: plan.id });
     });
   });
@@ -1489,8 +1489,12 @@ function isSubstituteLeave(rec) {
   if (rec && (rec.substitute === true || rec.isSubstitute === true)) return true;
   return t2.indexOf("instead of") === 0 || t2.indexOf("\u0628\u062F\u0644") === 0;
 }
+function isNonDeductLeave(rec) {
+  const t2 = String(rec && (rec.leaveType || rec.type) || "").trim().toLowerCase();
+  return t2 === "public" || t2.startsWith("instead of") || t2.startsWith("\u0628\u062f\u0644");
+}
 function leaveUsed(requests, year) {
-  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
+  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r) && !isNonDeductLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
 }
 function leaveBalanceInfo(balance, requests, year) {
   const allowed = Number(balance) > 0 ? Number(balance) : 0;
@@ -1600,7 +1604,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.269";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2567,6 +2571,11 @@ async function performLogin(code, pin) {
     }
     pinIsDefault = !okLocal && (recNow.pwDefault === true || String(pin) === DEFAULT_PIN);
     writeDef(pinIsDefault);
+    try {
+      const uf = auth.currentUser;
+      fpSave(c, pin, (uf && uf.uid) || state.uid, recNow && (recNow.pinResetAt || recNow.pwSetAt));
+    } catch (e) {
+    }
   };
   const linked = async () => {
     const u = auth.currentUser;
@@ -2683,8 +2692,22 @@ async function performLogin(code, pin) {
     return "nolink";
   };
   const emails = await emailsForCode(c).catch(() => [repEmail(c)]);
+  let netDown = !navigator.onLine;
   for (const em of emails) {
-    if (await attempt(em) === "ok") return;
+    try {
+      if (await attempt(em) === "ok") return;
+    } catch (e) {
+      const m = String(e && (e.code || e.message) || "");
+      if (/network|unavailable|offline|timeout|failed to get document/i.test(m)) {
+        netDown = true;
+        break;
+      }
+      throw e;
+    }
+  }
+  if (netDown) {
+    await offlineSignIn(c, pin);
+    return "ok";
   }
   const known = !!mappedEmail(await readLoginMap().catch(() => ({})), c);
   if (known || !looksLikeRecordCode(c) && !looksLikeLoginCode(c)) {
@@ -3037,7 +3060,18 @@ function startListeners() {
         if (session === dataSession) acceptData(key, snap);
       },
       (error) => {
-        if (session === dataSession) reportDataError(key, error);
+        if (session !== dataSession) return;
+        if (REP_LIMITS[key] && !REP_FALLBACK[key] && String(error && error.code || "").includes("failed-precondition")) {
+          REP_FALLBACK[key] = true;
+          console.warn("[sernova] the index for " + DATA_COLLECTIONS[key] + " is not published yet - reading without the date cap until it is. Open this link to create it: " + String(error && error.message || ""));
+          state.listeners.push((0, shared_fb_exports.onSnapshot)(repQuery(key, rid), opt, (s2) => {
+            if (session === dataSession) acceptData(key, s2);
+          }, (e2) => {
+            if (session === dataSession) reportDataError(key, e2);
+          }));
+          return;
+        }
+        reportDataError(key, error);
       }
     ));
   }
@@ -3102,7 +3136,18 @@ async function markNotifsRead() {
 var DATA_COLLECTIONS = { d: "doctors", p: "plans", v: "visits" };
 var DATA_PROPS = { d: "doctors", p: "plans", v: "visits" };
 var dataSession = 0;
-var repQuery = (key, rid) => (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
+// 6.251: كل فتحة كانت بتقرا تاريخ المندوب كله (زيارات وخطط بلا حد). بقى ليه سقف:
+// آخر 300 زيارة وآخر 26 خطة. لو الـindex المركّب لسه مش منشور، Firestore بيرفض الاستعلام
+// (failed-precondition) والتطبيق بيرجع للاستعلام القديم بدل ما الشاشة تفضل فاضية.
+var REP_LIMITS = { v: { f: "dayKey", n: 300 }, p: { f: "weekStart", n: 26 } };
+var REP_FALLBACK = {};
+var repQuery = (key, rid) => {
+  const lim = REP_LIMITS[key];
+  if (lim && !REP_FALLBACK[key]) {
+    return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid), (0, shared_fb_exports.orderBy)(lim.f, "desc"), (0, shared_fb_exports.limit)(lim.n));
+  }
+  return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
+};
 function repVisit(x) {
   const o = { ...x };
   delete o.risk;
@@ -4446,7 +4491,8 @@ function openWorkRequest(kind, enabled = () => true) {
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
   if (kind === "crequest") fields = fixedDate("wr-date", "Customer Request Date *", today2) + `<div class="wf-field"><label class="form-label mb-1" for="wr-cust-btn">Customer Name *</label><button type="button" class="form-control text-start pick-btn" id="wr-cust-btn" aria-haspopup="dialog"><i class="bi bi-search" aria-hidden="true"></i> <span id="wr-cust-name">Choose the customer</span></button><input type="hidden" id="wr-doctor"></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
-  if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
+  if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *", today2) + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
+  fields = (fields || "").replace(/<(input|select|textarea)(?![^>]*\brequired\b)/g, "<$1 required");
   let extraBlock = "";
   let cqRows = null;
   if (kind === "crequest") {
@@ -6362,7 +6408,7 @@ function viewPlan(el) {
   if (pv.startDocPM[pv.day] && shiftOfDocOnDay(pv.startDocPM[pv.day]) !== "PM") delete pv.startDocPM[pv.day];
   const daySt = dayStatusOf(saved, pv.day, dk);
   const dayReopened = !!(saved && saved.reopenedDays && (saved.reopenedDays[pv.day] || saved.reopenedDays[dk]));
-  const locked = daySt !== "draft";
+  const locked = daySt !== "draft" || !!(pv.sent && pv.sent[pv.day]);
   const dayDoctorCount = {};
   DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
   const total = DAYS.reduce((s, d) => s + (pv.days[d.key] || []).length, 0);
@@ -6634,6 +6680,8 @@ function viewPlan(el) {
       const planSave = await savePlanDay(ws, pv.day, list, pv.shifts, pv.startDoc[pv.day], true, pv.startDocPM[pv.day]);
       notifMarkPlanSeen(planId(ws));
       pv.dirty = false;
+      pv.sent = pv.sent || {};
+      pv.sent[pv.day] = true;
       pv.days = null;
       toast2(planSave && planSave.queued ? "Saved on this phone. It uploads by itself when the internet is back." : `${DAYS[idx].name} sent to the manager`, "ok", planSave && planSave.queued ? 7e3 : 4e3);
       redraw();
@@ -7420,6 +7468,108 @@ function saveShell() {
   } catch (e) {
   }
 }
+// 6.247: offline sign-in by password (local fingerprint, never the password itself) + forgot-password request
+var FP_KEY = "pt-pwf-v1";
+function fpRead() {
+  try {
+    var v = JSON.parse(localStorage.getItem(FP_KEY) || "null");
+    return v && v.hash && v.salt ? v : null;
+  } catch (e) {
+    return null;
+  }
+}
+function fpWrite(v) {
+  try {
+    if (v) localStorage.setItem(FP_KEY, JSON.stringify(v));
+    else localStorage.removeItem(FP_KEY);
+  } catch (e) {
+  }
+}
+function fpSalt() {
+  var a = new Uint8Array(16);
+  try {
+    crypto.getRandomValues(a);
+  } catch (e) {
+    for (var i = 0; i < 16; i++) a[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.prototype.map.call(a, function(b) {
+    return ("0" + b.toString(16)).slice(-2);
+  }).join("");
+}
+async function fpHash(salt, pw) {
+  var s = String(salt) + "|" + String(pw);
+  try {
+    var buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+    return Array.prototype.map.call(new Uint8Array(buf), function(b) {
+      return ("0" + b.toString(16)).slice(-2);
+    }).join("");
+  } catch (e) {
+    return "";
+  }
+}
+async function fpSave(code, pw, uid, stamp) {
+  try {
+    if (!pw || !uid) return;
+    var salt = fpSalt();
+    var hash = await fpHash(salt, pw);
+    if (!hash) return;
+    fpWrite({ code: normCode(code), uid: String(uid), salt: salt, hash: hash, stamp: String(stamp || ""), at: Date.now() });
+  } catch (e) {
+  }
+}
+async function fpDropIfReset() {
+  try {
+    var fp = fpRead();
+    if (!fp || !fp.uid) return;
+    var s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", fp.uid)).catch(() => null);
+    if (!s || !s.exists()) return;
+    var d = s.data() || {};
+    var stamp = String(d.pinResetAt || d.pwSetAt || "");
+    if (stamp && fp.stamp && stamp !== fp.stamp) {
+      fpWrite(null);
+      console.warn("[pw] the manager reset this password - the saved offline sign-in was cleared");
+    }
+  } catch (e) {
+  }
+}
+async function offlineSignIn(code, pin) {
+  var fp = fpRead();
+  if (!fp || fp.code !== normCode(code)) throw new Error("The first sign-in on this device needs internet. Connect once, then it works offline.");
+  var h = await fpHash(fp.salt, pin);
+  if (!h || h !== fp.hash) throw new Error("Wrong password for this device. Check it, or tap Forgot password when you have internet.");
+  var uid = String(fp.uid || "");
+  var rid = uid, data = null;
+  var snap = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "users", uid)).catch(() => null);
+  if (snap && snap.exists()) {
+    data = snap.data() || {};
+    rid = snap.id;
+  } else {
+    var prof = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "profiles", uid)).catch(() => null);
+    var pd = prof && prof.exists() ? prof.data() : null;
+    rid = (pd && pd.repId) || uid;
+    var r2 = await (0, shared_fb_exports.getDocFromCache)((0, shared_fb_exports.doc)(db, "users", rid)).catch(() => null);
+    if (r2 && r2.exists()) data = r2.data() || {};
+  }
+  if (!data) throw new Error("No saved data for this account on this device. Open the app once with internet.");
+  if (String(data.status || "").toLowerCase() !== "active") throw new Error("Your account is not active. Contact the manager.");
+  state.uid = uid;
+  state.repId = rid;
+  state.rep = data;
+  enterApp(uid, rid, data);
+  return true;
+}
+async function forgotPassword(code) {
+  var c = normCode(code);
+  if (!c) throw new Error("Type your rep code first");
+  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "passwordRequests", c), {
+    code: c,
+    status: "open",
+    at: (0, shared_fb_exports.serverTimestamp)(),
+    surface: "rep",
+    ua: String(navigator.userAgent || "").slice(0, 180)
+  }, { merge: true });
+}
+
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
@@ -7428,7 +7578,8 @@ function renderLogin(err = "", notice = "") {
       <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
       <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
       <div id="l-err"></div>
-      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button></form></div>`;
+      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button>
+      <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
@@ -7448,6 +7599,23 @@ function renderLogin(err = "", notice = "") {
         toast2(authErrorText(x), "err");
       } catch (e2) {
       }
+    }
+  };
+  var fb = $("#l-forgot");
+  if (fb) fb.onclick = async () => {
+    var code = String(($("#l-code") || {}).value || "").trim();
+    if (!code) {
+      toast2("Type your rep code first, then tap Forgot password", "err");
+      return;
+    }
+    if (!confirm("Send a password reset request to the manager for " + code + "?")) return;
+    fb.disabled = true;
+    try {
+      await forgotPassword(code);
+      toast2("Request sent to the manager. He will set your password to 12345678.", "ok", 12e3);
+    } catch (e) {
+      toast2("Could not send the request. Check the connection and try again.", "err");
+      fb.disabled = false;
     }
   };
   initBranding().then(() => {
@@ -7643,7 +7811,6 @@ function updateBell() {
   const newest = liveNotifs()[0];
   const key = newest ? String(newest.id) : "none";
   if (newest && !newest.read && !notifSeen(newest) && key !== lastNotifKey) {
-    noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
     notifMarkSeen(newest.id);
   }
   lastNotifKey = key;

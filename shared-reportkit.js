@@ -1,8 +1,8 @@
 // أدوات الطباعة والتصدير المشتركة بين اللوحة وتطبيق المندوب.
 // الطباعة تُخرج ورقة A4 منسقة بهوية الشركة، والتصدير يخرج Excel (أو CSV لو الإكسل غير متاح).
-import { esc } from "./shared-utils.js?v=6.247";
-import { ensureXlsx } from "./shared-libs.js?v=6.247";
-import { dateLoc, t, tExact, isEn } from "./shared-i18n.js?v=6.247";
+import { esc } from "./shared-utils.js?v=6.269";
+import { ensureXlsx } from "./shared-libs.js?v=6.269";
+import { dateLoc, t, tExact, isEn } from "./shared-i18n.js?v=6.269";
 
 const CSS = `
 #print-root{display:none;font-family:"Cairo",sans-serif;color:#000;line-height:1.45;box-sizing:border-box}

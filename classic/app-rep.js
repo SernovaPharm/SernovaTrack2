@@ -703,7 +703,7 @@ function planItems(plan) {
   const out = [];
   DAYS.forEach((d, i) => {
     (Array.isArray(plan.days[d.key]) ? plan.days[d.key] : []).forEach((it, order) => {
-      if (plan.status === "approved" && plan.approvedVisits && !plan.approvedVisits[d.key]?.includes(it.doctorId)) return;
+      if (plan.status === "approved" && plan.approvedVisits && Object.prototype.hasOwnProperty.call(plan.approvedVisits, d.key) && Array.isArray(plan.approvedVisits[d.key]) && !plan.approvedVisits[d.key].includes(it.doctorId)) return;
       out.push({ ...it, dayKey: planDayKey(plan.weekStart, i), order, planId: plan.id });
     });
   });
@@ -1499,8 +1499,12 @@ function isSubstituteLeave(rec) {
   if (rec && (rec.substitute === true || rec.isSubstitute === true)) return true;
   return t2.indexOf("instead of") === 0 || t2.indexOf("\u0628\u062F\u0644") === 0;
 }
+function isNonDeductLeave(rec) {
+  const t2 = String(rec && (rec.leaveType || rec.type) || "").trim().toLowerCase();
+  return t2 === "public" || t2.startsWith("instead of") || t2.startsWith("\u0628\u062f\u0644");
+}
 function leaveUsed(requests, year) {
-  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
+  return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r) && !isNonDeductLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
 }
 function leaveBalanceInfo(balance, requests, year) {
   const allowed = Number(balance) > 0 ? Number(balance) : 0;
@@ -1610,7 +1614,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.269";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2976,7 +2980,18 @@ function startListeners() {
         if (session === dataSession) acceptData(key, snap);
       },
       (error) => {
-        if (session === dataSession) reportDataError(key, error);
+        if (session !== dataSession) return;
+        if (REP_LIMITS[key] && !REP_FALLBACK[key] && String(error && error.code || "").includes("failed-precondition")) {
+          REP_FALLBACK[key] = true;
+          console.warn("[sernova] the index for " + DATA_COLLECTIONS[key] + " is not published yet - reading without the date cap until it is. Open this link to create it: " + String(error && error.message || ""));
+          state.listeners.push((0, shared_fb_exports.onSnapshot)(repQuery(key, rid), opt, (s2) => {
+            if (session === dataSession) acceptData(key, s2);
+          }, (e2) => {
+            if (session === dataSession) reportDataError(key, e2);
+          }));
+          return;
+        }
+        reportDataError(key, error);
       }
     ));
   }
@@ -3038,7 +3053,18 @@ async function markNotifsRead() {
 var DATA_COLLECTIONS = { d: "doctors", p: "plans", v: "visits" };
 var DATA_PROPS = { d: "doctors", p: "plans", v: "visits" };
 var dataSession = 0;
-var repQuery = (key, rid) => (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
+// 6.251: كل فتحة كانت بتقرا تاريخ المندوب كله (زيارات وخطط بلا حد). بقى ليه سقف:
+// آخر 300 زيارة وآخر 26 خطة. لو الـindex المركّب لسه مش منشور، Firestore بيرفض الاستعلام
+// (failed-precondition) والتطبيق بيرجع للاستعلام القديم بدل ما الشاشة تفضل فاضية.
+var REP_LIMITS = { v: { f: "dayKey", n: 300 }, p: { f: "weekStart", n: 26 } };
+var REP_FALLBACK = {};
+var repQuery = (key, rid) => {
+  const lim = REP_LIMITS[key];
+  if (lim && !REP_FALLBACK[key]) {
+    return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid), (0, shared_fb_exports.orderBy)(lim.f, "desc"), (0, shared_fb_exports.limit)(lim.n));
+  }
+  return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
+};
 function repVisit(x) {
   const o = { ...x };
   delete o.risk;
@@ -4170,11 +4196,12 @@ function openWorkRequest(kind, enabled = () => true) {
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
   if (kind === "crequest") fields = fixedDate("wr-date", "Customer Request Date *", today2) + `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
-  if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
+  if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type *", options(EVENT_TYPES)) + date("wr-target", "Event Date *", today2) + text("wr-time", "Event Time *", 'type="time" required') + desc + text("wr-venue", "Venue *", 'maxlength="160" required') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {
     balanceCard = leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "wr-balance" });
   }
+  fields = (fields || "").replace(/<(input|select|textarea)(?![^>]*\brequired\b)/g, "<$1 required");
   openSheet(`<h5 class="mb-3">${name}</h5>${balanceCard}<form class="work-request-form">${fields}${files}<div id="wr-msg" role="alert" class="mb-2"></div><div class="d-flex gap-2"><button type="button" class="btn btn-soft flex-fill" data-close>Cancel</button><button class="btn btn-gold flex-fill" type="submit">Submit</button></div></form>`, (sheet, close) => {
     const form = $("form", sheet);
     const val = (id) => $(`#wr-${id}`, form)?.value.trim() || "";
@@ -5939,7 +5966,7 @@ function viewPlan(el) {
   const list = pv.days[pv.day] || [];
   const daySt = dayStatusOf(saved, pv.day, dk);
   const dayReopened = !!(saved && saved.reopenedDays && (saved.reopenedDays[pv.day] || saved.reopenedDays[dk]));
-  const locked = daySt !== "draft";
+  const locked = daySt !== "draft" || !!(pv.sent && pv.sent[pv.day]);
   const dayDoctorCount = {};
   DAYS.forEach((d) => (pv.days[d.key] || []).forEach((x) => dayDoctorCount[x.doctorId] = (dayDoctorCount[x.doctorId] || 0) + 1));
   const total = DAYS.reduce((s, d) => s + (pv.days[d.key] || []).length, 0);
@@ -6123,6 +6150,8 @@ function viewPlan(el) {
     try {
       await savePlanDay(ws, pv.day, list, pv.shifts, pv.startDoc[pv.day], true, pv.startDocPM[pv.day]);
       pv.dirty = false;
+      pv.sent = pv.sent || {};
+      pv.sent[pv.day] = true;
       pv.days = null;
       toast2(`${DAYS[idx].name} sent to the manager`, "ok");
       redraw();
@@ -6979,6 +7008,12 @@ setTimeout(function() {
   } catch (e) {
   }
 }, 4500);
+setTimeout(function() {
+  try {
+    if (navigator.onLine) fpDropIfReset();
+  } catch (e) {
+  }
+}, 4500);
 async function offlineSignIn(code, pin) {
   var fp = fpRead();
   if (!fp || fp.code !== normCode(code)) throw new Error("The first sign-in on this device needs internet. Connect once, then it works offline.");
@@ -7227,7 +7262,7 @@ function updateBell() {
     lastNotifKey = key;
     return;
   }
-  if (key !== lastNotifKey && newest && !newest.read) noteBox(newest.text || "", newest.kind === "plan" ? "Notification from the manager" : "Message from the manager");
+  if (key !== lastNotifKey && newest && !newest.read) notifMarkSeen(newest.id);
   lastNotifKey = key;
 }
 function notifTargetGone(n) {
