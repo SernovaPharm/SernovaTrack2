@@ -470,9 +470,8 @@ function wqBatch(dbArg) {
     },
     commit() {
       if (wqOffline()) {
-        return real.commit().catch(() => {
-          ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
-        });
+        ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
+        return Promise.resolve();
       }
       return real.commit();
     }
@@ -1610,7 +1609,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.244";
+var APP_BUILD = "6.242";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3191,7 +3190,6 @@ function visitsTargetValue() {
   return v === null || v === void 0 || v === "" || !Number.isFinite(n) || n <= 0 ? null : n;
 }
 async function confirmPlanWrite(id, expect = {}) {
-  if (wqOffline()) return true;
   let snap = null;
   try {
     snap = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "plans", id));
@@ -3229,7 +3227,7 @@ function getPlan(weekStart) {
   return state.plans.get(planId(weekStart)) || null;
 }
 async function savePlanDay(weekStart, dayKey, dayList, shifts = {}, startDoctorId = "", submit = true, pmStartDoctorId = "") {
-
+  if (!navigator.onLine) throw new Error("Connect to the internet before saving your plan.");
   if (submit) await guardAction();
   const id = planId(weekStart), old = state.plans.get(id);
   const idx = DAYS.findIndex((d) => d.key === dayKey);
@@ -3359,7 +3357,7 @@ function missedTodayItems(today2 = dayKeyOf()) {
   return todayItems(today2).filter((it) => !done.has(it.dayKey + "|" + it.doctorId));
 }
 async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos, visitType, withManagerKey, saveAttempt = {} }) {
-
+  if (!navigator.onLine) throw new Error("Connect to the internet before saving this visit.");
   if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
   if (visitDoneInWeek(doctor && doctor.id, weekStartOf(dayKeyOf()), state.visits)) throw new Error(DOCTOR_WEEK_MSG);
   if (planDate && String(planDate) < dayKeyOf()) throw new Error("\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0645\u0646 \u064A\u0648\u0645 \u0641\u0627\u062A\u060C \u0645\u064A\u0646\u0641\u0639\u0634 \u062A\u062A\u0633\u062C\u0644 \u0628\u0639\u062F \u0645\u0627 \u0627\u0644\u064A\u0648\u0645 \u062E\u0644\u0635. \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0641\u064A \u064A\u0648\u0645\u0647\u0627 \u0628\u0633.");
@@ -3431,7 +3429,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
     if (ev.status === "reference" && !pos.lowAccuracy && !(nmock && nmock.flag)) {
       batch.update((0, shared_fb_exports.doc)(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: (0, shared_fb_exports.serverTimestamp)(), refVisitId: vref.id });
     }
-    if (saveAttempt.written && !wqOffline()) {
+    if (saveAttempt.written) {
       const already = await (0, shared_fb_exports.getDocFromServer)(vref);
       if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
     } else {
@@ -3450,10 +3448,8 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       saveAttempt.written = true;
       saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
     }
-    if (!wqOffline()) {
-      const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
-      if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
-    }
+    const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
+    if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
     addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
     return saveAttempt.result;
   });
@@ -4041,7 +4037,7 @@ async function submitRequest(rec, attempt = {}) {
       attempt.written = true;
     }
     let back = null;
-    if (!wqOffline()) try {
+    try {
       back = await (0, shared_fb_exports.getDocFromServer)(ref);
     } catch (e) {
       const code = String(e && e.code || "");
@@ -4052,7 +4048,7 @@ async function submitRequest(rec, attempt = {}) {
       }
       throw e;
     }
-    if (!wqOffline() && (!back || !back.exists() || back.metadata.hasPendingWrites)) {
+    if (!back || !back.exists() || back.metadata.hasPendingWrites) {
       const e = new Error("The server did not keep this request.");
       e.code = "permission-denied";
       throw e;
@@ -4266,7 +4262,7 @@ function openWorkRequest(kind, enabled = () => true) {
       const submit = form.querySelector('[type="submit"]');
       let lastRec = null;
       const saveAttempt = {};
-      if (!state.uid || !state.repId || !state.rep || submit.disabled) return toast2("Sign in again to continue.", "err");
+      if (!state.uid || !state.repId || !state.rep || !navigator.onLine || submit.disabled) return toast2("Connect to the internet and sign in again if needed.", "err");
       if (absence && (val("start") > val("end") || val("start") === val("end") && val("ss") === "PM" && val("es") === "AM")) return toast2("End must not be before start.", "err");
       if (kind === "carexpense" && (!val("from") || !val("to"))) return toast2("Select both trip points on the map.", "err");
       if (kind === "carexpense" && !(Number(val("km")) > 0)) return toast2("Choose the two points on the map so the distance can be calculated.", "err");
