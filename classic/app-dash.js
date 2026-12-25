@@ -60,6 +60,45 @@ var firebaseConfig = {
 };
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
+var CACHE_UID_KEY = "st-cache-uid";
+var CACHE_RESET_KEY = "st-cache-reset";
+var CACHE_DB_NAME = "firestore/[DEFAULT]/sernovamandop/main";
+var cacheWipe = null;
+function cacheOwner() {
+  try {
+    return String(localStorage.getItem(CACHE_UID_KEY) || "");
+  } catch (e) {
+    return "";
+  }
+}
+function dropCacheDb() {
+  return new Promise((resolve) => {
+    let done = false;
+    const fin = (status) => {
+      if (!done) {
+        done = true;
+        resolve(status);
+      }
+    };
+    try {
+      const req = indexedDB.deleteDatabase(CACHE_DB_NAME);
+      req.onsuccess = () => fin("ok");
+      req.onerror = () => fin("error");
+      req.onblocked = () => fin("blocked");
+      setTimeout(() => fin("timeout"), 2500);
+    } catch (e) {
+      fin();
+    }
+  });
+}
+try {
+  if (sessionStorage.getItem(CACHE_RESET_KEY) === "1") {
+    sessionStorage.removeItem(CACHE_RESET_KEY);
+    cacheWipe = dropCacheDb();
+  }
+} catch (e) {
+  cacheWipe = null;
+}
 var db = initializeFirestore(app, { localCache: persistentLocalCache({ cacheSizeBytes: 40 * 1024 * 1024, tabManager: persistentMultipleTabManager() }) });
 var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
 
@@ -102,7 +141,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.212";
+var APP_BUILD = "6.213";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2421,8 +2460,43 @@ async function logDashboardSession() {
   } catch (e) {
   }
 }
+async function cacheGuardFor(uid) {
+  const prev = cacheOwner();
+  if (!prev) {
+    try {
+      localStorage.setItem(CACHE_UID_KEY, uid);
+    } catch (e) {
+    }
+    return false;
+  }
+  if (prev === uid) return false;
+  try {
+    localStorage.setItem(CACHE_UID_KEY, uid);
+    sessionStorage.setItem(CACHE_RESET_KEY, "1");
+  } catch (e) {
+  }
+  try {
+    location.reload();
+  } catch (e) {
+  }
+  return true;
+}
 function watchAuth(onUser, onNone, onError) {
   return (0, shared_fb_exports.onAuthStateChanged)(auth, async (u) => {
+    if (cacheWipe) {
+      let wipeStatus = "";
+      try {
+        wipeStatus = await cacheWipe;
+      } catch (e) {
+      }
+      cacheWipe = null;
+      if (wipeStatus === "blocked" || wipeStatus === "timeout") {
+        try {
+          await clearIndexedDbPersistence(db);
+        } catch (e) {
+        }
+      }
+    }
     if (!u) {
       stop();
       return onNone();
@@ -2444,6 +2518,7 @@ function watchAuth(onUser, onNone, onError) {
         return onNone();
       }
       pendingNotice = "";
+      if (await cacheGuardFor(u.uid)) return;
       state.uid = u.uid;
       state.me = {
         uid: u.uid,
