@@ -5,7 +5,7 @@
 //
 // لو الخدمة مش متظبطة (AUTH_ADMIN_URL فاضي) أو رجعت خطأ: بنرجّع حالة واضحة،
 // والتطبيق بيقول للمدير إن حساب الدخول لسه في Firebase Authentication بدل ما يفشل في السكوت.
-import { auth, AUTH_ADMIN_URL } from "./shared-firebase-config.js?v=6.262";
+import { auth, AUTH_ADMIN_URL } from "./shared-firebase-config.js?v=6.261";
 
 export const authAdminReady = () => !!String(AUTH_ADMIN_URL || "").trim();
 

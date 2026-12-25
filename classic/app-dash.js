@@ -618,7 +618,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.262";
+var APP_BUILD = "6.261";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -18904,9 +18904,6 @@ var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 function pvFiltered() {
   const rep = pvReport(PV_ST.key);
   let rows = PV_ST.rows.slice();
-  if (PV_ST.key === "coverage" && (PV_ST.target || "in") !== "all") {
-    rows = rows.filter((r) => pvNum(r.freq) > 0);
-  }
   const f = PV_ST.filters || {};
   Object.keys(f).forEach((col) => {
     const q2 = String(f[col] || "").trim().toLowerCase();
@@ -19017,8 +19014,6 @@ var vd_reports_page = {
       .vd-pg.on{background:var(--gold);border-color:var(--gold);color:#0F2440}
       .vd-empty{text-align:center;padding:26px 0;color:var(--mut)}
       .vd-gap{padding:0 4px}
-      .vd-tgt{display:flex;align-items:center;gap:8px;margin:10px 12px 0;font-size:12px;font-weight:700;color:var(--mut)}
-      .vd-tgt select{width:auto;display:inline-block}
       .vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2);font-size:12.5px}
       .vd-day i{color:var(--gold);font-size:11px;margin-inline-end:5px}
       .vd-dsum{font-weight:600;color:var(--mut);font-size:11.5px;margin-inline-start:8px}
@@ -19166,7 +19161,6 @@ function vdPageHtml() {
   const pager = Array.from({ length: pages }, (_, i) => i).filter((i) => i === 0 || i === pages - 1 || Math.abs(i - PV_ST.page) <= 2).map((i, idx, arr) => (idx && arr[idx - 1] !== i - 1 ? `<span class="vd-gap">\u2026</span>` : "") + `<button type="button" class="vd-pg${i === PV_ST.page ? " on" : ""}" data-pvpg="${i}">${i + 1}</button>`).join("");
   const unitWord = dayLog ? (units === 1 ? "day" : "days") : "rows";
   return `<div class="vd-card" style="padding:0;overflow:hidden">
-    ${PV_ST.key === "coverage" ? `<div class="vd-tgt"><span>Target</span><select id="pv-target" class="form-select form-select-sm"><option value="in"${(PV_ST.target || "in") !== "all" ? " selected" : ""}>In (frequency above 0)</option><option value="all"${(PV_ST.target || "in") === "all" ? " selected" : ""}>All customers</option></select></div>` : ""}
     ${dayLog ? "" : `<div class="vd-gz" id="pv-gz" style="margin:10px 12px">${groups.length ? groups.map((g) => `<span class="vd-gtag">${esc((rep.cols.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>`}
     <div class="vd-scroll"><table class="vd-tbl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${rep.cols.length}" class="vd-empty">It seems like no records were found.</td></tr>`}</tbody></table></div>
     <div class="vd-foot"><span>Show <select id="pv-size" class="form-select form-select-sm" style="width:auto;display:inline-block">${PV_PAGES.map((n) => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}</select> ${unitWord}</span>
@@ -19192,12 +19186,6 @@ function pvWire(host) {
     PV_ST.page = 0;
     rerender();
     pvWire(host);
-  };
-  const tg = out.querySelector("#pv-target");
-  if (tg) tg.onchange = () => {
-    PV_ST.target = tg.value;
-    PV_ST.page = 0;
-    rerender();
   };
   const rf = out.querySelector("#pv-refresh");
   if (rf) rf.onclick = () => {
