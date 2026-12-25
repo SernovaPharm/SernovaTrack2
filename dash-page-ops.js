@@ -1,22 +1,22 @@
-import { riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js?v=6.228";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.228";
-import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.228";
-import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.228";
-import { drawTracking, visitSequence } from "./shared-visit-tracking.js?v=6.228";
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.228";
+import { riskForVisit, fakeAppOf, fakeProviderOf, riskWhy } from "./shared-risk.js?v=6.229";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.229";
+import { mapLegend, setupMapStyle, setTrackingViewport } from "./shared-map-style.js?v=6.229";
+import { openMapVisitDetails } from "./dash-map-visit-details.js?v=6.229";
+import { drawTracking, visitSequence } from "./shared-visit-tracking.js?v=6.229";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.229";
 // باقي أقسام النظام: Visits (log + movement)، Expenses (expenses + car)، Marketing (customer request + events).
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة، بkind مختلف لكل نوع — مفيش مجموعات جديدة.
-import { db } from "./shared-firebase-config.js?v=6.228";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js?v=6.228";
-import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep, errText } from "./dash-data.js?v=6.228";
-import { ff, onFF, ffReady } from "./shared-ff.js?v=6.228";
-import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js?v=6.228";
-import { managerRequestRows, carPoints, pointOf, watchRequests } from "./shared-work-requests.js?v=6.228";
-import { openPointPicker, pointText } from "./shared-point-picker.js?v=6.228";
-import { visitDetail } from "./dash-visitdetail.js?v=6.228";
-import { ensureLeaflet } from "./shared-libs.js?v=6.228";
-import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js?v=6.228";
-import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink, normText, stripDr } from "./shared-utils.js?v=6.228";
+import { db } from "./shared-firebase-config.js?v=6.229";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp } from "./shared-fb.js?v=6.229";
+import { state, visitsRange, areaAllowed, can, deleteVisit, notifyRep, errText } from "./dash-data.js?v=6.229";
+import { ff, onFF, ffReady } from "./shared-ff.js?v=6.229";
+import { doctorPickerHtml, mountDoctorPicker } from "./shared-doctor-picker.js?v=6.229";
+import { managerRequestRows, carPoints, pointOf, watchRequests } from "./shared-work-requests.js?v=6.229";
+import { openPointPicker, pointText } from "./shared-point-picker.js?v=6.229";
+import { visitDetail } from "./dash-visitdetail.js?v=6.229";
+import { ensureLeaflet } from "./shared-libs.js?v=6.229";
+import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable, picker, bindPicker } from "./dash-ui.js?v=6.229";
+import { esc, fmtShortDate, fmtTime, toDate, haversine, weekStartOf, addDays, mapsLink, normText, stripDr } from "./shared-utils.js?v=6.229";
 
 const COL = "settings";
 const S = (v) => (v == null ? "" : String(v));

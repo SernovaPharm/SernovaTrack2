@@ -376,7 +376,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.228";
+var APP_BUILD = "6.229";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1749,8 +1749,8 @@ function startFF() {
 }
 var ffReady = (k) => !!ff.ready[k];
 var ffError = (k) => ff.err[k] || null;
-var teamUsers = (name) => (ff.employees || []).filter((e) => String(e.team || "").trim() === String(name || "").trim());
-var managerUsers = (name) => (ff.employees || []).filter((e) => String(e.manager || "").trim() === String(name || "").trim());
+var teamUsers = (name) => (asArray(ff.employees)).filter((e) => String(e.team || "").trim() === String(name || "").trim());
+var managerUsers = (name) => (asArray(ff.employees)).filter((e) => String(e.manager || "").trim() === String(name || "").trim());
 var plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 async function freshTeamUsers(name) {
   const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "employees"), (0, shared_fb_exports.where)("team", "==", String(name || "").trim())));
@@ -1843,12 +1843,12 @@ async function saveEmployee(kind, f4, id, opts = {}) {
   if (!data.title) throw new Error("Job title is required");
   if (!data.hiredAt) throw new Error("Hiring date is required");
   const curEmp = id ? ((kind === "managers" ? ff.managers : ff.employees) || []).find((x3) => x3.id === id) : null;
-  if (data.team && String(curEmp ? curEmp.team || "" : "").trim() !== data.team && !(ff.teams || []).some((t3) => String(t3.name || "").trim() === data.team))
+  if (data.team && String(curEmp ? curEmp.team || "" : "").trim() !== data.team && !(asArray(ff.teams)).some((t3) => String(t3.name || "").trim() === data.team))
     throw new Error(`Team "${data.team}" does not exist. Pick it from the list.`);
-  if (data.manager && String(curEmp ? curEmp.manager || "" : "").trim() !== data.manager && !(ff.managers || []).some((m) => String(m.name || "").trim() === data.manager))
+  if (data.manager && String(curEmp ? curEmp.manager || "" : "").trim() !== data.manager && !(asArray(ff.managers)).some((m) => String(m.name || "").trim() === data.manager))
     throw new Error(`Manager "${data.manager}" does not exist. Pick it from the list.`);
   if (kind === "managers" && id) {
-    const cur2 = (ff.managers || []).find((x3) => x3.id === id);
+    const cur2 = (asArray(ff.managers)).find((x3) => x3.id === id);
     if (cur2 && String(cur2.name || "").trim() !== data.name) {
       const n = await freshManagerUsers(cur2.name);
       if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still names", "employee records still name")} this manager. Update them first.`);
@@ -1858,7 +1858,7 @@ async function saveEmployee(kind, f4, id, opts = {}) {
   // بنفس القيمة اللي زرار الفريق بيكتبها، فأي شاشة تقرأ من مكان واحد.
   const syncUserManager = async (empCode, empName, mgrId) => {
     try {
-      const acc = [...state.reps.values()].find((a) => normCode(a.code) === normCode(empCode) || mgrKeyOf(a.name) === mgrKeyOf(empName));
+      const acc = collValues(state.reps).find((a) => normCode(a.code) === normCode(empCode) || mgrKeyOf(a.name) === mgrKeyOf(empName));
       if (!acc) return;
       const cur3 = S5(acc.managerId);
       const next = S5(mgrId);
@@ -1890,7 +1890,7 @@ async function setManagerLoginFlag(id, blocked) {
 }
 async function deleteEmployee(kind, id) {
   if (kind === "managers") {
-    const cur2 = (ff.managers || []).find((x3) => x3.id === id);
+    const cur2 = (asArray(ff.managers)).find((x3) => x3.id === id);
     if (cur2) {
       const n = await freshManagerUsers(cur2.name);
       if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still names", "employee records still name")} this manager.`);
@@ -1904,7 +1904,7 @@ async function saveTeam(f4, id, opts = {}) {
   if (!data.name) throw new Error("Team name is required");
   if (!data.specialty) throw new Error("Specialty is required");
   if (id) {
-    const cur2 = (ff.teams || []).find((x3) => x3.id === id);
+    const cur2 = (asArray(ff.teams)).find((x3) => x3.id === id);
     if (cur2 && String(cur2.name || "").trim() !== data.name) {
       const n = await freshTeamUsers(cur2.name);
       if (n) throw new Error(`Cannot rename: ${plural(n, "employee record still uses", "employee records still use")} this team. Update them first.`);
@@ -1919,7 +1919,7 @@ async function saveTeam(f4, id, opts = {}) {
   return data;
 }
 async function deleteTeam(id) {
-  const cur2 = (ff.teams || []).find((x3) => x3.id === id);
+  const cur2 = (asArray(ff.teams)).find((x3) => x3.id === id);
   if (!cur2) throw new Error("Team not found");
   const n = await freshTeamUsers(cur2.name);
   if (n) throw new Error(`Cannot delete: ${plural(n, "employee record still uses", "employee records still use")} this team.`);
@@ -2566,7 +2566,7 @@ function deviceFirstSeen(visits, repId, id) {
 
 // dash-data.js
 async function nextManagerCode() {
-  const used = new Set((ff.managers || []).map((m) => String(m.code || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
+  const used = new Set((asArray(ff.managers)).map((m) => String(m.code || "").toUpperCase().match(/^M-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
   let n = 1;
   while (used.has(n)) n += 1;
   return "M-" + String(n).padStart(4, "0");
@@ -2983,7 +2983,7 @@ async function createRep(f4) {
   if (!name || !code) throw new Error("Name and code are required");
   const pw = String(f4.pin == null ? "" : f4.pin);
   if (!pwOk(pw)) throw new Error(`The initial password must be at least ${PASSWORD_MIN} characters`);
-  if ([...state.reps.values()].some((r) => normCode(r.code) === code)) throw new Error("Rep code is already used");
+  if (collValues(state.reps).some((r) => normCode(r.code) === code)) throw new Error("Rep code is already used");
   const made = await createCodeLogin(code, pw);
   if (!made) throw new Error("Could not create a login for this code. Try again.");
   const { uid, email } = made;
@@ -3233,7 +3233,7 @@ async function managerUidByCode(code) {
   return hit2 ? String(hit2.uid || "") : "";
 }
 async function nextEmployeeCode() {
-  const codes = (ff.employees || []).map((e) => e.code);
+  const codes = (asArray(ff.employees)).map((e) => e.code);
   const used = new Set(codes.map((c) => String(c || "").toUpperCase().match(/^R-(\d+)$/)).filter(Boolean).map((m) => parseInt(m[1], 10)));
   let n = 1;
   while (used.has(n)) n += 1;
@@ -3272,7 +3272,7 @@ async function attachManagerLogin({ name, code, password }) {
 async function retireManagerProfile(oldUid, newUid) {
   const o = String(oldUid || ""), n = String(newUid || "");
   if (!o || !n || o === n) return false;
-  const reps = [...state.reps.values()].filter((r) => r.managerId === o).map((r) => r.id);
+  const reps = collValues(state.reps).filter((r) => r.managerId === o).map((r) => r.id);
   if (reps.length) await assignTeam(n, reps).catch(() => {
   });
   const prof = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", o)).catch(() => null);
@@ -3288,7 +3288,7 @@ async function renameSupervisor(uid, name) {
   log("rename_supervisor", { uid });
 }
 async function deleteSupervisor(uid, opts = {}) {
-  if ([...state.reps.values()].some((r) => r.managerId === uid)) throw new Error("This manager still has reps. Move them to another manager first from the Team button.");
+  if (collValues(state.reps).some((r) => r.managerId === uid)) throw new Error("This manager still has reps. Move them to another manager first from the Team button.");
   const prof = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", uid)).catch(() => null);
   const pd = prof && prof.exists() ? prof.data() || {} : {};
   await writeSupervisor(uid, "delete");
@@ -3314,7 +3314,7 @@ async function deleteSupervisor(uid, opts = {}) {
 }
 async function assignTeam(uid, repIds) {
   const next = new Set(repIds);
-  const cur2 = new Set([...state.reps.values()].filter((r) => r.managerId === uid).map((r) => r.id));
+  const cur2 = new Set(collValues(state.reps).filter((r) => r.managerId === uid).map((r) => r.id));
   for (const id of [...next].filter((id2) => !cur2.has(id2))) await setRepManager(id, uid);
   for (const id of [...cur2].filter((id2) => !next.has(id2))) await setRepManager(id, "");
   log("assign_team", { uid, count: next.size });
@@ -3345,7 +3345,7 @@ var repNameKey = (v) => String(v || "").replace(/[\u064B-\u0652]/g, "").replace(
 function findRepByName(v) {
   const k = repNameKey(v);
   if (!k) return null;
-  const list3 = [...state.reps.values()];
+  const list3 = collValues(state.reps);
   return list3.find((r) => repNameKey(r.name) === k) || list3.find((r) => normCode(r.code) === normCode(v)) || null;
 }
 async function freshDoctorRefs(id) {
@@ -3461,7 +3461,7 @@ async function saveCustomer(f4, existingId) {
   const name = stripDr(f4.name), area = String(f4.area || "").trim();
   if (!name || !area) throw new Error("Name and Area are required");
   const key = doctorId(name, area);
-  if ([...state.doctors.values()].some((d) => d.id !== existingId && (d.key || d.id) === key)) throw new Error("A record with the same name already exists in this area");
+  if (collValues(state.doctors).some((d) => d.id !== existingId && (d.key || d.id) === key)) throw new Error("A record with the same name already exists in this area");
   const patch = {
     name,
     area,
@@ -3507,7 +3507,7 @@ async function saveCustomer(f4, existingId) {
 async function importCustomers(items, defaultRepId, onProgress = () => {
 }, emp = null) {
   const ok = items.filter((i) => i.state === "ok");
-  const empRep = emp ? [...state.reps.values()].find((r) => normCode(r.code) === normCode(emp.code) && repNameKey(r.name) === repNameKey(emp.name)) || null : null;
+  const empRep = emp ? collValues(state.reps).find((r) => normCode(r.code) === normCode(emp.code) && repNameKey(r.name) === repNameKey(emp.name)) || null : null;
   let n = 0;
   for (const part of chunk(ok, 400)) {
     const b = wqBatch(db);
@@ -5580,13 +5580,13 @@ var mgrAccountUid = (m) => {
   if (!m) return "";
   // 6.184: مودال Supervisor team بيقارن rep.managerId بـ loginUid بتاع المدير.
   // سجل المدير في مجلد managers مش دايمًا شايل loginUid/code، فبنجيبه من ff.managers بنفس الـ id/code/name.
-  const dir = typeof ff !== "undefined" && ff && ff.managers || [];
+  const dir = typeof ff !== "undefined" && ff && asArray(ff.managers);
   const keysOf2 = (x) => [x && x.id, x && x.code, x && x.name].filter(Boolean).map(mgrKeyOf);
   const mine = keysOf2(m);
   const hit = dir.find((x) => keysOf2(x).some((k) => mine.includes(k)));
   const uid = S5(hit && hit.loginUid) || S5(m.loginUid) || S5(m.uid);
   if (uid) return uid;
-  const all = [...state.reps.values()];
+  const all = collValues(state.reps);
   const byCode = m.code ? all.find((a) => normCode(a.code) === normCode(m.code)) : null;
   if (byCode) return String(byCode.id);
   const byName = m.name ? all.find((a) => mgrKeyOf(a.name) === mgrKeyOf(m.name)) : null;
@@ -5621,7 +5621,7 @@ var mgrByName = (name, managers) => {
 };
 var repsList = () => {
   const norm8 = (v) => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
-  const accounts = [...state.reps.values()];
+  const accounts = collValues(state.reps);
   const emps = typeof window !== "undefined" && window.__ptFF && window.__ptFF.employees || [];
   const list3 = (emps.length ? emps : accounts.map((r) => ({ id: r.id, name: r.name, code: r.code, area: r.area, __acct: r.id }))).map((e) => {
     const acc = e.__acct ? accounts.find((a) => a.id === e.__acct) : accounts.find((a) => norm8(a.code) === norm8(e.code) || norm8(a.name) === norm8(e.name));
@@ -5656,7 +5656,7 @@ var repOk = (f4, obj) => {
   const sel = findRep(f4.rep);
   return sel ? repMatches(sel, obj || {}) : true;
 };
-var areasList = () => [...new Set([...state.doctors.values()].map((d) => S(d.area)).concat([...state.reps.values()].map((r) => S(r.area))).filter(Boolean))].filter((a) => areaAllowed(a)).sort((a, b) => a.localeCompare(b, "ar"));
+var areasList = () => [...new Set(collValues(state.doctors).map((d) => S(d.area)).concat(collValues(state.reps).map((r) => S(r.area))).filter(Boolean))].filter((a) => areaAllowed(a)).sort((a, b) => a.localeCompare(b, "ar"));
 function newFilters(preset = "today") {
   const t3 = today();
   return { rep: "", area: "", from: preset === "week" ? weekStartOf(t3) : preset === "month" ? t3.slice(0, 8) + "01" : t3, to: t3 };
@@ -6526,7 +6526,7 @@ function openKpi(kind, ctx) {
       val: `<b>${x3.n}</b><span>${esc(t("Visit"))}</span>`
     })).join("") : emptyRow("No data in this period");
   } else if (kind === "doctors") {
-    const docs = [...state.doctors.values()].filter((d) => repOk(f4, d) && (!f4.area || d.area === f4.area)).sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar"));
+    const docs = collValues(state.doctors).filter((d) => repOk(f4, d) && (!f4.area || d.area === f4.area)).sort((a, b) => (a.name || "").localeCompare(b.name || "", "ar"));
     value = docs.length;
     sub = "doctor matching the filter";
     headers = ["Doctor", "Specialty", "Area", "Rep", "Visits count"];
@@ -6663,7 +6663,7 @@ function drawNeed(host, t3, visitsSrc) {
   (visitsSrc || state.visits).forEach((v) => {
     if (v.doctorId && (!last2.has(v.doctorId) || v.dayKey > last2.get(v.doctorId))) last2.set(v.doctorId, v.dayKey);
   });
-  const list3 = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).map((d) => {
+  const list3 = collValues(state.doctors).filter((d) => repOk(f, d) && (!f.area || d.area === f.area)).map((d) => {
     const lv = last2.get(d.id) || "", days = lv ? dayDiff(t3, lv) : null;
     return { d, lv, days };
   }).filter((x3) => x3.days === null || x3.days > N).sort((a, b) => (b.days === null ? 1e6 : b.days) - (a.days === null ? 1e6 : a.days));
@@ -6776,7 +6776,7 @@ var dash_page_overview_default = {
     const visitsScoped = mgrScopeSet ? visitsSrc.filter(inMgrScope) : visitsSrc;
     const plansScoped = mgrScopeSet ? plansSrc.filter(inMgrScope) : plansSrc;
     const S7 = summarize(plansScoped, visitsScoped, f.from, f.to, t3, f);
-    const doctorsCount = [...state.doctors.values()].filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d) && inMgrScope(d)).length;
+    const doctorsCount = collValues(state.doctors).filter((d) => repOk(f, d) && (!f.area || d.area === f.area) && inScope(d) && inMgrScope(d)).length;
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " \xB7 Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
@@ -7006,7 +7006,7 @@ var dash_page_plans_default = {
     $("#w-xls", host).onclick = () => exportParts({ filename: `${L("plans", "plans")}-${ws}.xlsx`, parts: [wkPart()] });
     const count = (p) => p ? Object.values(p.days || {}).reduce((s, a) => s + a.length, 0) : 0;
     const stKey = (x3) => x3.p?.status || "none";
-    const empOf2 = (r) => (ff.employees || []).find((e) => String(e.code || "").toUpperCase() === String(r.code || "").toUpperCase()) || (ff.employees || []).find((e) => String(e.name || "").trim().toLowerCase() === String(r.name || "").trim().toLowerCase()) || null;
+    const empOf2 = (r) => (asArray(ff.employees)).find((e) => String(e.code || "").toUpperCase() === String(r.code || "").toUpperCase()) || (asArray(ff.employees)).find((e) => String(e.name || "").trim().toLowerCase() === String(r.name || "").trim().toLowerCase()) || null;
     dataTable($("#p-tbl", host), [
       { t: "Employee", render: (x3) => `<b>${esc(x3.r.name)}</b><div class="small text-secondary">${esc(x3.r.code || "")}</div>`, val: (x3) => x3.r.name },
       { t: "Job title", render: (x3) => {
@@ -8115,7 +8115,7 @@ var KIND_SHEETS = [
 ];
 var nameOfRep = (id) => (state.reps.get(String(id || "")) || {}).name || "";
 var nameOfDoctor = (id) => (state.doctors.get(String(id || "")) || {}).name || "";
-var nameOfEmployee = (id) => ((ff.employees || []).find((e) => String(e.id) === String(id || "")) || {}).name || "";
+var nameOfEmployee = (id) => ((asArray(ff.employees)).find((e) => String(e.id) === String(id || "")) || {}).name || "";
 var titleCase = (v) => String(v == null ? "" : v).replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, (c) => c.toUpperCase());
 var dayText = (v) => {
   if (!v) return "";
@@ -8160,8 +8160,29 @@ var listText = (v) => {
     return "";
   }
 };
+function asArray(x) {
+  try {
+    if (!x) return [];
+    if (Array.isArray(x)) return x;
+    if (typeof x === "object") {
+      if (typeof x.values === "function") return [...x.values()];
+      return Object.values(x);
+    }
+    return [];
+  } catch (e) {
+    return [];
+  }
+}
+function collValues(m) {
+  return asArray(m);
+}
 function mapped(name, records, color, headers, rowFn) {
-  const recs = (records || []).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
+  let recs = [];
+  try {
+    recs = asArray(records).filter((r) => r && typeof r === "object").slice(0, MAX_ROWS);
+  } catch (e) {
+    recs = [];
+  }
   const rows2 = recs.map((r) => {
     try {
       return (rowFn(r) || []).map(cellOf);
@@ -8233,42 +8254,42 @@ async function fullSystemSheets() {
   const sheets = [
     mapped(
       "Doctors",
-      [...state.doctors.values()],
+      collValues(state.doctors),
       "1F4E79",
       ["Doctor", "Specialty", "Area", "Governorate", "Brick", "Address", "Phone", "Rep", "Frequency"],
       (r) => [r.name, r.specialty, r.area, r.governorate, r.brick, r.address, r.phone, r.repName || nameOfRep(r.repId), r.frequency]
     ),
     mapped(
       "Reps",
-      [...state.reps.values()],
+      collValues(state.reps),
       "2E75B6",
       ["Rep", "Code", "Area", "Phone", "Email", "Status", "Manager"],
       (r) => [r.name, r.code, r.area, r.phone, r.email, titleCase(r.status), r.managerName || nameOfEmployee(r.managerId)]
     ),
     mapped(
       "Employees",
-      ff.employees || [],
+      asArray(ff.employees),
       "548235",
       ["Employee", "Code", "Job title", "Manager", "Area", "Phone"],
       (r) => [r.name, r.code, r.title, r.manager, r.area, r.phone]
     ),
     mapped(
       "Managers",
-      ff.managers || [],
+      asArray(ff.managers),
       "375623",
       ["Manager", "Code", "Area", "Phone"],
       (r) => [r.name, r.code, r.area, r.phone]
     ),
     mapped(
       "Teams",
-      ff.teams || [],
+      asArray(ff.teams),
       "7F6000",
       ["Team", "Code", "Products", "Specialties"],
       (r) => [r.name, r.code, listText(r.products), listText(r.specialties)]
     ),
     mapped(
       "Products",
-      [...state.products.values()],
+      collValues(state.products),
       "BF8F00",
       ["Product", "Code", "Notes"],
       (r) => [r.name, r.code, r.notes]
@@ -8486,9 +8507,9 @@ function backupPayload() {
       plans: state.plans.size,
       products: state.products.size
     },
-    doctors: slim([...state.doctors.values()], ["id", "name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
-    reps: slim([...state.reps.values()], ["id", "name", "code", "area", "phone", "email", "status", "managerName"]),
-    products: slim([...state.products.values()], ["id", "name", "code", "notes"]),
+    doctors: slim(collValues(state.doctors), ["id", "name", "specialty", "area", "governorate", "brick", "address", "phone", "repName", "frequency"]),
+    reps: slim(collValues(state.reps), ["id", "name", "code", "area", "phone", "email", "status", "managerName"]),
+    products: slim(collValues(state.products), ["id", "name", "code", "notes"]),
     visits: slim(state.visits || [], ["id", "dayKey", "deviceTime", "repId", "repName", "doctorId", "doctorName", "area", "kind", "visitType", "locationStatus", "notes"]),
     plans: slim([...state.plans.values()], ["id", "weekStart", "repId", "repName", "status"])
   };
@@ -8624,7 +8645,7 @@ async function build() {
         if ((v.deviceTime || "") > (o.v.deviceTime || "")) o.v = v;
         m.set(v.doctorId, o);
       });
-      const notVisited = [...state.doctors.values()].filter((d) => !m.has(d.id) && repOk(f4, d) && (!f4.area || d.area === f4.area));
+      const notVisited = collValues(state.doctors).filter((d) => !m.has(d.id) && repOk(f4, d) && (!f4.area || d.area === f4.area));
       return { from, to, parts: [
         { name: "Visited", headers: ["Doctor", "Specialty", "Area", "Rep", "Visits count", "Last visit"], rows: [...m.values()].map((o) => [o.v.doctorName, o.v.specialty || "", o.v.area, o.v.repName, o.n, o.v.dayKey]) },
         { name: "Not visited", headers: ["Doctor", "Specialty", "Area", "Rep"], rows: notVisited.map((d) => [d.name, d.specialty || "", d.area, state.reps.get(d.repId)?.name || d.repName || "Unassigned"]) }
@@ -8665,7 +8686,7 @@ var rpInOrg = (r) => {
   if (!key) return true;
   const m = (state.managers || []).find((x4) => managerValue(x4) === key);
   if (!m) return true;
-  const e = (ff.employees || []).find((x4) => String(x4.id) === String(r.id) || (x4.code && r.code && String(x4.code).trim().toUpperCase() === String(r.code).trim().toUpperCase()));
+  const e = (asArray(ff.employees)).find((x4) => String(x4.id) === String(r.id) || (x4.code && r.code && String(x4.code).trim().toUpperCase() === String(r.code).trim().toUpperCase()));
   return !!(e && repManagerMatch(e, m));
 };
 var dash_page_reports_default = {
@@ -9341,7 +9362,7 @@ var startPointOf = (p, dateKey, dayKey, shift) => {
   if (!id) return "";
   const d = state.doctors?.get(S4(id));
   if (d && d.name) return S4(d.name);
-  const e = (ff.employees || []).find((x3) => S4(x3.id) === S4(id));
+  const e = (asArray(ff.employees)).find((x3) => S4(x3.id) === S4(id));
   return e ? S4(e.name) : "";
 };
 var ws2 = weekStartOf();
@@ -9366,11 +9387,11 @@ var bpEmpOk = (e) => {
   const m = bpMgrRec();
   return m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(bpMgr).trim();
 };
-var rows = () => (ff.employees || []).filter(bpEmpOk).map((e) => {
-  const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
+var rows = () => (asArray(ff.employees)).filter(bpEmpOk).map((e) => {
+  const rep = collValues(state.reps).find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
   return { e, rep, plan: rep ? plans.get(S4(rep.id)) || null : null };
 });
-var empById = (id) => (ff.employees || []).find((x3) => x3.id === id) || null;
+var empById = (id) => (asArray(ff.employees)).find((x3) => x3.id === id) || null;
 function shellButtons() {
   return `<div class="d-flex align-items-center gap-2">
       <button class="btn btn-soft btn-sm" data-wk="-1" title="Previous week"><i class="bi bi-chevron-left"></i></button>
@@ -9569,7 +9590,7 @@ async function drawPlan(host, empId) {
     location.hash = "#/b-plans";
     return;
   }
-  const rep = [...state.reps.values()].find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
+  const rep = collValues(state.reps).find((r) => nc(r.code) && nc(r.code) === nc(e.code)) || null;
   const plan = rep ? plans.get(S4(rep.id)) || null : null;
   const ini5 = S4(e.name).trim().split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase();
   const rejectedDays = new Set(plan?.rejectedDays || []);
@@ -10027,7 +10048,7 @@ var allowanceFor = () => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 var takenOf = (rows2, code, year) => rows2.filter((r) => r.kind === "leave" && r.status === "approved" && S5(r.type) === "Annual" && nc2(r.code) === nc2(code) && yearOf(r.from) === year).reduce((n, r) => n + daysBetween(r.from, r.to), 0);
-var empOptions = (sel) => (ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("");
+var empOptions = (sel) => (asArray(ff.employees)).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("");
 function filesHtml() {
   return `<input class="form-control" type="file" id="rq-files" multiple accept="image/jpeg,image/png,image/webp,application/pdf">
     <div class="ff-hint">Up to ${MAX_FILES} files, ${Math.round(MAX_FILE / 1024)} KB each. They are stored inside the request.</div>
@@ -10326,9 +10347,9 @@ function approvalTrail(o) {
   return html;
 }
 function lvTrailFor(r) {
-  const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
+  const emp = (asArray(ff.employees)).find((e) => e.id === r.employeeId) || (asArray(ff.employees)).find((e) => nc3(e.code) === nc3(r.code)) || null;
   const manager = emp && emp.manager ? emp.manager : "";
-  const mgr = (ff.employees || []).find((e) => nc3(e.code) === nc3(r.managerCode) || lvS(e.name) === lvS(manager)) || null;
+  const mgr = (asArray(ff.employees)).find((e) => nc3(e.code) === nc3(r.managerCode) || lvS(e.name) === lvS(manager)) || null;
   // 6.202: نفس قاعدة Customer Requests — أدمن → Manager (Admin)، مدير/مندوب → اسمه، ومفيش uid خام
   const decidedUid = typeof r.decidedBy === "string" ? r.decidedBy : r.decidedBy && (r.decidedBy.uid || r.decidedBy.id) || "";
   const rawDecided = lvS(r.decidedByName);
@@ -10429,7 +10450,7 @@ function makePage(kind) {
           set("#rq-desc", row2.description || "");
         }
         const paintBal = () => {
-          const e = (ff.employees || []).find((x3) => x3.id === $("#rq-emp", w).value);
+          const e = (asArray(ff.employees)).find((x3) => x3.id === $("#rq-emp", w).value);
           const type = $("#rq-type", w).value;
           const from = $("#rq-from", w).value, to = $("#rq-to", w)?.value || from;
           const box = $("#rq-bal", w);
@@ -10452,7 +10473,7 @@ function makePage(kind) {
         });
         paintBal();
         $("#rq-save", w).onclick = async () => {
-          const emp = (ff.employees || []).find((x3) => x3.id === $("#rq-emp", w).value);
+          const emp = (asArray(ff.employees)).find((x3) => x3.id === $("#rq-emp", w).value);
           const type = $("#rq-type", w).value;
           const from = $("#rq-from", w).value;
           const to = isLeave ? $("#rq-to", w).value || from : from;
@@ -10505,10 +10526,10 @@ function makePage(kind) {
     });
   }
   let q2 = "", stF = "", typeF = "", empF = "", fromF = "", toF = "";
-  const empItems = () => [{ v: "", label: "All employees" }].concat((ff.employees || []).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc2(e.code) || "" })));
+  const empItems = () => [{ v: "", label: "All employees" }].concat((asArray(ff.employees)).slice().sort((a, b) => S5(a.name).localeCompare(S5(b.name))).map((e) => ({ v: e.id, label: e.name || "", code: nc2(e.code) || "" })));
   const typeItems = () => [{ v: "", label: "All types" }].concat(types.map((t3) => ({ v: t3, label: t3 })));
   const stItems = () => [{ v: "", label: "All statuses" }, { v: "pending", label: "Pending" }, { v: "approved", label: "Approved" }, { v: "rejected", label: "Rejected" }];
-  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc2(e.code) && nc2(e.code) === nc2(r.code)) || null;
+  const rowEmp = (r) => (asArray(ff.employees)).find((e) => e.id === r.employeeId) || (asArray(ff.employees)).find((e) => nc2(e.code) && nc2(e.code) === nc2(r.code)) || null;
   const matchEmp = (r) => {
     if (!empF) return true;
     const e = rowEmp(r);
@@ -11009,7 +11030,7 @@ var scopeRepIds = () => {
         out.add(k.toUpperCase());
       }
     };
-    const reps = state && state.reps && typeof state.reps.values === "function" ? [...state.reps.values()] : [];
+    const reps = state && state.reps && typeof state.reps.values === "function" ? collValues(state.reps) : [];
     reps.forEach((r) => {
       if (r && repManagerMatch(r, m)) {
         add(r.id);
@@ -11192,7 +11213,7 @@ var whoByUid = (uid) => {
     }
     const mgr = (state.managers || []).find((m) => hit(m, ["loginUid", "id", "uid", "authUid", "code"]));
     if (mgr && S(mgr.name)) return S(mgr.name);
-    const emp = (ff.employees || []).find((e) => hit(e, ["id", "authUid", "uid", "code"]));
+    const emp = (asArray(ff.employees)).find((e) => hit(e, ["id", "authUid", "uid", "code"]));
     if (emp && S(emp.name)) return S(emp.name);
     const rep = [...(state.reps ? state.reps.values() : [])].find((r) => hit(r, ["id", "authUid", "uid", "code"]));
     if (rep && S(rep.name)) return S(rep.name);
@@ -11205,7 +11226,7 @@ var whoByUid = (uid) => {
   return "";
 };
 function reqHistoryBlock(r) {
-  const emp = (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) === nc3(r.code)) || null;
+  const emp = (asArray(ff.employees)).find((e) => e.id === r.employeeId) || (asArray(ff.employees)).find((e) => nc3(e.code) === nc3(r.code)) || null;
   const requestedAt = r.createdAt || r.created || r.requestedAt || r.date || "";
   const decidedAt = r.decidedAt || r.decided_at || r.approvedAt || "";
   const who = r.employeeName || (emp && emp.name) || "\u2014";
@@ -11277,8 +11298,8 @@ function attsModal(rows2, id) {
     { footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button>` }
   );
 }
-var empSelect = (id = "rq-emp", sel = "") => `<select class="form-select" id="${id}"><option value="">Pick an employee\u2026</option>${(ff.employees || []).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("")}</select>`;
-var empOf = (id) => (ff.employees || []).find((e) => e.id === id) || null;
+var empSelect = (id = "rq-emp", sel = "") => `<select class="form-select" id="${id}"><option value="">Pick an employee\u2026</option>${(asArray(ff.employees)).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("")}</select>`;
+var empOf = (id) => (asArray(ff.employees)).find((e) => e.id === id) || null;
 var empBlock = (sel = "") => `<div class="form-sec">Employee</div><div class="row g-2 mb-2"><div class="col-12">${empSelect("rq-emp", sel)}</div></div>`;
 var gpsPoint = (v) => Number.isFinite(v.lat) && Number.isFinite(v.lng) && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
 var visitTime = (v) => toDate(v.deviceTime) || toDate(v.serverTime);
@@ -11387,7 +11408,7 @@ var visitsLogPage = (() => {
     }
     host.innerHTML = `
       ${lvHeader("Visits Log", "Search name, code or anything\u2026", "")}
-      ${repBand(rep ? [...state.reps.values()].find((x3) => S5(x3.id) === S5(rep)) : null)}
+      ${repBand(rep ? collValues(state.reps).find((x3) => S5(x3.id) === S5(rep)) : null)}
       <div class="card-x">
         <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
           <div class="lvfilters">
@@ -11472,7 +11493,7 @@ var visitsLogPage = (() => {
   const locationText = (v) => [visitLocation(v), v.address || state.doctors.get(v.doctorId)?.address].filter(Boolean).join(" \xB7 ");
   const riskText = (v) => ({ suspect: "Suspected", check: "Needs review", unknown: "No detailed data", ok: "No flag" })[v._risk?.level] || "No flag";
   const reviewText = (v) => ({ approved: "Approved", rejected: "Rejected", confirmed: "Confirmed" })[v.review?.status] || "\u2014";
-  const docOf = (v) => (v && (state.doctors.get(v.doctorId) || [...state.doctors.values()].find((d) => S6(d.name) === S6(v.doctorName)))) || null;
+  const docOf = (v) => (v && (state.doctors.get(v.doctorId) || collValues(state.doctors).find((d) => S6(d.name) === S6(v.doctorName)))) || null;
   const visitValues = (v) => {
     const d = docOf(v);
     return [stripDr(v.doctorName), (d && d.specialty) || "", fmtDay2(v.dayKey), fmtTime(visitTime(v)), v.area || (d && d.area) || "", (d && d.brick) || "", v.repName, KIND_EN[v.kind], v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \xB7 ") : "Single", riskText(v)];
@@ -11510,7 +11531,7 @@ var visitsLogPage = (() => {
     if (!tbl) return;
     // 6.192: فلتر المدير بيقصّر قائمة المندوبين والزيارات على مناديبه
     const orgMgrRec = orgMgr ? (state.managers || []).find((m) => managerValue(m) === orgMgr) || null : null;
-    const orgEmpOf = (id) => (ff.employees || []).find((e) => String(e.id) === String(id)) || null;
+    const orgEmpOf = (id) => (asArray(ff.employees)).find((e) => String(e.id) === String(id)) || null;
     const repInOrg = (id) => {
       if (!orgMgr) return true;
       if (!orgMgrRec) return true;
@@ -11534,7 +11555,7 @@ var visitsLogPage = (() => {
         drawTable();
       });
     }
-    const areas = [...new Set([...rows2.map((v) => v.area), ...[...state.reps.values()].map((r) => r.area)].filter(Boolean))].sort();
+    const areas = [...new Set([...rows2.map((v) => v.area), ...collValues(state.reps).map((r) => r.area)].filter(Boolean))].sort();
     if (area && !areas.includes(area)) areas.push(area);
     const areaBox = $("#v-area-pick", host);
     const areaKey = JSON.stringify(areas) + "|" + area;
@@ -11709,7 +11730,7 @@ var movementPage = (() => {
     const mRepInOrg = (id) => {
       if (!orgMgr) return true;
       if (!mOrgRec) return true;
-      const e = (ff.employees || []).find((x4) => String(x4.id) === String(id));
+      const e = (asArray(ff.employees)).find((x4) => String(x4.id) === String(id));
       return !!(e && repManagerMatch(e, mOrgRec));
     };
     if (rep && !mRepInOrg(rep)) rep = "";
@@ -11950,7 +11971,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     const v = S5(r[w]);
     return v && !coordRe.test(v) ? v : "";
   };
-  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
+  const rowEmp = (r) => (asArray(ff.employees)).find((e) => e.id === r.employeeId) || (asArray(ff.employees)).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
   const matchEmp = (r) => !empF || r.employeeId === empF || (rowEmp(r) || {}).id === empF;
   const matchDates = (r) => {
     const d = S5(r.date);
@@ -11963,7 +11984,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
   // 6.192: المدير بيقصّر قائمة المندوبين والصفوف على مناديبه
   const mgrRecOf = (v) => v ? (state.managers || []).find((m) => managerValue(m) === v) || null : null;
   const empsInMgr = () => {
-    const all = (ff.employees || []).slice();
+    const all = (asArray(ff.employees)).slice();
     if (!mgrF) return all;
     const m = mgrRecOf(mgrF);
     return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
@@ -12336,7 +12357,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
   };
   let q2 = "", stF = "", empF = "", fromF = "", toF = "", mgrF = "";
   const isEvent = kind === "event";
-  const rowEmp = (r) => (ff.employees || []).find((e) => e.id === r.employeeId) || (ff.employees || []).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
+  const rowEmp = (r) => (asArray(ff.employees)).find((e) => e.id === r.employeeId) || (asArray(ff.employees)).find((e) => nc3(e.code) && nc3(e.code) === nc3(r.code)) || null;
   const matchEmp = (r) => !empF || r.employeeId === empF || (rowEmp(r) || {}).id === empF;
   const rowDate = (r) => S5(isEvent ? r.eventDate || r.date : r.date);
   const matchDates = (r) => {
@@ -12350,7 +12371,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
   // 6.192: سلسلة الفلترة — المدير بيقصّر قائمة المندوبين، والمندوب بيقصّر الصفوف
   const mgrRecOf = (v) => v ? (state.managers || []).find((m) => managerValue(m) === v) || null : null;
   const empsInMgr = () => {
-    const all = (ff.employees || []).slice();
+    const all = (asArray(ff.employees)).slice();
     if (!mgrF) return all;
     const m = mgrRecOf(mgrF);
     return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
@@ -12686,7 +12707,7 @@ function eventForm(onDone, row2) {
         $("#x-count", w).value = rows2.length;
         $("#x-total", w).value = (rows2.length * num4($("#x-cpd", w).value)).toFixed(2);
       };
-      const picker2 = mountDoctorPicker($("[data-doctor-picker]", w), [...state.doctors.values()].filter((d) => areaAllowed(d.area)), {
+      const picker2 = mountDoctorPicker($("[data-doctor-picker]", w), collValues(state.doctors).filter((d) => areaAllowed(d.area)), {
         initialNames: Array.isArray(row2?.invitees) ? row2.invitees : [],
         onChange: calc
       });
@@ -12927,7 +12948,7 @@ var dash_page_rep_default = {
     const rate = dailyTarget > 0 ? Math.min(100, Math.round(todayVisits * 100 / dailyTarget)) : s.rate;
     const rateNote = dailyTarget > 0 ? `${todayVisits} of ${dailyTarget} visits today` : `${s.executed} of ${s.due}`;
     const vs = state.visits.filter((v) => v.repId === id);
-    const myDocs = [...state.doctors.values()].filter((d) => d.repId === id);
+    const myDocs = collValues(state.doctors).filter((d) => d.repId === id);
     const planHtml = (ws3, label) => {
       const p = state.plans.get(`${id}_${ws3}`);
       const st4 = !p ? "" : p.status === "approved" ? '<span class="badge-soft b-success">Approved</span>' : p.status === "submitted" ? '<span class="badge-soft b-gold">Pending approval</span>' : '<span class="badge-soft b-secondary">Draft</span>';
@@ -13134,7 +13155,7 @@ var dash_page_managers_default = {
         name: "Managers",
         headers: ["Manager", "Code", "Team size", "Team"],
         rows: lastSups.map((s) => {
-          const team = [...state.reps.values()].filter((r) => r.managerId === s.uid);
+          const team = collValues(state.reps).filter((r) => r.managerId === s.uid);
           return [s.name || "", displayCode(s.code) || "", team.length, team.map((r) => r.name).join(", ")];
         })
       })
@@ -13184,14 +13205,14 @@ async function draw2(host, refresh) {
     wireMgrReport();
     return;
   }
-  sups = sups.filter((s) => managerRecordFor(ff.managers || [], s));
+  sups = sups.filter((s) => managerRecordFor(asArray(ff.managers), s));
   lastSups = sups;
   if (!sups.length) {
     host.innerHTML = headerBar + `<div class="empty"><i class="bi bi-diagram-3"></i>No managers yet. Add the first one from the button above.</div>`;
     wireMgrReport();
     return;
   }
-  const teamOf2 = (uid) => [...state.reps.values()].filter((r) => r.managerId === uid && (!ffReady("employees") || employeeFor(ff.employees || [], r)));
+  const teamOf2 = (uid) => collValues(state.reps).filter((r) => r.managerId === uid && (!ffReady("employees") || employeeFor(asArray(ff.employees), r)));
   host.innerHTML = headerBar + `<div class="row g-3" id="m-cards">${sups.map((s) => {
     const team = teamOf2(s.uid);
     return `<div class="col-md-6 col-xl-4 m-card" data-q="${esc([s.name, s.code, ...team.map((r) => r.name + " " + r.code)].join(" "))}"><div class="card-x h-100">
@@ -13249,8 +13270,8 @@ async function draw2(host, refresh) {
 }
 function teamModal(uid, name, refresh) {
   startFF();
-  const all = [...state.reps.values()];
-  const emps = ff.employees || [];
+  const all = collValues(state.reps);
+  const emps = asArray(ff.employees);
   const ready = ffReady("employees");
   const reps = (ready ? all.filter((r) => employeeFor(emps, r)) : all).sort((a, b) => a.name.localeCompare(b.name, "ar"));
   modal(`Supervisor team: ${esc(name)}`, `<div class="small text-secondary mb-2">Pick the reps who report to this supervisor. A rep who already belongs to another manager moves here when selected.</div>
@@ -13335,7 +13356,7 @@ function wireBulk(host, onDelete) {
 
 // dash-page-ffproducts.js
 var norm3 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-var list = () => [...state.products.values()].map((p) => ({ id: p.id, name: p.name || "", price: Number(p.price) > 0 ? Number(p.price) : 0 })).sort((a, b) => a.name.localeCompare(b.name, "en"));
+var list = () => collValues(state.products).map((p) => ({ id: p.id, name: p.name || "", price: Number(p.price) > 0 ? Number(p.price) : 0 })).sort((a, b) => a.name.localeCompare(b.name, "en"));
 var dash_page_ffproducts_default = {
   title: "Products",
   render(host) {
@@ -13484,7 +13505,7 @@ function form(refresh, row2) {
 
 // dash-page-ffteams.js
 var norm4 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-var prodNames = () => [...state.products.values()].map((p) => p.name).filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));
+var prodNames = () => collValues(state.products).map((p) => p.name).filter(Boolean).sort((a, b) => a.localeCompare(b, "en"));
 var dash_page_ffteams_default = {
   title: "Team",
   render(host) {
@@ -13495,7 +13516,7 @@ var dash_page_ffteams_default = {
         return;
       }
       const err = ffError("teams");
-      const rows2 = ff.teams || [];
+      const rows2 = asArray(ff.teams);
       host.innerHTML = pageHead(
         "Team",
         "",
@@ -13832,7 +13853,7 @@ async function tempPwFlow(uid, name, refresh, btn) {
   if (refresh) refresh();
 }
 async function empCredsModal(row2, u, refresh) {
-  const login2 = employeeLogin(row2, [...state.reps.values()], await loginPasswords().catch(() => /* @__PURE__ */ new Map()));
+  const login2 = employeeLogin(row2, collValues(state.reps), await loginPasswords().catch(() => /* @__PURE__ */ new Map()));
   modal(
     "Login",
     `${loginBox(row2.code, login2.password)}<div class="small text-secondary mt-3">${esc(login2.note)}</div>
@@ -13928,9 +13949,9 @@ async function managerLogin2(rec, f4, refresh) {
 }
 function repsUnderManager(r, uidArg) {
   const uid = String(uidArg || r && r.loginUid || "");
-  if (uid) return [...state.reps.values()].filter((x3) => String(x3.managerId || "") === uid).length;
+  if (uid) return collValues(state.reps).filter((x3) => String(x3.managerId || "") === uid).length;
   const nm = String(r && r.name || "").trim();
-  return (ff.employees || []).filter((e) => String(e.manager || "").trim() === nm).length;
+  return (asArray(ff.employees)).filter((e) => String(e.manager || "").trim() === nm).length;
 }
 var uidCache = /* @__PURE__ */ new Map();
 async function uidOf(code) {
@@ -13981,7 +14002,7 @@ function ffPeoplePage(kind) {
         const mgrs = currentManagerProfiles(ff.managers.map((m) => ({ ...m, uid: m.id, role: "manager" }))).map((m) => m.name);
         const repOf = (r) => {
           const c = normCode(r.code), lc = normCode(r.loginCode || "");
-          const all = [...state.reps.values()];
+          const all = collValues(state.reps);
           return lc && all.find((u) => normCode(u.loginCode || "") === lc) || all.find((u) => normCode(u.code) === c) || null;
         };
         const isAdmin3 = state.me?.role !== "supervisor";
@@ -13991,7 +14012,7 @@ function ffPeoplePage(kind) {
           `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + (!isMgr ? (() => {
-            const mgrList7 = currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })));
+            const mgrList7 = currentManagerProfiles((asArray(ff.managers)).map((m) => ({ ...m, uid: m.id, role: "manager" })));
             const unlinked = rows2.filter((r) => {
               const u3 = repOf(r);
               return !(u3 && S5(u3.managerId)) && !S5(r.managerCode);
@@ -14020,7 +14041,7 @@ function ffPeoplePage(kind) {
                 <td>${(() => {
             const u2 = isMgr ? null : repOf(r);
             const linked = !!(u2 && S5(u2.managerId)) || !!S5(r.managerCode);
-            const nm = linked ? mgrNameForRep(r, ff.managers || []) : "";
+            const nm = linked ? mgrNameForRep(r, asArray(ff.managers)) : "";
             if (linked && nm) return `<span class="ff-tag">${esc(nm)}</span>`;
             const old2 = S5(r.managerName) || S5(r.manager);
             return `<span class="badge-soft b-danger" title="No managerId on this employee - link him from the Team button on his manager's row">No manager linked</span>${old2 ? ` <span class="text-secondary small">(${esc(old2)})</span>` : ""}`;
@@ -14074,11 +14095,11 @@ function ffPeoplePage(kind) {
         if (exp) exp.onclick = async () => {
           exp.disabled = true;
           try {
-            const users = [...state.reps.values()];
+            const users = collValues(state.reps);
             const pwMap = await loginPasswords();
-            const empRows = employeeRows(ff.employees || [], users, pwMap);
+            const empRows = employeeRows(asArray(ff.employees), users, pwMap);
             const accounts = await managerAccounts();
-            const mgrRows = managerRows(ff.managers || [], accounts, pwMap);
+            const mgrRows = managerRows(asArray(ff.managers), accounts, pwMap);
             const emp = loginSummary(empRows), mgr = loginSummary(mgrRows);
             const empOut = empRows, mgrOut = mgrRows;
             const emp2 = loginSummary(empOut), mgr2 = loginSummary(mgrOut);
@@ -14229,7 +14250,7 @@ function ffPeoplePage(kind) {
         const mgrBox = isMgr ? null : combosLive[2];
         const refreshLists = () => {
           if (teamBox && teamBox._ffSetItems) {
-            teamBox._ffSetItems((ff.teams || []).map((t3) => t3.name));
+            teamBox._ffSetItems((asArray(ff.teams)).map((t3) => t3.name));
             teamBox._ffRepaint();
           }
           if (mgrBox && mgrBox._ffSetItems) {
@@ -14256,7 +14277,7 @@ function ffPeoplePage(kind) {
           setC(combos[1], row2.team);
           if (!isMgr) {
             const rowLive = repsList().find((x5) => String(x5.empId) === String(row2.id)) || row2;
-            setC(combos[2], mgrNameForRep(rowLive, currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })))));
+            setC(combos[2], mgrNameForRep(rowLive, currentManagerProfiles((asArray(ff.managers)).map((m) => ({ ...m, uid: m.id, role: "manager" })))));
           }
           const d = w.querySelector(".ff-din");
           if (d) {
@@ -14281,7 +14302,7 @@ function ffPeoplePage(kind) {
           // 6.166: المدير بيتخزن بالـid والكود والاسم، مش نص حر
           if (!isMgr) {
             const mgrName = S5(f4.manager).trim();
-            const mgrList4 = currentManagerProfiles((ff.managers || []).map((m) => ({ ...m, uid: m.id, role: "manager" })));
+            const mgrList4 = currentManagerProfiles((asArray(ff.managers)).map((m) => ({ ...m, uid: m.id, role: "manager" })));
             const hit4 = mgrName ? mgrList4.find((m) => mgrKeyOf(m.name) === mgrKeyOf(mgrName)) : null;
             f4.managerName = mgrName;
             f4.managerId = hit4 ? S5(hit4.loginUid || hit4.uid || hit4.id) : "";
@@ -14538,8 +14559,8 @@ var dash_page_applog_default = {
 // dash-page-customers.js
 var COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency", "Assigned to"];
 var norm6 = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
-var list2 = () => [...state.doctors.values()].map((d) => {
-  const emps = ff.employees || [];
+var list2 = () => collValues(state.doctors).map((d) => {
+  const emps = asArray(ff.employees);
   const acc = d.repId ? state.reps.get(d.repId) : null;
   const emp = d.employeeId && emps.find((e) => e.id === d.employeeId) || acc && emps.find((e) => normCode(e.code) === normCode(acc.code) && normCode(e.name) === normCode(acc.name)) || d.employeeCode && emps.find((e) => normCode(e.code) === normCode(d.employeeCode)) || null;
   const repName = emp ? emp.name || "" : "";
@@ -14953,7 +14974,7 @@ var ST = { ok: ["Ready", "success"], incomplete: ["Missing data", "danger"], dup
 function importModal() {
   let parsed = null;
   startFF();
-  const empItems = () => (ff.employees || []).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" \xB7 ") }));
+  const empItems = () => (asArray(ff.employees)).map((e) => ({ v: e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" \xB7 ") }));
   const emps = empItems();
   modal(
     "Import from Excel",
@@ -14990,7 +15011,7 @@ function importModal() {
           try {
             const wb = /\.csv$/i.test(file.name) ? XLSX.read(await file.text(), { type: "string" }) : XLSX.read(await file.arrayBuffer(), { type: "array" });
             const rows2 = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: false });
-            parsed = parseCustomerRows(rows2, new Set([...state.doctors.values()].map((d) => d.key || d.id)));
+            parsed = parseCustomerRows(rows2, new Set(collValues(state.doctors).map((d) => d.key || d.id)));
           } catch (x3) {
             $("#cu-prev", w).innerHTML = `<div class="alert alert-danger">Could not read the file.</div>`;
             $("#cu-ok", w).disabled = true;
@@ -15039,7 +15060,7 @@ function importModal() {
           b.disabled = true;
           try {
             const empId = $("#cu-emp", w).value;
-            const emp = empId ? (ff.employees || []).find((x3) => x3.id === empId) : null;
+            const emp = empId ? (asArray(ff.employees)).find((x3) => x3.id === empId) : null;
             const n = await importCustomers(parsed.items, "", (d, t3) => {
               b.textContent = `Saving ${d}/${t3}`;
             }, emp ? { id: emp.id, name: emp.name || "", code: emp.code || "" } : null);
@@ -15111,13 +15132,13 @@ function css2() {
 async function load() {
   const [sups, all] = await Promise.all([listSupervisors().catch(() => []), listPerms().catch(() => /* @__PURE__ */ new Map())]);
   st3.all = all;
-  const reps = [...state.reps.values()].map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep \xB7 ${r.code || ""}${r.area ? " \xB7 " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
+  const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name, role: "rep", sub: `rep \xB7 ${r.code || ""}${r.area ? " \xB7 " + r.area : ""}`, extra: `${r.code || ""} ${r.phone || ""} ${r.area || ""}` }));
   const mgrs = [{ uid: state.uid, name: (state.me?.name || "Manager") + " (you)", role: "manager", sub: "General manager" }].concat(sups.map((s) => ({ uid: s.uid, name: s.name || s.code || "Supervisor", role: "supervisor", sub: "Team manager \xB7 " + (s.code || "") })));
   st3.users = mgrs.concat(reps);
   st3.users.forEach((u) => {
     u.q = norm7([u.name, u.sub, u.extra || "", u.role === "rep" ? "rep" : "manager"].join(" "));
   });
-  st3.areas = [...new Set([...state.doctors.values()].map((d) => S(d.area)).concat([...state.reps.values()].map((r) => S(r.area))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
+  st3.areas = [...new Set(collValues(state.doctors).map((d) => S(d.area)).concat(collValues(state.reps).map((r) => S(r.area))).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ar"));
   if (!st3.uid || !st3.users.some((u) => u.uid === st3.uid)) st3.uid = reps[0]?.uid || st3.users[0].uid;
   st3.ready = true;
 }
@@ -15455,7 +15476,7 @@ var ffManagersPage = ffPeoplePage("managers");
 /* =====================================================================
    v6.129 — My Approvals, Calendar, rep band (shared helpers)
    ===================================================================== */
-var repOf = (id) => id ? [...state.reps.values()].find((r) => S5(r.id) === S5(id)) || null : null;
+var repOf = (id) => id ? collValues(state.reps).find((r) => S5(r.id) === S5(id)) || null : null;
 function setRepBand(host, rep) {
   const el = host && host.querySelector("#rep-band");
   if (el) el.innerHTML = repBand(rep);
@@ -15466,7 +15487,7 @@ function repBand(rep) {
   const ini = nm.split(/\s+/).filter(Boolean).slice(0, 2).map((x3) => x3[0]).join("").toUpperCase() || "?";
   const role = rep.role === "manager" || rep.isManager ? "Manager" : "Rep";
   const area = [rep.area, rep.governorate].filter(Boolean).join(" \xB7 ");
-  const docs = state.doctors ? [...state.doctors.values()].filter((d) => S5(d.repId) === S5(rep.id)).length : 0;
+  const docs = state.doctors ? collValues(state.doctors).filter((d) => S5(d.repId) === S5(rep.id)).length : 0;
   const vwk = (state.visits || []).filter((v) => S5(v.repId) === S5(rep.id)).length;
   return `<div class="repband">
     <div class="rb-av">${esc(ini)}</div>
@@ -15757,7 +15778,7 @@ var calendarPageObj = (() => {
     loaded2 = true;
     draw();
   };
-  const repRows = () => [...state.reps.values()];
+  const repRows = () => collValues(state.reps);
   const matchRep = (r) => !rep || S5(r.employeeId) === S5(rep) || S5(r.repId) === S5(rep) || (() => {
     const e = repRows().find((x3) => S5(x3.id) === S5(rep));
     return e && nc3(e.code) && nc3(e.code) === nc3(r.code);
@@ -16467,8 +16488,8 @@ window.addEventListener("popstate", () => {
 function regNames() {
   try {
     const L2 = [];
-    (state.doctors ? [...state.doctors.values()] : []).forEach((x3) => L2.push(x3.name));
-    (state.reps ? [...state.reps.values()] : []).forEach((x3) => L2.push(x3.name));
+    (state.doctors ? collValues(state.doctors) : []).forEach((x3) => L2.push(x3.name));
+    (state.reps ? collValues(state.reps) : []).forEach((x3) => L2.push(x3.name));
     (state.managers || []).forEach((x3) => L2.push(x3.name));
     (state.visits || []).forEach((v) => {
       L2.push(v.doctorName, v.repName);
