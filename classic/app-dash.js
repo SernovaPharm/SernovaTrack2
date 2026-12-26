@@ -483,6 +483,105 @@ function pwReqList() {
   });
   return [...by.values()].map((x) => x.row);
 }
+/* 6.349: a reset from a password request must reach EVERY login account that carries the code.
+   The old code set the password on one guessed uid (the managers/users record field), while the rep
+   app signs in with the code's own address - when those two were not the same account the admin said
+   "reset" and the rep still could not get in. Here we resolve every account from Firestore at reset
+   time and set the password on all of them, and we only report success when one really took it. */
+async function resetCodeAccounts(code, pw) {
+  const c = normCode(code);
+  const uids = [];
+  const add = (u) => {
+    const v = S(u);
+    if (v && v.length > 10 && uids.indexOf(v) < 0) uids.push(v);
+  };
+  try {
+    collValues(state.reps || []).forEach((r2) => {
+      if (normCode(r2.code) === c || normCode(r2.loginCode) === c) {
+        add(r2.authUid);
+        add(r2.loginUid);
+        add(r2.uid);
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    collValues(state.managers || []).forEach((m2) => {
+      if (normCode(m2.code) === c || normCode(m2.loginCode) === c) {
+        add(m2.loginUid);
+        add(m2.uid);
+        add(m2.authUid);
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    asArray(ff.employees || []).forEach((e2) => {
+      if (normCode(e2.code) === c) {
+        add(e2.loginUid);
+        add(e2.authUid);
+        add(e2.uid);
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    const profs = await readAll("profiles");
+    profs.forEach((p2) => {
+      if (normCode(p2.code) === c || normCode(p2.loginCode) === c) add(p2.id);
+    });
+  } catch (e) {
+  }
+  try {
+    const us = await readAll("users");
+    us.forEach((u) => {
+      if (normCode(u.code) === c || normCode(u.loginCode) === c) {
+        add(u.authUid);
+        add(u.loginUid);
+        add(u.uid);
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    const ms = await readAll("managers");
+    ms.forEach((m) => {
+      if (normCode(m.code) === c || normCode(m.loginCode) === c) {
+        add(m.loginUid);
+        add(m.uid);
+        add(m.authUid);
+      }
+    });
+  } catch (e) {
+  }
+  try {
+    for (const key of [c, String(code || ""), String(code || "").toUpperCase()]) {
+      if (!key) continue;
+      const d2 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", key)).catch(() => null);
+      if (d2 && d2.exists()) add((d2.data() || {}).uid);
+    }
+  } catch (e) {
+  }
+  let okCount = 0, firstOk = "", lastErr = "";
+  for (const uid of uids) {
+    const r = await workerSetPassword(uid, pw);
+    if (r.status === "ok") {
+      okCount += 1;
+      if (!firstOk) firstOk = uid;
+      setSessionPw(uid, r.password || pw);
+    } else {
+      lastErr = String(r.status || "") + (r.detail ? ": " + String(r.detail) : "");
+    }
+  }
+  if (firstOk) {
+    try {
+      await wqSet((0, shared_fb_exports.doc)(db, "loginIndex", c), { uid: firstOk }, { merge: true });
+    } catch (e) {
+    }
+  }
+  return { uids, okCount, firstOk, lastErr };
+}
+
 function pwReqModal() {
   const rows = pwReqList().map((r) => {
     const who = pwReqWho(r.code || r.id);
@@ -548,11 +647,13 @@ function pwReqModal() {
             er.reason = why3;
             return er;
           };
-          if (hit.uid && authAdminReady()) {
-            const w1 = await workerSetPassword(hit.uid, DEFAULT_REP_PASSWORD);
+          if (authAdminReady()) {
+            /* 6.349: hit.uid is only a guess - set the password on every account that carries the code */
+            const rr = await resetCodeAccounts(code, DEFAULT_REP_PASSWORD);
+            const w1 = { status: rr.okCount ? "ok" : "failed", detail: rr.lastErr };
             if (w1.status === "ok") {
               if (hit.kind !== "uid" && hit.kind !== "index" && rec2.id) {
-                await wqSet((0, shared_fb_exports.doc)(db, "users", rec2.id), { authUid: hit.uid, pwDefault: false, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true }).catch(() => {
+                await wqSet((0, shared_fb_exports.doc)(db, "users", rec2.id), { authUid: rr.firstOk || hit.uid, pwDefault: false, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true }).catch(() => {
                 });
               }
             } else if (w1.status === "network") {
@@ -871,7 +972,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.348";
+var APP_BUILD = "6.350";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -16287,7 +16388,7 @@ function ffPeoplePage(kind) {
                 isDefault = true;
               }
             }
-            return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}"${isDefault ? ' title="Default balance from the settings (no balance set for this employee)"' : ""}>${esc(String(val3))}</span>`;
+            return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}">${esc(String(val3))}</span>`;
           })()}</td>
                 <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
