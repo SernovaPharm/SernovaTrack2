@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.247";
+var APP_BUILD = "6.272";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1915,7 +1915,7 @@ var lockReset = (c) => {
   } catch (e) {
   }
 };
-var DEFAULT_PIN = "12345678";
+var DEFAULT_PIN = "123456";
 var pinIsDefault = false;
 var recNow = null;
 var PWDEF_KEY = "pt-pin-default";
@@ -2803,8 +2803,25 @@ function weekTakenIds(dayKey = dayKeyOf()) {
 function todayItems(today2 = dayKeyOf()) {
   const out = [];
   state.plans.forEach((pl) => {
-    if (pl.status !== "rejected") planItems(pl).forEach((it) => {
-      if (it.dayKey === today2) out.push(it);
+    planItems(pl).forEach((it) => {
+      if (it.dayKey !== today2) return;
+      const di = DAYS.findIndex((d, n) => planDayKey(pl.weekStart, n) === it.dayKey);
+      const dk = di >= 0 ? DAYS[di].key : "";
+      const ds = pl.dayStatus && dk ? String(pl.dayStatus[dk] || "") : "";
+      const apprList = pl.approvedDays || [];
+      const rejList = pl.rejectedDays || [];
+      const apprIds = pl.approvedVisitIds || [];
+      const rejIds = pl.rejectedVisitIds || [];
+      const dayKeyPair = `${dk}|${it.doctorId}`;
+      const dateKeyPair = `${it.dayKey}|${it.doctorId}`;
+      const dayApproved = pl.status === "approved" || ds === "approved" || apprList.includes(it.dayKey) || (!!dk && apprList.includes(dk));
+      const daySent = ds === "submitted" || pl.status === "submitted";
+      const dayRejected = rejList.some((k) => k === it.dayKey || k === dk);
+      const visitApproved = apprIds.includes(dayKeyPair) || apprIds.includes(dateKeyPair);
+      const visitRejected = rejIds.includes(dayKeyPair) || rejIds.includes(dateKeyPair);
+      if (visitRejected && !dayApproved) return;
+      if (!dayApproved && !visitApproved && (!daySent || dayRejected)) return;
+      out.push(it);
     });
   });
   return out.sort((a, b) => a.order - b.order);
@@ -3604,7 +3621,7 @@ function openWorkRequest(kind, enabled = () => true) {
   if (kind === "expense") fields = date("wr-date", "Date *", today2) + pick("wr-type", "Type *", options(EXPENSE_TYPES)) + desc + money("wr-cost", "Amount (EGP) *", "required");
   if (kind === "carexpense") fields = date("wr-date", "Date *", today2) + desc + point("wr-from", "From *") + `<p class="small mb-2" id="wr-from-name" dir="ltr"></p>` + point("wr-to", "To *") + `<p class="small mb-2" id="wr-to-name" dir="ltr"></p>` + text("wr-km", "Distance (km) *", 'type="number" min="0" max="999999" step="0.01" required readonly') + money("wr-cost", "Total Cost (EGP) *", "required readonly") + `<p class="small text-secondary mb-2" id="wr-rate-note"></p>`;
   if (kind === "crequest") fields = fixedDate("wr-date", "Customer Request Date *", today2) + `<div class="wf-field"><label class="form-label mb-1" for="wr-cust">Customer Name *</label><input class="form-control" id="wr-cust" type="search" autocomplete="off" placeholder="Search by name or brick"><input type="hidden" id="wr-doctor"><div id="wr-cust-list" class="doc-pick-list"></div></div>` + pick("wr-type", "Type *", options(REQUEST_TYPES)) + text("wr-mobile", "Mobile *", 'type="tel" maxlength="40" required') + desc + date("wr-target", "Target Date *") + money("wr-cost", "Budgetary Cost (EGP) *", "required");
-  if (kind === "event") fields = date("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + date("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
+  if (kind === "event") fields = fixedDate("wr-date", "Date *", today2) + text("wr-title", "Title *", 'required maxlength="160"') + pick("wr-type", "Type", options(EVENT_TYPES)) + fixedDate("wr-target", "Event Date *") + text("wr-time", "Event Time", 'type="time"') + desc + text("wr-venue", "Venue", 'maxlength="160"') + doctorPickerHtml("wr-invitees") + text("wr-count", "Number of invitees", 'value="0" readonly') + money("wr-per", "Cost per Doctor (EGP)") + money("wr-cost", "Total Cost (EGP)", "readonly");
   let balanceCard = "";
   if (kind === "leave") {
     balanceCard = leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "wr-balance" });
@@ -3734,6 +3751,8 @@ function openWorkRequest(kind, enabled = () => true) {
       if (kind === "event" && !val("title")) return toast2("Enter the title.", "err");
       if (kind === "event" && Number(val("cost")) > 99999999) return toast2("Total cost exceeds the allowed amount.", "err");
       if (kind === "event" && selected().length > 150) return toast2("Select 150 invitees or fewer.", "err");
+      const missingField = firstEmptyField(form);
+      if (missingField) return toast2(`Fill in: ${missingField}`, "err");
       const rep = state.rep, uid = state.uid, repId = state.repId;
       submit.disabled = true;
       try {
@@ -5262,14 +5281,45 @@ function absenceMap() {
   });
   return out;
 }
+function tsMsOf(v) {
+  if (!v) return 0;
+  if (v.toDate) return v.toDate().getTime();
+  if (typeof v === "number") return v;
+  const t = Date.parse(v);
+  return isNaN(t) ? 0 : t;
+}
+function labelOfField(scope, el) {
+  const id = el.id;
+  const lab = id ? scope.querySelector(`label[for="${id}"]`) : null;
+  const txt = lab ? lab.textContent : el.getAttribute("aria-label") || el.getAttribute("placeholder") || "";
+  return String(txt || "").replace(/\*/g, "").trim();
+}
+function firstEmptyField(scope) {
+  if (!scope) return "";
+  const els = [...scope.querySelectorAll("input, select, textarea")];
+  for (const el of els) {
+    const t = String(el.type || "").toLowerCase();
+    if (["hidden", "submit", "button", "reset", "file", "checkbox", "radio"].includes(t)) continue;
+    if (el.disabled || el.readOnly) continue;
+    if (el.closest(".d-none") || el.closest("[hidden]")) continue;
+    if (!el.getClientRects().length) continue;
+    if (String(el.value == null ? "" : el.value).trim() === "") return labelOfField(scope, el) || "This field";
+  }
+  return "";
+}
 function dayStatusOf(saved, dayKey, dk) {
   if (!saved) return "draft";
-  const reOpened = !!(saved.reopenedDays && (saved.reopenedDays[dk] || saved.reopenedDays[dayKey]));
-  if (reOpened && (saved.dayStatus || {})[dayKey] === "draft") return "draft";
-  if (saved.status === "approved" || (saved.approvedDays || []).includes(dk)) return "approved";
-  if (saved.status === "draft") return "draft";
   const ds = saved.dayStatus || {};
-  if (ds[dayKey] === "submitted") return "submitted";
+  const sentAt = tsMsOf(saved.daySubmittedAt && saved.daySubmittedAt[dayKey]);
+  const reAt = tsMsOf(saved.reopenedAt);
+  const rejList = saved.rejectedDays || [];
+  const rejected = rejList.some((k) => k === dayKey || k === dk);
+  const reopenedFlag = !!(saved.reopenedDays && (saved.reopenedDays[dk] || saved.reopenedDays[dayKey]));
+  const wasReopened = reopenedFlag || (reAt && (!sentAt || reAt > sentAt));
+  if (saved.status === "approved" || (saved.approvedDays || []).includes(dk) || (saved.approvedDays || []).includes(dayKey)) return "approved";
+  if (rejected || wasReopened) return "draft";
+  if (ds[dayKey] === "submitted" || ds[dayKey] === "approved") return ds[dayKey];
+  if (sentAt) return "submitted";
   if (!saved.dayStatus && saved.status === "submitted") return "submitted";
   return "draft";
 }

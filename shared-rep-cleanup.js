@@ -1,8 +1,8 @@
 // v2.79: مساعدات حذف حساب مندوب. مفيش أي شريط تحذير ولا زرار «نظّف» في الواجهة:
 // الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (autoSweep في dash-data.js) أول ما المدير يفتح البرنامج.
-import { removeRepAccount } from "./dash-data.js?v=6.247";
-import { confirmBox } from "./dash-ui.js?v=6.247";
-import { esc } from "./shared-utils.js?v=6.247";
+import { removeRepAccount } from "./dash-data.js?v=6.272";
+import { confirmBox } from "./dash-ui.js?v=6.272";
+import { esc } from "./shared-utils.js?v=6.272";
 
 // حذف حساب: الأول من غير أي بيانات. لو عليه سجلات، بنقول الأرقام ونستنى موافقة صريحة.
 export async function removeRepWithPrompt(rep, password = "") {

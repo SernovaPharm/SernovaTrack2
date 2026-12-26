@@ -46,7 +46,7 @@
 //    عشان كاش المتصفح (10 دقايق على GitHub Pages) ما يرجّعش نفس الملف القديم ويعيد التنبيه.
 //  • لا يلمس سيرفس وركر الإشعارات (push-scope) ولا كاشه ولا اشتراك الإشعارات.
 
-import { APP_BUILD } from "./shared-build.js?v=6.247";
+import { APP_BUILD } from "./shared-build.js?v=6.272";
 export { APP_BUILD };   // المصدر الوحيد: version.json → shared-build.js (بيتولّد بـ build.mjs)
 
 const VURL = "version.json";

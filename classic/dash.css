@@ -1752,6 +1752,8 @@ table.lvt tbody tr:hover td{background:var(--soft)}
 .repband .rb-stats b{display:block;font-weight:800;font-size:.85rem;color:var(--title);line-height:1.1}
 .repband .rb-stats span{font-weight:700;font-size:.53rem;letter-spacing:.05em;text-transform:uppercase;color:var(--mut)}
 
+.apv-rep{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12px;font-weight:700;color:var(--mut)}
+.apv-rep-pick{width:260px;max-width:100%}
 .apv-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .apv-tab{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--title);border-radius:9px;padding:7px 11px;font-weight:700;font-size:.76rem;cursor:pointer}
 .apv-tab i{font-size:.85rem;color:var(--mut)}
@@ -2162,3 +2164,23 @@ td[data-ltr],.num,.c-code,.c-vis,.c-rate{unicode-bidi:isolate;direction:ltr}
 a.nl{position:relative}
 .nav-badge{display:inline-flex;align-items:center;justify-content:center;min-width:1.15rem;height:1.15rem;padding:0 .3rem;margin-inline-start:auto;border-radius:999px;background:#c8960c;color:#fff;font-size:.66rem;font-weight:800;line-height:1;letter-spacing:0}
 body.side-min a.nl .nav-badge{position:absolute;top:2px;inset-inline-end:4px;margin:0;min-width:.95rem;height:.95rem;padding:0 .2rem;font-size:.58rem}
+
+/* 6.248: one print identity for every report — A4 portrait, black on white, grey table headers */
+@media print {
+  @page { size: A4 portrait; margin: 12mm 10mm 14mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .sidebar, .bnav, .topbar, #net-lamp, .no-print, .pt-upd-pill, #pwreq-btn, #cache-warn, .skel, .toast-wrap { display: none !important; }
+  .page, .card, .table, .modal-content { background: #fff !important; color: #000 !important; box-shadow: none !important; border: 0 !important; }
+  h1, h2, h3, h4, h5, .fw-bold { color: #000 !important; }
+  a { color: #000 !important; text-decoration: none !important; }
+  table { width: 100% !important; table-layout: fixed; font-size: 9pt; border-collapse: collapse !important; }
+  table thead th { background: #e9edf2 !important; color: #000 !important; border: 1px solid #9aa4b2 !important; font-weight: 700 !important; }
+  table td, table th { border: 1px solid #c7ced8 !important; color: #000 !important; background: #fff !important; }
+  table tbody tr:nth-child(even) td { background: #f6f8fa !important; }
+  thead { display: table-header-group; }
+  tr, .card { page-break-inside: avoid; }
+  .badge, .chip, .pill { border: 1px solid #9aa4b2 !important; background: #fff !important; color: #000 !important; }
+  .pg-h, .page-title { border-bottom: 2px solid #000 !important; }
+  body::after { content: "SernovaTrack"; position: fixed; bottom: 4mm; left: 10mm; font: 700 8pt Arial; color: #666; }
+  body::before { content: ""; position: fixed; bottom: 3mm; right: 10mm; font: 8pt Arial; color: #666; }
+}
