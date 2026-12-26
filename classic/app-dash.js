@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.353";
+var APP_BUILD = "6.357";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2606,6 +2606,22 @@ async function saveEmployee(kind, f4, id, opts = {}) {
     } catch (e) {
     }
   };
+  if (kind === "employees" && data.managerId) {
+    /* 6.357: the manager picker stores the managers-collection record id; the team manager's own app
+       looks his reps up by his login uid, so write the uid here. */
+    const mrec = asArray(ff.managers).find((m) => S5(m.id) === S5(data.managerId));
+    if (mrec) {
+      let muid = S5(mrec.loginUid);
+      if (!muid && mrec.code) {
+        try {
+          muid = S5(await uidOf(mrec.code));
+        } catch (e) {
+          muid = "";
+        }
+      }
+      if (muid) data.managerId = muid;
+    }
+  }
   if (kind === "employees") await syncUserManager(data.code, data.name, data.managerId);
   if (id) {
     await wqUpd((0, shared_fb_exports.doc)(db, col, id), { ...data, updatedAt: (0, shared_fb_exports.serverTimestamp)() });
@@ -4543,6 +4559,46 @@ async function deleteSupervisor(uid, opts = {}) {
   }
   log("delete_supervisor", { uid });
   return { auth: auth2, email };
+}
+/* 6.357: older team links were written with the managers-collection record id instead of the manager's
+   login uid, so a team manager's own screens (which query managerId == his uid) found nothing.
+   This repairs them once per session, silently, for the general manager. */
+var mgrLinkRepaired = false;
+async function repairManagerLinks() {
+  if (mgrLinkRepaired || !isFull() || !state.me) return;
+  mgrLinkRepaired = true;
+  try {
+    const mgrs = asArray(ff.managers || []);
+    if (!mgrs.length) return;
+    const map = new Map();
+    for (const m of mgrs) {
+      const recId = S5(m.id);
+      let uid = S5(m.loginUid);
+      if (!uid && m.code) {
+        try {
+          uid = S5(await uidOf(m.code));
+        } catch (e) {
+          uid = "";
+        }
+      }
+      if (recId && uid && recId !== uid) map.set(recId, uid);
+    }
+    if (!map.size) return;
+    for (const col of ["users", "doctors", "plans", "visits"]) {
+      for (const [recId, uid] of map) {
+        const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, col), (0, shared_fb_exports.where)("managerId", "==", recId))).catch(() => null);
+        if (!sn || !sn.docs.length) continue;
+        for (const part of chunk(sn.docs, 400)) {
+          const b = wqBatch(db);
+          part.forEach((d2) => b.update((0, shared_fb_exports.doc)(db, col, d2.id), { managerId: uid }));
+          await b.commit().catch(() => {
+          });
+        }
+      }
+    }
+    log("repair_manager_links", { managers: map.size });
+  } catch (e) {
+  }
 }
 async function assignTeam(uid, repIds) {
   const next = new Set(repIds);
@@ -18769,6 +18825,13 @@ function renderShell() {
     startPendingWatch();
   } catch (e) {
   }
+  try {
+    setTimeout(() => {
+      repairManagerLinks().catch(() => {
+      });
+    }, 2500);
+  } catch (e) {
+  }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   const shownId = (state.me && String(state.me.role || "") === "manager" ? "Admin" : state.me && (state.me.label || state.me.code)) || "Admin";
   const admin = !isSup();
@@ -19692,10 +19755,23 @@ async function pvBuild(key, from, to) {
   }
 }
 async function pvBuildInner(key, from, to) {
-  const [planned, visits] = await Promise.all([
+  const [plannedAll, visitsAll] = await Promise.all([
     pvPlannedLines(from, to).catch(() => []),
     pvVisits(from, to).catch(() => [])
   ]);
+  /* 6.354: the employee filter has to scope the DATA, not only the rendered rows - aggregated tabs
+     (Visits Summary) have no employee column to filter on, so they came out empty once a rep was picked. */
+  const empSel = String(PV_ST.emp || "").trim().toLowerCase();
+  const empKeys = (() => {
+    if (!empSel) return null;
+    const rep = [...state.reps.values()].find((r) => String(r.code || "").trim().toLowerCase() === empSel || String(r.name || "").trim().toLowerCase() === empSel);
+    const set = new Set(pvRepKeysOfRecord((rep && rep.id) || empSel).map((x) => x.toLowerCase()));
+    set.add(empSel);
+    return set;
+  })();
+  const inEmpScope = (v) => !empKeys || pvRepKeysOfVisit(v).some((k) => empKeys.has(String(k).toLowerCase()));
+  const planned = empKeys ? plannedAll.filter(inEmpScope) : plannedAll;
+  const visits = empKeys ? visitsAll.filter(inEmpScope) : visitsAll;
   const plannedSet = new Set(planned.map((p) => p.repId + "|" + p.doctorId));
   const rows = [];
 
@@ -19722,7 +19798,9 @@ async function pvBuildInner(key, from, to) {
     });
     [...state.doctors.values()].forEach((d) => {
       const rid = String(d.repId || "");
-      if (rid) slot(rid, String(d.id || ""));
+      if (!rid) return;
+      if (empKeys && !pvRepKeysOfRecord(rid).some((k) => empKeys.has(String(k).toLowerCase()))) return;
+      slot(rid, String(d.id || ""));
     });
     return [...map.values()].map((r) => {
       const d = state.doctors.get(String(r.doctorId)) || {};
@@ -19808,13 +19886,41 @@ async function pvBuildInner(key, from, to) {
   }
 
   if (key === "visitsSummary") {
-    /* 6.351: row per customer type, with the columns he specified.
-       Total list = doctors in the assigned list for the period (same universe as the Coverage report),
-       Visited = those with at least one visit, Not visited = the difference, Visits = visit records,
-       Working day = the same AM/PM visit half-days the Days Analysis tab counts (0.5 each),
-       Call rate = Visits / Total list, Coverage = Visited / Total list (both as %). */
-    const cov = coverageRows();
+    /* 6.356: the list is the doctors collection itself, one row per doctor, so Total list matches the
+       Doctors screen for the same filters - no rep x doctor duplicates and no phantom rows from plans. */
+    const docKeyOf = (d) => String(d && (d.id || d.code || d.name) || "");
+    const inScope = (d) => {
+      if (!empKeys) return true;
+      const rid = String(d.repId || "");
+      if (!rid) return false;
+      return pvRepKeysOfRecord(rid).some((k) => empKeys.has(String(k).toLowerCase()));
+    };
+    const byId = /* @__PURE__ */ new Map();
+    const byName = /* @__PURE__ */ new Map();
+    const docs = [];
+    [...state.doctors.values()].forEach((d) => {
+      if (!inScope(d)) return;
+      const k = docKeyOf(d);
+      if (!k || byId.has(k)) return;
+      byId.set(k, d);
+      const nk = mgrKeyOf(stripDr(S5(d.name)));
+      if (nk && !byName.has(nk)) byName.set(nk, d);
+      docs.push(d);
+    });
+    const visitsOfDoc = /* @__PURE__ */ new Map();
+    const lastOfDoc = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const idk = docIdOf(v.doctorId);
+      const nmk = mgrKeyOf(stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)));
+      const d = (idk && byId.get(String(idk))) || (nmk && byName.get(nmk)) || null;
+      if (!d) return;
+      const k = docKeyOf(d);
+      visitsOfDoc.set(k, (visitsOfDoc.get(k) || 0) + 1);
+      const when = String(v.deviceTime || visitDayOf(v) || "");
+      if (when > (lastOfDoc.get(k) || "")) lastOfDoc.set(k, when);
+    });
     const by = /* @__PURE__ */ new Map();
+    const detail = /* @__PURE__ */ new Map();
     const slot = (t3) => {
       let o = by.get(t3);
       if (!o) {
@@ -19823,11 +19929,29 @@ async function pvBuildInner(key, from, to) {
       }
       return o;
     };
-    cov.forEach((r) => {
-      const o = slot(r.type || "Doctor");
+    const slotD = (t3) => {
+      let o = detail.get(t3);
+      if (!o) {
+        o = { list: [], visited: [], notVisited: [], visits: [], shifts: [] };
+        detail.set(t3, o);
+      }
+      return o;
+    };
+    docs.forEach((d) => {
+      const ty = pvDocMeta(d).type || "Doctor";
+      const o = slot(ty);
+      const d0 = slotD(ty);
+      const k = docKeyOf(d);
+      const last = lastOfDoc.get(k) || "";
+      const doc0 = { name: S5(d.name), code: S5(d.code), last: last ? fmtShortDate(last.slice(0, 10)) + " " + fmtTime(last) : "" };
       o.totalList += 1;
-      if (r.visits > 0) o.visited += 1;
-      o.visits += r.visits;
+      d0.list.push(doc0);
+      if ((visitsOfDoc.get(k) || 0) > 0) {
+        o.visited += 1;
+        d0.visited.push(doc0);
+      } else {
+        d0.notVisited.push(doc0);
+      }
     });
     const shiftOf = (v) => {
       const s = String(v.shift || "");
@@ -19838,9 +19962,23 @@ async function pvBuildInner(key, from, to) {
     };
     const half = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
-      const t3 = pvDocMeta(pvDoctorOf(v)).type || "Doctor";
-      if (!half.has(t3)) half.set(t3, /* @__PURE__ */ new Set());
-      half.get(t3).add(String(v.repId || "") + "|" + String(v.dayKey || "") + "|" + shiftOf(v));
+      const ty = pvDocMeta(pvDoctorOf(v)).type || "Doctor";
+      const o = slot(ty);
+      const d0 = slotD(ty);
+      o.visits += 1;
+      const emp0 = pvEmpOf(v.repId);
+      d0.visits.push({
+        doctor: stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)),
+        date: visitDayOf(v),
+        time: fmtTime(visitClockOf(v)),
+        employee: emp0.name || S5(v.repName)
+      });
+      if (!half.has(ty)) half.set(ty, /* @__PURE__ */ new Set());
+      const key0 = String(v.repId || "") + "|" + String(v.dayKey || "") + "|" + shiftOf(v);
+      if (!half.get(ty).has(key0)) {
+        half.get(ty).add(key0);
+        d0.shifts.push({ day: String(v.dayKey || ""), shift: shiftOf(v), employee: emp0.name || S5(v.repName) });
+      }
     });
     return [...by.values()].map((o) => {
       const h = (half.get(o.type) || /* @__PURE__ */ new Set()).size;
@@ -19852,7 +19990,8 @@ async function pvBuildInner(key, from, to) {
         visits: o.visits,
         workingDay: h ? String(h * 0.5) : "0",
         callRate: pvPct(o.visits, o.totalList),
-        coverage: pvPct(o.visited, o.totalList)
+        coverage: pvPct(o.visited, o.totalList),
+        _drill: detail.get(o.type) || { list: [], visited: [], notVisited: [], visits: [], shifts: [] }
       };
     }).sort((a, b) => String(a.type).localeCompare(String(b.type)));
   }
@@ -20567,6 +20706,8 @@ var vd_reports_page = {
       .vd-fi{width:100%;margin-top:4px;border-radius:5px;border:1px solid var(--line2);font-size:11px;padding:2px 6px;font-family:inherit}
       .vd-chip{font-size:11px;font-weight:800;padding:2px 9px;border-radius:4px;display:inline-block}
       .vd-ok{background:#E7F4EE;color:#1E8E5A}.vd-mid{background:#F8F1DF;color:#8a6a1c}.vd-bad{background:#FBECEE;color:#C62F3E}.vd-nn{background:#EEF1F7;color:#3A4A63}
+      .vd-drill{border:0;background:none;padding:0;font:inherit;color:var(--gold-ink);font-weight:800;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+      .vd-drill:hover{color:var(--gold)}
       .vd-foot{display:flex;align-items:center;gap:14px;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut);flex-wrap:wrap}
       .vd-pg{min-width:28px;height:28px;border-radius:5px;border:1px solid var(--line2);background:var(--card);color:var(--title);font-weight:700;margin:0 2px;cursor:pointer}
       .vd-pg.on{background:var(--gold);border-color:var(--gold);color:#0F2440}
@@ -20641,7 +20782,11 @@ var vd_reports_page = {
         if (PV_ST.emp) {
           const want = String(PV_ST.emp).trim().toLowerCase();
           const keysOf = (rid) => pvRepKeysOfRecord(rid).map((x0) => x0.toLowerCase());
-          rows = rows.filter((r) => [r.empCode, r.code, r.repId, r.employee, r.empId].some((v0) => String(v0 == null ? "" : v0).trim().toLowerCase() === want) || (r.repId && keysOf(r.repId).indexOf(want) >= 0));
+          rows = rows.filter((r) => {
+            const fields = [r.empCode, r.code, r.repId, r.employee, r.empId].map((v0) => String(v0 == null ? "" : v0).trim().toLowerCase()).filter(Boolean);
+            if (!fields.length) return true;
+            return fields.indexOf(want) >= 0 || (r.repId && keysOf(r.repId).indexOf(want) >= 0);
+          });
         }
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
         PV_ST.rows = rows;
@@ -20652,6 +20797,10 @@ var vd_reports_page = {
         try {
           out.innerHTML = vdPageHtml();
           pvWire(host);
+          out.querySelectorAll("[data-drill]").forEach((b) => b.onclick = () => {
+            const row0 = (PV_ST.rows || []).find((x0) => String(x0.type || "") === String(b.getAttribute("data-type") || ""));
+            vdDrillOpen(row0, b.getAttribute("data-drill"));
+          });
         } catch (e) {
           out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
         }
@@ -20709,6 +20858,29 @@ function vdChip(v) {
   if (!isFinite(n)) return `<span class="vd-chip vd-nn">${esc(v == null ? "" : v)}</span>`;
   return `<span class="vd-chip ${n >= 100 ? "vd-ok" : n >= 50 ? "vd-mid" : "vd-bad"}">${esc(v)}</span>`;
 }
+/* 6.355: every number in Visits Summary opens the records behind it */
+var VD_DRILL_KEY = { totalList: "list", visited: "visited", notVisited: "notVisited", visits: "visits", callRate: "visits", coverage: "visited", workingDay: "shifts" };
+function vdDrillOpen(row, kind) {
+  if (!row) return;
+  const d = row._drill || {};
+  const tbl = (head, rows2, empty) => `<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows2.length ? rows2.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="text-secondary">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+  const closeBtn = { footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>` };
+  const ty = String(row.type || "");
+  if (kind === "list") {
+    const list = (d.list || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return modal(`Total list \u2014 ${ty} (${list.length})`, `<div class="small text-secondary mb-2">Every customer of this type in the assigned list for the period.</div>` + tbl(["Doctor", "Code", "Last visit"], list.map((x) => [x.name, x.code, x.last]), "The list is empty for this period."), closeBtn);
+  }
+  if (kind === "visited" || kind === "notVisited") {
+    const list = ((kind === "visited" ? d.visited : d.notVisited) || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return modal(`${kind === "visited" ? "Visited" : "Not visited"} \u2014 ${ty} (${list.length})`, `<div class="small text-secondary mb-2">${kind === "visited" ? "Customers with at least one visit in the period." : "Customers in the list with no visit in the period."}</div>` + tbl(["Doctor", "Code", "Last visit"], list.map((x) => [x.name, x.code, x.last]), "Nothing here for this period."), closeBtn);
+  }
+  if (kind === "visits") {
+    const list = (d.visits || []).slice().sort((a, b) => String(b.date + " " + b.time).localeCompare(String(a.date + " " + a.time)));
+    return modal(`Visits \u2014 ${ty} (${list.length})`, `<div class="small text-secondary mb-2">Every visit record counted in this figure.</div>` + tbl(["Doctor", "Date", "Time", "Employee"], list.map((x) => [x.doctor, x.date, x.time, x.employee]), "No visits in this period."), closeBtn);
+  }
+  const list = (d.shifts || []).slice().sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(a.shift).localeCompare(String(b.shift)));
+  return modal(`Working day \u2014 ${ty} (${String(row.workingDay || "0")})`, `<div class="small text-secondary mb-2">The shifts counted: each AM or PM shift with at least one visit counts 0.5.</div>` + tbl(["Day", "Shift", "Employee"], list.map((x) => [x.day, x.shift, x.employee]), "No shifts in this period."), closeBtn);
+}
 function vdPageHtml() {
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
@@ -20739,6 +20911,8 @@ function vdPageHtml() {
   function vdRow(r, sub) {
     return `<tr${sub ? ' class="vd-sub"' : ""}>${rep.cols.map((c) => {
       const v = r[c[0]];
+      const dk = PV_ST.key === "visitsSummary" && r._drill ? VD_DRILL_KEY[c[0]] : "";
+      if (dk) return `<td>${isPct(c[0]) ? `<button type="button" class="vd-drill" data-drill="${dk}" data-type="${esc(r.type || "")}">${vdChip(v)}</button>` : `<button type="button" class="vd-drill vd-n" data-drill="${dk}" data-type="${esc(r.type || "")}">${esc(v == null ? "" : v)}</button>`}</td>`;
       if (isPct(c[0])) return `<td>${vdChip(v)}</td>`;
       return `<td class="${typeof v === "number" ? "vd-n" : ""}">${esc(v == null ? "" : v)}</td>`;
     }).join("")}</tr>`;
