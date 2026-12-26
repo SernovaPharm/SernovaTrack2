@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.364";
+var APP_BUILD = "6.365";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4627,6 +4627,33 @@ async function deleteSupervisor(uid, opts = {}) {
    login uid, so a team manager's own screens (which query managerId == his uid) found nothing.
    This repairs them once per session, silently, for the general manager. */
 var mgrLinkRepaired = false;
+/* 6.365: مصدر الحقيقة للـuid بتاع المدير هو كود الدخول (loginIndex) — نفس الطريق اللي الدخول
+   بيمشي فيه. الحقل loginUid في سجل المدير ساعات بيبقى قديم/غلط، وكان بيخلي الفريق يتكتب
+   على حساب تاني خالص. بنجرب الكود الأول وبعدين الحقل. */
+async function mgrAccountUidOf(m) {
+  try {
+    if (m && m.code) {
+      const c = normCode(m.code);
+      const profs = (await fetchManagerProfiles().catch(() => [])).filter((p) => normCode(p.code) === c);
+      if (profs.length) {
+        const nm = nameKey(m.name);
+        const isMgrRole = (p) => roleKey(p) === "supervisor" || roleKey(p) === "manager";
+        /* 6.365: الحساب اللي بيدخل فعلاً هو اللي إيميله الإيميل القياسي للكود (نفس اللي الدخول بيستخدمه).
+           البروفايلات القديمة بنفس الكود بتبقى بإيميل بلاحقة مختلفة، فبنستبعدها. */
+        const canon = S5(repEmail(c)).toLowerCase();
+        const pick = profs.find((p) => canon && S5(p.email).toLowerCase() === canon)
+          || profs.find((p) => nm && nameKey(p.name) === nm && isMgrRole(p))
+          || profs.find((p) => nm && nameKey(p.name) === nm)
+          || profs.find(isMgrRole)
+          || profs[0];
+        const u = S5(pick && pick.uid);
+        if (u) return u;
+      }
+    }
+  } catch (e) {
+  }
+  return S5(m && m.loginUid);
+}
 async function repairManagerLinks() {
   if (mgrLinkRepaired || !isFull() || !state.me) return;
   mgrLinkRepaired = true;
@@ -4634,15 +4661,14 @@ async function repairManagerLinks() {
     const mgrs = asArray(ff.managers || []);
     if (!mgrs.length) return;
     const map = new Map();
+    const mgrUids = new Set();
     for (const m of mgrs) {
       const recId = S5(m.id);
-      let uid = S5(m.loginUid);
-      if (!uid && m.code) {
-        try {
-          uid = S5(await uidOf(m.code));
-        } catch (e) {
-          uid = "";
-        }
+      const uid = await mgrAccountUidOf(m);
+      if (uid) mgrUids.add(uid);
+      if (uid && S5(m.loginUid) !== uid) {
+        await wqUpdSafe((0, shared_fb_exports.doc)(db, "managers", m.id), { loginUid: uid }).catch(() => {
+        });
       }
       if (recId && uid && recId !== uid) map.set(recId, uid);
     }
@@ -4652,14 +4678,7 @@ async function repairManagerLinks() {
     for (const m of mgrs) {
       const nm = mgrKeyOf(m.name);
       if (!nm) continue;
-      let uid2 = S5(m.loginUid);
-      if (!uid2 && m.code) {
-        try {
-          uid2 = S5(await uidOf(m.code));
-        } catch (e) {
-          uid2 = "";
-        }
-      }
+      const uid2 = await mgrAccountUidOf(m);
       if (uid2) uidByName.set(nm, uid2);
     }
     if (uidByName.size) {
@@ -4669,6 +4688,9 @@ async function repairManagerLinks() {
         const acc = collValues(state.reps).find((a) => (normCode(a.code) && normCode(a.code) === normCode(e.code)) || (mgrKeyOf(a.name) && mgrKeyOf(a.name) === mgrKeyOf(e.name)));
         if (!acc) continue;
         if (S5(acc.managerId) === uid3) continue;
+        /* 6.365: لو المندوب مربوط فعلاً بمدير معروف (يعني الفريق اتحدد من شاشة Team) منلمسوش.
+           الإصلاح بالاسم للربط الناقص أو الربط بحساب مش مدير خالص. */
+        if (S5(acc.managerId) && mgrUids.has(S5(acc.managerId))) continue;
         await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: uid3 }).catch(() => {
         });
         for (const col of ["doctors", "plans", "visits"]) {
@@ -4686,14 +4708,7 @@ async function repairManagerLinks() {
     /* 6.361: a manager whose profile is missing, or whose role is not exactly supervisor/manager,
        is refused by the published rules on every read ("No permission"). Repair it from his record. */
     for (const m of mgrs) {
-      let muid = S5(m.loginUid);
-      if (!muid && m.code) {
-        try {
-          muid = S5(await uidOf(m.code));
-        } catch (e) {
-          muid = "";
-        }
-      }
+      const muid = await mgrAccountUidOf(m);
       if (!muid) continue;
       const pr = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", muid)).catch(() => null);
       const role0 = pr && pr.exists() ? String((pr.data() || {}).role || "").trim().toLowerCase() : "";
@@ -4733,14 +4748,7 @@ async function assignTeam(uid, repIds) {
   let uid2 = S5(uid);
   const mrec2 = asArray(ff.managers).find((m) => S5(m.id) === S5(uid) || S5(m.loginUid) === S5(uid) || S5(m.uid) === S5(uid));
   if (mrec2) {
-    let cand = S5(mrec2.loginUid);
-    if (!cand && mrec2.code) {
-      try {
-        cand = S5(await uidOf(mrec2.code));
-      } catch (e) {
-        cand = "";
-      }
-    }
+    const cand = await mgrAccountUidOf(mrec2);
     if (cand) uid2 = cand;
   }
   uid = uid2;
@@ -13496,7 +13504,12 @@ var myMgrRecord = () => {
     if (!isTeamManager()) return null;
     const uid = S5(state.uid || state.me?.uid || state.me?.id);
     const list3 = Array.isArray(state.managers) ? state.managers : [];
-    return list3.find((m) => S5(m.loginUid || m.uid || m.id) === uid) || list3.find((m) => mgrKeyOf(m.name) === mgrKeyOf(state.me?.name || "")) || null;
+    const hit = list3.find((m) => S5(m.loginUid || m.uid || m.id) === uid) || list3.find((m) => mgrKeyOf(m.name) === mgrKeyOf(state.me?.name || ""));
+    if (hit) return hit;
+    /* 6.365: لو سجل المدير مش موجود في الدليل، بنبني سجل مؤقت من بروفايله نفسه.
+       فريقه بيتحدد بالاسم/الكود زي ما شاشة Managers بتعدّه بالظبط، مش بالـuid. */
+    const own = { id: "", name: S5(state.me?.name), code: S5(state.me?.code), loginUid: uid };
+    return own.name || own.code ? own : null;
   } catch (e) {
     return null;
   }
@@ -13522,8 +13535,10 @@ var scopeRepIds = () => {
         add(r.loginCode);
       }
     });
-    const emps = typeof ff !== "undefined" && ff && Array.isArray(ff.employees) ? ff.employees : [];
-    emps.forEach((e) => {
+    /* 6.365: بنقرا من ff.raw (السجلات الخام) مش من ff.employees المقصوصة، عشان ما يبقاش
+       فيه لفّة: المقصوص محتاج السكوب، والسكوب محتاج السجلات. */
+    const rawEmps = typeof ff !== "undefined" && ff && ff.raw && Array.isArray(ff.raw.employees) && ff.raw.employees.length ? ff.raw.employees : typeof ff !== "undefined" && ff && Array.isArray(ff.employees) ? ff.employees : [];
+    rawEmps.forEach((e) => {
       if (e && repManagerMatch(e, m)) {
         add(e.id);
         add(e.code);
