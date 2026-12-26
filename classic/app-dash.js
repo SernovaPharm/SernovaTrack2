@@ -400,35 +400,77 @@ async function waitStateReady(keys, ms) {
 }
 async function findAccountByCode(code) {
   const raw = String(code == null ? "" : code).trim();
-  const c = normCode(raw);
-  if (!c) return null;
-  const eq = (v) => normCode(v) === c;
+  const k = codeKey(raw);
+  const out = { hit: null, reps: 0, managers: 0, users: 0, employees: 0, error: "" };
+  if (!k) return out;
+  const eq = (v) => codeKey(v) === k;
   await waitStateReady(["reps"], 4000).catch(() => false);
-  const rep2 = collValues(state.reps || []).find((r) => eq(r.code) || eq(r.loginCode) || eq(r.employeeCode)) || null;
-  if (rep2) return { kind: "rep", rec: rep2, uid: S(rep2.authUid) || S(rep2.loginUid) || S(rep2.uid) || "", name: S(rep2.name), code: S(rep2.code) || raw };
-  const mgr2 = collValues(state.managers || []).find((m) => eq(m.code) || eq(m.loginCode)) || null;
-  if (mgr2) return { kind: "manager", rec: mgr2, uid: S(mgr2.loginUid) || S(mgr2.uid) || S(mgr2.authUid) || "", name: S(mgr2.name), code: S(mgr2.code) || raw };
+  const reps2 = collValues(state.reps || []);
+  out.reps = reps2.length;
+  const r = reps2.find((x3) => eq(x3.code) || eq(x3.loginCode) || eq(x3.employeeCode));
+  if (r) {
+    out.hit = { kind: "rep", rec: r, uid: S(r.authUid) || S(r.loginUid) || S(r.uid) || "", name: S(r.name), code: S(r.code) || raw };
+    return out;
+  }
+  const mgrs = collValues(state.managers || []);
+  out.managers = mgrs.length;
+  const m = mgrs.find((x3) => eq(x3.code) || eq(x3.loginCode));
+  if (m) {
+    out.hit = { kind: "manager", rec: m, uid: S(m.loginUid) || S(m.uid) || S(m.authUid) || "", name: S(m.name), code: S(m.code) || raw };
+    return out;
+  }
+  // 6.346: مديرين مسجّلين في بروفايلات الإدارة — الحل اللي كان ناقص لكود زي M-0001
+  try {
+    const mu = await managerUidByCode(raw);
+    if (mu) {
+      out.hit = { kind: "index", rec: { id: mu, code: raw, name: "" }, uid: mu, name: "", code: raw };
+      return out;
+    }
+  } catch (errM) {
+    if (!out.error) out.error = String(errM && (errM.code || errM.message) || errM);
+  }
+  const emps = asArray(ff.employees || []);
+  out.employees = emps.length;
+  const e2 = emps.find((x3) => eq(x3.code));
+  if (e2) {
+    const uid = S(e2.loginUid) || S(e2.authUid) || S(e2.uid) || "";
+    if (uid) {
+      out.hit = { kind: "employee", rec: { id: S(e2.id), code: S(e2.code), name: S(e2.name) }, uid, name: S(e2.name), code: S(e2.code) || raw };
+      return out;
+    }
+  }
   let users2 = [];
   try {
     users2 = await readAll("users");
-  } catch (e) {
-    users2 = [];
+  } catch (err) {
+    out.error = String(err && (err.code || err.message) || err);
   }
-  const u2 = users2.find((x3) => eq(x3.code) || eq(x3.loginCode) || eq(x3.employeeCode)) || null;
-  if (u2) return { kind: "user", rec: u2, uid: S(u2.authUid) || S(u2.loginUid) || S(u2.uid) || String(u2.id || ""), name: S(u2.name), code: S(u2.code) || raw };
-  const tries = [raw, c, raw.toUpperCase()].filter((v, i, a) => v && a.indexOf(v) === i);
+  out.users = users2.length;
+  const u2 = users2.find((x3) => eq(x3.code) || eq(x3.loginCode) || eq(x3.employeeCode));
+  if (u2) {
+    out.hit = { kind: "user", rec: u2, uid: S(u2.authUid) || S(u2.loginUid) || S(u2.uid) || String(u2.id || ""), name: S(u2.name), code: S(u2.code) || raw };
+    return out;
+  }
+  const tries = [raw, raw.toUpperCase(), raw.toLowerCase()].filter((v, i2, a) => v && a.indexOf(v) === i2);
   for (const key of tries) {
     try {
-      const d = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", key));
-      if (d && d.exists()) {
-        const j = d.data() || {};
-        const uid = S(j.uid);
-        if (uid) return { kind: "index", rec: { id: S(j.repId) || uid, code: raw, name: S(j.name) }, uid, name: S(j.name), code: raw };
+      const d2 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", key));
+      if (d2 && d2.exists()) {
+        const j2 = d2.data() || {};
+        const uid = S(j2.uid);
+        if (uid) {
+          out.hit = { kind: "index", rec: { id: S(j2.repId) || uid, code: raw, name: S(j2.name) }, uid, name: S(j2.name), code: raw };
+          return out;
+        }
       }
-    } catch (e) {
+    } catch (err2) {
+      if (!out.error) out.error = String(err2 && (err2.code || err2.message) || err2);
     }
   }
-  return null;
+  return out;
+}
+function codeKey(v) {
+  return String(v == null ? "" : v).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 // 6.332: صف واحد لكل موظف — لو فيه أكتر من طلب مفتوح لنفس الكود بنعرض الأحدث بس
 function pwReqList() {
@@ -444,7 +486,7 @@ function pwReqList() {
 function pwReqModal() {
   const rows = pwReqList().map((r) => {
     const who = pwReqWho(r.code || r.id);
-    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(r.id || who.code)}">Dismiss</button></td></tr>`;
+    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}" data-uid="${esc(S(r.uid))}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(r.id || who.code)}">Dismiss</button></td></tr>`;
   }).join("");
   modal("Password", `<div class="small text-secondary mb-2">Password change requests</div>
     <table class="table table-sm"><thead><tr><th>Employee</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
@@ -477,14 +519,22 @@ function pwReqModal() {
       };
       w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
         const code = btn.getAttribute("data-code");
+        const reqUid = S(btn.getAttribute("data-uid"));
         if (!await confirmBox(`Reset the password of <b>${esc(code)}</b>?`, "Reset password", true)) return;
         btn.disabled = true;
         try {
-          // 6.345: الكود بيتدوّر عليه في المناديب والمديرين والـusers والـloginIndex
-          const hit = await findAccountByCode(code);
+          // 6.346: لو الطلب فيه uid نعمل الريسيت عليه مباشرة — مفيش بحث بالكود خالص
+          let hit = reqUid ? { kind: "uid", rec: { id: reqUid, code: String(code) }, uid: reqUid, name: "", code: String(code) } : null;
+          let info = null;
+          if (!hit) {
+            info = await findAccountByCode(code);
+            hit = info && info.hit;
+          }
           if (!hit) {
             btn.disabled = false;
-            const closeIt = await confirmBox(`No account with this code - the rep may have been deleted.<br><span class="small">Code: ${esc(code)}</span><br><br>Close this request?`, "Close request", true);
+            const parts = info ? `searched: ${info.reps} reps, ${info.managers} managers, ${info.users} users` : "searched: 0 accounts";
+            const errLine = info && info.error ? `<br><span class="small">Read error: ${esc(String(info.error).slice(0, 90))}</span>` : "";
+            const closeIt = await confirmBox(`No account for ${esc(code)} (${esc(parts)}).${errLine}<br><br>Close this request?`, "Close request", true);
             if (closeIt) {
               await closeReq(code);
               api.close();
@@ -492,19 +542,41 @@ function pwReqModal() {
             }
             return;
           }
-          if (hit.kind === "manager") {
-            const mgr3 = hit.rec || {};
-            const res2 = await attachManagerLogin({ name: mgr3.name || hit.name, code: String(mgr3.code || hit.code || code), password: DEFAULT_REP_PASSWORD });
-            if (!res2 || res2.state === "error") throw new Error("Reset failed: manager-login");
-            await saveManagerLogin(mgr3.id || hit.uid, { email: res2.email || "", loginCode: String(mgr3.code || hit.code || code), ...res2 }).catch(() => {
+          const rec2 = Object.assign({}, hit.rec || {}, { authUid: hit.uid || (hit.rec && hit.rec.authUid) || "", id: (hit.rec && hit.rec.id) || hit.uid, code: String((hit.rec && hit.rec.code) || hit.code || code) });
+          const failR2 = (why3) => {
+            const er = new Error("Reset failed: " + why3);
+            er.reason = why3;
+            return er;
+          };
+          if (hit.uid && authAdminReady()) {
+            const w1 = await workerSetPassword(hit.uid, DEFAULT_REP_PASSWORD);
+            if (w1.status === "ok") {
+              if (hit.kind !== "uid" && hit.kind !== "index" && rec2.id) {
+                await wqSet((0, shared_fb_exports.doc)(db, "users", rec2.id), { authUid: hit.uid, pwDefault: false, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true }).catch(() => {
+                });
+              }
+            } else if (w1.status === "network") {
+              if (hit.kind === "uid" || hit.kind === "index") throw failR2("network");
+              if (hit.kind === "manager") {
+                const mgr4 = hit.rec || {};
+                const res3 = await attachManagerLogin({ name: mgr4.name || hit.name, code: String(mgr4.code || hit.code || code), password: DEFAULT_REP_PASSWORD });
+                if (!res3 || res3.state === "error") throw failR2("manager-login");
+                await saveManagerLogin(mgr4.id || hit.uid, { email: res3.email || "", loginCode: String(mgr4.code || hit.code || code), ...res3 }).catch(() => {
+                });
+              } else {
+                await resetPin(rec2, DEFAULT_REP_PASSWORD);
+              }
+            } else {
+              throw failR2(String(w1.detail || w1.status).slice(0, 60));
+            }
+          } else if (hit.kind === "manager") {
+            const mgr5 = hit.rec || {};
+            const res4 = await attachManagerLogin({ name: mgr5.name || hit.name, code: String(mgr5.code || hit.code || code), password: DEFAULT_REP_PASSWORD });
+            if (!res4 || res4.state === "error") throw failR2("manager-login");
+            await saveManagerLogin(mgr5.id || hit.uid, { email: res4.email || "", loginCode: String(mgr5.code || hit.code || code), ...res4 }).catch(() => {
             });
           } else {
-            const rec2 = Object.assign({}, hit.rec || {}, { authUid: hit.uid || (hit.rec && hit.rec.authUid) || "", id: (hit.rec && hit.rec.id) || hit.uid, code: String((hit.rec && hit.rec.code) || hit.code || code) });
-            if (!rec2.authUid && !rec2.id) {
-              const er = new Error("Reset failed: no-uid");
-              er.reason = "no-uid";
-              throw er;
-            }
+            if (!rec2.authUid && !rec2.id) throw failR2("no-uid");
             await resetPin(rec2, DEFAULT_REP_PASSWORD);
           }
           await closeReq(code);
@@ -778,7 +850,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.345";
+var APP_BUILD = "6.346";
 
 // shared-updater.js
 var VURL = "version.json";

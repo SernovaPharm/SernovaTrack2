@@ -1628,7 +1628,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.345";
+var APP_BUILD = "6.346";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7142,7 +7142,7 @@ function pwReqErrorText(e) {
 async function forgotPassword(code) {
   var c = normCode(code);
   if (!c) throw new Error("Type your rep code first");
-  var base = { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "rep", ua: String(navigator.userAgent || "").slice(0, 180) };
+  var base = { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "rep", uid: String((auth && auth.currentUser && auth.currentUser.uid) || ""), ua: String(navigator.userAgent || "").slice(0, 180) };
   var ref = (0, shared_fb_exports.doc)(db, "passwordRequests", c);
   // 6.332: طلب واحد بس لكل مندوب — لو فيه طلب مفتوح بالفعل مش بنكتب واحد تاني
   try {
