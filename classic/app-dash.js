@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.397";
+var APP_BUILD = "6.399";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -19064,9 +19064,7 @@ var ADMIN_NAV = [
     { key: "ff-teams", label: "Team", icon: "bi-people-fill" },
     { key: "ff-products", label: "Products", icon: "bi-box-seam" }
   ] },
-  { type: "group", id: "cust", label: "Customers", icon: "bi-person-vcard", items: [
-    { key: "doctors", label: "Doctors", icon: "bi-person-vcard" }
-  ] },
+  { type: "item", key: "doctors", label: "Customers", icon: "bi-person-vcard" },
   { type: "group", id: "plan", label: "Planning", icon: "bi-calendar-week", items: [
     { key: "b-plans", label: "Visits Plans", icon: "bi-calendar-week" },
     { key: "calendar", label: "Calendar", icon: "bi-calendar3" },
@@ -20051,7 +20049,7 @@ function pmReadOnly(host) {
 // نفس سلوك PharmaVee: زر Display، فلتر لكل عمود، ترتيب بالعنوان، تجميع بسحب العمود،
 // صفحات 5/10/20/50/100/200، وتصدير إكسيل لكل الصفوف. مفيش زر طباعة في القسم ده.
 var PV_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var PV_ST = { key: "coverage", from: "", to: "", rows: [], shown: [], page: 0, size: 20, sort: "", dir: 1, groups: [], filters: {}, busy: false, loaded: false, open: {} };
+var PV_ST = { key: "coverage", from: "", to: "", rows: [], shown: [], page: 0, size: 20, sort: "", dir: 1, groups: [], filters: {}, busy: false, loaded: false, open: {}, tabs: true };
 var PV_PAGES = [5, 10, 20, 50, 100, 200];
 
 var pvNum = (v) => {
@@ -21299,6 +21297,11 @@ var vd_reports_page = {
       PV_ST.to = t3;
     }
     if (!isCov && !PV_REPORTS.some((r) => r.k === PV_ST.key)) PV_ST.key = "visitsDetailed";
+    const vdShowTabs = !isCov && !!PV_ST.tabs;
+    const vdRepName = (PV_REPORTS.find((r) => r.k === PV_ST.key) || {}).t || "Report";
+    const vdCardK = Object.keys(PV_CARD_TYPE).find((c) => PV_CARD_TYPE[c] === PV_ST.key);
+    const vdCardLabel = (PV_LIST.find((x) => x.k === vdCardK) || {}).t;
+    const vdTitle = isCov ? "Coverage Report" : vdShowTabs ? "Visits Details Report" : vdCardLabel || vdRepName;
     const fEmp = PV_ST.emp || "", fType = PV_ST.type || "";
     host.innerHTML = `<style>
       .vd-tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;justify-content:space-between}
@@ -21322,6 +21325,10 @@ var vd_reports_page = {
       .vd-tbl tbody tr:nth-child(even) td{background:rgba(140,150,170,.07)}
       .vd-tbl td.vd-n{font-variant-numeric:tabular-nums;font-weight:700}
       .vd-tbl tr.vd-grp td{background:var(--soft);font-weight:800;color:var(--title)}
+      .vd-nodata{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:46px 20px;color:var(--mut)}
+      .vd-nodata i{font-size:28px;color:var(--line2)}
+      .vd-nodata b{color:var(--title);font-size:14px;font-weight:800}
+      .vd-nodata span{font-size:12px;text-align:center;max-width:430px;line-height:1.5}
       .vd-fbtn{border:0;background:none;color:inherit;opacity:.5;padding:0 2px;cursor:pointer}
       .vd-fbtn.on{opacity:1;color:#C9A24B}
       .vd-fi{width:100%;margin-top:4px;border-radius:5px;border:1px solid var(--line2);font-size:11px;padding:2px 6px;font-family:inherit}
@@ -21355,7 +21362,7 @@ var vd_reports_page = {
       .vd-tb .pv-backbar{margin:0}
       .vd-b{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap;flex:none !important;border:1px solid var(--line2);background:var(--soft);color:var(--title);border-radius:6px;padding:6px 12px !important;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;height:32px !important;width:auto !important;min-width:0}
     </style>
-    <div class="vd-tb">${pvBackBtnHtml()}<h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div></div>
+    <div class="vd-tb">${pvBackBtnHtml()}<h4>${esc(vdTitle)}</h4><div style="flex:1"></div></div>
     <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
       <div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>
       <div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="vd-from" value="${esc(PV_ST.from)}"></div>
@@ -21363,7 +21370,7 @@ var vd_reports_page = {
       <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "vd-type", value: fType, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>
       <div style="flex:1"></div>
     </div></div>
-    ${isCov ? "" : `<div class="vd-tabs">${VD_TABS.map((t3) => `<button type="button" class="vd-tab${t3.k === PV_ST.key ? " on" : ""}" data-vdtab="${t3.k}">${esc(t3.t)}</button>`).join("")}</div>`}
+    ${vdShowTabs ? `<div class="vd-tabs">${VD_TABS.map((t3) => `<button type="button" class="vd-tab${t3.k === PV_ST.key ? " on" : ""}" data-vdtab="${t3.k}">${esc(t3.t)}</button>`).join("")}</div>` : ""}
     <div id="vd-out">${PV_ST.loaded ? vdPageHtml() : `<div class="vd-card"><div class="vd-gz">Loading\u2026</div></div>`}</div>`;
     host.querySelectorAll("[data-vdtab]").forEach((b) => b.onclick = () => {
       PV_ST.key = b.getAttribute("data-vdtab");
@@ -21601,14 +21608,41 @@ var PV_SYN = {
   "clinic": "Clinic", "clinics": "Clinic", "\u0639\u064a\u0627\u062f\u0629": "Clinic", "\u0639\u064a\u0627\u062f\u0647": "Clinic",
   "pharmacies": "Pharmacy", "doctors": "Doctor",
   "\u0635\u064a\u062f\u0644\u064a\u0629": "Pharmacy", "pharmacy": "Pharmacy",
-  "\u062f\u0643\u062a\u0648\u0631": "Doctor", "doctor": "Doctor"
+  "\u062f\u0643\u062a\u0648\u0631": "Doctor", "doctor": "Doctor",
+  "car expense": "Car expense", "car expenses": "Car expense", "carexpense": "Car expense",
+  "expense": "Expense", "expenses": "Expense",
+  "medical rep": "Medical rep", "med rep": "Medical rep", "rep": "Medical rep",
+  "supervisor": "Supervisor", "manager": "Manager", "sales": "Sales",
+  "\u0646\u0633\u0627\u0621 \u0648\u0648\u0644\u0627\u062f\u0629": "Gyna", "\u0637\u0628 \u0627\u0637\u0641\u0627\u0644": "Ped", "\u0637\u0628 \u0623\u0637\u0641\u0627\u0644": "Ped",
+  "\u0628\u0627\u0637\u0646\u064a\u0629": "IM", "\u0637\u0628 \u0628\u0627\u0637\u0646\u0629": "IM",
+  "ent": "ENT", "\u0623\u0646\u0641 \u0648\u0623\u0630\u0646": "ENT", "\u0627\u0646\u0641 \u0648\u0627\u0630\u0646": "ENT",
+  "ophthalmology": "Ophthal", "\u0639\u064a\u0648\u0646": "Ophthal",
+  "cardiology": "Cardio", "\u0642\u0644\u0628": "Cardio",
+  "urology": "Urology", "\u0645\u0633\u0627\u0644\u0643": "Urology",
+  "dentistry": "Dental", "dental": "Dental", "\u0623\u0633\u0646\u0627\u0646": "Dental", "\u0627\u0633\u0646\u0627\u0646": "Dental"
 };
+// 6.399: توحيد مفتاح التجميع — نفس النوع/التخصص بمسافات أو حالة حروف أو عربي/إنجليزي يبقى مجموعة واحدة
+function pvNormText(v) {
+  return String(v == null ? "" : v).replace(/[\u0640\u00a0\u200b-\u200f\u202a-\u202e]/g, " ").replace(/[\u064b-\u0652\u0670]/g, "").replace(/\s+/g, " ").trim().toLowerCase().replace(/[\u0623\u0625\u0622]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a");
+}
+var PV_SYN_IDX = null;
+function pvSynIdx() {
+  if (PV_SYN_IDX) return PV_SYN_IDX;
+  PV_SYN_IDX = {};
+  Object.keys(PV_SYN).forEach((k) => {
+    const n = pvNormText(k);
+    if (n && !PV_SYN_IDX[n]) PV_SYN_IDX[n] = PV_SYN[k];
+  });
+  return PV_SYN_IDX;
+}
 function pvGroupKey(v) {
-  let t = String(v == null ? "" : v).replace(/[\u00a0\u200e\u200f]/g, " ").replace(/\s+/g, " ").trim();
+  const t = String(v == null ? "" : v).replace(/[\u00a0\u200e\u200f]/g, " ").replace(/\s+/g, " ").trim();
   if (!t) return "";
-  const low = t.toLowerCase();
-  if (PV_SYN[low]) return PV_SYN[low];
-  if (PV_SYN[t]) return PV_SYN[t];
+  const idx = pvSynIdx();
+  const n = pvNormText(t);
+  if (idx[n]) return idx[n];
+  const sing = n.replace(/(ies)$/, "y").replace(/(es)$/, "").replace(/(s)$/, "");
+  if (sing && idx[sing]) return idx[sing];
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 function vdPageHtml() {
@@ -21695,19 +21729,30 @@ function vdPageHtml() {
       });
     });
   } else if (groups.length) {
-    let lastKey = null;
     const keyOf = (x3) => groups.map((g) => pvGroupKey(x3[g])).join(" \u00b7 ");
-    slice.forEach((r) => {
+    const gCount = /* @__PURE__ */ new Map();
+    rows.forEach((x3) => {
+      const k2 = keyOf(x3);
+      gCount.set(k2, (gCount.get(k2) || 0) + 1);
+    });
+    const gSorted = rows.slice().sort((a, b) => {
+      const ka = keyOf(a), kb = keyOf(b);
+      return ka < kb ? -1 : ka > kb ? 1 : 0;
+    });
+    let lastKey = null;
+    gSorted.slice(from, from + size).forEach((r) => {
       const gk = keyOf(r);
       if (gk !== lastKey) {
         lastKey = gk;
-        const cnt = rows.filter((x3) => keyOf(x3) === gk).length;
-        body += `<tr class="vd-grp"><td colspan="${rep.cols.length}">${esc(gk || "(empty)")} \u2014 ${cnt}</td></tr>`;
+        body += `<tr class="vd-grp"><td colspan="${rep.cols.length}">${esc(gk || "(empty)")} \u2014 ${gCount.get(gk) || 0}</td></tr>`;
       }
       body += vdRow(r);
     });
   } else {
     body = slice.map((r) => vdRow(r)).join("");
+  }
+  if (!rows.length) {
+    return `<div class="vd-card" style="padding:0;overflow:hidden"><div class="vd-nodata"><i class="bi bi-inbox"></i><b>No data for this period</b><span>There is nothing to show for the selected employee, type and dates. Widen the date range or clear the filters and try again.</span></div></div>`;
   }
   const head = rep.cols.map((c) => {
     const [k2, label] = c;
@@ -21950,6 +21995,7 @@ var pv_card_page = (k, title, desc) => ({
   async render(host) {
     VD_MODE = "visits";
     PV_ST.key = PV_CARD_TYPE[k] || "visitsDetailed";
+    PV_ST.tabs = k === "pv-reports";
     PV_ST.page = 0;
     PV_ST.loaded = true;
     return vd_reports_page.render(host);
@@ -21961,6 +22007,7 @@ PAGES["pv-expenses"] = [{
   async render(host) {
     VD_MODE = "visits";
     PV_ST.key = "expensesReport";
+    PV_ST.tabs = false;
     PV_ST.page = 0;
     return vd_reports_page.render(host);
   }

@@ -99,7 +99,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.397";
+var APP_BUILD = "6.399";
 
 // shared-updater.js
 var VURL = "version.json";
