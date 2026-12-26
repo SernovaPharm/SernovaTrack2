@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.403";
+var APP_BUILD = "6.405";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3548,6 +3548,10 @@ function watchAuth(onUser, onNone, onError) {
       }
       pendingNotice = "";
       state.uid = u.uid;
+      try {
+        loadRolePerms(p.data().role);
+      } catch (e) {
+      }
       state.me = {
         uid: u.uid,
         email: u.email,
@@ -9093,7 +9097,7 @@ var dash_page_visits_default = {
         { t: "Products", render: (v) => esc((v.products || []).join(", ")) || "\u2014" },
         { t: "Samples", render: (v) => esc((v.samples || []).join(", ")) || "\u2014" },
         { t: "Notes", render: (v) => `<span title="${esc(v.notes)}">${esc((v.notes || "").slice(0, 40))}${(v.notes || "").length > 40 ? "\u2026" : ""}</span>` },
-        { t: "", render: (v) => `<a class="btn btn-soft btn-sm" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-box-arrow-up-right"></i></a>${state.me?.role === "supervisor" ? "" : ` <button class="btn btn-soft btn-sm text-danger" data-del="${v.id}"><i class="bi bi-trash"></i></button>`}` }
+        { t: "", render: (v) => `<a class="btn btn-soft btn-sm" target="_blank" rel="noopener" href="${mapsLink(v.lat, v.lng)}"><i class="bi bi-box-arrow-up-right"></i></a>${canAct("b-visits", "delete") ? "" : ` <button class="btn btn-soft btn-sm text-danger" data-del="${v.id}"><i class="bi bi-trash"></i></button>`}` }
       ], rows2, {
         search: false,
         onRow: (v) => visitDetail(v, () => this.render(host)),
@@ -12180,7 +12184,7 @@ function drawList(host, arg) {
     { t: "Status", render: (x3) => badge(x3.plan), val: (x3) => S4(x3.plan?.status || "none") },
     { t: "Visits count", render: (x3) => hasPlan(x3.plan) ? `<b>${visitsOf(x3.plan)}</b>` : "\u2014", val: (x3) => visitsOf(x3.plan) },
     { t: "Submitted at", render: (x3) => esc(fmtDT(x3.plan?.submittedAt)), val: (x3) => toDate(x3.plan?.submittedAt)?.getTime() || 0 },
-    { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+    { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && canAct("b-plans", "delete") ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
   const sorted3 = list3.slice().sort((a, b) => {
     const pa = hasPlan(a.plan) ? 1 : 0, pb = hasPlan(b.plan) ? 1 : 0;
@@ -13374,7 +13378,10 @@ function makePage(kind) {
       paint2();
     };
     const add = $("#lv-add", host);
-    if (add) add.onclick = () => formModal(null);
+    if (add) {
+      if (!canAct(kind === "timeoff" ? "b-timeoff" : "b-leaves", "add")) add.style.display = "none";
+      else add.onclick = () => formModal(null);
+    }
     paint2();
   }
   function paint2() {
@@ -13831,6 +13838,43 @@ var noTeam = () => {
 var accessibleVisit = (v) => areaAllowed(v.area) && inScope(v);
 var isAdmin2 = () => state.me?.role !== "supervisor";
 // 6.403: رسالة مفهومة بدل خطأ Firebase الخام
+// 6.404: مصفوفة الصلاحيات — لكل دور ولكل شاشة: إضافة / تعديل / حذف. متخزنة في Firestore مع دور الدور
+var PERM_ACT_SCREENS = ["ff-employees", "doctors", "ff-managers", "ff-teams", "ff-products", "b-plans", "b-leaves", "b-timeoff", "b-expenses", "b-car", "b-requests", "b-events", "b-visits"];
+var PERM_SCREEN_OF_KIND = { leave: "b-leaves", timeoff: "b-timeoff", expense: "b-expenses", carexpense: "b-car" };
+var permScreenOfKind = (kind) => PERM_SCREEN_OF_KIND[String(kind || "")] || "b-expenses";
+var myPermRole = () => {
+  try {
+    const r = String(state.me && state.me.role || "");
+    if (r === "supervisor" || r === "manager") return "manager";
+    if (r === "rep") return "rep";
+    if (r === "marketing") return "marketing";
+    return "admin";
+  } catch (e) {
+    return "admin";
+  }
+};
+var roleActsOf = (roleKey) => {
+  try {
+    const cached = typeof rolePermsCache !== "undefined" ? rolePermsCache.get(roleKey) : null;
+    if (cached && cached.acts && typeof cached.acts === "object") return cached.acts;
+    const d = typeof pmbRoleDoc === "function" ? pmbRoleDoc(roleKey) : null;
+    return d && d.acts && typeof d.acts === "object" ? d.acts : {};
+  } catch (e) {
+    return {};
+  }
+};
+// كل الشاشات بتسأل الدالة دي بس — شاشة جديدة بتضيف صفها في المصفوفة من غير كود
+var canAct = (screen, act) => {
+  try {
+    const role = myPermRole();
+    if (role === "admin") return true;
+    const a = roleActsOf(role)[screen];
+    if (a && typeof a[act] === "boolean") return a[act];
+    return isAdmin2();
+  } catch (e) {
+    return isAdmin2();
+  }
+};
 var friendlyErr = (e, fallback) => {
   const m = String(e && (e.code || e.message) || e || "");
   if (/permission|insufficient|unauthorized|unauthenticated|403/i.test(m)) return "You do not have permission to do that. Ask an admin.";
@@ -14896,7 +14940,10 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
       paint2();
     };
     const add = $("#lv-add", host);
-    if (add) add.onclick = () => form4(() => reload2(), null);
+    if (add) {
+      if (!canAct(permScreenOfKind(kind), "add")) add.style.display = "none";
+      else add.onclick = () => form4(() => reload2(), null);
+    }
     paint2();
   }
   let typeF = "";
@@ -14936,7 +14983,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     const acts = (r) => {
       const key = esc(r.rowKey || r.id);
       const pending2 = !r.status || S5(r.status) === "pending";
-      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${state.me?.role !== "supervisor" ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
+      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${canAct(permScreenOfKind(kind), "delete") ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
     };
     const cols = [
       { t: "Employee", cell: (r) => `<span class="nm2">${esc(r.employeeName || "\u2014")}</span>` },
@@ -15732,7 +15779,7 @@ var requestsPageObj = marketingPage("crequest", "Customer Requests", "Add reques
   { t: "Target date", render: (r) => esc(fmtDay2(r.targetDate)), val: (r) => S6(r.targetDate) },
   { t: "Cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
   decisionCol,
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${canAct("b-requests", "edit") && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("b-requests", "delete") ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => requestForm(onDone, row2));
 var teamOf = (r) => r.team || ff.employees.find((e) => nc3(e.code) === nc3(r.code))?.team || "";
 var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
@@ -15745,7 +15792,7 @@ var eventsPageObj = marketingPage("event", "Events", "Add event", () => [
   { t: "Cost/Doctor", cls: "text-end", render: (r) => esc(money(r.costPerDoctor)), val: (r) => num4(r.costPerDoctor) },
   { t: "Total cost", cls: "text-end", render: (r) => `<b>${esc(money(r.amount))}</b>`, val: (r) => num4(r.amount) },
   decisionCol,
-  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+  { t: "", cls: "text-end", render: (r) => `<div class="rq-act">${canAct("b-events", "edit") && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("b-events", "delete") ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>` }
 ], (onDone, row2) => eventForm(onDone, row2));
 onFF(() => {
 });
@@ -16229,7 +16276,7 @@ var dash_page_ffproducts_default = {
             </div>
             ${bulkBar()}
             <div class="table-responsive"><table class="table align-middle ff-tbl mb-0"><thead><tr><th class="bulk-td"></th><th>Name</th><th class="text-end">Price (EGP)</th><th></th></tr></thead>
-              <tbody>${rows2.length ? rows2.map((r) => `<tr data-q="${esc(r.name)}">${bulkCell(esc(r.id))}<td><b>${esc(r.name)}</b></td><td class="text-end ff-price">${r.price ? Number(r.price).toLocaleString("en-US", { maximumFractionDigits: 2 }) : '<span class="text-secondary">\u2014</span>'}</td><td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button><button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td></tr>`).join("") : `<tr><td colspan="4"><div class="empty"><i class="bi bi-box-seam"></i>No products yet.</div></td></tr>`}</tbody></table></div>
+              <tbody>${rows2.length ? rows2.map((r) => `<tr data-q="${esc(r.name)}">${bulkCell(esc(r.id))}<td><b>${esc(r.name)}</b></td><td class="text-end ff-price">${r.price ? Number(r.price).toLocaleString("en-US", { maximumFractionDigits: 2 }) : '<span class="text-secondary">\u2014</span>'}</td><td class="text-nowrap text-end">${canAct("ff-products", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("ff-products", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td></tr>`).join("") : `<tr><td colspan="4"><div class="empty"><i class="bi bi-box-seam"></i>No products yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
       wireReport(host, "ffp", { title: "Products", name: "Products", filename: `products-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} products`] });
       const q2 = host.querySelector(".ff-q");
@@ -16386,7 +16433,7 @@ var dash_page_ffteams_default = {
               <td><span class="ff-code">${esc(r.code)}</span></td>
               <td>${(r.products || []).length ? (r.products || []).map((p) => `<span class="ff-tag">${esc(p)}</span>`).join(" ") : '<span class="text-secondary">\u2014</span>'}</td>
               <td>${(r.specialties && r.specialties.length ? r.specialties : r.specialty ? [r.specialty] : []).map((x3) => `<span class="ff-tag">${esc(x3)}</span>`).join(" ") || '<span class="text-secondary">\u2014</span>'}</td>
-              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+              <td class="text-nowrap text-end">${canAct("ff-teams", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}
                 <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
             </tr>`).join("") : `<tr><td colspan="6"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
@@ -16965,8 +17012,7 @@ function ffPeoplePage(kind) {
             }
             return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}">${esc(String(val3))}</span>`;
           })()}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}${isAdmin2() ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
-                  <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}${canAct("ff-employees", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("ff-employees", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
@@ -17583,8 +17629,7 @@ var dash_page_customers_default = {
               <td>${esc(r.address || "\u2014")}</td>
               <td>${esc(r.frequency || "\u2014")}</td>
               <td>${r.repName ? `${esc(r.repName)} <span class="ff-code">${esc(r.repCode)}</span>` : '<span class="text-secondary">Unassigned</span>'}</td>
-              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button>${isAdmin2() ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
-                <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
+              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button>${canAct("doctors", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("doctors", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
             </tr>`;
       host.innerHTML = pageHead(
         "Doctors",
@@ -22130,6 +22175,15 @@ var pmbOverride = (g, k) => {
   return d[g][k] !== false;
 };
 var pmbRoleRange = (key, g, k) => rangeOf(pmbRoleDoc(key), g, k);
+var PMB_ACTS = [["add", "Add"], ["edit", "Edit"], ["del", "Delete"]];
+var pmbActVal = (key, screen, act) => {
+  if (key === "admin") return true;
+  const d = pmb.draftRole && pmb.draftRole.acts && pmb.draftRole.acts[screen];
+  if (d && typeof d[act] === "boolean") return d[act];
+  const base = (pmbRoleDoc(key) || {}).acts && (pmbRoleDoc(key) || {}).acts[screen];
+  if (base && typeof base[act] === "boolean") return base[act];
+  return false;
+};
 var pmbDraftRoleRange = (key, g, k) => {
   const d = pmb.draftRole;
   const r = d && d.ranges && d.ranges[g] && d.ranges[g][k];
@@ -22168,6 +22222,10 @@ function pmbCss() {
   const s = document.createElement("style");
   s.id = "pmb-css";
   s.textContent = `
+.pmb-acts{display:inline-flex;gap:4px;margin-inline-start:6px}
+.pmb-act{width:22px;height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0;cursor:pointer}
+.pmb-act.on{background:var(--gold);border-color:var(--gold);color:#fff}
+.pmb-act:disabled{opacity:.5;cursor:default}
 .pmb{--pmb-gap:12px}
 .pmb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px}
 .pmb-top h4{margin:0;font-size:16px;font-weight:800;color:var(--title)}
@@ -22293,7 +22351,7 @@ function pmbRoleCards() {
       const v = locked ? true : pmbDraftVal(role, g.g, it.k);
       return `<div class="pmb-it"><span class="pmb-lb" title="${esc(it.l)}">${esc(it.l)}</span>
           <button type="button" class="pmb-cal${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button>
-          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button></div>`;
+          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button>${PERM_ACT_SCREENS.indexOf(it.k) >= 0 ? `<span class="pmb-acts">${PMB_ACTS.map(([ak, al]) => `<button type="button" class="pmb-act${pmbActVal(role, it.k, ak) ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} title="${al} on this screen" aria-pressed="${pmbActVal(role, it.k, ak)}">${al.charAt(0)}</button>`).join("")}</span>` : ""}</div>`;
     }).join("")}</div></section>`;
   }).join("");
 }
@@ -22388,6 +22446,15 @@ function pmbPaint(host) {
     const scope = b.dataset.scope || "role";
     openPmbRange(host, b, scope, g, k2);
   });
+  host.querySelectorAll("[data-pmb-act]").forEach((b) => b.onclick = () => {
+    if (pmb.role === "admin") return;
+    const [screen, act] = String(b.dataset.pmbAct).split("|");
+    pmb.draftRole = pmb.draftRole || {};
+    pmb.draftRole.acts = pmb.draftRole.acts || {};
+    pmb.draftRole.acts[screen] = pmb.draftRole.acts[screen] || {};
+    pmb.draftRole.acts[screen][act] = !pmbActVal(pmb.role, screen, act);
+    pmbPaint(host);
+  });
   host.querySelectorAll("[data-pmb-chip]").forEach((b) => b.onclick = (ev) => {
     if (ev.target.closest(".pmb-cal")) return;
     const [g, k2] = String(b.dataset.pmbChip).split("|");
@@ -22421,7 +22488,12 @@ function pmbPaint(host) {
         baseRanges[g][k3] = draftRanges[g][k3];
       });
     });
-    const out = { ranges: baseRanges };
+    const baseActs = JSON.parse(JSON.stringify(base.acts || {}));
+    const draftActs = (pmb.draftRole && pmb.draftRole.acts) || null;
+    if (draftActs) Object.keys(draftActs).forEach((screen) => {
+      baseActs[screen] = Object.assign({}, baseActs[screen] || {}, draftActs[screen]);
+    });
+    const out = { ranges: baseRanges, acts: baseActs };
     GROUPS.forEach((g) => {
       out[g.g] = out[g.g] || {};
       g.items.forEach((it) => {
