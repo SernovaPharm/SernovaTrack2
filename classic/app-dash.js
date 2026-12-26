@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.369";
+var APP_BUILD = "6.370";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3708,6 +3708,14 @@ async function loadRolePerms(role) {
 }
 function start() {
   stop();
+  /* 6.370: بنجهّز خريطة الحساب القياسي قبل ما الشاشات ترسم، وبعدها بنعيد الرسم */
+  primeMgrCanon().then(() => {
+    try {
+      notify2();
+    } catch (e) {
+    }
+  }).catch(() => {
+  });
   const today2 = dayKeyOf();
   state.cacheFrom = addDays(today2, -14);
   const mark = (k) => {
@@ -7122,8 +7130,31 @@ var mgrKeysOf = (m) => {
 // الفريق مش بيحدد المدير (Garas و Metwaly في نفس فريق Karman)، والاسم النصي كمان مش دليل.
 // 6.183: زرار Team بيكتب users/{rep}.managerId = users doc id بتاع المدير.
 // سجل المدير في مجلد managers مش شايل الـ id ده، فبنوصل لحساب المدير بالكود (نفس اللي شاشة Managers بتعمله).
+/* 6.370: حساب المدير القياسي (الكود -> البروفايل اللي إيميله الإيميل القياسي للكود).
+   كل مقارنة فريق بتمر من هنا، فالفلاتر (Doctors / Visits / Plans / Movement / التقارير)
+   ما بقتش تتعامل مع الحساب المكرر القديم. */
+var MGR_CANON = /* @__PURE__ */ new Map();
+var mgrCanonPrimed = false;
+async function primeMgrCanon() {
+  if (mgrCanonPrimed) return;
+  mgrCanonPrimed = true;
+  try {
+    const profs = await fetchManagerProfiles();
+    for (const p of profs) {
+      const c = normCode(p.code);
+      if (!c) continue;
+      const role = roleKey(p);
+      if (role !== "supervisor" && role !== "manager") continue;
+      const email = S5(p.email).toLowerCase();
+      if (email && email === S5(repEmail(c)).toLowerCase()) MGR_CANON.set(c, S5(p.uid));
+    }
+  } catch (e) {
+  }
+}
 var mgrAccountUid = (m) => {
   if (!m) return "";
+  const canon = MGR_CANON.get(normCode(m && m.code));
+  if (canon) return canon;
   // 6.184: مودال Supervisor team بيقارن rep.managerId بـ loginUid بتاع المدير.
   // سجل المدير في مجلد managers مش دايمًا شايل loginUid/code، فبنجيبه من ff.managers بنفس الـ id/code/name.
   const dir = typeof ff !== "undefined" && ff && asArray(ff.managers);

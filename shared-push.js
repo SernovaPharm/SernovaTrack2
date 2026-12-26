@@ -1,8 +1,8 @@
-import { hybridNative, nativePushPermission, nativePushToken } from "./shared-native.js?v=6.369";
+import { hybridNative, nativePushPermission, nativePushToken } from "./shared-native.js?v=6.370";
 // إشعارات الهاتف (Web Push) — الطلب والسماح ورمز الجهاز.
 // يعمل في Chrome على أندرويد وفي أي متصفح حديث، ولا يعمل داخل تطبيق WebView.
-import { app } from "./shared-firebase-config.js?v=6.369";
-import { PUSH_VAPID } from "./shared-push-config.js?v=6.369";
+import { app } from "./shared-firebase-config.js?v=6.370";
+import { PUSH_VAPID } from "./shared-push-config.js?v=6.370";
 
 const SW_URL = "push-sw.js";
 const SW_SCOPE = "./push-scope/";
