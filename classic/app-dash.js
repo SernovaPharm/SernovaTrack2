@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.401";
+var APP_BUILD = "6.403";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -13830,6 +13830,12 @@ var noTeam = () => {
 };
 var accessibleVisit = (v) => areaAllowed(v.area) && inScope(v);
 var isAdmin2 = () => state.me?.role !== "supervisor";
+// 6.403: رسالة مفهومة بدل خطأ Firebase الخام
+var friendlyErr = (e, fallback) => {
+  const m = String(e && (e.code || e.message) || e || "");
+  if (/permission|insufficient|unauthorized|unauthenticated|403/i.test(m)) return "You do not have permission to do that. Ask an admin.";
+  return fallback || m;
+};
 var fmtDay2 = (k) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(S6(k))) return "\u2014";
   return (/* @__PURE__ */ new Date(k + "T00:00:00")).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -16156,11 +16162,11 @@ async function teamModal(uid, name, refresh) {
 }
 
 // shared-bulk.js
-var bulkBar = () => `<div class="bulk-bar">
+var bulkBar = () => !isAdmin2() ? "" : `<div class="bulk-bar">
   <label class="bulk-all-w"><input type="checkbox" class="bulk-all"><span>Select all</span></label>
   <button type="button" class="btn btn-soft btn-sm text-danger bulk-del" disabled><i class="bi bi-trash ms-1"></i> Delete selected</button>
   <span class="small text-secondary bulk-n"></span></div>`;
-var bulkCell = (id) => `<td class="bulk-td"><input type="checkbox" class="bulk-row" value="${id}"></td>`;
+var bulkCell = (id) => isAdmin2() ? `<td class="bulk-td"><input type="checkbox" class="bulk-row" value="${id}"></td>` : `<td class="bulk-td"></td>`;
 function wireBulk(host, onDelete) {
   const all = host.querySelector(".bulk-all");
   const del = host.querySelector(".bulk-del");
@@ -16959,8 +16965,8 @@ function ffPeoplePage(kind) {
             }
             return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}">${esc(String(val3))}</span>`;
           })()}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
-                  <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}${isAdmin2() ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                  <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
@@ -17577,8 +17583,8 @@ var dash_page_customers_default = {
               <td>${esc(r.address || "\u2014")}</td>
               <td>${esc(r.frequency || "\u2014")}</td>
               <td>${r.repName ? `${esc(r.repName)} <span class="ff-code">${esc(r.repCode)}</span>` : '<span class="text-secondary">Unassigned</span>'}</td>
-              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button><button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
-                <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
+              <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button>${isAdmin2() ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
             </tr>`;
       host.innerHTML = pageHead(
         "Doctors",
@@ -17680,7 +17686,7 @@ var dash_page_customers_default = {
             } catch (e) {
               const m = e.message || errText(e);
               if (/^Cannot/.test(m)) blockedMsg("Cannot delete", esc(m));
-              else toast2(m, "err");
+              else toast2(friendlyErr(e, m), "err");
             }
           };
         });
@@ -19229,6 +19235,8 @@ var adminNavHtml = () => {
   }).join("");
 };
 var lastRaw = "";
+var NAV_G_INIT = false;
+var NAV_G_USER = false;
 var current = "overview";
 var signedIn = false;
 var timer = null;
@@ -19420,9 +19428,12 @@ function renderShell() {
   const sideX = $("#side-x");
   if (sideX) sideX.onclick = closeSide;
   $$(".nl").forEach((a) => a.onclick = closeSide);
+  NAV_G_INIT = false;
+  NAV_G_USER = false;
   {
     // 6.401: عنوان المجموعة كان بيشتغل للأدمن بس، فالمدير كان بيضغط ومفيش حاجة بتحصل
     $$(".ng-h").forEach((h) => h.addEventListener("click", () => {
+      NAV_G_USER = true;
       const g = h.parentElement;
       if (document.body.classList.contains("side-min")) {
         document.body.classList.remove("side-min");
@@ -19503,10 +19514,15 @@ function go() {
   $$(".nl").forEach((a) => a.classList.toggle("active", a.dataset.k === current));
   $$(".ng").forEach((g) => {
     const has = !!g.querySelector(`.nl.kid[data-k="${current}"]`);
-    g.classList.toggle("open", isSup() ? true : has);
+    if (!NAV_G_INIT) {
+      g.classList.toggle("open", isSup() ? true : has);
+    } else if (!NAV_G_USER && has && !g.classList.contains("open")) {
+      g.classList.add("open");
+    }
     const h = g.querySelector(".ng-h");
     if (h) h.setAttribute("aria-expanded", String(g.classList.contains("open")));
   });
+  NAV_G_INIT = true;
   $("#ttl").textContent = !isSup() && ADMIN_LABELS[k] ? ADMIN_LABELS[k] : page.title;
   try {
     regNames();
