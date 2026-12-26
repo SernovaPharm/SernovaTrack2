@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.377";
+var APP_BUILD = "6.378";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1507,8 +1507,10 @@ function registerNames() {
 // shared-title.js
 var APP_TITLE = "Sernova Dashboard";
 function initTitleAnim() {
-  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /* 6.378: عنوان التاب بيفضل ثابت — كان بيلف كل 420 مللي، وده كان بيبان كحركة مستمرة */
   document.title = APP_TITLE;
+  return;
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduce) return;
   const text = APP_TITLE + "   ";
   let i = 0, timer2 = null;

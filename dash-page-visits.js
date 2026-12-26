@@ -1,14 +1,14 @@
-import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.377";
-import { state, visitsRange, deleteVisit, errText, can } from "./dash-data.js?v=6.377";
-import { visitsIn } from "./dash-analytics.js?v=6.377";
-import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, toast, confirmBox, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.377";
-import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js?v=6.377";
-import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js?v=6.377";
-import { t as tr } from "./shared-i18n.js?v=6.377";
-import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf } from "./shared-risk.js?v=6.377";
-import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.377";
-import { visitDetail } from "./dash-visitdetail.js?v=6.377";
-import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.377";
+import { managerOptions, managerValue, managerOfVisit } from "./shared-manager-roster.js?v=6.378";
+import { state, visitsRange, deleteVisit, errText, can } from "./dash-data.js?v=6.378";
+import { visitsIn } from "./dash-analytics.js?v=6.378";
+import { $, filterBar, bindFilters, dataTable, skeleton, locBadge, exportXlsx, toast, confirmBox, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.378";
+import { esc, normText, fmtShortDate, fmtTime, fmtDist, weekStartOf, mapsLink } from "./shared-utils.js?v=6.378";
+import { LOC_STATUS, VISIT_KIND, VISIT_TYPE, REVIEW_STATUS } from "./shared-constants.js?v=6.378";
+import { t as tr } from "./shared-i18n.js?v=6.378";
+import { riskForVisit, riskShort, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf } from "./shared-risk.js?v=6.378";
+import { L, repsList, areasList, newFilters, today, isReady } from "./dash-common.js?v=6.378";
+import { visitDetail } from "./dash-visitdetail.js?v=6.378";
+import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.378";
 
 const f = newFilters("week"); const x = { text: "", loc: "", kind: "", vt: "", risk: "", manager: "" };
 const riskPill = (r) => r.level === "suspect"
