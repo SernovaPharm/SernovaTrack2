@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.379";
+var APP_BUILD = "6.380";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1035,6 +1035,17 @@ var started2 = false;
 var lastSw = 0;
 var deferFrom = 0;
 var deferTimer = null;
+// 6.380: التحديث التلقائي مبيخطفش جلسة مفتوحة — فحص واحد لكل إصدار في الجلسة، ومفيش استبدال لصفحة المستخدم بدأ يستخدمها
+var USER_ACTIVE = false;
+try {
+  ["pointerdown", "keydown", "touchstart", "wheel"].forEach(function(ev) {
+    window.addEventListener(ev, function() {
+      USER_ACTIVE = true;
+    }, { passive: true });
+  });
+} catch (e) {
+}
+var SS_CHECKED = "pt-upd-checked";
 var inApk = () => {
   try {
     if (window.SernovaTransport || window.AndroidNative) return true;
@@ -1208,7 +1219,7 @@ async function forceRefresh() {
   } catch (e) {
   }
   try {
-    [DONE, TRY, GIVEUP, "pt-apk-upd"].forEach((k) => {
+    [DONE, TRY, GIVEUP, "pt-apk-upd", "pt-upd-checked", "pt-rb"].forEach((k) => {
       try {
         sessionStorage.removeItem(k);
       } catch (e) {
@@ -1354,6 +1365,12 @@ async function checkNow(force) {
     }
     return true;
   }
+  if (readSS(SS_CHECKED) === b) return false;
+  if (USER_ACTIVE) {
+    writeSS(SS_CHECKED, b);
+    return false;
+  }
+  writeSS(SS_CHECKED, b);
   if (triesFor(b) >= MAX_TRY) {
     writeSS(GIVEUP, b);
     return false;

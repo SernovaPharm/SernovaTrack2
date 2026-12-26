@@ -1,9 +1,9 @@
 // v6.0: سجل دخول التطبيق — المدير العام بس بيشوف مين دخل تطبيق الموبايل وإمتى ومن أي جهاز.
 // (المندوب أو المدير بيكتب سطره بنفسه عند الدخول، والقواعد بتفرض إنه يكتب عن نفسه بس.)
-import { db } from "./shared-firebase-config.js?v=6.379";
-import { collection, query, orderBy, limit, getDocsFromServer } from "./shared-fb.js?v=6.379";
-import { esc } from "./shared-utils.js?v=6.379";
-import { skeleton } from "./dash-ui.js?v=6.379";
+import { db } from "./shared-firebase-config.js?v=6.380";
+import { collection, query, orderBy, limit, getDocsFromServer } from "./shared-fb.js?v=6.380";
+import { esc } from "./shared-utils.js?v=6.380";
+import { skeleton } from "./dash-ui.js?v=6.380";
 
 const ROLE = { manager: "General manager", supervisor: "Team manager", rep: "Rep" };
 const fmt = (t) => {
