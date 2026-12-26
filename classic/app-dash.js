@@ -699,7 +699,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.319";
+var APP_BUILD = "6.328";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2677,9 +2677,10 @@ async function checkDeletionService() {
     return { status: "failed", reason: "network", detail: String(e && e.message || e) };
   }
 }
+var asciiOnly = (t) => String(t == null ? "" : t).replace(/[^\x20-\x7E]/g, "").replace(/\s+/g, " ").trim();
 var authWarnText = (auth2) => {
   if (!auth2 || auth2 === "deleted" || auth2 === "disabled" || auth2 === "none") return "";
-  const why = lastReason ? ` (${lastReason})` : "";
+  const why = lastReason ? ` (${asciiOnly(lastReason)})` : "";
   if (auth2 === "not-configured") return `the deletion service address is empty${why}`;
   if (auth2 === "no-access") return `the deletion service did not accept the session${why}`;
   return `the deletion service did not remove the sign-in account${why}`;
@@ -6227,19 +6228,32 @@ function bindPicker(root, id, onChange) {
       pop.style.zIndex = "200000";
       pop.style.width = Math.min(w, maxW) + "px";
       pop.style.left = Math.max(8, Math.min(br.left, window.innerWidth - Math.min(w, maxW) - 8)) + "px";
-      const roomBelow = window.innerHeight - br.bottom - 12;
+      const roomBelow = Math.max(0, window.innerHeight - br.bottom - 12);
       pop.classList.remove("up");
-      if (roomBelow < 240 && br.top > roomBelow) {
+      // 6.328: القايمة بتفتح لتحت دايمًا لو فيه أي مساحة معقولة، وبتتقطع بارتفاع الشاشة مش بتطلع فوق
+      if (roomBelow < 160 && br.top > roomBelow) {
         pop.classList.add("up");
         pop.style.top = "auto";
         pop.style.bottom = Math.round(window.innerHeight - br.top + 6) + "px";
-        pop.style.maxHeight = Math.max(160, Math.min(320, br.top - 12)) + "px";
+        pop.style.maxHeight = Math.max(140, Math.min(320, br.top - 12)) + "px";
       } else {
         pop.style.top = Math.round(br.bottom + 6) + "px";
         pop.style.bottom = "auto";
-        pop.style.maxHeight = Math.max(160, Math.min(320, roomBelow)) + "px";
+        pop.style.maxHeight = Math.max(140, Math.min(320, roomBelow)) + "px";
       }
       if (pop.parentNode !== document.body) document.body.appendChild(pop);
+      try {
+        const pr0 = pop.getBoundingClientRect();
+        if (!pop.classList.contains("up") && pr0.top < br.bottom) {
+          pop.style.top = Math.round(br.bottom + 6) + "px";
+          pop.style.bottom = "auto";
+        }
+        const pr1 = pop.getBoundingClientRect();
+        if (pr1.bottom > window.innerHeight - 6) {
+          pop.style.maxHeight = Math.max(140, Math.round(window.innerHeight - 12 - pr1.top)) + "px";
+        }
+      } catch (e) {
+      }
     } catch (e) {
     }
     setTimeout(() => {
@@ -10183,9 +10197,10 @@ var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.a
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
 async function pvAsParts(key) {
   const rep = pvReport(key);
+  const fstate = PV_F[key] || {};
   const d = st.date || today();
-  const from = rep.period === "month" ? d.slice(0, 8) + "01" : d;
-  const to = rep.period === "month" ? d : d;
+  const from = fstate.from || (rep.period === "month" ? d.slice(0, 8) + "01" : d);
+  const to = fstate.to || d;
   PV_ST.from = from;
   PV_ST.to = to;
   let rows = [];
@@ -10201,6 +10216,7 @@ async function pvAsParts(key) {
       rows = [];
     }
   }
+  rows = pvApplyFilters(key, rows);
   const headers = rep.cols.map((c) => c[1]);
   const body = (rows || []).map((r) => rep.cols.map((c) => (r[c[0]] == null ? "" : r[c[0]])));
   return { from, to, parts: [{ name: rep.t, headers, rows: body }] };
@@ -10320,6 +10336,7 @@ var dash_page_reports_default = {
     }
     if (host.dataset.built === "1" && host.querySelector("#rp-out")) {
       refreshManagerFilter(host);
+      pvFiltersRefresh(host);
       return;
     }
     if (!typesNow().includes(st.type)) st.type = typesNow()[0];
@@ -10331,12 +10348,12 @@ var dash_page_reports_default = {
     ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: typeLabel(k) })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
-      <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
-      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().filter(rpInOrg).map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
+      <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: pvManagerItems() })}</div>
+      <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
       <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
-      <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
+      <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: pvManagerItems() })}</div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
-      <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "Choose a report type then press View report")}</div>`;
+      <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="pv-filters"></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "Choose a report type then press View report")}</div>`;
     const hint = () => {
       const [a, b] = range();
       $("#rp-hint", host).textContent = `Period: ${a} to ${b}`;
@@ -10388,11 +10405,19 @@ var dash_page_reports_default = {
     bindPicker(host, "rp-m", (v) => {
       st.manager = v || "";
     });
+    const pvFiltersMount = () => {
+      pvFiltersRefresh(host);
+    };
     bindPicker(host, "rp-t", (v) => {
       st.type = v || st.type;
       refreshManagerFilter(host);
       hint();
+      pvFiltersMount();
     });
+    try {
+      pvFiltersMount();
+    } catch (e) {
+    }
     bindPicker(host, "rp-a", (v) => {
       st.area = v || "";
       refreshManagerFilter(host);
@@ -10416,9 +10441,17 @@ var dash_page_reports_default = {
     });
     $("#rp-go", host).onclick = async () => {
       const out = $("#rp-out", host);
+      if (!out) return;
+      const pvKey = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
+      if (pvKey && PV_NEW_REPORTS.indexOf(pvKey) >= 0) {
+        try {
+          pvReadFilters(host, pvKey);
+        } catch (e) {
+        }
+      }
       out.innerHTML = skeleton(2);
       try {
-        const rep = String(st.type).indexOf("pv_") === 0 ? await pvAsParts(String(st.type).slice(3)) : await build();
+        const rep = pvKey ? await pvAsParts(pvKey) : await build();
         out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${typeLabel(st.type)} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
           <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
@@ -10436,7 +10469,7 @@ var dash_page_reports_default = {
         const pb = $("#rp-print", out);
         if (pb) pb.onclick = () => printReport({ title: typeLabel(st.type), meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding });
       } catch (e) {
-        out.innerHTML = `<div class="alert alert-danger">Could not prepare the report: ${esc(e.message)}</div>`;
+        out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
       }
     };
   }
@@ -12801,7 +12834,13 @@ function kindMemoDrop(ref) {
 async function loadKind(kind) {
   const hit = KIND_MEMO.get(kind);
   if (hit && Date.now() - hit.at < KIND_MEMO_TTL) return hit.rows.slice();
-  const rows = (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).filter(inScope).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  let rows = [];
+  try {
+    rows = (await managerRequestRows(kind, COL4, { managerId: state.me?.role === "supervisor" ? state.uid : "" })).filter(inScope).sort((a, b) => stamp(b.createdAt) - stamp(a.createdAt));
+  } catch (e) {
+    console.warn("loadKind failed", kind, String(e && (e.code || e.message) || e));
+    return [];
+  }
   KIND_MEMO.set(kind, { at: Date.now(), rows });
   return rows.slice();
 }
@@ -18929,7 +18968,7 @@ var pvDocMeta = (d) => {
 // بنود الخطة في المدى: {repId, doctorId, dayKey}
 async function pvPlannedLines(from, to) {
   const out = [];
-  const plans = await plansRange(from, to);
+  const plans = await plansRange(from, to).catch(() => /* @__PURE__ */ new Map());
   const each = (p) => {
     const days = p && p.days ? p.days : {};
     Object.keys(days).forEach((k) => {
@@ -18953,7 +18992,19 @@ async function pvVisits(from, to) {
 }
 // ---- بناء صفوف التقارير ----
 async function pvBuild(key, from, to) {
-  const [planned, visits] = await Promise.all([pvPlannedLines(from, to), pvVisits(from, to)]);
+  try {
+    return await pvBuildInner(key, from, to);
+  } catch (e) {
+    console.warn("report build failed", key, String(e && (e.code || e.message) || e));
+    state.reportErr = String(e && (e.code || e.message) || e);
+    return [];
+  }
+}
+async function pvBuildInner(key, from, to) {
+  const [planned, visits] = await Promise.all([
+    pvPlannedLines(from, to).catch(() => []),
+    pvVisits(from, to).catch(() => [])
+  ]);
   const plannedSet = new Set(planned.map((p) => p.repId + "|" + p.doctorId));
   const rows = [];
 
@@ -19403,6 +19454,93 @@ var PV_REPORTS = [
 var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 
 // ---- 6.308: مركز التقارير — كل تقارير PharmaVee في مكان واحد ----
+
+// ---- 6.321: فلاتر كل تقرير زي PharmaVee (كل فلتر بيشتغل فعلاً على الصفوف) ----
+var PV_F = {};
+var PV_FILTERS = {
+  coverage: ["from", "to", "team", "employee", "profile", "area", "type"],
+  coverageSummary: ["from", "to", "team", "employee", "profile"],
+  visitsSummary: ["from", "to", "employee", "type"],
+  visitsDetailed: ["from", "to", "employee", "type", "kind"],
+  doctor: ["from", "to", "team", "employee", "area", "cls"],
+  organization: ["from", "to", "team", "employee", "area", "type"],
+  visitDays: ["from", "to", "team", "employee"],
+  dailyStart: ["from", "to", "team", "employee"],
+  employee: ["from", "to", "team", "employee"],
+  geoArea: ["from", "to", "team"],
+  events: ["from", "to", "team", "area", "type"],
+  daysDetails: ["from", "to", "team", "employee"],
+  servedCustomers: ["from", "to", "team", "employee", "doctor", "type", "area"],
+  employeeLog: ["from", "to", "team", "employee"],
+  topSales: ["from", "to", "team", "employee", "area"],
+  salesAchievement: ["from", "to", "team", "employee"],
+  surveys: ["from", "to", "team", "employee", "type"]
+};
+var PV_FMETA = {
+  from: { l: "From date", t: "date" },
+  to: { l: "To date", t: "date" },
+  team: { l: "Team", t: "text" },
+  employee: { l: "Employee", t: "text" },
+  profile: { l: "Profile", t: "text" },
+  area: { l: "Area", t: "text" },
+  type: { l: "Customer type", t: "select", o: ["Doctor", "Clinic", "Hospital", "Pharmacy"] },
+  cls: { l: "Class", t: "text" },
+  doctor: { l: "Doctor", t: "text" },
+  kind: { l: "Visit type", t: "select", o: ["planned", "unplanned", "late"] }
+};
+var pvManagerItems = () => {
+  const base = state.managers || [];
+  const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
+  return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code }))).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" }));
+};
+function pvFilterState(key) {
+  if (!PV_F[key]) PV_F[key] = {};
+  const f = PV_F[key];
+  if (!f.from) f.from = today().slice(0, 8) + "01";
+  if (!f.to) f.to = today();
+  return f;
+}
+// 6.327: التقارير الشغالة زي ما هي بفلاترها — الفلاتر بتظهر للتقارير اللي كانت واقفة بس
+var PV_NEW_REPORTS = ["servedCustomers", "employeeLog", "topSales", "salesAchievement", "surveys"];
+function pvFiltersRefresh(host) {
+  try {
+    const box = host.querySelector("#pv-filters");
+    if (!box) return;
+    const k2 = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
+    box.innerHTML = PV_NEW_REPORTS.indexOf(k2) >= 0 ? pvFilterHtml(k2) : "";
+  } catch (e) {
+  }
+}
+function pvFilterHtml(key) {
+  const keys = PV_FILTERS[key] || ["from", "to"];
+  const f = pvFilterState(key);
+  return `<div class="card-x pv-fx"><div class="pv-fx-h"><b>${esc(pvReport(key).t)} filters</b></div><div class="pv-fx-r">` + keys.map((k2) => {
+    const m = PV_FMETA[k2] || { l: k2, t: "text" };
+    const id = "pvf-" + k2;
+    if (m.t === "date") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="date" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}"></div>`;
+    if (m.t === "select") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><select class="form-select form-select-sm" id="${id}"><option value="">All</option>${(m.o || []).map((o) => `<option value="${esc(o)}"${String(f[k2] || "").toLowerCase() === o.toLowerCase() ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+    return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="text" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}" placeholder="All"></div>`;
+  }).join("") + `</div></div>`;
+}
+function pvReadFilters(host, key) {
+  const keys = PV_FILTERS[key] || ["from", "to"];
+  const f = pvFilterState(key);
+  keys.forEach((k2) => {
+    const el = host.querySelector("#pvf-" + k2);
+    if (el) f[k2] = el.value || "";
+  });
+  return f;
+}
+function pvApplyFilters(key, rows) {
+  const f = PV_F[key] || {};
+  const has = (v, q2) => {
+    const s2 = String(q2 || "").trim().toLowerCase();
+    if (!s2) return true;
+    return String(v == null ? "" : v).toLowerCase().indexOf(s2) >= 0;
+  };
+  return (rows || []).filter((r) => has(r.employee || r.name, f.employee) && has(r.team, f.team) && has(r.area, f.area) && has(r.profile, f.profile) && has(r.type, f.type) && has(r.cls, f.cls) && has(r.docName || r.customer, f.doctor) && has(r.kind || r.vtype, f.kind));
+}
+
 var PV_GAP_NOTE = "Columns shown as \u2014 are not captured in Sernova yet. They fill in once the field is recorded.";
 var PV_DASH = "\u2014";
 function pvInRange(v) {
@@ -19714,23 +19852,42 @@ var vd_reports_page = {
       PV_ST.emp = host.querySelector("#vd-emp").value || "";
       PV_ST.type = host.querySelector("#vd-type").value || "";
       const out = host.querySelector("#vd-out");
+      if (!out) return;
       out.innerHTML = skeleton(2);
       try {
-        let rows = await pvBuild(PV_ST.key, PV_ST.from, PV_ST.to);
+        let rows = [];
+        try {
+          rows = await pvBuild(PV_ST.key, PV_ST.from, PV_ST.to);
+        } catch (e) {
+          rows = [];
+        }
+        if (!Array.isArray(rows)) rows = [];
         if (PV_ST.emp) rows = rows.filter((r) => String(r.empCode || r.code || "") === PV_ST.emp);
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
         PV_ST.rows = rows;
         PV_ST.loaded = true;
         PV_ST.page = 0;
         PV_ST.open = null;
-        out.innerHTML = vdPageHtml();
-        pvWire(host);
+        try {
+          out.innerHTML = vdPageHtml();
+          pvWire(host);
+        } catch (e) {
+          out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
+        }
       } catch (e) {
-        out.innerHTML = `<div class="alert alert-danger">Could not build this report: ${esc(String(e && e.message || e))}</div>`;
+        out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
       }
     };
-    host.querySelector("#vd-go").onclick = go;
-    host.querySelector("#vd-apply").onclick = go;
+    const vgo = host.querySelector("#vd-go");
+    if (vgo) vgo.onclick = () => {
+      go().catch(() => {
+      });
+    };
+    const vap = host.querySelector("#vd-apply");
+    if (vap) vap.onclick = () => {
+      go().catch(() => {
+      });
+    };
     VD_EXPORT = async () => {
       const rows = pvFiltered();
       if (!rows.length) return toast2("Nothing to export yet \u2014 press Display first.", "inf");

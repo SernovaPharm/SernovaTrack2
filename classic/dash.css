@@ -2277,3 +2277,10 @@ html[data-theme=light] .text-secondary a,html[data-theme=light] small a{color:va
 .pv-rb small{font-size:10px;color:var(--soft)}
 .pv-hub-f{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 2px 2px}
 .pv-note{font-size:10.5px;color:var(--soft);padding:6px 10px;border-bottom:1px solid var(--line);background:rgba(193,138,58,.07)}
+
+/* 6.321: فلاتر كل تقرير */
+.pv-fx{padding:10px 12px;margin-bottom:10px}
+.pv-fx-h{font-size:12px;font-weight:800;color:var(--title);margin-bottom:8px}
+.pv-fx-r{display:flex;flex-wrap:wrap;gap:10px}
+.pv-fx-f{display:flex;flex-direction:column;gap:4px;min-width:150px}
+.pv-fx-f label{font-size:10.5px;font-weight:700;color:var(--soft)}
