@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.386";
+var APP_BUILD = "6.388";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -20221,6 +20221,53 @@ async function pvBuildInner(key, from, to) {
   const plannedSet = new Set(planned.map((p) => p.repId + "|" + p.doctorId));
   const rows = [];
 
+  if (key === "expensesReport") {
+    const [exRows, carRows] = await Promise.all([
+      loadKind("expense").catch(() => []),
+      loadKind("carexpense").catch(() => [])
+    ]);
+    const placeOf = (r, w) => {
+      const nm = S5(r[w + "Name"]);
+      if (nm) return nm;
+      const v = S5(r[w]);
+      return /^-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/.test(v) ? "" : v;
+    };
+    const stLbl = (v) => {
+      const t = S5(v).toLowerCase();
+      return t === "approved" ? "Approved" : t === "rejected" ? "Rejected" : "Pending";
+    };
+    const mk = (r, kind) => {
+      const d = pvDay(r.date || r.from);
+      const repId = S5(r.repId || r.employeeId);
+      const emp = pvEmpOf(repId);
+      return {
+        employee: S5(r.employeeName) || emp.name || "",
+        code: S5(r.code) || emp.code || "",
+        manager: S5(r.managerName) || emp.manager || "",
+        kind,
+        date: d,
+        fromPlace: kind === "Car expense" ? placeOf(r, "from") : "",
+        toPlace: kind === "Car expense" ? placeOf(r, "to") : "",
+        km: kind === "Car expense" && r.km != null && r.km !== "" ? Number(r.km) : "",
+        amount: r.amount != null && r.amount !== "" ? Number(r.amount) : "",
+        status: stLbl(r.status),
+        reason: S5(r.rejectReason),
+        notes: S5(r.description || r.notes)
+      };
+    };
+    const all = [...exRows.map((r) => mk(r, "Expense")), ...carRows.map((r) => mk(r, "Car expense"))]
+      .filter((r) => (!from || !r.date || r.date >= from) && (!to || !r.date || r.date <= to))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const sum = (f) => all.reduce((n, r) => n + (Number(r[f]) || 0), 0);
+    const total = {
+      employee: "Total", code: "", manager: "", kind: `${all.length} record${all.length === 1 ? "" : "s"}`,
+      date: "", fromPlace: "", toPlace: "", km: Math.round(sum("km") * 100) / 100, amount: Math.round(sum("amount") * 100) / 100,
+      status: `Approved ${Math.round(all.filter((r) => r.status === "Approved").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100} \u00b7 Pending ${Math.round(all.filter((r) => r.status === "Pending").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100} \u00b7 Rejected ${Math.round(all.filter((r) => r.status === "Rejected").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100}`,
+      reason: "", notes: ""
+    };
+    return all.length ? [...all, total] : [];
+  }
+
   const coverageRows = () => {
     const map = new Map();
     const slot = (repId, doctorId) => {
@@ -20547,6 +20594,7 @@ async function pvBuildInner(key, from, to) {
       const missing = Math.max(0, supposed - visit - activity + overtime);
       const r2 = (n) => Math.round(n * 100) / 100;
       const mine = visits.filter((v) => String(v.repId || "") === String(rid));
+      const vdays = [...new Set([...vs].map((x) => String(x).split("|")[0]))].filter(Boolean).sort();
       const uniq = /* @__PURE__ */ new Set();
       mine.forEach((v) => {
         const did = docIdOf(v.doctorId) || doctorTextOf(v);
@@ -20555,14 +20603,14 @@ async function pvBuildInner(key, from, to) {
       return {
         empCode: emp.code, employee: emp.name, team: emp.team, profile: emp.profile,
         hiring: pvDay(emp.hiring), title: emp.title, manager: emp.manager,
-        totalDays, visitDays: r2(visit), visits: mine.length, customers: uniq.size,
+        totalDays, visitDays: vdays.length, visits: mine.length, customers: uniq.size,
         perDay: visit ? (mine.length / visit).toFixed(2) : "0.00",
         timeOff: r2(activity),
         leave: r2(leave), weekend, holiday: r2(holiday), supposed: r2(supposed),
         missing: r2(missing), overtime: r2(overtime), repId: String(rid),
         _drill: {
           totalDays: vdDrillSpec(`Days \u2014 ${emp.name || ""} (${totalDays})`, ["Day", "Weekday", "Type"], Lall),
-          visitDays: vdDrillSpec(`Visit days \u2014 ${emp.name || ""} (${r2(visit)})`, ["Day", "Shift"], [...vs].map((x) => x.split("|"))),
+          visitDays: vdDrillSpec(`Visit days \u2014 ${emp.name || ""} (${vdays.length})`, ["Day", "Visits"], vdays.map((d) => [d, String(mine.filter((v) => visitDayOf(v) === d).length)])),
           visits: vdDrillSpec(`Visits \u2014 ${emp.name || ""} (${mine.length})`, ["Doctor", "Date", "Time", "Type"], mine.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)), visitDayOf(v), fmtTime(visitClockOf(v)), S5(v.kind)])),
           customers: vdDrillSpec(`Customers \u2014 ${emp.name || ""} (${uniq.size})`, ["Customer", "Visits", "Last visit"], (() => {
             const m2 = new Map();
@@ -20769,9 +20817,12 @@ var PV_REPORTS = [
   { k: "organization", t: "Organization Report", period: "month", need: 1,
     filters: ["team", "profile", "employee", "target", "area"],
     cols: [["type", "Type"], ["docCode", "Organization Code"], ["docName", "Organization Name"], ["cls", "Class"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
+  { k: "expensesReport", t: "Expenses Report", period: "day", need: 0,
+    filters: ["team", "employee"],
+    cols: [["employee", "Employee"], ["code", "Code"], ["manager", "Manager"], ["kind", "Type"], ["date", "Date"], ["fromPlace", "From"], ["toPlace", "To"], ["km", "Distance km"], ["amount", "Amount"], ["status", "Status"], ["reason", "Reject reason"], ["notes", "Notes"]] },
   { k: "visitDays", t: "Visit Days Analysis", period: "day", need: 1,
     filters: ["team", "employee"],
-    cols: [["empCode", "Employee Code"], ["employee", "Employee Name"], ["team", "Team"], ["profile", "Profile"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["totalDays", "Total Days"], ["visitDays", "Visit Days"], ["visits", "Visits"], ["customers", "Customers"], ["supposed", "Supposed Working Days"], ["perDay", "Visits Per Day"], ["leave", "Leave Days"], ["timeOff", "Activity Days"], ["holiday", "Holiday Days"], ["weekend", "Weekend Days"], ["missing", "Missing Days"], ["overtime", "OverTime"]] },
+    cols: [["empCode", "Employee Code"], ["employee", "Employee Name"], ["team", "Team"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["totalDays", "Total Days"], ["visitDays", "Visit Days"], ["supposed", "Supposed Working Days"], ["leave", "Leave Days"], ["timeOff", "Activity Days"], ["holiday", "Holiday Days"], ["weekend", "Weekend Days"], ["missing", "Missing Days"], ["overtime", "OverTime"]] },
   { k: "dailyStart", t: "Daily Visit Start Report", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["employee", "Employee Name"], ["team", "Team Name"], ["day", "Working Day"], ["first", "First Visit Time"]] },
