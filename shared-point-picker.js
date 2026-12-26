@@ -1,9 +1,9 @@
 // اختيار نقطة من الخريطة في الداشبورد (From/To في مصروف العربية وغيره)
 // بيرجّع الإحداثيات كأرقام، وبيسمح كمان بكتابة الإحداثيات يدويًا.
-import { ensureLeaflet } from "./shared-libs.js?v=6.299";
-import { setupMapStyle } from "./shared-map-style.js?v=6.299";
-import { modal } from "./dash-ui.js?v=6.299";
-import { esc } from "./shared-utils.js?v=6.299";
+import { ensureLeaflet } from "./shared-libs.js?v=6.307";
+import { setupMapStyle } from "./shared-map-style.js?v=6.307";
+import { modal } from "./dash-ui.js?v=6.307";
+import { esc } from "./shared-utils.js?v=6.307";
 
 const num = (v) => (v === "" || v == null ? NaN : Number(v));
 export const pointText = (p) => (p && Number.isFinite(p.lat) && Number.isFinite(p.lng) ? `${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}` : "");

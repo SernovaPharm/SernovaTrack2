@@ -264,22 +264,32 @@ service cloud.firestore {
     // المدير العام بس يقراه ويكتبه — مفيش مندوب أو مشرف يقدر يوصله.
     // 6.247: طلب إعادة تعيين كلمة السر — المندوب اللي نسي الباسورد مش مسجّل دخول،
     // فالمسموح ليه إنه ينشئ طلب بحالة open وبس. القراءة والإغلاق للمدير العام.
+    // 6.302: المندوب اللي نسي الباسورد مش مسجّل دخول.
+    // إنشاء طلب جديد مسموح، وإعادة فتح طلب قديم لنفس الكود مسموحة كمان.
     match /passwordRequests/{code} {
       allow create: if request.resource.data.keys().hasOnly(['code', 'status', 'at', 'surface', 'ua'])
         && request.resource.data.status == 'open'
         && request.resource.data.code is string
         && request.resource.data.code.size() > 0
         && request.resource.data.code.size() <= 40;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code', 'status', 'at', 'surface', 'ua'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.code == resource.data.code;
       allow read, update, delete: if isFull();
     }
     // 6.247: طلب إعادة تعيين كلمة السر — المندوب اللي نسي الباسورد مش مسجّل دخول،
     // فالمسموح ليه إنه ينشئ طلب بحالة open وبس. القراءة والإغلاق للمدير العام.
+    // 6.302: المندوب اللي نسي الباسورد مش مسجّل دخول.
+    // إنشاء طلب جديد مسموح، وإعادة فتح طلب قديم لنفس الكود مسموحة كمان.
     match /passwordRequests/{code} {
       allow create: if request.resource.data.keys().hasOnly(['code', 'status', 'at', 'surface', 'ua'])
         && request.resource.data.status == 'open'
         && request.resource.data.code is string
         && request.resource.data.code.size() > 0
         && request.resource.data.code.size() <= 40;
+      allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['code', 'status', 'at', 'surface', 'ua'])
+        && request.resource.data.status == 'open'
+        && request.resource.data.code == resource.data.code;
       allow read, update, delete: if isFull();
     }
     match /accounts/{uid} {

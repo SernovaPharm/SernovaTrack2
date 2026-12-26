@@ -348,11 +348,27 @@ function pwReqBadge() {
   } catch (e) {
   }
 }
+var pwReqSeen = null;
+function pwReqNotice(list) {
+  try {
+    const ids = new Set((list || []).map((r) => String(r.id)));
+    if (pwReqSeen) {
+      const fresh = (list || []).filter((r) => !pwReqSeen.has(String(r.id)));
+      if (fresh.length) {
+        const codes = fresh.map((r) => String(r.code || r.id)).slice(0, 3).join("\u060c ");
+        toast2(`\u0637\u0644\u0628 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062c\u062f\u064a\u062f: ${codes}`, "inf", 12e3);
+      }
+    }
+    pwReqSeen = ids;
+  } catch (e) {
+  }
+}
 async function pwReqRefresh() {
   try {
     if (!state.uid || !["manager", "supervisor"].includes(String(state.me?.role || ""))) return;
     const s = await srvDocs((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")));
     PWREQ = s.docs.map((d2) => Object.assign({ id: d2.id }, d2.data() || {}));
+    pwReqNotice(PWREQ);
     pwReqBadge();
   } catch (e) {
   }
@@ -368,7 +384,7 @@ function pwReqWho(code) {
 function pwReqModal() {
   const rows = PWREQ.map((r) => {
     const who = pwReqWho(r.code || r.id);
-    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(who.code)}">Dismiss</button></td></tr>`;
+    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(r.id || who.code)}">Dismiss</button></td></tr>`;
   }).join("");
   modal("Password", `<div class="small text-secondary mb-2">Password change requests</div>
     <table class="table table-sm"><thead><tr><th>Employee</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
@@ -379,7 +395,7 @@ function pwReqModal() {
         btn.disabled = true;
         try {
           await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
-          PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
+          PWREQ = PWREQ.filter((r) => String(r.id) !== String(code) && normCode(r.code || r.id) !== normCode(code));
           pwReqBadge();
           api.close();
           pwReqModal();
@@ -404,8 +420,13 @@ function pwReqModal() {
             await saveManagerLogin(mgr2.id, { email: res2.email || "", loginCode: String(mgr2.code || code), ...res2 }).catch(() => {
             });
           }
-          await wqUpdSafe((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") }).catch(() => {
-          });
+          const donePatch = { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") };
+          const ids = PWREQ.filter((r) => normCode(r.code || r.id) === normCode(code)).map((r) => String(r.id));
+          if (!ids.length) ids.push(String(code));
+          for (const id2 of ids) {
+            await wqUpdSafe((0, shared_fb_exports.doc)(db, "passwordRequests", id2), donePatch).catch(() => {
+            });
+          }
           PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
           pwReqBadge();
           toast2(`Password for ${code} has been reset`, "ok", 8e3);
@@ -425,6 +446,7 @@ function pwReqListen() {
   try {
     pwReqUnsub = (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")), (s) => {
       PWREQ = s.docs.map((d) => Object.assign({ id: d.id }, d.data() || {}));
+      pwReqNotice(PWREQ);
       pwReqBadge();
     }, () => {
       try { pwReqUnsub(); } catch (e) {}
@@ -677,7 +699,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.299";
+var APP_BUILD = "6.307";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3349,6 +3371,12 @@ function start() {
   }));
   let managerFingerprint;
   if (!sup) state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
+    try {
+      const accs = s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => ({ id: d.id, uid: d.id, name: cleanName(d.data().name) || String(d.data().name || ""), code: String(d.data().code || ""), role: roleKey(d.data()) })).filter((p) => p.name);
+      if (accs.length) state.managerAccounts = accs;
+      notify2();
+    } catch (e) {
+    }
     if (s.metadata.fromCache || s.metadata.hasPendingWrites || state.uid !== myUid) return;
     const fingerprint = JSON.stringify(s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => [d.id, d.data()]));
     if (fingerprint === managerFingerprint) return;
@@ -3375,33 +3403,123 @@ function start() {
     state.perms = null;
   }));
   const visitsSince = () => shared_fb_exports.Timestamp.fromDate(/* @__PURE__ */ new Date(state.cacheFrom + "T00:00:00"));
-  const onVisitsSnap = (s) => {
-    const liveRows = s.docs.map((d) => normVisit(d.id, d.data()));
+  const visitsMap = (s) => {
+    const rows = [];
+    let bad = 0, firstErr = "";
+    const docs = s && s.docs ? s.docs : [];
+    docs.forEach((d) => {
+      try {
+        const v = normVisit(d.id, d.data());
+        if (v) rows.push(v);
+      } catch (e) {
+        bad++;
+        if (!firstErr) firstErr = String(e && (e.code || e.message) || e);
+      }
+    });
+    state.visitsDiag = { docs: docs.length, bad, err: firstErr, q: state.visitsQuery || "serverTime" };
+    if (bad) console.warn("visits: " + bad + " row(s) could not be read", firstErr);
+    return rows;
+  };
+  const applyVisits = (rows, live) => {
     const older = state.visitsOlder || [];
     const seen = /* @__PURE__ */ new Set();
-    state.visits = liveRows.concat(older).filter((v) => {
+    state.visits = rows.concat(older).filter((v) => {
       if (!v || seen.has(v.id)) return false;
       seen.add(v.id);
       return true;
     }).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    if (live) state.live.visits = true;
     mark("visits");
-    backfillVisits(today2);
+  };
+  const onVisitsSnap = (s) => {
+    try {
+      applyVisits(visitsMap(s), !(s && s.metadata && s.metadata.fromCache));
+    } catch (e) {
+      state.errors.visits = String(e && (e.code || e.message) || e);
+      state.ready.visits = true;
+      notify2();
+      return;
+    }
+    try {
+      backfillVisits(today2);
+    } catch (e) {
+    }
+    if (!(state.visits || []).length && !state.visitsAltTried) {
+      state.visitsAltTried = true;
+      visitsFallback("the first visits snapshot was empty").catch(() => {
+      });
+    }
+  };
+  const visitsFallback = async (why) => {
+    const tries = [];
+    try {
+      if (sup) {
+        tries.push(["managerId+serverTime", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()))]);
+        tries.push(["managerId", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid))]);
+      } else {
+        tries.push(["serverTime", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()))]);
+        tries.push(["dayKey", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("dayKey", ">=", state.cacheFrom))]);
+        tries.push(["limit", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.limit)(1500))]);
+      }
+    } catch (e) {
+      state.visitsErrDetail = String(e && (e.code || e.message) || e);
+    }
+    const fails = [];
+    let failCode = "";
+    const codeMsg = (e) => {
+      const c2 = String(e && e.code || "");
+      const m2 = String(e && e.message || c2 || e || "");
+      return c2 && m2 && m2.indexOf(c2) !== 0 ? c2 + " \u2014 " + m2 : (m2 || c2);
+    };
+    for (const pair of tries) {
+      const name = pair[0], q4 = pair[1];
+      try {
+        const s = await (0, shared_fb_exports.getDocs)(q4);
+        state.visitsQuery = name;
+        applyVisits(visitsMap(s), true);
+        delete state.errors.visits;
+        notify2();
+        return true;
+      } catch (e) {
+        const cm = codeMsg(e);
+        fails.push(name + ": " + cm);
+        if (!failCode) failCode = cm;
+      }
+    }
+    state.visitsErrDetail = fails.join(" | ") || String(why || "");
+    if (fails.length) state.errors.visits = failCode;
+    state.ready.visits = true;
+    notify2();
+    return false;
   };
   const onVisitsErr = (e) => {
     const c = String(e && (e.code || e.message) || "");
+    state.visitsErrDetail = c;
     if (sup && !state.supVisitsWide && c.indexOf("failed-precondition") >= 0) {
       state.supVisitsWide = true;
       console.warn("visits: the composite index is not enabled yet, using the wide supervisor query");
-      state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)), onVisitsSnap, err("visits")));
+      state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid)), onVisitsSnap, (e2) => {
+        state.visitsErrDetail = String(e2 && (e2.code || e2.message) || "");
+        err("visits")(e2);
+        visitsFallback(e2).catch(() => {
+        });
+      }));
       return;
     }
     err("visits")(e);
+    visitsFallback(e).catch(() => {
+    });
   };
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(
     sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())),
     onVisitsSnap,
     onVisitsErr
   ));
+  setTimeout(() => {
+    if (state.live.visits) return;
+    visitsFallback("no visits snapshot after 9s").catch(() => {
+    });
+  }, 9e3);
 }
 function stop() {
   state.unsubs.forEach((u) => u());
@@ -3410,12 +3528,19 @@ function stop() {
   state.perms = null;
   state.ready = {};
   state.errors = {};
+  state.live = { reps: false, visits: false };
+  state.visitsDiag = null;
+  state.visitsErrDetail = "";
+  state.visitsQuery = "";
+  state.visitsAltTried = false;
+  state.supVisitsWide = false;
   state.reps = /* @__PURE__ */ new Map();
   state.doctors = /* @__PURE__ */ new Map();
   state.plans = /* @__PURE__ */ new Map();
   state.visits = [];
   state.products = /* @__PURE__ */ new Map();
   state.managers = [];
+  state.managerAccounts = [];
   state.managerDirectoryReady = false;
   syncOnce = false;
 }
@@ -3450,7 +3575,40 @@ async function visitsRange(from, to) {
   } catch (e) {
     const c = String(e && (e.code || e.message) || "");
     console.warn("visits range", c);
-    return cachedRows();
+    state.visitsErrDetail = "range " + c;
+    try {
+      const parts2 = [
+        (0, shared_fb_exports.collection)(db, "visits"),
+        (0, shared_fb_exports.where)("dayKey", ">=", from),
+        (0, shared_fb_exports.where)("dayKey", "<=", to)
+      ];
+      if (sup) parts2.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
+      const s2 = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...parts2));
+      const seen3 = /* @__PURE__ */ new Set();
+      const out2 = [];
+      s2.docs.forEach((d) => {
+        try {
+          const v = normVisit(d.id, d.data());
+          if (v && !seen3.has(v.id)) {
+            seen3.add(v.id);
+            out2.push(v);
+          }
+        } catch (e2) {
+        }
+      });
+      cachedRows().forEach((v) => {
+        if (!seen3.has(v.id)) {
+          seen3.add(v.id);
+          out2.push(v);
+        }
+      });
+      delete state.errors.visits;
+      return out2.sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    } catch (e2) {
+      state.visitsErrDetail = "range " + c + " | dayKey: " + String(e2 && (e2.code || e2.message) || e2);
+      state.errors.visits = String(e && (e.code || e.message) || e);
+      return cachedRows();
+    }
   }
 }
 async function plansRange(from, to) {
@@ -5952,7 +6110,20 @@ function bindPicker(root, id, onChange) {
   const box = root.querySelector(`[data-pk="${id}"]`);
   if (!box) return null;
   const hid = box.querySelector(`#${id}`), btn = box.querySelector(".pk-btn"), curEl = box.querySelector(".pk-cur"), pop = box.querySelector(".pk-pop"), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list");
-  const items = [...list3.querySelectorAll(".pk-i")];
+  let items = [...list3.querySelectorAll(".pk-i")];
+  const rebuild = () => {
+    const fn = box.__pkItems;
+    if (typeof fn !== "function") return;
+    let list = [];
+    try {
+      list = fn() || [];
+    } catch (e) {
+      list = [];
+    }
+    if (!list.length || list.length === items.length) return;
+    list3.innerHTML = list.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("");
+    items = [...list3.querySelectorAll(".pk-i")];
+  };
   const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
   const ph = box.dataset.ph || "";
   let idx = -1;
@@ -6027,6 +6198,12 @@ function bindPicker(root, id, onChange) {
   const open = () => {
     pop.hidden = false;
     box.classList.add("on");
+    try {
+      rebuild();
+      q2.value = "";
+      filter();
+    } catch (e) {
+    }
     btn.setAttribute("aria-expanded", "true");
     q2.value = "";
     filter();
@@ -6167,14 +6344,16 @@ var mgrAccountUid = (m) => {
 };
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
+  // 6.306: عمود MANAGER في شاشة Employees هو الحقيقة — الاسم الأول، وبعده الـ id
+  const nm = S5(r.managerName) || S5(r.manager) || S5(r.manager_name);
+  if (nm && S5(m.name) && mgrKeyOf(nm) === mgrKeyOf(m.name)) return true;
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
   if (idKey) {
     const uid = mgrAccountUid(m);
     if (uid && S5(idKey) === uid) return true;
-    return mgrKeysOf(m).includes(mgrKeyOf(idKey));
+    if (mgrKeysOf(m).includes(mgrKeyOf(idKey))) return true;
   }
-  if (S5(r.managerCode)) return !!(S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code));
-  // الربط الرسمي هو users.managerId — اللي مالوش managerId مش تابع لأي مدير (وزرار Team بيربطه).
+  if (S5(r.managerCode) && S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code)) return true;
   return false;
 };
 var repHasManager = (r) => !!(S5(r.managerId) || S5(r.managerUid) || S5(r.managerCode) || S5(r.manager));
@@ -6206,7 +6385,8 @@ var repsList = () => {
       code: String(e.code || acc && acc.code || "").toUpperCase(),
       area: S(e.area || acc && acc.area || ""),
       team: S(e.team || ""),
-      manager: S(e.manager || e.managerName || (acc && acc.manager) || ""),
+      manager: S(e.manager || e.managerName || (acc && (acc.managerName || acc.manager)) || ""),
+      managerName: S(e.managerName || e.manager || (acc && (acc.managerName || acc.manager)) || ""),
       managerId: S(acc ? acc.managerId || "" : e.managerId || e.managerUid || ""),
       managerCode: S(e.managerCode || (acc && acc.managerCode) || ""),
       status: acc ? acc.status || "" : "no login",
@@ -7354,7 +7534,11 @@ var dash_page_overview_default = {
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " · Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
-    const mgrList = state.managers || [];
+    const mgrList = (() => {
+      const base = state.managers || [];
+      const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
+      return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code, role: p.role })));
+    })();
     const mgrHit = ovFilter.mgr ? mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr) || S5(m.id) === S5(ovFilter.mgr) || S5(m.uid) === S5(ovFilter.mgr) || S5(m.loginUid) === S5(ovFilter.mgr) || S5(m.code) === S5(ovFilter.mgr) || mgrKeyOf(m.name) === mgrKeyOf(ovFilter.mgr)) || null : null;
     const mgrName = mgrHit ? S5(mgrHit.name) || "All" : "All";
     const mgrObj = mgrHit;
@@ -7396,7 +7580,7 @@ var dash_page_overview_default = {
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
-        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.name || m.id || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" · ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
+        <div class="f"><label>Manager</label>${picker({ id: "ov-mgr", cls: "ov-mgr-pk", items: mgrList.map((m) => ({ v: S5(m.uid || m.id || m.loginUid || m.name || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" · ") })), value: S5(ovFilter.mgr), allLabel: "All managers", placeholder: "Search manager name or code" })}</div>
         <div class="f"><label>Rep</label>${picker({ id: "ov-rep", cls: "ov-rep-pk", items: repOptions.map((r) => ({ v: S5(r.id), label: r.name || "", sub: [r.code, r.area].filter(Boolean).join(" · ") })), value: S5(f.rep), allLabel: "All reps", placeholder: "Search rep name or code" })}</div>
         <div class="f"><label>From date</label><input type="date" id="ov-from" value="${esc(f.from)}"></div>
         <div class="f"><label>To date</label><input type="date" id="ov-to" value="${esc(f.to)}"></div>
@@ -7406,8 +7590,12 @@ var dash_page_overview_default = {
       ${(() => {
         if (Number(S7.visitsCount) > 0) return "";
         const e = (state.errors || {}).visits;
-        const why = e ? `\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a: ${esc(e)}` : (!state.live || !state.live.visits) ? "\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0644\u0633\u0647 \u0645\u0627\u062c\u062a\u0634 \u0645\u0646 \u0627\u0644\u0633\u064a\u0631\u0641\u0631" : "\u0645\u0641\u064a\u0634 \u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0633\u062c\u0644\u0629 \u0641\u064a \u0627\u0644\u0645\u062f\u0649 \u0627\u0644\u0645\u062d\u062f\u062f";
-        return `<div class="alert alert-warning py-2 small mb-2" style="display:flex;gap:8px;align-items:center"><i class="bi bi-info-circle"></i><span>\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a = 0 \u2014 ${why}</span></div>`;
+        const det = String(state.visitsErrDetail || "");
+        const perm = String(e || "").indexOf("permission-denied") >= 0;
+        const why = e ? (perm ? `\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0627\u062a\u062d\u0645\u0644\u062a\u0634 \u0628\u0633\u0628\u0628 \u0627\u0644\u0635\u0644\u0627\u062d\u064a\u0627\u062a (\u0642\u0648\u0627\u0639\u062f Firestore) \u2014 ${esc(String(e))}` : `\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u2014 ${esc(String(e))}`) : (!state.live || !state.live.visits) ? "\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0644\u0633\u0647 \u0645\u0627\u062c\u062a\u0634 \u0645\u0646 \u0627\u0644\u0633\u064a\u0631\u0641\u0631" : "\u0645\u0641\u064a\u0634 \u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0633\u062c\u0644\u0629 \u0641\u064a \u0627\u0644\u0645\u062f\u0649 \u0627\u0644\u0645\u062d\u062f\u062f";
+        const dg = state.visitsDiag || null;
+        const dbg2 = `q: ${state.visitsQuery || "serverTime"} \u00b7 docs: ${dg ? dg.docs : 0} \u00b7 rows: ${(state.visits || []).length}${dg && dg.bad ? " \u00b7 bad: " + dg.bad : ""}${det ? " \u00b7 err: " + esc(det) : ""}${dg && dg.err ? " \u00b7 row-err: " + esc(dg.err) : ""}`;
+        return `<div class="alert alert-warning py-2 small mb-2" style="display:flex;gap:8px;align-items:flex-start"><i class="bi bi-info-circle"></i><span>\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a = 0 \u2014 ${why}<div class="small" style="margin-top:4px;opacity:.75;direction:ltr;text-align:left">${dbg2}</div></span></div>`;
       })()}
       <div class="ov2-scope">
         <span>Manager <b>${esc(mgrName)}</b></span>
@@ -19892,6 +20080,8 @@ function pmbPaint(host) {
     pmbPaint(host);
   });
   const pick = host.querySelector("#pmb-who");
+  const pickBox = host.querySelector('[data-pk="pmb-who"]');
+  if (pickBox) pickBox.__pkItems = () => pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub }));
   if (pick) bindPicker(host, "pmb-who", (v) => {
     pmb.uid = v;
     const doc = pmb.userMap.get(v);

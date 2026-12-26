@@ -1614,7 +1614,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.299";
+var APP_BUILD = "6.307";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7090,16 +7090,46 @@ async function offlineSignIn(code, pin) {
   enterApp(uid, rid, data);
   return true;
 }
+function pwReqErrorText(e) {
+  var c = String(e && (e.code || e.message) || e || "");
+  var k = c.toLowerCase();
+  if (k.indexOf("permission-denied") >= 0) return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634: \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u0631\u0641\u0636 \u0627\u0644\u0643\u062a\u0627\u0628\u0629 (permission-denied) \u2014 \u0642\u0648\u0627\u0639\u062f Firestore \u0645\u062d\u062a\u0627\u062c\u0629 \u062a\u062d\u062f\u064a\u062b. \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
+  if (k.indexOf("unavailable") >= 0 || k.indexOf("network-request-failed") >= 0 || k.indexOf("deadline-exceeded") >= 0 || k.indexOf("offline") >= 0) return "\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u062f\u0644\u0648\u0642\u062a \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0628\u0639\u062f \u0644\u062d\u0638\u0629.";
+  if (k.indexOf("resource-exhausted") >= 0) return "\u0645\u062d\u0627\u0648\u0644\u0627\u062a \u0643\u062a\u064a\u0631 \u2014 \u0627\u0633\u062a\u0646\u0649 \u062f\u0642\u064a\u0642\u0629 \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
+  if (k.indexOf("not-found") >= 0) return "\u0627\u0644\u0645\u0633\u0627\u0631 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0639\u0644\u0649 \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u2014 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
+  if (k.indexOf("invalid-argument") >= 0) return "\u0627\u0644\u0643\u0648\u062f \u0645\u0634 \u0645\u0642\u0628\u0648\u0644 \u2014 \u0631\u0627\u062c\u0639 \u0627\u0644\u0643\u0648\u062f \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
+  return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634 (" + c + ") \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0623\u0648 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
+}
 async function forgotPassword(code) {
   var c = normCode(code);
   if (!c) throw new Error("Type your rep code first");
-  await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "passwordRequests", c), {
-    code: c,
-    status: "open",
-    at: (0, shared_fb_exports.serverTimestamp)(),
-    surface: "rep",
-    ua: String(navigator.userAgent || "").slice(0, 180)
-  }, { merge: true });
+  var base = { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "rep", ua: String(navigator.userAgent || "").slice(0, 180) };
+  var ref = (0, shared_fb_exports.doc)(db, "passwordRequests", c);
+  var say = (e) => {
+    var out = new Error(pwReqErrorText(e));
+    out.code = String(e && (e.code || e.message) || e);
+    return out;
+  };
+  try {
+    await (0, shared_fb_exports.setDoc)(ref, base, { merge: true });
+    return { ok: true, id: c };
+  } catch (e1) {
+    var k1 = String(e1 && (e1.code || e1.message) || e1).toLowerCase();
+    if (k1.indexOf("permission-denied") < 0) throw say(e1);
+  }
+  try {
+    await (0, shared_fb_exports.setDoc)(ref, { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)() }, { merge: true });
+    return { ok: true, id: c };
+  } catch (e2) {
+  }
+  // 6.302: الطلب مفتوح من قبل (المستند موجود) والقواعد بتسمح بالإنشاء بس — طلب جديد بمعرّف جديد
+  var fresh = c + "-" + Date.now().toString(36);
+  try {
+    await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "passwordRequests", fresh), base);
+    return { ok: true, id: fresh };
+  } catch (e3) {
+    throw say(e3);
+  }
 }
 
 function renderLogin(err = "", notice = "") {
@@ -7146,9 +7176,10 @@ function renderLogin(err = "", notice = "") {
     fb.disabled = true;
     try {
       await forgotPassword(code);
-      toast2("Request sent to the manager. He will set your password to 123456.", "ok", 12e3);
+      toast2("\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 \u0644\u0644\u0625\u062f\u0627\u0631\u0629 \u2014 \u062d\u064a\u062a\u0638\u0628\u0637 \u0644\u0643 \u0627\u0644\u0628\u0627\u0633\u0648\u0631\u062f \u0648\u062a\u062f\u062e\u0644 \u0628\u0640 123456", "ok", 12e3);
+      fb.disabled = false;
     } catch (e) {
-      toast2("Could not send the request. Check the connection and try again.", "err");
+      toast2(String(e && e.message || e), "err", 12e3);
       fb.disabled = false;
     }
   };
