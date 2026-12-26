@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.395";
+var APP_BUILD = "6.396";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -11383,6 +11383,69 @@ var dash_page_reports_default = {
 };
 
 // dash-page-settings.js
+async function fullBackupDownload(outEl) {
+  const say = (t, k) => {
+    if (outEl) outEl.textContent = t;
+    toast2(t, k || "inf", k === "err" ? 9e3 : 6e3);
+  };
+  const parts = {};
+  const counts = {};
+  const failed = [];
+  const put = (name, arr) => {
+    parts[name] = Array.isArray(arr) ? arr : [];
+    counts[name] = parts[name].length;
+  };
+  say("Reading the data\u2026");
+  const guard = (name, fn) => {
+    try {
+      put(name, fn());
+    } catch (e) {
+      failed.push(name);
+    }
+  };
+  guard("employees", () => collValues(state.reps));
+  guard("managers", () => asArray(state.managers));
+  guard("teams", () => asArray(state.teams));
+  guard("products", () => collValues(state.products));
+  guard("customers", () => collValues(state.doctors));
+  guard("plans", () => [...state.plans.values()]);
+  guard("visits", () => state.visits || []);
+  for (const k of ["leave", "timeoff", "expense", "carexpense", "crequest", "event"]) {
+    try {
+      put(k, await loadKind(k));
+    } catch (e) {
+      failed.push(k);
+    }
+  }
+  try {
+    parts.settings = { branding: state.branding || null, leavePolicy: state.leavePolicy || null };
+    counts.settings = 1;
+  } catch (e) {
+    failed.push("settings");
+  }
+  if (failed.length) {
+    say("Backup NOT saved. Could not read: " + failed.join(", ") + ". Nothing was downloaded.", "err");
+    return;
+  }
+  const payload = { at: (/* @__PURE__ */ new Date()).toISOString(), build: APP_BUILD, by: state.me && state.me.name || "", role: state.me && state.me.role || "", counts, data: parts };
+  try {
+    const blob = new Blob([JSON.stringify(payload)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "SernovaTrack-backup-" + today() + ".json";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 4e3);
+  } catch (e) {
+    say("Backup could not be written: " + String(e && e.message || e).slice(0, 80), "err");
+    return;
+  }
+  const line = Object.keys(counts).map((k) => k + " " + counts[k]).join(" \u00b7 ");
+  say("Backup downloaded \u2014 " + line, "ok");
+}
 var dash_page_settings_default = {
   title: "Settings",
   async render(host) {
@@ -11399,6 +11462,12 @@ var dash_page_settings_default = {
     };
     host.dataset.built = "1";
     host.innerHTML = pageHead("Settings", "", "") + `<div class="row g-3">
+      <div class="col-12"><div class="card-x">
+        <h6 class="mb-1">Full backup</h6>
+        <p class="small text-secondary mb-2">One file with every record this account can read: employees, managers, teams, products, customers, plans, visits, leaves, time off, expenses, car expenses, customer requests, events and the settings. It downloads to this device, named with today's date.</p>
+        <button class="btn btn-gold" type="button" id="bk-full"><i class="bi bi-hdd ms-1"></i> Download full backup</button>
+        <div class="small text-secondary mt-2" id="bk-out"></div>
+      </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Company identity</h6>
         <p class="small text-secondary mb-3">Shown on the login screens, the top of the app and printed reports.</p>
@@ -11754,6 +11823,15 @@ var dash_page_settings_default = {
       };
       paintJunk();
     }
+    const bkBtn = $("#bk-full", host);
+    if (bkBtn) bkBtn.onclick = async () => {
+      bkBtn.disabled = true;
+      try {
+        await fullBackupDownload($("#bk-out", host));
+      } finally {
+        bkBtn.disabled = false;
+      }
+    };
     $("#br-save", host).onclick = async () => {
       const b = $("#br-save", host);
       b.disabled = true;
