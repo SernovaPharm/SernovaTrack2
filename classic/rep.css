@@ -642,3 +642,5 @@ html[data-theme=dark] .hist-note.hist-route .rt-n{color:#fff}
 [data-theme=light] .dp-head b,[data-theme=light] .dp-top b,[data-theme=light] .dp-time{color:#172136}
 [data-theme=light] .dp-col{background:#fff;border-color:#e2e6ef}
 @media(max-width:340px){.dp-grid{grid-template-columns:1fr}}
+
+.vitem .vdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#b9bfc7;margin-right:6px;vertical-align:middle;opacity:.9}

@@ -1,5 +1,5 @@
-import { DAYS, LOGIN_DOMAIN, MATCH_RADIUS_M } from "./shared-constants.js?v=6.378";
-import { dateLoc, isEn } from "./shared-i18n.js?v=6.378";
+import { DAYS, LOGIN_DOMAIN, MATCH_RADIUS_M } from "./shared-constants.js?v=6.379";
+import { dateLoc, isEn } from "./shared-i18n.js?v=6.379";
 
 /* ---------- نصوص ---------- */
 const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩", FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";

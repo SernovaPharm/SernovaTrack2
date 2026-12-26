@@ -1,4 +1,4 @@
-import { esc, fmtTime } from "./shared-utils.js?v=6.378";
+import { esc, fmtTime } from "./shared-utils.js?v=6.379";
 
 export const hasGps = v => typeof v.lat === "number" && typeof v.lng === "number" && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
 const when = v => v.serverTime?.toMillis?.() || Date.parse(v.deviceTime || "") || 0;

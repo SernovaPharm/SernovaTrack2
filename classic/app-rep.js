@@ -469,12 +469,25 @@ function wqBatch(dbArg) {
       return wrap;
     },
     commit() {
+      const queueIt = () => {
+        ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
+      };
       if (wqOffline()) {
-        return real.commit().catch(() => {
-          ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
-        });
+        queueIt();
+        try {
+          real.commit().catch(() => {
+          });
+        } catch (e) {
+        }
+        return Promise.resolve("queued");
       }
-      return real.commit();
+      return real.commit().then(() => "sent").catch((e) => {
+        const code = String(e && (e.code || e.message) || "");
+        if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0) throw e;
+        queueIt();
+        wqNoteError(e);
+        return "queued";
+      });
     }
   };
   return wrap;
@@ -1628,7 +1641,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.378";
+var APP_BUILD = "6.379";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3530,8 +3543,9 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       const already = await (0, shared_fb_exports.getDocFromServer)(vref);
       if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
     } else {
+      let commitRes = "sent";
       try {
-        await batch.commit();
+        commitRes = await batch.commit();
       } catch (e) {
         if (String(e && e.code || "").includes("permission-denied")) {
           const err = new Error(APP_ONLY_MSG);
@@ -3543,9 +3557,10 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
         throw e;
       }
       saveAttempt.written = true;
-      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
+      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: commitRes === "queued" };
+      saveAttempt.queued = commitRes === "queued";
     }
-    if (!wqOffline()) {
+    if (!saveAttempt.queued && !wqOffline()) {
       const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
       if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
     }
@@ -5892,7 +5907,7 @@ function openVisitSheet(doctor, kind, planDate) {
           const r = await saveVisit({ doctor, kind, planDate, products: [], samples: [], notes, pos, visitType: vType, withManagerKey: manager ? managerValue(manager) : "", saveAttempt });
           close();
           const txt = r.lowAccuracy ? "Visit saved. Accuracy is weak and the manager will see it." : r.locationStatus === "reference" ? "Visit saved and the clinic reference location was recorded." : r.locationStatus === "matched" ? "Visit saved. Location matches." : "Visit saved. Location does not match.";
-          toast2(r.queued ? "Visit not yet confirmed. Keep the app open until it syncs." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
+          toast2(r.queued ? "Saved on the phone. It uploads by itself when the connection is back." : txt, r.locationStatus === "mismatch" ? "err" : "ok", 5e3);
         } catch (e) {
           if (e && e.code === "visit-app-only") {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
@@ -6446,7 +6461,7 @@ function viewHistory(el) {
         ${planState(p) === "returned" ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Returned for editing${(p.rejectedDays || []).length ? `: ${esc((p.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", "))}` : ""}</small>` : ""}</div>
         ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits ${sortArrowBtn("visits")}</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
-      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()} ${sortArrowBtn("reqs")}</div>
+      <div class="t"><b>${v._pending ? '<span class="vdot" title="Saved on the phone, waiting to upload"></span>' : ""}${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()} ${sortArrowBtn("reqs")}</div>
       ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}${r.status === "rejected" && reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Reason: ${esc(reqReason(r))}</small>` : ""}${r.status === "rejected" && !reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Rejected by the manager</small>` : ""}</div>
         ${statusBadge(r.status)}${r.kind === "carexpense" && carRoute(r) ? `<small class="hist-note hist-route hist-route-wide" dir="ltr" title="${esc(carRouteFull(r))}">${carRoute(r)}</small>` : ""}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
