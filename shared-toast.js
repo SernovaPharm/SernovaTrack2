@@ -1,5 +1,5 @@
 // v2.17: إشعار موحّد صغير: شريط رفيع تحت الشاشة، سطر واحد، أيقونة صغيرة، ويختفي لوحده بعد 2–3 ثواني.
-import { translateTree } from "./shared-i18n.js?v=6.370";
+import { translateTree } from "./shared-i18n.js?v=6.374";
 
 const ICON = { ok: "bi-check-circle-fill", err: "bi-exclamation-triangle-fill", inf: "bi-info-circle-fill", note: "bi-envelope-paper-heart-fill" };
 const COLOR = { ok: "#3ECF8E", err: "#FF7A7A", inf: "#C9A24B", note: "#C9A24B" };

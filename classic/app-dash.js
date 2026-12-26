@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.370";
+var APP_BUILD = "6.374";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1283,7 +1283,8 @@ async function apkCheck() {
     return false;
   }
   if (!b) return false;
-  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
+  /* 6.372: البيل بيظهر مرة واحدة لكل إصدار جديد ويفضل مكانه لحد ما يتحدّث — مفيش ظهور واختفاء */
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b);
   if (!isNewer(b, APP_BUILD)) return false;
   if (readSS(APK_TRY) === b) return false;
   if (uiBusy() && Date.now() - deferFrom < DEFER_MAX) {
@@ -1332,7 +1333,8 @@ async function checkNow(force) {
     return false;
   }
   if (!b) return false;
-  if (isNewer(b, APP_BUILD)) showUpdatePill(b); else hideUpdatePill();
+  /* 6.372: البيل بيظهر مرة واحدة لكل إصدار جديد ويفضل مكانه لحد ما يتحدّث — مفيش ظهور واختفاء */
+  if (isNewer(b, APP_BUILD)) showUpdatePill(b);
   if (readSS(GIVEUP) === b) return false;
   pokeSw(force);
   if (!isNewer(b, APP_BUILD)) {
@@ -4755,10 +4757,12 @@ var maybeRepairLinks = () => {
   } catch (e) {
   }
 };
-async function assignTeam(uid, repIds) {
+async function assignTeam(uid, repIds, mrecArg) {
   /* 6.363: always store the manager's LOGIN uid - the same value his own session carries */
   let uid2 = S5(uid);
-  const mrec2 = asArray(ff.managers).find((m) => S5(m.id) === S5(uid) || S5(m.loginUid) === S5(uid) || S5(m.uid) === S5(uid));
+  /* 6.371: السجل بييجي من الشاشة نفسها (data-mid) بدل ما ندوّر عليه بالـuid؛ لما مكنش
+     بيلاقيه كان اسم المدير بيفضل فاضي وبيتمسح من خانة MANAGER. */
+  const mrec2 = mrecArg || asArray(ff.managers).find((m) => S5(m.id) === S5(uid) || S5(m.loginUid) === S5(uid) || S5(m.uid) === S5(uid) || (m.code && MGR_CANON.get(normCode(m.code)) === S5(uid)));
   if (mrec2) {
     const cand = await mgrAccountUidOf(mrec2);
     if (cand) uid2 = cand;
@@ -4777,8 +4781,11 @@ async function assignTeam(uid, repIds) {
     const setEmpMgr = async (repId, nm) => {
       const u = allReps.find((r) => S5(r.id) === S5(repId));
       const e = u ? emps.find((x3) => normCode(x3.code) === normCode(u.code) || (x3.name && u.name && nameKey(x3.name) === nameKey(u.name))) : null;
-      if (!e || S5(e.manager) === S5(nm)) return;
-      await wqUpdSafe((0, shared_fb_exports.doc)(db, "employees", e.id), { manager: nm }).catch(() => {
+      if (!e) return;
+      const fields = nm ? { manager: nm, managerName: nm, managerCode: mrec2 ? S5(mrec2.code) : "", managerId: uid } : { manager: "", managerName: "", managerCode: "", managerId: "" };
+      const same = S5(e.manager) === S5(fields.manager) && S5(e.managerName) === S5(fields.managerName) && S5(e.managerCode) === S5(fields.managerCode) && S5(e.managerId) === S5(fields.managerId);
+      if (same) return;
+      await wqUpdSafe((0, shared_fb_exports.doc)(db, "employees", e.id), fields).catch(() => {
       });
     };
     for (const id of next) await setEmpMgr(id, mgrName);
@@ -7171,15 +7178,17 @@ var mgrAccountUid = (m) => {
 };
 var repManagerMatch = (r, m) => {
   if (!r || !m) return false;
-  // 6.306: عمود MANAGER في شاشة Employees هو الحقيقة — الاسم الأول، وبعده الـ id
-  const nm = S5(r.managerName) || S5(r.manager) || S5(r.manager_name);
-  if (nm && S5(m.name) && mgrKeyOf(nm) === mgrKeyOf(m.name)) return true;
+  /* 6.372: managerId هو الحقيقة؛ الاسم والكود حقول قديمة. لو خدنا الاسم الأول، مندوب
+     مربوط صح كان بيتحسب على مدير تاني (Medo كان بيظهر تحت Garas). */
   const idKey = S5(r.managerId) || S5(r.managerUid) || S5(r.managerAccountId);
   if (idKey) {
     const uid = mgrAccountUid(m);
     if (uid && S5(idKey) === uid) return true;
     if (mgrKeysOf(m).includes(mgrKeyOf(idKey))) return true;
+    return false;
   }
+  const nm = S5(r.managerName) || S5(r.manager) || S5(r.manager_name);
+  if (nm && S5(m.name) && mgrKeyOf(nm) === mgrKeyOf(m.name)) return true;
   if (S5(r.managerCode) && S5(m.code) && mgrKeyOf(r.managerCode) === mgrKeyOf(m.code)) return true;
   return false;
 };
@@ -8396,14 +8405,29 @@ var dash_page_overview_default = {
     const repOptions = ovFilter.mgr && mgrObj ? scopedReps : reps;
     const repsInScope = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => !f.rep || r.id === f.rep);
     if (f.rep && !repOptions.some((r) => S5(r.id) === S5(f.rep))) f.rep = "";
+    /* 6.374: كل كارت في Overview بقى قابل للضغط وبيعرض السجلات اللي ورا الرقم */
+    const ovScopeIds = new Set((ovFilter.mgr && mgrObj ? scopedReps : reps).map((r) => S5(r.id)));
+    const ovVisits = (state.visits || []).filter((v) => {
+      const d = visitDayOf(v);
+      if (d < f.from || d > f.to) return false;
+      if (f.rep && S5(v.repId) !== S5(f.rep)) return false;
+      if (!f.rep && ovScopeIds.size && !ovScopeIds.has(S5(v.repId))) return false;
+      return true;
+    });
+    const ovVHead = ["Date", "Time", "Customer", "Employee"];
+    const ovVRows = (list) => list.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [visitDayOf(v), fmtTime(visitClockOf(v)), stripDr(doctorTextOf(v)) || S5((pvDoctorOf(v) || {}).name), pvEmpOf(v.repId).name || S5(v.repName)]);
+    const ovRepRows = (list) => list.map((r) => [S5(r.name), S5(r.code), S5(r.area)]);
+    const ovDocRows = (list) => list.map((d) => [S5(d.name), S5(d.code), S5(d.area)]);
+    const ovActiveReps = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => ovVisits.some((v) => S5(v.repId) === S5(r.id)));
+    const ovDocs = [...state.doctors.values()].filter((d) => !ovScopeIds.size || ovScopeIds.has(S5(d.repId)));
     const cards2 = [
-      { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager" },
-      { n: 2, c: "i-green", i: "bi-person-check-fill", v: S7.activeReps, l: "Active reps" + suffix, s: "reps with at least one visit" },
-      { n: 3, c: "i-blue", i: "bi-journal-medical", v: doctorsCount, l: "Total registered doctors", s: "all doctors on the system" },
-      { n: 4, c: "i-gold", i: "bi-calendar-check", v: S7.planned, l: "Planned visits" + suffix, s: "from the approved plans" },
-      { n: 5, c: "i-green", i: "bi-check2-circle", v: S7.visitsCount, l: "Completed visits" + suffix, s: "recorded in the selected range" },
-      { n: 6, c: "i-red", i: "bi-geo", v: S7.mismatch, l: "Location-mismatch visits", s: "recorded away from the clinic" },
-      { n: 7, c: "i-gold", i: "bi-plus-circle", v: unplanned, l: "Unplanned visits", s: "visits with no plan for the day" }
+      { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager", d: () => vdDrillSpec(`Total reps (${repsInScope.length})`, ["Employee", "Code", "Area"], ovRepRows(repsInScope)) },
+      { n: 2, c: "i-green", i: "bi-person-check-fill", v: S7.activeReps, l: "Active reps" + suffix, s: "reps with at least one visit", d: () => vdDrillSpec(`Active reps (${ovActiveReps.length})`, ["Employee", "Code", "Area"], ovRepRows(ovActiveReps)) },
+      { n: 3, c: "i-blue", i: "bi-journal-medical", v: doctorsCount, l: "Total registered doctors", s: "all doctors on the system", d: () => vdDrillSpec(`Doctors (${ovDocs.length})`, ["Customer", "Code", "Area"], ovDocRows(ovDocs)) },
+      { n: 4, c: "i-gold", i: "bi-calendar-check", v: S7.planned, l: "Planned visits" + suffix, s: "from the approved plans", d: () => vdDrillSpec("Planned visits", ["Record"], []) },
+      { n: 5, c: "i-green", i: "bi-check2-circle", v: S7.visitsCount, l: "Completed visits" + suffix, s: "recorded in the selected range", d: () => vdDrillSpec(`Completed visits (${ovVisits.length})`, ovVHead, ovVRows(ovVisits)) },
+      { n: 6, c: "i-red", i: "bi-geo", v: S7.mismatch, l: "Location-mismatch visits", s: "recorded away from the clinic", d: () => { const l = ovVisits.filter((v) => String(v.locationStatus) === "mismatch"); return vdDrillSpec(`Location-mismatch visits (${l.length})`, ovVHead, ovVRows(l)); } },
+      { n: 7, c: "i-gold", i: "bi-plus-circle", v: unplanned, l: "Unplanned visits", s: "visits with no plan for the day", d: () => vdDrillSpec("Unplanned visits", ["Record"], []) }
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
@@ -8431,9 +8455,15 @@ var dash_page_overview_default = {
         <span>${esc(f.from)} &rarr; ${esc(f.to)}</span>
       </div>
       <div class="ov2-cards">
-        ${cards2.map((c) => `<div class="ov2-card"><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
+        ${cards2.map((c) => `<div class="ov2-card"><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><button type="button" class="v ov2-num" data-ovd="${c.n}" style="border:0;background:none;padding:0;font:inherit;color:inherit;cursor:pointer;text-decoration:underline dotted;text-underline-offset:5px">${esc(String(c.v))}</button><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
       </div>
 `;
+    host.querySelectorAll("[data-ovd]").forEach((b) => {
+      b.onclick = () => {
+        const c = cards2.find((x) => String(x.n) === String(b.getAttribute("data-ovd")));
+        if (c && c.d) vdDrillShow(c.d());
+      };
+    });
     const repaint = () => {
       try {
         self.render(host);
@@ -15898,8 +15928,10 @@ async function teamModal(uid, name, refresh) {
     if (k) myIds.add(k);
   };
   addId(uid);
+  let mrecHit = null;
   try {
-    const mrec = (asArray(ff.managers) || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid)) || (state.managers || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid));
+    const mrec = (asArray(ff.managers) || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid) || S5(m.loginUid) === S5(uid)) || (state.managers || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid) || S5(m.loginUid) === S5(uid));
+    mrecHit = mrec || null;
     if (mrec) {
       addId(await mgrAccountUidOf(mrec));
       addId(mrec.id);
@@ -15929,7 +15961,7 @@ async function teamModal(uid, name, refresh) {
         b.textContent = "Saving...";
         try {
           const ids = [...w.querySelectorAll(".tm-cb:checked")].map((c) => c.value);
-          await assignTeam(uid, ids);
+          await assignTeam(uid, ids, mrecHit);
           api.close();
           toast2("Team saved", "ok");
           refresh();
@@ -19374,10 +19406,16 @@ window.addEventListener("pt-swept", (ev) => {
   const kept = d.kept || [];
   if (kept.length) toast2(`${kept.length} account${kept.length === 1 ? "" : "s"} kept because ${kept.length === 1 ? "it has" : "they have"} data: ${kept.slice(0, 12).join(", ")}${kept.length > 12 ? " +" + (kept.length - 12) : ""} - delete them by hand from the rep or manager record`, "inf", 9e3);
 });
+var permsBaseline = false;
 window.addEventListener("pt-perms", () => {
   const j = effSig(state.perms);
-  if (j === lastPerms || !signedIn) return;
+  if (j === lastPerms) return;
+  const first = !permsBaseline;
+  permsBaseline = true;
   lastPerms = j;
+  if (!signedIn) return;
+  /* 6.372: أول حساب بعد الدخول هو خط الأساس — مفيش رسالة ولا إعادة رسم. */
+  if (first) return;
   renderShell();
   toast2("Your permissions were updated", "inf", 3e3);
 });
@@ -20011,9 +20049,77 @@ async function pvVisits(from, to) {
   }
 }
 // ---- بناء صفوف التقارير ----
+/* 6.373: كل رقم في كل تقرير بيبقى قابل للضغط. اللي ليه سجلات حقيقية بيفتح السجلات،
+   واللي لسه مفيش له داتا بيفتح رسالة صريحة (لا توجد بيانات لهذا الرقم بعد) - مفيش أرقام مخترعة. */
+function pvAttachDrills(rows, key, from, to) {
+  try {
+    const head = ["Date", "Time", "Customer", "Employee"];
+    const inRange = (v) => {
+      const d = visitDayOf(v);
+      return d >= from && d <= to;
+    };
+    const allVisits = (state.visits || []).filter(inRange);
+    const visitsOf = (row) => allVisits.filter((v) => {
+      if (row.repId && S5(v.repId) !== S5(row.repId)) return false;
+      if (row.doctorId && docIdOf(v.doctorId) && docIdOf(v.doctorId) !== S5(row.doctorId)) return false;
+      return true;
+    });
+    const vrows = (list) => list.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [visitDayOf(v), fmtTime(visitClockOf(v)), stripDr(doctorTextOf(v)) || S5((pvDoctorOf(v) || {}).name), pvEmpOf(v.repId).name || S5(v.repName)]);
+    const docsOf = (repId) => [...state.doctors.values()].filter((d) => S5(d.repId) === S5(repId));
+    const docRows = (list) => list.map((d) => [S5(d.name), S5(d.code), S5(d.area)]);
+    const isNum = (v) => v !== "" && v != null && String(v).indexOf("\u2014") < 0 && Number.isFinite(Number(String(v).replace(/[%,]/g, "")));
+    const EMPTY = { head: ["Record"], rows: [] };
+    const VISIT_COLS = ["visits", "visitsCount", "calls"];
+    const CUST_COLS = ["visited", "notVisited", "totalList", "customers"];
+    (rows || []).forEach((r) => {
+      if (!r || typeof r !== "object") return;
+      r._drill = r._drill || {};
+      const label = S5(r.employee) || S5(r.docName) || S5(r.name) || "";
+      const set = (col, spec) => {
+        if (!r._drill[col]) r._drill[col] = spec;
+      };
+      const vs = visitsOf(r);
+      VISIT_COLS.forEach((c) => {
+        if (isNum(r[c])) set(c, vdDrillSpec(`Visits \u2014 ${label} (${vs.length})`, head, vrows(vs)));
+      });
+      if (isNum(r.last) || r.last) {
+        const lastV = vs.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")))[0];
+        set("last", lastV ? vdDrillSpec(`Last visit \u2014 ${label}`, head, vrows([lastV])) : EMPTY);
+      }
+      const docs = docsOf(r.repId);
+      if (isNum(r.visited)) {
+        const vis = docs.filter((d) => vs.some((v) => docIdOf(v.doctorId) === S5(d.id)));
+        set("visited", vdDrillSpec(`Visited customers \u2014 ${label} (${vis.length})`, ["Customer", "Code", "Area"], docRows(vis)));
+      }
+      if (isNum(r.notVisited)) {
+        const not = docs.filter((d) => !vs.some((v) => docIdOf(v.doctorId) === S5(d.id)));
+        set("notVisited", vdDrillSpec(`Not visited \u2014 ${label} (${not.length})`, ["Customer", "Code", "Area"], docRows(not)));
+      }
+      if (isNum(r.totalList)) set("totalList", vdDrillSpec(`Total list \u2014 ${label} (${docs.length})`, ["Customer", "Code", "Area"], docRows(docs)));
+      if (isNum(r.customers)) set("customers", vdDrillSpec(`Customers \u2014 ${label} (${new Set(vs.map((v) => docIdOf(v.doctorId))).size})`, ["Customer", "Code", "Area"], docRows(docs.filter((d) => vs.some((v) => docIdOf(v.doctorId) === S5(d.id))))));
+      const rep = collValues(state.reps).find((x) => S5(x.code) === S5(r.empCode) || S5(x.name) === S5(r.employee) || S5(x.id) === S5(r.repId));
+      const repVs = rep ? allVisits.filter((v) => S5(v.repId) === S5(rep.id)) : [];
+      const repDays = new Set(repVs.map((v) => visitDayOf(v)));
+      ["totalDays", "visitDays", "supposed", "perDay", "leave", "timeOff", "holiday", "weekend", "missing", "overtime", "workingDay", "callRate", "coverage"].forEach((c) => {
+        if (!isNum(r[c])) return;
+        if (c === "visitDays") set(c, vdDrillSpec(`Visit days \u2014 ${label} (${repDays.size})`, ["Day", "Visits"], [...repDays].sort().map((d) => [d, String(repVs.filter((v) => visitDayOf(v) === d).length)])));
+        else if (c === "workingDay" || c === "callRate" || c === "coverage") set(c, vdDrillSpec(`Visits \u2014 ${label} (${repVs.length})`, head, vrows(repVs)));
+        else set(c, EMPTY);
+      });
+      const cols = (pvReport(key).cols || []).map((c) => c[0]);
+      cols.forEach((c) => {
+        if (!isNum(r[c])) return;
+        if (!r._drill[c]) r._drill[c] = EMPTY;
+      });
+    });
+  } catch (e) {
+  }
+}
 async function pvBuild(key, from, to) {
   try {
-    return await pvBuildInner(key, from, to);
+    const rows0 = await pvBuildInner(key, from, to);
+    pvAttachDrills(rows0, key, from, to);
+    return rows0;
   } catch (e) {
     console.warn("report build failed", key, String(e && (e.code || e.message) || e));
     state.reportErr = String(e && (e.code || e.message) || e);
@@ -21183,17 +21289,57 @@ function vdChip(v) {
 /* 6.355: every number in Visits Summary opens the records behind it */
 var VD_DRILL_KEY = { totalList: "list", visited: "visited", notVisited: "notVisited", visits: "visits", callRate: "visits", coverage: "visited", workingDay: "shifts" };
 var vdDrillSpec = (title, head, rows2, note) => ({ title, head, rows: rows2 || [], note: note || "" });
+function vdStyles() {
+  try {
+    if (document.getElementById("vd-styles")) return;
+    const st = document.createElement("style");
+    st.id = "vd-styles";
+    st.textContent = `
+.vdm{--vdm-line:rgba(17,24,39,.10);--vdm-soft:#f6f7f9;--vdm-mut:#6b7280;}
+body.dark .vdm,html.dark .vdm,[data-theme="dark"] .vdm,[data-bs-theme="dark"] .vdm{--vdm-line:rgba(255,255,255,.12);--vdm-soft:rgba(255,255,255,.05);--vdm-mut:#9aa4b2;}
+.vdm-top{display:flex;align-items:center;gap:12px;margin:-2px 0 12px}
+.vdm-big{font-size:30px;font-weight:800;line-height:1;letter-spacing:-.02em}
+.vdm-cap{font-size:12px;color:var(--vdm-mut);margin-top:4px}
+.vdm-badge{margin-inline-start:auto;font-size:12px;font-weight:700;color:var(--gold-ink,#8a6d00);background:var(--vdm-soft);border:1px solid var(--vdm-line);border-radius:999px;padding:6px 12px}
+.vdm-strip{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--vdm-mut);background:var(--vdm-soft);border:1px solid var(--vdm-line);border-radius:12px;padding:9px 12px;margin-bottom:12px}
+.vdm-tbl{max-height:56vh;overflow:auto;border:1px solid var(--vdm-line);border-radius:14px}
+.vdm-tbl table{width:100%;border-collapse:separate;border-spacing:0;font-size:13px;margin:0}
+.vdm-tbl thead th{position:sticky;top:0;z-index:1;background:var(--vdm-soft);text-align:start;font-weight:700;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--vdm-mut);padding:11px 14px;border-bottom:1px solid var(--vdm-line);white-space:nowrap}
+.vdm-tbl tbody td{padding:11px 14px;border-bottom:1px solid var(--vdm-line);vertical-align:middle}
+.vdm-tbl tbody tr:last-child td{border-bottom:0}
+.vdm-tbl tbody tr:hover{background:var(--vdm-soft)}
+.vdm-empty{padding:34px 18px;text-align:center;color:var(--vdm-mut);font-size:13px}
+.vdm-empty i{display:block;font-size:26px;opacity:.5;margin-bottom:8px}
+.vdm-foot{display:flex;justify-content:flex-end;gap:8px}
+`;
+    document.head.appendChild(st);
+  } catch (e) {
+  }
+}
+function vdTableHtml(head, list) {
+  return `<div class="vdm-tbl"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.length ? list.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}"><div class="vdm-empty"><i class="bi bi-inbox"></i>لا توجد بيانات لهذا الرقم بعد</div></td></tr>`}</tbody></table></div>`;
+}
 function vdDrillShow(spec) {
   if (!spec) return;
+  vdStyles();
   const head = spec.head || ["Record"];
   const list = (spec.rows || []).map((r) => Array.isArray(r) ? r : [r]);
-  const html = (spec.note ? `<div class="small text-secondary mb-2">${esc(spec.note)}</div>` : "") + `<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.length ? list.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="text-secondary">Nothing to show for this period.</td></tr>`}</tbody></table></div>`;
-  modal(spec.title, html, { footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>` });
+  const num = spec.value != null ? spec.value : list.length;
+  const html = `<div class="vdm">
+    <div class="vdm-top">
+      <div><div class="vdm-big">${esc(String(num))}</div><div class="vdm-cap">${esc(spec.caption || "records behind this number")}</div></div>
+      <div class="vdm-badge">${esc(String(list.length))} ${list.length === 1 ? "record" : "records"}</div>
+    </div>
+    <div class="vdm-strip"><i class="bi bi-funnel"></i><span>${esc(spec.note || "The records counted in this figure, with the filters you have on the report.")}</span></div>
+    ${vdTableHtml(head, list)}
+  </div>`;
+  modal(spec.title, html, { size: "modal-lg", footer: `<div class="vdm-foot"><button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button></div>` });
 }
 function vdDrillOpen(row, kind) {
   if (!row) return;
   const d = row._drill || {};
-  const tbl = (head, rows2, empty) => `<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows2.length ? rows2.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="text-secondary">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+  vdStyles();
+  const tbl = (head, rows2, empty) => vdTableHtml(head, rows2 || []);
   const closeBtn = { footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>` };
   const ty = String(row.type || "");
   if (kind === "list") {
