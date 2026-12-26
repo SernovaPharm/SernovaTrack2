@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.400";
+var APP_BUILD = "6.401";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3820,6 +3820,7 @@ function start() {
   state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
+    applyManagerScopeToDirectory();
     state.managerDirectoryReady = directory !== null;
     notify2();
   }, () => {
@@ -3832,6 +3833,7 @@ function start() {
     try {
       const accs = s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => ({ id: d.id, uid: d.id, name: cleanName(d.data().name) || String(d.data().name || ""), code: String(d.data().code || ""), role: roleKey(d.data()) })).filter((p) => p.name);
       if (accs.length) state.managerAccounts = accs;
+      applyManagerScopeToDirectory();
       notify2();
     } catch (e) {
     }
@@ -6910,6 +6912,7 @@ function picker({ id, items, value = "", placeholder = "Type to search", allLabe
       </div>
     </div></div>`;
 }
+var PK_OPEN = /* @__PURE__ */ new Set();
 function bindPicker(root, id, onChange) {
   const box = root.querySelector(`[data-pk="${id}"]`);
   if (!box) return null;
@@ -6998,6 +7001,7 @@ function bindPicker(root, id, onChange) {
     if (!box.isConnected || !pkPlace()) close();
   }
   const close = () => {
+    PK_OPEN.delete(close);
     pop.hidden = true;
     try {
       window.removeEventListener("scroll", pkWinMove, true);
@@ -7044,6 +7048,14 @@ function bindPicker(root, id, onChange) {
     list3.scrollTop = 0;
   };
   const open = () => {
+    // 6.401: قايمة واحدة مفتوحة في أي وقت — وأي قايمة تانية تتقفل فورًا
+    PK_OPEN.forEach((fn) => {
+      try {
+        fn();
+      } catch (e) {
+      }
+    });
+    PK_OPEN.add(close);
     pop.hidden = false;
     box.classList.add("on");
     try {
@@ -7115,6 +7127,19 @@ function bindPicker(root, id, onChange) {
     if (!pop.hidden && !box.contains(e.target) && !pop.contains(e.target)) close();
   };
   document.addEventListener("mousedown", onDoc);
+  document.addEventListener("pointerdown", onDoc, true);
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && !pop.hidden) {
+      close();
+      try {
+        btn.focus();
+      } catch (e) {
+      }
+    }
+  });
+  window.addEventListener("hashchange", () => {
+    if (!pop.hidden) close();
+  });
   setVal(hid.value);
   return { get value() {
     return hid.value;
@@ -13757,6 +13782,33 @@ var scopeRepIds = () => {
     return /* @__PURE__ */ new Set();
   }
 };
+// 6.401: حساب المدير مايشوفش مديرين تانيين في أي قائمة — الفلتر عند المصدر
+var mgrSelfKeys = () => {
+  const me = state.me || {};
+  return [S5(state.uid), S5(me.uid), S5(me.name), S5(me.code)].filter(Boolean).map((x) => String(x).toLowerCase());
+};
+var MGR_DIR_RAW = null;
+function applyManagerScopeToDirectory() {
+  try {
+    if (!MGR_DIR_RAW) MGR_DIR_RAW = { managers: (state.managers || []).slice(), accounts: (state.managerAccounts || []).slice() };
+    if (!isTeamManager()) {
+      state.managers = MGR_DIR_RAW.managers.slice();
+      state.managerAccounts = MGR_DIR_RAW.accounts.slice();
+      return;
+    }
+    const keys = mgrSelfKeys();
+    const mine = (m) => {
+      if (!m) return false;
+      const ks = [S5(m.uid), S5(m.id), S5(m.loginUid), S5(m.name), S5(m.code)].filter(Boolean).map((x) => String(x).toLowerCase());
+      return ks.some((k) => keys.indexOf(k) >= 0);
+    };
+    const keep = MGR_DIR_RAW.managers.filter(mine);
+    const keepAcc = MGR_DIR_RAW.accounts.filter(mine);
+    state.managers = keep.length ? keep : (state.me && state.me.name ? [{ uid: state.uid, id: state.uid, name: state.me.name, code: state.me.code || "", role: "manager" }] : []);
+    state.managerAccounts = keepAcc;
+  } catch (e) {
+  }
+}
 var inScope = (row) => {
   try {
     const set2 = scopeRepIds();
@@ -19368,7 +19420,8 @@ function renderShell() {
   const sideX = $("#side-x");
   if (sideX) sideX.onclick = closeSide;
   $$(".nl").forEach((a) => a.onclick = closeSide);
-  if (admin) {
+  {
+    // 6.401: عنوان المجموعة كان بيشتغل للأدمن بس، فالمدير كان بيضغط ومفيش حاجة بتحصل
     $$(".ng-h").forEach((h) => h.addEventListener("click", () => {
       const g = h.parentElement;
       if (document.body.classList.contains("side-min")) {
@@ -19448,11 +19501,11 @@ function go() {
   }
   active = page;
   $$(".nl").forEach((a) => a.classList.toggle("active", a.dataset.k === current));
-  if (!isSup()) $$(".ng").forEach((g) => {
+  $$(".ng").forEach((g) => {
     const has = !!g.querySelector(`.nl.kid[data-k="${current}"]`);
-    g.classList.toggle("open", has);
+    g.classList.toggle("open", isSup() ? true : has);
     const h = g.querySelector(".ng-h");
-    if (h) h.setAttribute("aria-expanded", String(has));
+    if (h) h.setAttribute("aria-expanded", String(g.classList.contains("open")));
   });
   $("#ttl").textContent = !isSup() && ADMIN_LABELS[k] ? ADMIN_LABELS[k] : page.title;
   try {
