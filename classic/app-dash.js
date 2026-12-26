@@ -381,8 +381,19 @@ function pwReqWho(code) {
   if (m) return { name: m.name || "", code: String(m.code || code) };
   return { name: "", code: String(code) };
 }
+// 6.332: صف واحد لكل موظف — لو فيه أكتر من طلب مفتوح لنفس الكود بنعرض الأحدث بس
+function pwReqList() {
+  const by = /* @__PURE__ */ new Map();
+  (PWREQ || []).forEach((r) => {
+    const c = normCode(r.code || r.id);
+    const t = r.at && r.at.toDate ? r.at.toDate().getTime() : 0;
+    const cur = by.get(c);
+    if (!cur || t >= cur.t) by.set(c, { t, row: r });
+  });
+  return [...by.values()].map((x) => x.row);
+}
 function pwReqModal() {
-  const rows = PWREQ.map((r) => {
+  const rows = pwReqList().map((r) => {
     const who = pwReqWho(r.code || r.id);
     return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(r.id || who.code)}">Dismiss</button></td></tr>`;
   }).join("");
@@ -699,7 +710,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.331";
+var APP_BUILD = "6.333";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3824,10 +3835,104 @@ async function setBrowserVisits(id, on) {
   await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { allowBrowserVisits: !!on });
   log("browser_visits", { repId: id, on: !!on });
 }
+// 6.332: الـReset بقى بيمشي على سيرفر الإدارة (sernova-auth-admin) —
+// admin.auth().updateUser(uid,{password}) مش محاولة دخول، ومش بيتحظر، وبيشتغل على
+// أي حساب موجود. مسار إنشاء حساب جديد فضل احتياطي لو السيرفر مش متاح.
+async function repAuthUid(rep, code) {
+  const direct = S(rep && rep.authUid);
+  if (direct) return direct;
+  const id = S(rep && rep.id);
+  if (id) {
+    try {
+      const d = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "users", id));
+      const u = d && d.exists() ? S((d.data() || {}).authUid) : "";
+      if (u) return u;
+    } catch (e) {
+    }
+  }
+  try {
+    const d2 = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", code));
+    const u2 = d2 && d2.exists() ? S((d2.data() || {}).uid) : "";
+    if (u2) return u2;
+  } catch (e) {
+  }
+  return "";
+}
+async function workerSetPassword(uid, pw) {
+  const user = auth.currentUser;
+  if (!user) return { status: "unauthorized" };
+  let token = "";
+  try {
+    token = await user.getIdToken();
+  } catch (e) {
+    return { status: "unauthorized" };
+  }
+  const post = async (action, extra) => {
+    const r = await fetch(AUTH_ADMIN_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+      body: JSON.stringify(Object.assign({ action, uid }, extra || {}))
+    });
+    const j = await r.json().catch(() => ({}));
+    return { code: r.status, ok: r.ok, j: j || {} };
+  };
+  try {
+    let res = await post("setpassword", { password: pw });
+    if (res.ok && res.j && (res.j.ok || res.j.result === "ok")) return { status: "ok", password: pw };
+    if (res.ok && res.j && res.j.password) return { status: "ok", password: String(res.j.password) };
+    const why = String(res.j && (res.j.error || res.j.reason) || "").toLowerCase();
+    if (res.code === 400 || res.code === 404 || why.indexOf("unknown") >= 0 || why.indexOf("action") >= 0) {
+      res = await post("password");
+      if (res.ok && res.j && res.j.password) return { status: "ok", password: String(res.j.password) };
+      if (res.ok && res.j && res.j.ok) return { status: "ok", password: "" };
+    }
+    if (res.code === 401) return { status: "unauthorized", detail: String(res.j && (res.j.reason || res.j.error) || "") };
+    if (res.code === 403) return { status: "not-manager", detail: String(res.j && (res.j.reason || res.j.error) || "") };
+    return { status: "failed", detail: String(res.j && (res.j.error || res.j.reason || res.j.detail) || "http-" + res.code) };
+  } catch (e) {
+    return { status: "network", detail: String(e && e.message || e) };
+  }
+}
+async function closeOpenPasswordRequests(code) {
+  const c = normCode(code);
+  const ids = (PWREQ || []).filter((r) => normCode(r.code || r.id) === c).map((r) => String(r.id));
+  if (!ids.length) ids.push(c);
+  for (const id of ids) {
+    try {
+      await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", id), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
+    } catch (e) {
+    }
+  }
+  PWREQ = (PWREQ || []).filter((r) => normCode(r.code || r.id) !== c);
+  try {
+    pwReqBadge();
+  } catch (e) {
+  }
+}
 async function resetPin(rep, pin) {
   const pw = String(pin == null ? "" : pin);
   if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
   const code = normCode(rep.code);
+  if (authAdminReady()) {
+    const uid0 = await repAuthUid(rep, code);
+    if (uid0) {
+      const r = await workerSetPassword(uid0, pw);
+      if (r.status === "ok") {
+        const shown = r.password || pw;
+        try {
+          await wqSet((0, shared_fb_exports.doc)(db, "users", rep.id), { authUid: uid0, pwDefault: false, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true });
+        } catch (e) {
+        }
+        log("reset_pin_server", { repId: rep.id });
+        await closeOpenPasswordRequests(code);
+        setSessionPw(uid0, shown);
+        return { uid: uid0, email: S(rep.loginEmail) || repEmail(code), password: shown };
+      }
+      if (r.status === "unauthorized" || r.status === "not-manager") {
+        throw new Error(r.status === "not-manager" ? "Only the general manager can reset passwords." : "Sign in again, then reset the password.");
+      }
+    }
+  }
   const made = await createCodeLogin(code, pw);
   if (!made) throw new Error("Every login address for this code is already taken. Nothing was changed \u2014 try again in a few minutes.");
   const { uid, email } = made;
@@ -10458,8 +10563,8 @@ var dash_page_reports_default = {
       <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
       <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
       <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: pvManagerItems() })}</div>
-      <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
-      <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="pv-filters"></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "Choose a report type then press View report")}</div>`;
+      </div>
+      <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="pv-filters"></div><div id="rp-out">${empty("bi-hourglass-split", "Loading the report\u2026")}</div>`;
     if (pvFromCard) pvBackWire(host);
     const hint = () => {
       const [a, b] = range();
@@ -10511,6 +10616,7 @@ var dash_page_reports_default = {
     };
     bindPicker(host, "rp-m", (v) => {
       st.manager = v || "";
+      if (typeof rpAuto === "function") rpAuto();
     });
     const pvFiltersMount = () => {
       pvFiltersRefresh(host);
@@ -10520,6 +10626,7 @@ var dash_page_reports_default = {
       refreshManagerFilter(host);
       hint();
       pvFiltersMount();
+      if (typeof rpAuto === "function") rpAuto();
     });
     try {
       pvFiltersMount();
@@ -10529,24 +10636,28 @@ var dash_page_reports_default = {
       st.area = v || "";
       refreshManagerFilter(host);
       hint();
+      if (typeof rpAuto === "function") rpAuto();
     });
     $("#rp-d", host).onchange = () => {
       st.date = $("#rp-d", host).value || st.date;
       hint();
+      if (typeof rpAuto === "function") rpAuto();
     };
     bindPicker(host, "rp-orgm", (v) => {
       st.orgMgr = v;
       const still = repsList().filter(rpInOrg).some((r) => r.id === st.rep);
       if (!still) st.rep = "";
       host.dataset.built = "0";
+      host.dataset.rpauto = "0";
       dash_page_reports_default.render(host);
     });
     bindPicker(host, "rp-r", (v) => {
       st.rep = v;
       setRepBand(host, repOf(v));
       hint();
+      if (typeof rpAuto === "function") rpAuto();
     });
-    $("#rp-go", host).onclick = async () => {
+    const runReport = async () => {
       const out = $("#rp-out", host);
       if (!out) return;
       const pvKey = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
@@ -10579,6 +10690,18 @@ var dash_page_reports_default = {
         out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
       }
     };
+    // 6.332: مفيش زرار Display/View report خالص. التقرير بيحمّل ويرسم أول ما الشاشة تفتح،
+    // وأي تغيير في أي فلتر بيعيد التحميل لوحده.
+    host.__rpGo = runReport;
+    const rpAuto = () => {
+      if (!host.querySelector("#rp-out")) return;
+      runReport().catch(() => {
+      });
+    };
+    if (host.dataset.rpauto !== "1") {
+      host.dataset.rpauto = "1";
+      setTimeout(rpAuto, 0);
+    }
   }
 };
 
@@ -13150,12 +13273,29 @@ var trackingPeople = (rows2) => {
   return [...byId.values()].sort((a, b) => S6(a.name).localeCompare(S6(b.name)) || a.id.localeCompare(b.id));
 };
 var visitsLogPage = (() => {
-  let host = null, rows2 = [], from = weekStartOf(), to = addDays(weekStartOf(), 6), rep = "", managerFilter2 = "", q2 = "", loaded2 = false, tableError = false, orgMgr = "";
-  let locFilter = "", riskFilter = "", typeFilter = "", quick = "week";
+  let host = null, rows2 = [], from = "", to = "", rep = "", managerFilter2 = "", q2 = "", loaded2 = false, tableError = false, orgMgr = "";
+  let locFilter = "", riskFilter = "", typeFilter = "", quick = "month";
+  // 6.333: مدى افتراضي حقيقي = الشهر الحالي. مفيش حالة "مدى فاضي" تخلّي الشاشة تقول No data
+  const vDefRange = () => {
+    const t = todayKey2() || dayKeyOf();
+    return { from: t.slice(0, 8) + "01", to: t };
+  };
   let map2 = null, mapDay = todayKey2(), mapRep = "", mapGeneration = 0, tableGeneration = 0;
   let cachedMapDay = "", cachedMapRows = [], lastMapKey = "";
   async function load2() {
     const generation = ++tableGeneration;
+    // 6.333: لو المدى فاضي أو مقلوب، بنرجّعه للشهر الحالي بدل ما نعرض No data
+    const def = vDefRange();
+    if (quick === "all") {
+      if (!validDayKey(to)) to = def.to;
+    } else {
+      if (!validDayKey(from)) from = def.from;
+      if (!validDayKey(to)) to = def.to;
+      if (from > to) {
+        from = def.from;
+        to = def.to;
+      }
+    }
     loaded2 = false;
     tableError = false;
     draw3();
@@ -13275,11 +13415,23 @@ var visitsLogPage = (() => {
       load2();
     }
     $("#v-from", host).onchange = (e) => {
-      from = e.target.value;
+      const v = String(e.target.value || "");
+      if (!validDayKey(v)) {
+        e.target.value = from;
+        return;
+      }
+      from = v;
+      if (validDayKey(to) && from > to) to = from;
       datesChanged();
     };
     $("#v-to", host).onchange = (e) => {
-      to = e.target.value;
+      const v = String(e.target.value || "");
+      if (!validDayKey(v)) {
+        e.target.value = to;
+        return;
+      }
+      to = v;
+      if (validDayKey(from) && from > to) from = to;
       datesChanged();
     };
     lvWireCombo(host, "v-quick", [{ v: "today", label: "Today" }, { v: "week", label: "This week" }, { v: "month", label: "This month" }, { v: "all", label: "All" }], (v) => {
@@ -18212,14 +18364,21 @@ function renderLogin(err = "", notice = "") {
   $("#lp-lamp").onclick = () => $("#lpw").classList.toggle("lp-on");
   const fg = $("#l-forgot");
   if (fg) fg.onclick = async () => {
+    // 6.332: ضغطة واحدة = طلب واحد
+    if (fg.dataset.busy === "1") return;
     const typed = String(($("#l-e") || {}).value || "").trim();
     if (!typed) return toast2("Type your code or email first, then tap Forgot password.", "err");
     if (!await confirmBox(`Send a password reset request for <b>${esc(typed)}</b> to the general manager?`, "Forgot password", false)) return;
+    fg.dataset.busy = "1";
+    fg.disabled = true;
     try {
       await wqSet((0, shared_fb_exports.doc)(db, "passwordRequests", normCode(typed) || typed), { code: normCode(typed) || typed, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "dashboard", ua: String(navigator.userAgent || "").slice(0, 180) }, { merge: true });
-      toast2("Request sent. The general manager will reset it to " + DEFAULT_REP_PASSWORD + ".", "ok", 12e3);
+      toast2("Request sent. The general manager will set a new password for you.", "ok", 12e3);
     } catch (e) {
       toast2(errText(e), "err");
+    } finally {
+      fg.dataset.busy = "";
+      fg.disabled = false;
     }
   };
   translateTree($("#app"));
@@ -19647,6 +19806,18 @@ function pvFiltersRefresh(host) {
     if (!box) return;
     const k2 = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
     box.innerHTML = PV_NEW_REPORTS.indexOf(k2) >= 0 ? pvFilterHtml(k2) : "";
+    // 6.332: تغيير فلتر التقرير بيعيد التحميل لوحده — مفيش زرار
+    box.querySelectorAll("[id^='pvf-']").forEach((el) => {
+      el.onchange = () => {
+        try {
+          if (typeof host.__rpGo === "function") host.__rpGo().catch(() => {
+          });
+          else if (typeof host.__vdGo === "function") host.__vdGo().catch(() => {
+          });
+        } catch (e) {
+        }
+      };
+    });
   } catch (e) {
   }
 }
@@ -19970,7 +20141,7 @@ var vd_reports_page = {
       .vd-gap{padding:0 4px}
       .vd-tgt{display:flex;align-items:center;gap:8px;margin:10px 12px 0;font-size:12px;font-weight:700;color:var(--mut)}
       .vd-tgt select{width:auto;display:inline-block}
-      .vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2);font-size:12.5px}
+      .vd-day td{background:var(--soft);font-weight:800;color:var(--title);border-top:1px solid var(--line2);font-size:12.5px}
       .vd-day i{color:var(--gold);font-size:11px;margin-inline-end:5px}
       .vd-dsum{font-weight:600;color:var(--mut);font-size:11.5px;margin-inline-start:8px}
       .vd-tbl tr.vd-sub td:first-child{box-shadow:inset 3px 0 0 var(--line2)}
@@ -19987,18 +20158,16 @@ var vd_reports_page = {
       .vd-tb .pv-backbar{margin:0}
       .vd-b{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap;flex:none !important;border:1px solid var(--line2);background:var(--soft);color:var(--title);border-radius:6px;padding:6px 12px !important;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;height:32px !important;width:auto !important;min-width:0}
     </style>
-    <div class="vd-tb">${pvBackBtnHtml()}<h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div>
-      <button class="btn btn-gold" id="vd-go" style="white-space:nowrap;flex:none"><i class="bi bi-play-fill ms-1"></i> Display</button></div>
+    <div class="vd-tb">${pvBackBtnHtml()}<h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div></div>
     <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
       <div class="vd-f" style="min-width:230px"><label>Employee</label><select class="form-select form-select-sm" id="vd-emp"><option value="">All employees</option>${[...state.reps.values()].map((r) => `<option value="${esc(S5(r.code))}"${fEmp === S5(r.code) ? " selected" : ""}>${esc(r.name || "")}</option>`).join("")}</select></div>
       <div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="vd-from" value="${esc(PV_ST.from)}"></div>
       <div class="vd-f"><label>To date</label><input type="date" class="form-control form-control-sm" id="vd-to" value="${esc(PV_ST.to)}"></div>
       <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label><select class="form-select form-select-sm" id="vd-type"><option value="">All</option><option value="Doctor"${fType === "Doctor" ? " selected" : ""}>Doctor</option><option value="Clinic"${fType === "Clinic" ? " selected" : ""}>Clinic</option><option value="Hospital"${fType === "Hospital" ? " selected" : ""}>Hospital</option><option value="Pharmacy"${fType === "Pharmacy" ? " selected" : ""}>Pharmacy</option></select></div>
       <div style="flex:1"></div>
-      <div class="vd-f"><label>&nbsp;</label><button class="btn btn-gold" id="vd-apply" style="padding:0 24px"><i class="bi bi-funnel-fill ms-1"></i> Apply filters</button></div>
     </div></div>
     ${isCov ? "" : `<div class="vd-tabs">${VD_TABS.map((t3) => `<button type="button" class="vd-tab${t3.k === PV_ST.key ? " on" : ""}" data-vdtab="${t3.k}">${esc(t3.t)}</button>`).join("")}</div>`}
-    <div id="vd-out">${PV_ST.loaded ? vdPageHtml() : `<div class="vd-card"><div class="vd-gz">It seems like no records were found. Press Display.</div></div>`}</div>`;
+    <div id="vd-out">${PV_ST.loaded ? vdPageHtml() : `<div class="vd-card"><div class="vd-gz">Loading\u2026</div></div>`}</div>`;
     host.querySelectorAll("[data-vdtab]").forEach((b) => b.onclick = () => {
       PV_ST.key = b.getAttribute("data-vdtab");
       PV_ST.page = 0;
@@ -20007,7 +20176,7 @@ var vd_reports_page = {
       PV_ST.groups = [];
       PV_ST.open = null;
       PV_ST.loaded = false;
-      vd_reports_page.render(host).then(() => host.querySelector("#vd-go").click());
+      vd_reports_page.render(host);
     });
     const go = async () => {
       PV_ST.from = host.querySelector("#vd-from").value || PV_ST.from;
@@ -20041,19 +20210,36 @@ var vd_reports_page = {
         out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
       }
     };
-    const vgo = host.querySelector("#vd-go");
-    if (vgo) vgo.onclick = () => {
-      go().catch(() => {
-      });
+    // 6.332: مفيش زرار Display ولا Apply filters — الشاشة/التاب بيحمّلوا لوحدهم،
+    // وأي تغيير في فلتر بيعيد التحميل فورًا.
+    host.__vdGo = go;
+    const vdReload = () => {
+      // 6.332: تغيير أي فلتر بيعيد تحميل الشاشة كلها — نفس مسار الفتح الأول
+      try {
+        PV_ST.from = host.querySelector("#vd-from").value || PV_ST.from;
+        PV_ST.to = host.querySelector("#vd-to").value || PV_ST.to;
+        PV_ST.emp = host.querySelector("#vd-emp").value || "";
+        PV_ST.type = host.querySelector("#vd-type").value || "";
+      } catch (e) {
+      }
+      host.dataset.vdauto = "0";
+      PV_ST.loaded = false;
+      vd_reports_page.render(host);
     };
-    const vap = host.querySelector("#vd-apply");
-    if (vap) vap.onclick = () => {
-      go().catch(() => {
-      });
-    };
+    ["vd-emp", "vd-from", "vd-to", "vd-type"].forEach((id) => {
+      const el = host.querySelector("#" + id);
+      if (el) el.onchange = vdReload;
+    });
+    if (host.dataset.vdauto !== "1") {
+      host.dataset.vdauto = "1";
+      setTimeout(() => {
+        go().catch(() => {
+        });
+      }, 0);
+    }
     VD_EXPORT = async () => {
       const rows = pvFiltered();
-      if (!rows.length) return toast2("Nothing to export yet \u2014 press Display first.", "inf");
+      if (!rows.length) return toast2("Nothing to export yet.", "inf");
       const cols = pvReport(PV_ST.key).cols;
       await exportParts({ filename: `${(VD_TABS.find((t3) => t3.k === PV_ST.key) || {}).t || "Report"}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
       toast2("Excel exported \u2014 every row, not only this page.", "ok");
@@ -20086,11 +20272,6 @@ function vdPageHtml() {
     byDay.get(d).push(r);
   });
   if (dayLog) days.sort();
-  if (dayLog && !PV_ST.open) {
-    PV_ST.open = {};
-    if (days.length) PV_ST.open[days[0]] = true;
-  }
-  const open = PV_ST.open || {};
   const units = dayLog ? days.length : rows.length;
   const pages = Math.max(1, Math.ceil(units / size));
   if (PV_ST.page >= pages) PV_ST.page = pages - 1;
@@ -20107,7 +20288,6 @@ function vdPageHtml() {
   if (dayLog) {
     days.slice(from, from + size).forEach((d) => {
       const dr = byDay.get(d) || [];
-      const isOpen = !!open[d];
       const cust = new Set(dr.map((r) => String(r.doctor || r.customer || r.customerName || ""))).size;
       let pl = 0;
       dr.forEach((r) => {
@@ -20118,8 +20298,8 @@ function vdPageHtml() {
         const v = String(r.status || "").toLowerCase();
         if (v.indexOf("unplanned") < 0 && v.indexOf("planned") >= 0) pl++;
       });
-      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
-      if (isOpen) dr.forEach((r) => {
+      body += `<tr class="vd-day"><td colspan="${rep.cols.length}"><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
+      dr.forEach((r) => {
         body += vdRow(r, true);
       });
     });
@@ -20195,21 +20375,18 @@ function pvWire(host) {
   };
   const rf = out.querySelector("#pv-refresh");
   if (rf) rf.onclick = () => {
-    const g2 = host.querySelector("#vd-go") || host.querySelector("#pv-go");
-    if (g2) g2.click();
+    try {
+      if (typeof host.__vdGo === "function") host.__vdGo().catch(() => {
+      });
+      else if (typeof host.__rpGo === "function") host.__rpGo().catch(() => {
+      });
+    } catch (e) {
+    }
   };
   const xb = out.querySelector("#vd-xls");
   if (xb) xb.onclick = () => {
     if (typeof VD_EXPORT === "function") VD_EXPORT();
   };
-  out.querySelectorAll("[data-vdday]").forEach((tr) => tr.onclick = (e) => {
-    if (e.target.closest("button,input")) return;
-    const d = tr.getAttribute("data-vdday");
-    PV_ST.open = PV_ST.open || {};
-    PV_ST.open[d] = !PV_ST.open[d];
-    rerender();
-    pvWire(host);
-  });
   out.querySelectorAll("[data-pvung]").forEach((b) => b.onclick = () => {
     PV_ST.groups = PV_ST.groups.filter((g) => g !== b.getAttribute("data-pvung"));
     rerender();
@@ -20345,9 +20522,9 @@ var pv_card_page = (k, title, desc) => ({
   title,
   async render(host) {
     st.type = PV_CARD_TYPE[k] || "daily";
+    host.dataset.built = "0";
+    host.dataset.rpauto = "0";
     await dash_page_reports_default.render(host);
-    const go = host.querySelector("#rp-go");
-    if (go) go.click();
   }
 });
 PAGES["pv-list"] = [pv_list_page, "bi-file-earmark-bar-graph"];

@@ -1628,7 +1628,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.331";
+var APP_BUILD = "6.333";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7144,6 +7144,12 @@ async function forgotPassword(code) {
   if (!c) throw new Error("Type your rep code first");
   var base = { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)(), surface: "rep", ua: String(navigator.userAgent || "").slice(0, 180) };
   var ref = (0, shared_fb_exports.doc)(db, "passwordRequests", c);
+  // 6.332: طلب واحد بس لكل مندوب — لو فيه طلب مفتوح بالفعل مش بنكتب واحد تاني
+  try {
+    var cur = await (0, shared_fb_exports.getDoc)(ref);
+    if (cur && cur.exists && String((cur.data() || {}).status || "") === "open") return { ok: true, id: c, existing: true };
+  } catch (e0) {
+  }
   var say = (e) => {
     var out = new Error(pwReqErrorText(e));
     out.code = String(e && (e.code || e.message) || e);
@@ -7211,14 +7217,18 @@ function renderLogin(err = "", notice = "") {
       toast2("Type your rep code first, then tap Forgot password", "err");
       return;
     }
+    if (fb.dataset.busy === "1") return;
     if (!confirm("Send a password reset request to the manager for " + code + "?")) return;
+    // 6.332: ضغطة واحدة = طلب واحد. الزرار بيتقفل وهو شغال ومش بيتبعت طلب تاني
+    fb.dataset.busy = "1";
     fb.disabled = true;
     try {
-      await forgotPassword(code);
-      toast2("Request sent to the admin. Your password will be reset and you can sign in with 123456.", "ok", 12e3);
-      fb.disabled = false;
+      const r2 = await forgotPassword(code);
+      toast2(r2 && r2.existing ? "You already have a request open with the admin. They will set a new password for you." : "Request sent to the admin. They will set a new password for you.", "ok", 12e3);
     } catch (e) {
       toast2(String(e && e.message || e), "err", 12e3);
+    } finally {
+      fb.dataset.busy = "";
       fb.disabled = false;
     }
   };
