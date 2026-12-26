@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.396";
+var APP_BUILD = "6.397";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -20923,6 +20923,360 @@ var PV_REPORTS = [
   { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
     cols: [["customer", "Customer"], ["serviceType", "Service Type"], ["type", "Type"], ["id", "ID"], ["title", "Title"], ["employee", "Employee"], ["team", "Team"], ["manager", "Manager"], ["date", "Date"], ["status", "Status"], ["serviceCost", "Service Cost"], ["visits", "Visits"], ["totalCost", "Total Cost"], ["totalSales", "Total Sales"]] },
+];
+var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
+
+// ---- 6.308: مركز التقارير — كل تقارير PharmaVee في مكان واحد ----
+
+// ---- 6.321: فلاتر كل تقرير زي PharmaVee (كل فلتر بيشتغل فعلاً على الصفوف) ----
+var PV_F = {};
+var PV_FILTERS = {
+  coverage: ["from", "to", "team", "employee", "profile", "area", "type"],
+  coverageSummary: ["from", "to", "team", "profile", "employee", "target", "area"],
+  visitsSummary: ["from", "to", "employee"],
+  visitsDetailed: ["from", "to", "employee", "type", "kind"],
+  doctor: ["from", "to", "team", "profile", "employee", "target", "area"],
+  organization: ["from", "to", "team", "profile", "employee", "target", "area"],
+  visitDays: ["from", "to", "team", "type", "employee"],
+  dailyStart: ["from", "to", "team", "employee"],
+  servedCustomers: ["from", "to", "team", "doctor", "serviceType", "employee", "organization", "type", "kind"],
+  employee: ["from", "to", "team", "employee"],
+  employeeLog: ["from", "to", "team", "employee"],
+  geoArea: ["from", "to", "team"],
+  events: ["from", "to", "team", "event"],
+  topSales: ["from", "to", "product", "dosage", "salesOrg", "distributor", "team", "area"],
+  salesAchievement: ["from", "to", "team", "product", "dosage"],
+  surveys: ["from", "to", "survey", "team", "doctor", "surveyType", "employee", "organization"],
+  daysDetails: ["from", "to", "team", "employee"]
+};
+var PV_FMETA = {
+  from: { l: "From date", t: "date" },
+  to: { l: "To date", t: "date" },
+  team: { l: "Team", t: "text" },
+  employee: { l: "Employee", t: "text" },
+  profile: { l: "Profile", t: "text" },
+  area: { l: "Area", t: "text" },
+  type: { l: "Customer type", t: "select", o: ["Doctor", "Clinic", "Hospital", "Pharmacy"] },
+  cls: { l: "Class", t: "text" },
+  doctor: { l: "Doctor", t: "text" },
+  kind: { l: "Visit type", t: "select", o: ["planned", "unplanned", "late"] },
+  target: { l: "Target", t: "select", o: ["In", "Out"] },
+  serviceType: { l: "Service type", t: "text" },
+  organization: { l: "Organization", t: "text" },
+  event: { l: "Event", t: "text" },
+  product: { l: "Product", t: "text" },
+  dosage: { l: "Dosage form", t: "text" },
+  salesOrg: { l: "Sales organization", t: "text" },
+  distributor: { l: "Distributor", t: "text" },
+  survey: { l: "Survey", t: "text" },
+  surveyType: { l: "Survey type", t: "text" }
+};
+var pvManagerItems = () => {
+  const base = state.managers || [];
+  const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
+  return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code }))).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" }));
+};
+function pvFilterState(key) {
+  if (!PV_F[key]) PV_F[key] = {};
+  const f = PV_F[key];
+  if (!f.from) f.from = today().slice(0, 8) + "01";
+  if (!f.to) f.to = today();
+  return f;
+}
+// 6.327: التقارير الشغالة زي ما هي بفلاترها — الفلاتر بتظهر للتقارير اللي كانت واقفة بس
+// 6.335: كل تقرير ليه فلاتره زي PharmaVee — مفيش مجموعة واحدة ثابتة للكل
+var PV_NEW_REPORTS = ["coverageSummary", "visitsSummary", "doctor", "organization", "visitDays", "dailyStart",
+  "servedCustomers", "employee", "employeeLog", "geoArea", "events", "topSales", "salesAchievement", "surveys", "daysDetails"];
+function pvFiltersRefresh(host) {
+  try {
+    const box = host.querySelector("#pv-filters");
+    if (!box) return;
+    const k2 = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
+    box.innerHTML = PV_NEW_REPORTS.indexOf(k2) >= 0 ? pvFilterHtml(k2) : "";
+    // 6.332: تغيير فلتر التقرير بيعيد التحميل لوحده — مفيش زرار
+    const rerun = () => {
+      try {
+        if (typeof host.__rpGo === "function") host.__rpGo().catch(() => {
+        });
+        else if (typeof host.__vdGo === "function") host.__vdGo().catch(() => {
+        });
+      } catch (e) {
+      }
+    };
+    box.querySelectorAll("[id^='pvf-']").forEach((el) => {
+      el.onchange = rerun;
+    });
+    /* 6.353: every list filter in the report bar is searchable too */
+    box.querySelectorAll("[data-pk]").forEach((pk) => {
+      const pid = pk.getAttribute("data-pk");
+      if (pid) bindPicker(box, pid, rerun);
+    });
+  } catch (e) {
+  }
+}
+function pvFilterHtml(key) {
+  const keys = PV_FILTERS[key] || ["from", "to"];
+  const f = pvFilterState(key);
+  return `<div class="card-x pv-fx"><div class="pv-fx-h"><b>${esc(pvReport(key).t)} filters</b></div><div class="pv-fx-r">` + keys.map((k2) => {
+    const m = PV_FMETA[k2] || { l: k2, t: "text" };
+    const id = "pvf-" + k2;
+    if (m.t === "date") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="date" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}"></div>`;
+    if (m.t === "select") return `<div class="pv-fx-f"><label>${esc(m.l)}</label>${picker({ id, value: String(f[k2] || ""), allLabel: "All", placeholder: "Search", items: (m.o || []).map((o) => ({ v: o, label: o })) })}</div>`;
+    return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="text" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}" placeholder="All"></div>`;
+  }).join("") + `</div></div>`;
+}
+function pvReadFilters(host, key) {
+  const keys = PV_FILTERS[key] || ["from", "to"];
+  const f = pvFilterState(key);
+  keys.forEach((k2) => {
+    const el = host.querySelector("#pvf-" + k2);
+    if (el) f[k2] = el.value || "";
+  });
+  return f;
+}
+function pvApplyFilters(key, rows) {
+  const f = PV_F[key] || {};
+  const has = (v, q2) => {
+    const s2 = String(q2 || "").trim().toLowerCase();
+    if (!s2) return true;
+    return String(v == null ? "" : v).toLowerCase().indexOf(s2) >= 0;
+  };
+  return (rows || []).filter((r) => has(r.employee || r.name, f.employee) && has(r.team, f.team) && has(r.area, f.area) && has(r.profile, f.profile) && has(r.type, f.type) && has(r.cls, f.cls) && has(r.docName || r.customer, f.doctor) && has(r.kind || r.vtype, f.kind) && has(r.target, f.target) && has(r.serviceType, f.serviceType) && has(r.docName || r.customer, f.organization) && has(r.event || r.account, f.event) && has(r.product, f.product) && has(r.dosage, f.dosage) && has(r.salesOrg, f.salesOrg) && has(r.distributor, f.distributor) && has(r.survey, f.survey) && has(r.surveyType || r.type, f.surveyType));
+}
+
+var PV_GAP_NOTE = "Columns shown as \u2014 are not captured in Sernova yet. They fill in once the field is recorded.";
+var PV_DASH = "\u2014";
+function pvInRange(v) {
+  const d = String(v.dayKey || (v.deviceTime || "").slice(0, 10) || "");
+  return (!PV_ST.from || d >= PV_ST.from) && (!PV_ST.to || d <= PV_ST.to);
+}
+function pvMissingRows(key) {
+  const reps = repsList();
+  const visits = (state.visits || []).filter(pvInRange);
+  const plans = [...(state.plans ? state.plans.values() : [])].filter((p) => {
+    const w = String(p.weekStart || "");
+    return (!PV_ST.from || w >= PV_ST.from) && (!PV_ST.to || w <= PV_ST.to);
+  });
+  const byRep = /* @__PURE__ */ new Map();
+  visits.forEach((v) => {
+    const k2 = String(v.repId || "");
+    const o = byRep.get(k2) || { n: 0, days: /* @__PURE__ */ new Set(), planned: 0 };
+    o.n += 1;
+    o.days.add(String(v.dayKey || ""));
+    if (String(v.kind || "") !== "unplanned") o.planned += 1;
+    byRep.set(k2, o);
+  });
+  const plansBy = /* @__PURE__ */ new Map();
+  plans.forEach((p) => {
+    const k2 = String(p.repId || "");
+    plansBy.set(k2, (plansBy.get(k2) || 0) + 1);
+  });
+  if (key === "servedCustomers") {
+    const seen = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const k2 = String(v.repId || "") + "|" + String(v.doctorId || "");
+      const o = seen.get(k2) || { repId: v.repId, docId: v.doctorId, n: 0, last: "" };
+      o.n += 1;
+      const d = String(v.dayKey || "");
+      if (d > o.last) o.last = d;
+      seen.set(k2, o);
+    });
+    const planKey = /* @__PURE__ */ new Map();
+    plans.forEach((p) => {
+      const k2 = String(p.repId || "") + "|" + String(p.doctorId || "");
+      planKey.set(k2, (planKey.get(k2) || 0) + 1);
+    });
+    return [...seen.values()].map((o) => {
+      const d = state.doctors.get(String(o.docId)) || {};
+      const r = reps.find((x3) => x3.id === o.repId) || {};
+      const emp = pvEmpOf(o.repId);
+      return {
+        customer: S5(d.name) || S5(o.docName), serviceType: "", type: pvDocMeta(d).type || "Doctor",
+        id: S5(d.code), title: S5(d.title), employee: S5(emp.name || r.name), team: S5(emp.team || r.team),
+        manager: S5(emp.manager || r.managerName || r.manager), date: o.last ? fmtDay2(o.last) : "",
+        status: "", serviceCost: "", visits: o.n, totalCost: "", totalSales: "",
+        repId: o.repId
+      };
+    });
+  }
+  if (key === "employeeLog") {
+    return reps.map((r) => {
+      const emp = pvEmpOf(r.id);
+      return {
+        code: S5(emp.code || r.code), name: S5(emp.name || r.name), title: S5(emp.title || r.jobTitle),
+        manager: S5(emp.manager || r.managerName || r.manager), team: S5(emp.team || r.team),
+        fromPeriod: "", toPeriod: "", profile: S5(emp.profile),
+        profileFrom: "", profileTo: "", repId: String(r.id)
+      };
+    });
+  }
+  if (key === "topSales") {
+    // 6.331: أعمدة PharmaVee مبيعات منتجات — سيرنوفا مش مسجّلة مبيعات، فالسطر لكل مندوب × عميل
+    // والأعمدة اللي ملهاش مصدر بتطلع «—» لحد ما تتسجل
+    const seen2 = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const k2 = String(v.repId || "") + "|" + docIdOf(v.doctorId);
+      if (!seen2.has(k2)) seen2.set(k2, { repId: v.repId, docId: docIdOf(v.doctorId), name: doctorTextOf(v) });
+    });
+    return [...seen2.values()].map((o) => {
+      const d = state.doctors.get(String(o.docId)) || {};
+      const emp = pvEmpOf(o.repId);
+      return {
+        employee: S5(emp.name) || S5(o.repId), customer: S5(d.name) || S5(o.name),
+        area: S5(d.area) || S5(emp.area), product: "", dosage: "", salesDate: "",
+        amount: "", quantity: "", repId: o.repId
+      };
+    });
+  }
+  if (key === "salesAchievement") {
+    // 6.331: أعمدة PharmaVee كلها مبيعات/تارجت/موازنة — مش مسجّلة في سيرنوفا، بتطلع «—»
+    return reps.map((r) => {
+      const emp = pvEmpOf(r.id);
+      return {
+        employee: S5(emp.name || r.name), team: S5(emp.team || r.team), product: "", dosage: "",
+        salesAmount: "", salesTargetAmount: "", salesAmountAch: "",
+        salesQty: "", salesTargetQty: "", salesQtyAch: "",
+        costingAmount: "", marketingBudget: "", budgetConsumption: "", repId: String(r.id)
+      };
+    });
+  }
+  if (key === "surveys") {
+    // 6.331: أعمدة PharmaVee للاستبيانات (سؤال/جواب) مش مسجّلة في سيرنوفا — بتطلع «—»
+    return visits.map((v) => {
+      const d = pvDoctorOf(v);
+      const emp = pvEmpOf(v.repId);
+      return {
+        type: pvDocMeta(d).type || "Doctor", code: S5(d.code), name: S5(d.name) || doctorTextOf(v),
+        employee: S5(emp.name) || S5(v.repName), date: visitDayOf(v) ? fmtDay2(visitDayOf(v)) : "",
+        survey: "", question: "", answer: "", repId: v.repId
+      };
+    });
+  }
+  return [];
+}
+
+function pvHubHtml() {
+  if (!PV_ST.to) {
+    PV_ST.to = today();
+    PV_ST.from = today().slice(0, 8) + "01";
+  }
+  const ready = PV_REPORTS.filter((r) => !r.gap);
+  const gap = PV_REPORTS.filter((r) => r.gap);
+  const btn = (r) => `<button type="button" class="pv-rb${PV_ST.key === r.k ? " on" : ""}" data-pvreport="${esc(r.k)}"><b>${esc(r.t)}</b><small>${r.period === "month" ? "Monthly" : "Daily"}${r.gap ? " \u00b7 some fields are missing" : ""}</small></button>`;
+  return `<div class="card-x pv-hub"><div class="pv-hub-h"><b>PharmaVee reports</b><span class="n">${PV_REPORTS.length}</span></div>
+    <div class="pv-hub-g">${ready.map(btn).join("")}</div>
+    <div class="pv-hub-h" style="margin-top:10px"><b>Reports with fields not captured yet</b><span class="n">${gap.length}</span></div>
+    <div class="pv-hub-g">${gap.map(btn).join("")}</div>
+    <div class="pv-hub-f"><input type="date" id="pv-from" class="form-control form-control-sm" value="${esc(PV_ST.from || "")}" style="max-width:150px"><input type="date" id="pv-to" class="form-control form-control-sm" value="${esc(PV_ST.to || "")}" style="max-width:150px">
+      <button type="button" class="btn btn-gold btn-sm" id="pv-go"><i class="bi bi-play-fill ms-1"></i> Display</button>
+      <button type="button" class="btn btn-soft btn-sm" id="pv-xl"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42"></i> Excel</button>
+      <span class="small text-secondary" id="pv-cur">${esc(pvReport(PV_ST.key).t)}</span></div>
+    <div id="pv-out">${PV_ST.loaded ? (PV_ST.note ? `<div class="pv-note">${esc(PV_GAP_NOTE)}</div>` : "") + pvPageHtml() : `<div class="small text-secondary" style="padding:10px 12px">${esc(PV_GAP_NOTE ? "Pick a report, then press Display." : "")}</div>`}</div></div>`;
+}
+async function pvOpenReport(host, key) {
+  const rep = pvReport(key);
+  PV_ST.key = key;
+  PV_ST.page = 0;
+  PV_ST.sort = "";
+  PV_ST.filters = {};
+  PV_ST.groups = [];
+  const t3 = today();
+  PV_ST.to = host.querySelector("#pv-to")?.value || PV_ST.to || t3;
+  PV_ST.from = host.querySelector("#pv-from")?.value || PV_ST.from || (rep.period === "month" ? t3.slice(0, 8) + "01" : t3);
+  const out = host.querySelector("#pv-out");
+  const cur = host.querySelector("#pv-cur");
+  if (cur) cur.textContent = rep.t;
+  host.querySelectorAll("[data-pvreport]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-pvreport") === key));
+  if (!out) return;
+  out.innerHTML = skeleton(1);
+  try {
+    const rows = rep.gap ? pvMissingRows(key) : await pvBuild(key, PV_ST.from, PV_ST.to);
+    PV_ST.rows = rows || [];
+    PV_ST.loaded = true;
+    PV_ST.note = !!rep.gap;
+    out.innerHTML = (PV_ST.note ? `<div class="pv-note">${esc(PV_GAP_NOTE)}</div>` : "") + pvPageHtml();
+    pvWire(host);
+  } catch (e) {
+    out.innerHTML = `<div class="alert alert-danger">Could not build this report: ${esc(String(e && e.message || e))}</div>`;
+  }
+}
+function pvHubMount(host) {
+  host.querySelectorAll("[data-pvreport]").forEach((b) => b.onclick = () => pvOpenReport(host, b.getAttribute("data-pvreport")));
+  const go = host.querySelector("#pv-go");
+  if (go) go.onclick = () => pvOpenReport(host, PV_ST.key);
+  const xl = host.querySelector("#pv-xl");
+  if (xl) xl.onclick = async () => {
+    const rows = pvFiltered();
+    if (!rows.length) return toast2("Nothing to export yet \u2014 press Display first.", "inf");
+    const cols = pvReport(PV_ST.key).cols;
+    await exportParts({ filename: `${pvReport(PV_ST.key).t}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
+    toast2("Excel exported \u2014 every row, not only this page.", "ok");
+  };
+  if (PV_ST.loaded) pvWire(host);
+}
+
+
+// ---- الجدول: فلتر/ترتيب/تجميع/صفحات ----
+function pvFiltered() {
+  const rep = pvReport(PV_ST.key);
+  let rows = PV_ST.rows.slice();
+  if (PV_ST.key === "coverage" && (PV_ST.target || "in") !== "all") {
+    rows = rows.filter((r) => pvNum(r.freq) > 0);
+  }
+  const f = PV_ST.filters || {};
+  Object.keys(f).forEach((col) => {
+    const q2 = String(f[col] || "").trim().toLowerCase();
+    if (!q2) return;
+    rows = rows.filter((r) => String(r[col] == null ? "" : r[col]).toLowerCase().indexOf(q2) >= 0);
+  });
+  if (PV_ST.sort) {
+    const col = PV_ST.sort, dir = PV_ST.dir, pct = (rep.cols.find((c) => c[0] === col) || [])[2] === "pct";
+    rows.sort((a, b) => {
+      let x3 = a[col], y3 = b[col];
+      if (pct) {
+        x3 = parseFloat(String(x3)) || 0;
+        y3 = parseFloat(String(y3)) || 0;
+      } else if (typeof x3 === "number" || typeof y3 === "number") {
+        x3 = pvNum(x3);
+        y3 = pvNum(y3);
+      } else {
+        x3 = String(x3 == null ? "" : x3).toLowerCase();
+        y3 = String(y3 == null ? "" : y3).toLowerCase();
+      }
+      return (x3 < y3 ? -1 : x3 > y3 ? 1 : 0) * dir;
+    });
+  }
+  return rows;
+}
+function pvPageHtml() {
+  const rep = pvReport(PV_ST.key);
+  const rows = pvFiltered();
+  const size = PV_ST.size, pages = Math.max(1, Math.ceil(rows.length / size));
+  if (PV_ST.page >= pages) PV_ST.page = pages - 1;
+  const from = PV_ST.page * size, slice = rows.slice(from, from + size);
+  const pct = (k2) => (rep.cols.find((c) => c[0] === k2) || [])[2] === "pct";
+  const head = rep.cols.map((c) => {
+    const [k2, label] = c;
+    const arrow = PV_ST.sort === k2 ? (PV_ST.dir > 0 ? " \u25b2" : " \u25bc") : "";
+    const on = PV_ST.filters[k2] ? " on" : "";
+    return `<th data-pvsort="${esc(k2)}" draggable="true" data-pvdrag="${esc(k2)}"><span>${esc(label)}${arrow}</span><button type="button" class="pv-f${on}" data-pvf="${esc(k2)}" title="Filter this column" aria-label="Filter"><i class="bi bi-funnel-fill"></i></button>${PV_ST.filters[k2] !== void 0 ? `<input class="pv-fi" data-pvfi="${esc(k2)}" value="${esc(PV_ST.filters[k2] || "")}" placeholder="Filter\u2026">` : ""}</th>`;
+  }).join("");
+  const body = slice.map((r) => `<tr>${rep.cols.map((c) => {
+    const v = r[c[0]];
+    const isPct = c[2] === "pct";
+    return `<td class="${isPct ? "pv-n" : ""}">${esc(v == null ? "" : v)}</td>`;
+  }).join("")}</tr>`).join("");
+  const pager = Array.from({ length: pages }, (_, i) => i).filter((i) => i === 0 || i === pages - 1 || Math.abs(i - PV_ST.page) <= 2)
+    .map((i, idx, arr) => (idx && arr[idx - 1] !== i - 1 ? `<span class="pv-gap">\u2026</span>` : "") + `<button type="button" class="pv-pg${i === PV_ST.page ? " on" : ""}" data-pvpg="${i}">${i + 1}</button>`).join("");
+  return `<div class="pv-wrap"><div class="pv-gz" id="pv-gz">${PV_ST.groups.length ? PV_ST.groups.map((g) => `<span class="pv-gtag">${esc((rep.cols.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}" aria-label="Remove">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>
+    <div class="pv-scroll"><table class="pv-tbl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${rep.cols.length}" class="pv-empty">It seems like no records were found.</td></tr>`}</tbody></table></div>
+    <div class="pv-foot"><div class="pv-size">Show <select id="pv-size">${PV_PAGES.map((n) => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}</select> rows</div>
+      <div class="pv-pages"><button type="button" class="pv-pg" data-pvpg="${Math.max(0, PV_ST.page - 1)}" aria-label="Previous">\u2039</button>${pager}<button type="button" class="pv-pg" data-pvpg="${Math.min(pages - 1, PV_ST.page + 1)}" aria-label="Next">\u203a</button></div>
+      <div class="pv-cnt">${rows.length ? from + 1 : 0}\u2013${Math.min(rows.length, from + size)} of ${rows.length}</div>
+      <button type="button" class="btn btn-soft btn-sm" id="pv-refresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button></div></div>`;
+}
+
+var VD_TABS = [
   { k: "visitsDetailed", t: "Details" },
   { k: "visitsSummary", t: "Visits Summary" },
   { k: "visitDays", t: "Days Analysis" },
