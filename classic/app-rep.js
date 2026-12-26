@@ -971,6 +971,20 @@ async function emailsForCode(code, opts = {}) {
   const vs = codeVariants(c);
   const record = String(c).match(/^([a-z]{1,3}-\d{1,6})-[a-z0-9]{4}$/);
   if (record) push(mappedEmail(map, record[1]));
+  // 6.315: الإيميل الرسمي للكود من loginIndex — بعد أي Reset بيتعمل حساب جديد بإيميل مختلف
+  try {
+    for (const key of [c, c.toLowerCase(), c.toUpperCase()]) {
+      const idx = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", key)).catch(() => null);
+      if (idx && idx.exists()) {
+        const em = String((idx.data() || {}).email || "");
+        if (em) {
+          push(em);
+          break;
+        }
+      }
+    }
+  } catch (e) {
+  }
   for (const v of vs) push(mappedEmail(map, v));
   for (const v of vs) push(repEmail(v));
   if (opts.legacy !== false) for (let i = 2; i <= 6; i++) push(repEmail(c, String(i)));
@@ -1614,7 +1628,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.312";
+var APP_BUILD = "6.319";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2630,6 +2644,31 @@ async function performLogin(code, pin) {
   if (netDown) {
     await offlineSignIn(c, pin);
     return "ok";
+  }
+  // 6.316: الكود موجود في السجلات لكن مالوش حساب دخول شغّال → نعمل حساب بالباسورد الافتراضي
+  try {
+    let rec = null;
+    const us = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("code", "==", c))).catch(() => null);
+    if (us && us.docs && us.docs.length) rec = { role: "rep", repId: us.docs[0].id };
+    if (!rec) {
+      const pr = await (0, shared_fb_exports.getDocsFromServer)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "profiles"), (0, shared_fb_exports.where)("code", "==", c))).catch(() => null);
+      if (pr && pr.docs && pr.docs.length) rec = { role: String((pr.docs[0].data() || {}).role || "supervisor").trim().toLowerCase(), repId: "" };
+    }
+    if (rec) {
+      const em = repEmail(c);
+      const made = await restAuth2("signUp", { email: em, password: DEFAULT_PIN });
+      if (made && made.localId) {
+        const uid2 = String(made.localId);
+        await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "profiles", uid2), { role: rec.role === "supervisor" ? "supervisor" : "rep", repId: rec.repId || uid2, code: c }, { merge: true }).catch(() => {
+        });
+        await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "loginIndex", c), { email: em, uid: uid2, repId: rec.repId || uid2 }, { merge: true }).catch(() => {
+        });
+        if (rec.repId) await (0, shared_fb_exports.setDoc)((0, shared_fb_exports.doc)(db, "users", rec.repId), { authUid: uid2, loginEmail: em, pwDefault: true }, { merge: true }).catch(() => {
+        });
+        if (await attempt(em) === "ok") return;
+      }
+    }
+  } catch (e) {
   }
   const known = !!mappedEmail(await readLoginMap().catch(() => ({})), c);
   if (known || !looksLikeRecordCode(c) && !looksLikeLoginCode(c)) {
@@ -7143,7 +7182,7 @@ function renderLogin(err = "", notice = "") {
       <div id="l-err"></div>
       <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button>
       <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form>
-    <div class="login-ver" dir="ltr">v${esc(APP_BUILD)}</div></div>`;
+    </div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
@@ -7183,6 +7222,23 @@ function renderLogin(err = "", notice = "") {
       fb.disabled = false;
     }
   };
+  try {
+    let taps = 0, tapT = 0;
+    const logo = $("#app .login h1, #app .login .logo, #brand-name");
+    if (logo) logo.onclick = () => {
+      const now = Date.now();
+      taps = now - tapT < 1200 ? taps + 1 : 1;
+      tapT = now;
+      if (taps >= 5) {
+        taps = 0;
+        try {
+          toast2("Build " + APP_BUILD, "inf", 4e3);
+        } catch (e) {
+        }
+      }
+    };
+  } catch (e) {
+  }
   initBranding().then(() => {
     const m = $("#brand-mark"), n = $("#brand-name");
     if (!signedIn && m && n) {

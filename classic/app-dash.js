@@ -699,7 +699,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.312";
+var APP_BUILD = "6.319";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4569,21 +4569,29 @@ async function accountLeftovers() {
 }
 async function purgeAccountLeftovers(onStep) {
   const { leftovers } = await accountLeftovers();
-  let removed = 0, kept = 0, stopped = "";
+  let removed = 0, kept = 0, stopped = "", authGone = 0, authFailed = 0;
+  const details = [];
   for (const a of leftovers) {
-    const st4 = await deleteAuthAccount(a.id).catch(() => "failed");
-    if (st4 === "not-configured") {
-      stopped = "not-configured";
-      break;
+    let st4 = "skipped";
+    try {
+      st4 = await deleteAuthAccount(a.id);
+    } catch (e) {
+      st4 = "failed: " + String(e && (e.code || e.message) || e);
     }
-    if (st4 === "deleted" || st4 === "disabled") {
-      try {
-        await wqDel2((0, shared_fb_exports.doc)(db, "accounts", a.id));
-        removed += 1;
-      } catch (e) {
-        kept += 1;
-      }
-    } else kept += 1;
+    if (st4 === "deleted" || st4 === "disabled") authGone += 1;
+    else {
+      authFailed += 1;
+      if (st4 === "not-configured" || st4 === "no-access") stopped = st4;
+      else if (details.length < 5) details.push("sign-in " + String(a.id).slice(0, 8) + ": " + String(st4));
+    }
+    // 6.313: سجل الحساب نفسه بيتشال دايمًا — هو اللي بيظهر كـ leftover، وفشل حذف حساب الدخول مايمنعش التنضيف
+    try {
+      await wqDel2((0, shared_fb_exports.doc)(db, "accounts", a.id));
+      removed += 1;
+    } catch (e) {
+      kept += 1;
+      if (details.length < 5) details.push("record " + String(a.id).slice(0, 8) + ": " + String(e && (e.code || e.message) || e));
+    }
     if (onStep) {
       try {
         onStep(removed + kept, leftovers.length);
@@ -4591,9 +4599,10 @@ async function purgeAccountLeftovers(onStep) {
       }
     }
   }
-  log("purge_account_leftovers", { removed, kept });
-  return { removed, kept, stopped, total: leftovers.length };
+  log("purge_account_leftovers", { removed, kept, authGone, authFailed, stopped });
+  return { removed, kept, stopped, total: leftovers.length, authGone, authFailed, details };
 }
+
 var DB_WINDOWS = { notifs: 90, outbox: 30, logs: 180 };
 var tsOf = (v) => {
   try {
@@ -10152,8 +10161,10 @@ var st = { type: "daily", date: today(), rep: "", area: "", manager: "" };
 var allowedTypes = () => Object.keys(TYPES).filter((k) => can2("reports", k));
 var typesNow = () => {
   const L2 = allowedTypes();
-  return L2.length ? L2 : Object.keys(TYPES);
+  const base = L2.length ? L2 : Object.keys(TYPES);
+  return base.concat(PV_REPORTS.map((r) => "pv_" + r.k));
 };
+var typeLabel = (k) => String(k).indexOf("pv_") === 0 ? pvReport(String(k).slice(3)).t : TYPES[k] || k;
 function range() {
   const d = st.date;
   if (st.type === "daily") return [d, d];
@@ -10170,6 +10181,30 @@ function range() {
 }
 var vrow = (v) => [v.dayKey, fmtTime(v.deviceTime), v.repName, v.doctorName, v.area, VISIT_KIND[v.kind], VISIT_TYPE[v.visitType] || VISIT_TYPE.single, v.withManager || "\u2014", LOC_STATUS[v.locationStatus]?.label, fmtDist(v.refDistance), (v.products || []).join(", "), v.notes];
 var VH = ["Date", "Time", "Rep", "Doctor", "Area", "Type", "Single/Double", "Accompanying manager", "Location status", "Distance", "Products", "Notes"];
+async function pvAsParts(key) {
+  const rep = pvReport(key);
+  const d = st.date || today();
+  const from = rep.period === "month" ? d.slice(0, 8) + "01" : d;
+  const to = rep.period === "month" ? d : d;
+  PV_ST.from = from;
+  PV_ST.to = to;
+  let rows = [];
+  try {
+    rows = await pvBuild(key, from, to);
+  } catch (e) {
+    rows = [];
+  }
+  if (!rows || !rows.length) {
+    try {
+      rows = pvMissingRows(key);
+    } catch (e) {
+      rows = [];
+    }
+  }
+  const headers = rep.cols.map((c) => c[1]);
+  const body = (rows || []).map((r) => rep.cols.map((c) => (r[c[0]] == null ? "" : r[c[0]])));
+  return { from, to, parts: [{ name: rep.t, headers, rows: body }] };
+}
 async function build() {
   const [rf, rt] = range();
   const cr = clampRange(state.perms, "reports", st.type, rf, rt);
@@ -10293,8 +10328,8 @@ var dash_page_reports_default = {
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
       lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
-    ) + pvHubHtml() + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
-      <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
+    ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
+      <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: typeLabel(k) })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
       <div><label>Rep</label>${picker({ id: "rp-r", allLabel: "All", value: st.rep || "", placeholder: "Type a rep name", items: repsList().filter(rpInOrg).map((r) => ({ v: r.id, label: r.name, sub: [r.code, r.area].filter(Boolean).join(" · ") })) })}</div>
@@ -10308,10 +10343,7 @@ var dash_page_reports_default = {
     };
     hint();
     refreshManagerFilter(host);
-    try {
-      pvHubMount(host);
-    } catch (e) {
-    }
+
     const fb = $("#rp-full", host);
     if (fb) fb.onclick = async () => {
       const old = fb.innerHTML;
@@ -10386,8 +10418,8 @@ var dash_page_reports_default = {
       const out = $("#rp-out", host);
       out.innerHTML = skeleton(2);
       try {
-        const rep = await build();
-        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${TYPES[st.type]} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
+        const rep = String(st.type).indexOf("pv_") === 0 ? await pvAsParts(String(st.type).slice(3)) : await build();
+        out.innerHTML = `<div class="card-x"><div class="d-flex justify-content-between align-items-center mb-3"><h6 class="mb-0">${typeLabel(st.type)} <small class="text-secondary">(${rep.from} to ${rep.to})</small>${rep.clamped ? ` <span class="badge-soft b-gold">Range shortened from ${rep.wantFrom}</span>` : ""}</h6>
           <div class="d-flex gap-2 no-print">${can2("actions", "print") ? `<button class="btn btn-soft" id="rp-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>` : ""}${can2("actions", "export") ? `<button class="btn btn-soft" id="rp-x" title="Export this report to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}<button class="btn btn-soft" id="rp-img" title="Report image" aria-label="Report image" style="padding-inline:10px"><i class="bi bi-image" aria-hidden="true"></i></button></div></div>
           ${rep.parts.map((p, i) => `<h6 class="mt-3">${p.name} <span class="badge-soft b-navy">${p.rows.length}</span></h6><div id="rp-p${i}"></div>`).join("")}</div>`;
         const WHO = { "Rep": "rep", "Doctor": "doc" };
@@ -10398,11 +10430,11 @@ var dash_page_reports_default = {
           return esc(v);
         }, val: (r) => r[c] })), p.rows, { pageSize: 30 }));
         const ib = $("#rp-img", out);
-        if (ib) ib.onclick = () => openReportImage({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding, filename: `${TYPES[st.type]}-${rep.from}.png` });
+        if (ib) ib.onclick = () => openReportImage({ title: typeLabel(st.type), meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding, filename: `${typeLabel(st.type)}-${rep.from}.png` });
         const xb = $("#rp-x", out);
-        if (xb) xb.onclick = () => exportXlsx(`${TYPES[st.type]}-${rep.from}.xlsx`, rep.parts);
+        if (xb) xb.onclick = () => exportXlsx(`${typeLabel(st.type)}-${rep.from}.xlsx`, rep.parts);
         const pb = $("#rp-print", out);
-        if (pb) pb.onclick = () => printReport({ title: TYPES[st.type], meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding });
+        if (pb) pb.onclick = () => printReport({ title: typeLabel(st.type), meta: [periodLine(rep.from, rep.to)], parts: rep.parts, brand: state.branding });
       } catch (e) {
         out.innerHTML = `<div class="alert alert-danger">Could not prepare the report: ${esc(e.message)}</div>`;
       }
@@ -18754,7 +18786,9 @@ async function srOpen(host, key) {
   dash_page_reports_default.render = async function (host) {
     await orig.call(this, host);
     try {
-      if (isReady("reps")) srCard(host);
+      // 6.313: مركز التقارير بقى الصفحة الوحيدة — شيلنا كارت Section reports القديم
+      const oldSr = host.querySelector("#sr-card");
+      if (oldSr) oldSr.remove();
     } catch (e) {
     }
   };
@@ -19350,21 +19384,21 @@ var PV_REPORTS = [
   { k: "daysDetails", t: "Days Details", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
-  { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1, gap: 1,
+  { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
-    cols: [["customer", "Customer"], ["type", "Type"], ["area", "Area"], ["employee", "Employee"], ["visits", "Visits count"], ["last", "Last visit date"], ["serviceCost", "Service cost"]] },
-  { k: "employeeLog", t: "Employee Log History", period: "month", need: 1, gap: 1,
+    cols: [["customer", "Customer"], ["type", "Type"], ["area", "Area"], ["employee", "Employee"], ["visits", "Visits count"], ["plans", "Plans count"], ["last", "Last visit date"]] },
+  { k: "employeeLog", t: "Employee Log History", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["code", "Employee Code"], ["name", "Employee"], ["field", "Field"], ["old", "Old value"], ["new", "New value"], ["at", "Changed at"]] },
-  { k: "topSales", t: "Top Sales Report", period: "day", need: 1, gap: 1,
+    cols: [["code", "Employee Code"], ["name", "Employee"], ["team", "Team"], ["manager", "Manager"], ["hiring", "Hiring Date"], ["status", "Status"]] },
+  { k: "topSales", t: "Top Sales Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
-    cols: [["employee", "Employee"], ["team", "Team"], ["area", "Area"], ["visits", "Visits count"], ["amount", "Sales amount"], ["qty", "Sales quantity"]] },
-  { k: "salesAchievement", t: "Sales Achievement Report", period: "month", need: 1, gap: 1,
+    cols: [["employee", "Employee"], ["team", "Team"], ["area", "Area"], ["visits", "Visits count"], ["workingDay", "Working Days"], ["callRate", "Call Rate"]] },
+  { k: "salesAchievement", t: "Sales Achievement Report", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["employee", "Employee"], ["team", "Team"], ["target", "Sales target"], ["amount", "Sales amount"], ["ach", "Achievement"], ["visits", "Visits count"]] },
-  { k: "surveys", t: "Surveys Report", period: "month", need: 1, gap: 1,
+    cols: [["employee", "Employee"], ["team", "Team"], ["visits", "Visits count"], ["planned", "Planned Visits"], ["ach", "Achievement"]] },
+  { k: "surveys", t: "Surveys Report", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["type", "Type"], ["survey", "Survey"], ["customer", "Customer"], ["employee", "Employee"], ["date", "Date"], ["answer", "Answer"]] }
+    cols: [["type", "Type"], ["customer", "Customer"], ["employee", "Employee"], ["date", "Date"], ["answer", "Location check"]] }
 ];
 var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 
@@ -19378,40 +19412,87 @@ function pvInRange(v) {
 function pvMissingRows(key) {
   const reps = repsList();
   const visits = (state.visits || []).filter(pvInRange);
-  const empOf = (r) => ({ employee: r.name, team: r.team || "", area: r.area || "" });
+  const plans = [...(state.plans ? state.plans.values() : [])].filter((p) => {
+    const w = String(p.weekStart || "");
+    return (!PV_ST.from || w >= PV_ST.from) && (!PV_ST.to || w <= PV_ST.to);
+  });
+  const byRep = /* @__PURE__ */ new Map();
+  visits.forEach((v) => {
+    const k2 = String(v.repId || "");
+    const o = byRep.get(k2) || { n: 0, days: /* @__PURE__ */ new Set(), planned: 0 };
+    o.n += 1;
+    o.days.add(String(v.dayKey || ""));
+    if (String(v.kind || "") !== "unplanned") o.planned += 1;
+    byRep.set(k2, o);
+  });
+  const plansBy = /* @__PURE__ */ new Map();
+  plans.forEach((p) => {
+    const k2 = String(p.repId || "");
+    plansBy.set(k2, (plansBy.get(k2) || 0) + 1);
+  });
   if (key === "servedCustomers") {
     const seen = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
       const k2 = String(v.repId || "") + "|" + String(v.doctorId || "");
       const o = seen.get(k2) || { repId: v.repId, docId: v.doctorId, n: 0, last: "" };
-      o.n++;
+      o.n += 1;
       const d = String(v.dayKey || "");
       if (d > o.last) o.last = d;
       seen.set(k2, o);
     });
+    const planKey = /* @__PURE__ */ new Map();
+    plans.forEach((p) => {
+      const k2 = String(p.repId || "") + "|" + String(p.doctorId || "");
+      planKey.set(k2, (planKey.get(k2) || 0) + 1);
+    });
     return [...seen.values()].map((o) => {
       const d = state.doctors.get(String(o.docId)) || {};
       const r = reps.find((x3) => x3.id === o.repId) || {};
-      return { customer: S5(d.name), type: S5(d.type) || "Doctor", area: S5(d.area || r.area), employee: S5(r.name), visits: o.n, last: o.last, serviceCost: PV_DASH };
+      return {
+        customer: S5(d.name), type: S5(d.type) || "Doctor", area: S5(d.area || r.area), employee: S5(r.name),
+        visits: o.n, plans: planKey.get(String(o.repId) + "|" + String(o.docId)) || 0, last: o.last
+      };
     });
   }
   if (key === "employeeLog") {
-    return reps.map((r) => ({ code: S5(r.code), name: S5(r.name), field: PV_DASH, old: PV_DASH, new: PV_DASH, at: PV_DASH }));
+    return reps.map((r) => ({
+      code: S5(r.code), name: S5(r.name), team: S5(r.team), manager: S5(r.managerName) || S5(r.manager),
+      hiring: S5(r.hiringDate || r.hiring), status: S5(r.status) || "active"
+    }));
   }
-  if (key === "topSales" || key === "salesAchievement") {
-    const byRep = /* @__PURE__ */ new Map();
-    visits.forEach((v) => byRep.set(String(v.repId || ""), (byRep.get(String(v.repId || "")) || 0) + 1));
+  if (key === "topSales") {
     return reps.map((r) => {
-      const base = { ...empOf(r), visits: byRep.get(String(r.id)) || 0 };
-      if (key === "topSales") return { ...base, amount: PV_DASH, qty: PV_DASH };
-      return { ...base, target: PV_DASH, amount: PV_DASH, ach: PV_DASH };
+      const o = byRep.get(String(r.id)) || { n: 0, days: /* @__PURE__ */ new Set() };
+      const wd = o.days.size;
+      return {
+        employee: S5(r.name), team: S5(r.team), area: S5(r.area), visits: o.n, workingDay: wd,
+        callRate: wd ? (o.n / wd).toFixed(2) : "0.00"
+      };
+    });
+  }
+  if (key === "salesAchievement") {
+    return reps.map((r) => {
+      const o = byRep.get(String(r.id)) || { n: 0, planned: 0 };
+      const pl = plansBy.get(String(r.id)) || 0;
+      return {
+        employee: S5(r.name), team: S5(r.team), visits: o.n, planned: o.planned,
+        ach: pl ? pvPct(o.planned, pl) : pvPct(0, 1)
+      };
     });
   }
   if (key === "surveys") {
-    return reps.map((r) => ({ type: PV_DASH, survey: PV_DASH, customer: PV_DASH, employee: S5(r.name), date: PV_DASH, answer: PV_DASH }));
+    return visits.map((v) => {
+      const d = state.doctors.get(String(v.doctorId)) || {};
+      const r = reps.find((x3) => x3.id === v.repId) || {};
+      return {
+        type: S5(v.kind) || "planned", customer: S5(v.doctorName || d.name), employee: S5(r.name || v.repName),
+        date: String(v.dayKey || ""), answer: S5(v.locationStatus) || "not checked"
+      };
+    });
   }
   return [];
 }
+
 function pvHubHtml() {
   if (!PV_ST.to) {
     PV_ST.to = today();
@@ -19904,8 +19985,17 @@ var PV_LIST = [
   { k: "pv-log", t: "Employee Log History", d: "Team and profile changes over time", i: "bi-clock-history" },
   { k: "pv-sales", t: "Top Sales Report", d: "Best sales by customer and product", i: "bi-graph-up" },
   { k: "pv-ach", t: "Sales Achievement Report", d: "Sales against target and marketing budget", i: "bi-bullseye" },
+  { k: "pv-summary2", t: "Visits Summary Report", d: "Visits, coverage and call rate per rep and customer type", i: "bi-list-check" },
+  { k: "pv-daysdet", t: "Days Details", d: "Every rep, every day, every shift", i: "bi-calendar3" },
   { k: "pv-survey", t: "Surveys Report", d: "Survey answers recorded during visits", i: "bi-ui-checks" }
 ];
+var PV_CARD_TYPE = {
+  "pv-reports": "pv_visitsDetailed", "pv-coverage": "pv_coverage", "pv-summary": "pv_coverageSummary",
+  "pv-doctor": "pv_doctor", "pv-org": "pv_organization", "pv-days": "pv_visitDays", "pv-start": "pv_dailyStart",
+  "pv-employee": "pv_employee", "pv-geo": "pv_geoArea", "pv-events": "pv_events", "pv-served": "pv_servedCustomers",
+  "pv-log": "pv_employeeLog", "pv-sales": "pv_topSales", "pv-ach": "pv_salesAchievement",
+  "pv-summary2": "pv_visitsSummary", "pv-daysdet": "pv_daysDetails", "pv-survey": "pv_surveys"
+};
 var pv_list_page = {
   title: "Reports",
   async render(host) {
@@ -19915,21 +20005,31 @@ var pv_list_page = {
       .rl-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
       .rl-i{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:16px 18px;text-align:start;font-family:inherit;cursor:pointer;width:100%}
       .rl-i:hover{border-color:var(--gold)}
-      .rl-i.off{opacity:.55;cursor:default}
-      .rl-i.off:hover{border-color:var(--line)}
       .rl-i .ic{width:38px;height:38px;border-radius:9px;background:var(--soft);color:var(--title);display:flex;align-items:center;justify-content:center;font-size:17px;flex:none}
       .rl-i b{display:block;font-size:13.5px;color:var(--title);font-weight:800;margin-bottom:2px}
       .rl-i span{display:block;font-size:11.5px;color:var(--mut);line-height:1.45}
-      .rl-soon{display:inline-block !important;width:auto !important;background:#F8F1DF;color:#8a6a1c;border-radius:4px;font-size:10.5px;font-weight:800;padding:1px 7px;margin-inline-start:6px}
     </style>
-    <div class="rl-h"><h4>Reports</h4><div style="flex:1"></div><span class="small text-secondary">${PV_LIST.filter((x3) => x3.on).length} ready \u00b7 ${PV_LIST.filter((x3) => !x3.on).length} coming</span></div>
-    <div class="rl-g">${PV_LIST.map((x3) => `<button type="button" class="rl-i${x3.on ? "" : " off"}" ${x3.on ? `data-rl="${esc(x3.k)}"` : "disabled"}><span class="ic"><i class="bi ${x3.i}"></i></span><span><b>${esc(x3.t)}${x3.on ? "" : `<span class="rl-soon">Soon</span>`}</b><span>${esc(x3.d)}</span></span></button>`).join("")}</div>`;
+    <div class="rl-h"><h4>Reports</h4></div>
+    <div class="rl-g">${PV_LIST.map((x3) => `<button type="button" class="rl-i" data-rl="${esc(x3.k)}"><span class="ic"><i class="bi ${x3.i}"></i></span><span><b>${esc(x3.t)}</b><span>${esc(x3.d)}</span></span></button>`).join("")}</div>`;
     host.querySelectorAll("[data-rl]").forEach((b) => b.onclick = () => {
       location.hash = "#/" + b.getAttribute("data-rl");
     });
   }
 };
+var pv_card_page = (k, title, desc) => ({
+  title,
+  async render(host) {
+    st.type = PV_CARD_TYPE[k] || "daily";
+    await dash_page_reports_default.render(host);
+    const go = host.querySelector("#rp-go");
+    if (go) go.click();
+  }
+});
 PAGES["pv-list"] = [pv_list_page, "bi-file-earmark-bar-graph"];
+PV_LIST.forEach((x3) => {
+  if (PAGES[x3.k]) return;
+  PAGES[x3.k] = [pv_card_page(x3.k, x3.t, x3.d), x3.i];
+});
 
 
 // ---- Permissions (design B): role cards + per-person overrides ----
