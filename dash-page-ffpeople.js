@@ -1,22 +1,22 @@
-import { currentManagerProfiles } from "./shared-manager-roster.js?v=6.363";
+import { currentManagerProfiles } from "./shared-manager-roster.js?v=6.364";
 // ===== Field Force: Employees / Managers (سجلات بيانات فقط) =====
-import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor, markTempPassword } from "./dash-data.js?v=6.363";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.363";
+import { errText, createRep, attachManagerLogin, authErrText, state, resetPin, prepareRepLogin, setManagerLoginBlocked, managerAccount, managerAccounts, retireManagerProfile, loginPasswords, nextManagerCode, nextEmployeeCode, managerUidByCode, removeRepAccount, deleteSupervisor, markTempPassword } from "./dash-data.js?v=6.364";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.364";
 // v2.88: زر الفريق على صفوف Field Force → Managers — نفس نافذة اختيار المناديب القديمة
-import { teamModal } from "./dash-page-managers.js?v=6.363";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.363";
-import { esc, normCode, repEmail, displayCode } from "./shared-utils.js?v=6.363";
-import { exportParts } from "./shared-reportkit.js?v=6.363";
-import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js?v=6.363";
-import { setTempPassword, authWarnText } from "./shared-auth-admin.js?v=6.363";
+import { teamModal } from "./dash-page-managers.js?v=6.364";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.364";
+import { esc, normCode, repEmail, displayCode } from "./shared-utils.js?v=6.364";
+import { exportParts } from "./shared-reportkit.js?v=6.364";
+import { LOGIN_HEADERS, employeeRows, managerRows, employeeLogin, loginSummary, stripMeta, PW_COL, NOTE_COL, EMAIL_COL, setSessionPw, sessionPw } from "./shared-logins.js?v=6.364";
+import { setTempPassword, authWarnText } from "./shared-auth-admin.js?v=6.364";
 // v2.74: الباسورد الافتراضي = أول 3 حروف من الاسم + 5 أرقام، وفحص إن الباسورد القديم لسه شغال
-import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.363";
+import { defaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.364";
 import {
   ff, onFF, startFF, ffReady, ffError, TITLES, nextCode, saveEmployee, saveManagerLogin, setManagerLoginFlag, deleteEmployee, managerUsers,
   comboHtml, dateHtml, wireFF, val, clearManagerLoginPw,
   ffUpsert, ffRemove, ffRemoveMany, ffRevert, newRecordId
-} from "./shared-ff.js?v=6.363";
-import { openTeamForm } from "./dash-page-ffteams.js?v=6.363";
+} from "./shared-ff.js?v=6.364";
+import { openTeamForm } from "./dash-page-ffteams.js?v=6.364";
 // v2.79: الحسابات اللي ملهاش سجل موظف بتتشال أوتوماتيك (dash-data.js → autoSweep) — مفيش زرار هنا
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();

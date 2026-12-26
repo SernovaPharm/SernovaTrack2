@@ -7,10 +7,17 @@ service cloud.firestore {
     function hasProf() { return signedIn() && exists(profPath()); }
     function prof() { return get(profPath()).data; }
     // الدور يُقارَن بعد إزالة المسافات وتوحيد الحروف، مثل فحص التطبيق تمامًا
-    function role() { return prof().role is string ? prof().role.trim().lower() : ''; }
+    // v6.364: الدور بيتقارن بعد trim + lower، وبنقبل كل الصيغ الشائعة لنفس الدور
+    function role() { return hasProf() && prof().role is string ? prof().role.trim().lower() : ''; }
     // manager = المدير العام (يرى كل شيء). supervisor = مدير فريق، يرى فريقه فقط عبر حقل managerId
-    function isFull() { return hasProf() && role() == 'manager'; }
-    function isSup() { return hasProf() && role() == 'supervisor'; }
+    function isFull() {
+      return hasProf() && (role() in ['manager', 'general manager', 'admin', 'gm']
+        || role().matches('^(general|admin|gm)? *manager$'));
+    }
+    function isSup() {
+      return hasProf() && (role() in ['supervisor', 'team manager', 'supervisor manager']
+        || role().matches('^team *manager$'));
+    }
     function isManager() { return isFull() || isSup(); }
     // هل المستند المقروء يتبع فريق هذا المشرف؟ (المستندات بدون managerId لا يراها المشرف)
     function mine() { return isSup() && resource.data.managerId == request.auth.uid; }
@@ -499,15 +506,16 @@ service cloud.firestore {
     // Read and write: full manager only (role = manager), same boundary as the
     // other admin pages. Supervisors and reps get nothing new.
     match /employees/{id} {
-      allow read: if isFull();
+      // 6.364: المشرف بيقرأ سجلات الـField Force عشان يقدر يبني فريقه (بيفلتر في التطبيق)
+      allow read: if isManager();
       allow create, update, delete: if isFull();
     }
     match /managers/{id} {
-      allow read: if isFull();
+      allow read: if isManager();
       allow create, update, delete: if isFull();
     }
     match /teams/{id} {
-      allow read: if isFull();
+      allow read: if isManager();
       allow create, update, delete: if isFull();
     }
 

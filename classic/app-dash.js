@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.363";
+var APP_BUILD = "6.364";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2473,8 +2473,18 @@ function startFF() {
     }
     norm(ff[key], field);
     ff.ready[key] = true;
+    // 6.364: القراءة نجحت — بنمسح أي رفض قديم اتسجل قبل ما الجلسة تتجهز، عشان شريط
+    // "No permission" ما يفضلش ظاهر فوق بيانات موجودة فعلاً.
+    try {
+      delete ff.err[key];
+    } catch (e) {
+    }
     if (!s.metadata.fromCache) ff.live[key] = true;
     notify();
+    try {
+      maybeRepairLinks();
+    } catch (e) {
+    }
   }, (e) => {
     ff.err[key] = e;
     ff.ready[key] = true;
@@ -3717,6 +3727,10 @@ function start() {
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
     try {
+      maybeRepairLinks();
+    } catch (e) {
+    }
+    try {
       refilterFF();
     } catch (e) {
     }
@@ -4704,6 +4718,16 @@ async function repairManagerLinks() {
   } catch (e) {
   }
 }
+/* 6.364: النداء اللي كان ناقص — الإصلاح بيشتغل أول ما بيانات الـField Force والمناديب تكون جاهزة */
+var maybeRepairLinks = () => {
+  try {
+    if (!isFull() || !state.me) return;
+    if (!ff.ready.employees || !ff.ready.managers || !ff.ready.teams) return;
+    if (!state.ready || !state.ready.reps) return;
+    repairManagerLinks();
+  } catch (e) {
+  }
+};
 async function assignTeam(uid, repIds) {
   /* 6.363: always store the manager's LOGIN uid - the same value his own session carries */
   let uid2 = S5(uid);
@@ -14187,15 +14211,24 @@ var visitsLogPage = (() => {
   };
 })();
 var movementPage = (() => {
-  let host = null, map2 = null, rows2 = [], rep = "", orgMgr = "", day = todayKey2(), loaded2 = false, loadError = null;
+  // 6.364: الفترة الافتراضية بقت الشهر الحالي (من أول الشهر لحد النهارده)، والوضع القديم
+  // (يوم واحد) لسه موجود من قائمة Period.
+  const monthStartKey = () => {
+    const d = /* @__PURE__ */ new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-01";
+  };
+  let host = null, map2 = null, rows2 = [], rep = "", orgMgr = "", day = todayKey2(), mode = "range", from = monthStartKey(), to = todayKey2(), loaded2 = false, loadError = null;
+  const rangeA = () => mode === "day" ? day : from;
+  const rangeB = () => mode === "day" ? day : to;
   const COLORS2 = ["#1755af", "#0f7b6c", "#a2318a", "#b35a00", "#3f3fa8", "#8a6d00"];
   const decorate = (v) => ({ ...v, _risk: v._risk || riskForVisit(v, state.visits || [], state.doctors.get(v.doctorId)?.refLocation) });
   async function load2() {
     loaded2 = false;
     draw3();
     let err2 = null;
+    const a = rangeA(), b = rangeB();
     try {
-      rows2 = (await visitsRange(day, day)).filter(accessibleVisit).map(decorate);
+      rows2 = (await visitsRange(a, b)).filter(accessibleVisit).map(decorate);
     } catch (e) {
       err2 = e;
       rows2 = [];
@@ -14203,7 +14236,7 @@ var movementPage = (() => {
     // 6.158: the day query can fail (or come back empty while the visits are already in
     // memory). Fall back to the visits loaded for the app so the screen is never blank.
     if (!rows2.length) {
-      const local = (state.visits || []).filter((v) => S5(v.dayKey) === S5(day) && accessibleVisit(v));
+      const local = (state.visits || []).filter((v) => v.dayKey >= a && v.dayKey <= b && accessibleVisit(v));
       if (local.length) rows2 = local.map(decorate);
     }
     loadError = err2 && !rows2.length ? err2 : null;
@@ -14278,7 +14311,8 @@ var movementPage = (() => {
       ${loadError ? `<div class="alert alert-warning py-2 small">The visits could not be loaded (${esc(errText(loadError))}). Showing what is already on this device.</div>` : ""}
       <div class="lvcard">
         <div class="lvfilters">
-          <div><span class="lvhint">Date</span><input type="date" id="m-day" style="width:138px" value="${esc(day)}"></div>
+          <div><span class="lvhint">Period</span><select class="form-select form-select-sm" id="m-mode" style="width:150px"><option value="range"${mode === "range" ? " selected" : ""}>Date range</option><option value="day"${mode === "day" ? " selected" : ""}>Single day</option></select></div>
+          ${mode === "day" ? `<div><span class="lvhint">Date</span><input class="form-control form-control-sm" type="date" id="m-day" value="${esc(day)}"></div>` : `<div><span class="lvhint">From date</span><input class="form-control form-control-sm" type="date" id="m-from" value="${esc(from)}"></div><div><span class="lvhint">To date</span><input class="form-control form-control-sm" type="date" id="m-to" value="${esc(to)}"></div>`}
           ${lvCombo("m-mgr", "Manager", 180)}
           ${lvCombo("m-emp", "Employee", 230)}
         </div>
@@ -14289,7 +14323,7 @@ var movementPage = (() => {
         </div>
       </div>`;
     lvWireIcons(host, () => load2(), "mv");
-    wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${day || todayKey2()}.xlsx`, meta: () => [`${day || todayKey2()}`, "Movement points"] });
+    wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${mode === "day" ? day || todayKey2() : (from || "") + "_" + (to || "")}.xlsx`, meta: () => [mode === "day" ? day || todayKey2() : `${from} \u2192 ${to}`, "Movement points"] });
     lvWireCombo(host, "m-mgr", (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
       orgMgr = v;
       draw3();
@@ -14298,9 +14332,26 @@ var movementPage = (() => {
       rep = v;
       draw3();
     }, rep);
+    const md = $("#m-mode", host);
+    if (md) md.onchange = (e) => {
+      mode = e.target.value === "day" ? "day" : "range";
+      load2();
+    };
     const d = $("#m-day", host);
     if (d) d.onchange = (e) => {
-      day = e.target.value;
+      day = e.target.value || todayKey2();
+      load2();
+    };
+    const fd = $("#m-from", host);
+    if (fd) fd.onchange = (e) => {
+      from = e.target.value || monthStartKey();
+      if (from > to) to = from;
+      load2();
+    };
+    const td = $("#m-to", host);
+    if (td) td.onchange = (e) => {
+      to = e.target.value || todayKey2();
+      if (to < from) from = to;
       load2();
     };
     const body = $("#m-body", host);
@@ -14313,7 +14364,7 @@ var movementPage = (() => {
         const ds = [...new Set((state.visits || []).filter(accessibleVisit).map((v) => S5(v.dayKey)).filter((d) => d && d !== S5(day)))].sort();
         return ds.length ? ds[ds.length - 1] : "";
       })();
-      body.innerHTML = `<div class="mvd-empty"><i class="bi bi-signpost-split" aria-hidden="true"></i><b>${loadError ? "The movement could not be loaded." : `No movement recorded on ${esc(day)}.`}</b><span>${loadError ? esc(errText(loadError)) : `Nothing was logged${rep ? " for this employee" : ""} on this day. Pick another date or try again.`}</span><div class="mvd-empty-act"><button type="button" class="btn btn-sm btn-primary" data-mvretry><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button>${near ? `<button type="button" class="btn btn-sm btn-soft" data-mvjump="${esc(near)}">Go to ${esc(near)}</button>` : ""}</div></div>`;
+      body.innerHTML = `<div class="mvd-empty"><i class="bi bi-signpost-split" aria-hidden="true"></i><b>${loadError ? "The movement could not be loaded." : (mode === "day" ? `No movement recorded on ${esc(day)}.` : `No movement recorded from ${esc(from)} to ${esc(to)}.`)}</b><span>${loadError ? esc(errText(loadError)) : `Nothing was logged${rep ? " for this employee" : ""} in this period. Pick another period or try again.`}</span><div class="mvd-empty-act"><button type="button" class="btn btn-sm btn-primary" data-mvretry><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Try again</button>${near ? `<button type="button" class="btn btn-sm btn-soft" data-mvjump="${esc(near)}">Go to ${esc(near)}</button>` : ""}</div></div>`;
       const rb = $("[data-mvretry]", body);
       if (rb) rb.onclick = () => load2();
       const jb = $("[data-mvjump]", body);
@@ -14328,7 +14379,7 @@ var movementPage = (() => {
       { t: "#", cell: (v) => `<span class="mv-n">${pinNo.get(S5(v.id)) || "\u2014"}</span>` },
       { t: "Time", cell: (v) => {
         const e2 = endOf(v);
-        return `<b>${esc(fmtTime(visitTime(v)) || "\u2014")}</b>${e2 ? ` <span class="lvhint">\u2192 ${esc(e2)}</span>` : ""}`;
+        return `${mode === "range" ? `<span class="lvhint">${esc(fmtDay2(v.dayKey))} \u00b7 </span>` : ""}<b>${esc(fmtTime(visitTime(v)) || "\u2014")}</b>${e2 ? ` <span class="lvhint">\u2192 ${esc(e2)}</span>` : ""}`;
       } },
       { t: "Customer", cell: (v) => `<span class="nm2">${esc(stripDr(v.doctorName) || "\u2014")}</span>` },
       { t: "Area", cls: "g", cell: (v) => `<span class="lvhint">${esc(v.area || "\u2014")}</span>` },
@@ -14399,7 +14450,7 @@ var movementPage = (() => {
         } catch (e) {
         }
       };
-      setTrackingViewport(map2, `movement:${day}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0], [27.2579, 33.8116], { alwaysFit: true });
+      setTrackingViewport(map2, `movement:${rangeA()}_${rangeB()}:${rep || "all"}`, view, latest ? [latest.lat, latest.lng] : view[0], [27.2579, 33.8116], { alwaysFit: true });
       requestAnimationFrame(() => {
         fitAll();
         setTimeout(fitAll, 150);
