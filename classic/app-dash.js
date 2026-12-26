@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.390";
+var APP_BUILD = "6.393";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -11228,11 +11228,13 @@ var dash_page_reports_default = {
     if (!typesNow().includes(st.type)) st.type = typesNow()[0];
     host.dataset.built = "1";
     const pvFromCard = String(st.type || "").indexOf("pv_") === 0;
+    /* 6.393: the top bar stays only on the two reports he named - Visits Details and Coverage */
+    const keepTopBar = st.type === "pv_visitsDetailed" || st.type === "pv_coverage";
     host.innerHTML = (pvFromCard ? pvBackBtnHtml() : "") + pageHead(
-      "Reports center",
-      "Pick a report type and a period, or export every part of the system in one Excel file",
+      pvFromCard ? typeLabel(st.type) : "Reports center",
+      pvFromCard ? "" : "Pick a report type and a period, or export every part of the system in one Excel file",
       lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
-    ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
+    ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div>` + (keepTopBar ? `<div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: typeLabel(k) })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: pvManagerItems() })}</div>
@@ -11240,11 +11242,13 @@ var dash_page_reports_default = {
       <div><label>Area</label>${picker({ id: "rp-a", value: st.area || "", allLabel: "All areas", placeholder: "Search area", items: areasList().map((a) => ({ v: a, label: a })) })}</div>
       <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: pvManagerItems() })}</div>
       </div>
-      <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="pv-filters"></div><div id="rp-out">${empty("bi-hourglass-split", "Loading the report\u2026")}</div>`;
+      <div class="small text-secondary mt-2" id="rp-hint"></div></div>`) + `<div id="pv-filters"></div><div id="rp-out">${empty("bi-hourglass-split", "Loading the report\u2026")}</div>`;
     if (pvFromCard) pvBackWire(host);
     const hint = () => {
+      const el = $("#rp-hint", host);
+      if (!el) return;
       const [a, b] = range();
-      $("#rp-hint", host).textContent = `Period: ${a} to ${b}`;
+      el.textContent = `Period: ${a} to ${b}`;
     };
     hint();
     refreshManagerFilter(host);
@@ -21227,7 +21231,7 @@ var vd_reports_page = {
       PV_ST.from = pvMonthStart(t3);
       PV_ST.to = t3;
     }
-    if (!isCov && !VD_TABS.some((t3) => t3.k === PV_ST.key)) PV_ST.key = "visitsDetailed";
+    if (!isCov && !PV_REPORTS.some((r) => r.k === PV_ST.key)) PV_ST.key = "visitsDetailed";
     const fEmp = PV_ST.emp || "", fType = PV_ST.type || "";
     host.innerHTML = `<style>
       .vd-tb{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;justify-content:space-between}
@@ -21786,6 +21790,7 @@ PAGES["pv-reports"] = [{
   title: vd_reports_page.title,
   async render(host) {
     VD_MODE = "visits";
+    if (!VD_TABS.some((t3) => t3.k === PV_ST.key)) PV_ST.key = "visitsDetailed";
     return vd_reports_page.render(host);
   }
 }, "bi-table"];
