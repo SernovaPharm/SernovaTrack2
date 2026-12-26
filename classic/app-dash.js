@@ -710,7 +710,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.339";
+var APP_BUILD = "6.343";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3068,6 +3068,8 @@ function subscribe(fn) {
 var fast = (p) => p;
 var notify2 = () => subs2.forEach((f4) => f4());
 function errText(e) {
+  // 6.340: سبب فشل الريسيت الحقيقي بيطلع زي ما هو بدل الرسالة العامة
+  if (e && e.reason) return "Reset failed: " + String(e.reason).slice(0, 60);
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "Incorrect email or password";
   if (c.includes("too-many-requests")) return "The sign-in service is throttling attempts from this network. Nothing was changed. Try again in about " + (e && e.retryMinutes ? e.retryMinutes : 15) + " minutes.";
@@ -3941,10 +3943,15 @@ async function resetPin(rep, pin) {
         return { uid: uid0, email: S(rep.loginEmail) || repEmail(code), password: shown };
       }
       // 6.336: مفيش سقوط صامت على مسار إنشاء حساب جديد — بنقول السبب الحقيقي
-      if (r.status === "not-manager") throw new Error("Only the general manager can reset passwords.");
-      if (r.status === "unauthorized") throw new Error("Sign in again, then reset the password.");
-      if (r.status === "network") throw new Error("The password service could not be reached (network or CORS). Check the worker URL and that it is deployed. Details: " + (r.detail || "no detail"));
-      throw new Error("The password service refused the reset: " + (r.detail || "unknown reason"));
+      const fail2 = (reason) => {
+        const er = new Error("Reset failed: " + reason);
+        er.reason = reason;
+        return er;
+      };
+      if (r.status === "not-manager") throw fail2("not-manager");
+      if (r.status === "unauthorized") throw fail2("unauthorized");
+      if (r.status === "network") throw fail2("network");
+      throw fail2(String(r.detail || "unknown").slice(0, 60));
     }
   }
   const made = await createCodeLogin(code, pw);

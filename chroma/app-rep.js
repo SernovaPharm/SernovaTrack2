@@ -1604,7 +1604,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.339";
+var APP_BUILD = "6.343";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7607,12 +7607,12 @@ async function offlineSignIn(code, pin) {
 function pwReqErrorText(e) {
   var c = String(e && (e.code || e.message) || e || "");
   var k = c.toLowerCase();
-  if (k.indexOf("permission-denied") >= 0) return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634: \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u0631\u0641\u0636 \u0627\u0644\u0643\u062a\u0627\u0628\u0629 (permission-denied) \u2014 \u0642\u0648\u0627\u0639\u062f Firestore \u0645\u062d\u062a\u0627\u062c\u0629 \u062a\u062d\u062f\u064a\u062b. \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
-  if (k.indexOf("unavailable") >= 0 || k.indexOf("network-request-failed") >= 0 || k.indexOf("deadline-exceeded") >= 0 || k.indexOf("offline") >= 0) return "\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u062f\u0644\u0648\u0642\u062a \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0628\u0639\u062f \u0644\u062d\u0638\u0629.";
-  if (k.indexOf("resource-exhausted") >= 0) return "\u0645\u062d\u0627\u0648\u0644\u0627\u062a \u0643\u062a\u064a\u0631 \u2014 \u0627\u0633\u062a\u0646\u0649 \u062f\u0642\u064a\u0642\u0629 \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
-  if (k.indexOf("not-found") >= 0) return "\u0627\u0644\u0645\u0633\u0627\u0631 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0639\u0644\u0649 \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u2014 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
-  if (k.indexOf("invalid-argument") >= 0) return "\u0627\u0644\u0643\u0648\u062f \u0645\u0634 \u0645\u0642\u0628\u0648\u0644 \u2014 \u0631\u0627\u062c\u0639 \u0627\u0644\u0643\u0648\u062f \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
-  return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634 (" + c + ") \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0623\u0648 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
+  if (k.indexOf("permission-denied") >= 0) return "The request was not sent: the server refused the write (permission-denied). Tell the admin.";
+  if (k.indexOf("unavailable") >= 0 || k.indexOf("network-request-failed") >= 0 || k.indexOf("deadline-exceeded") >= 0 || k.indexOf("offline") >= 0) return "No connection to the server right now - try again in a moment.";
+  if (k.indexOf("resource-exhausted") >= 0) return "Too many attempts - wait a minute and try again.";
+  if (k.indexOf("not-found") >= 0) return "This path does not exist on the server - tell the admin.";
+  if (k.indexOf("invalid-argument") >= 0) return "That code is not accepted - check it and try again.";
+  return "The request was not sent (" + c + ") - try again or tell the admin.";
 }
 async function forgotPassword(code) {
   var c = normCode(code);
@@ -7688,7 +7688,7 @@ function renderLogin(err = "", notice = "") {
     fb.disabled = true;
     try {
       await forgotPassword(code);
-      toast2("\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 \u0644\u0644\u0625\u062f\u0627\u0631\u0629 \u2014 \u062d\u064a\u062a\u0638\u0628\u0637 \u0644\u0643 \u0627\u0644\u0628\u0627\u0633\u0648\u0631\u062f \u0648\u062a\u062f\u062e\u0644 \u0628\u0640 123456", "ok", 12e3);
+      toast2("Request sent to the manager. They will set a new password for you.", "ok", 12e3);
       fb.disabled = false;
     } catch (e) {
       toast2(String(e && e.message || e), "err", 12e3);

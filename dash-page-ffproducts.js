@@ -1,9 +1,9 @@
 // ===== Field Force: Products =====
-import { state, subscribe, saveProduct, deleteProduct, errText, newProductId, productUpsert, productRestore } from "./dash-data.js?v=6.339";
-import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.339";
-import { esc } from "./shared-utils.js?v=6.339";
-import { startFF, freshProductRefs } from "./shared-ff.js?v=6.339";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.339";
+import { state, subscribe, saveProduct, deleteProduct, errText, newProductId, productUpsert, productRestore } from "./dash-data.js?v=6.343";
+import { $, modal, toast, confirmBox, pageHead, skeleton, blockedMsg } from "./dash-ui.js?v=6.343";
+import { esc } from "./shared-utils.js?v=6.343";
+import { startFF, freshProductRefs } from "./shared-ff.js?v=6.343";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.343";
 
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();
 const list = () => [...state.products.values()].map((p) => ({ id: p.id, name: p.name || "" })).sort((a, b) => a.name.localeCompare(b.name, "en"));
