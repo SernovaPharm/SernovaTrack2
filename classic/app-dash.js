@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.388";
+var APP_BUILD = "6.390";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21824,6 +21824,7 @@ var PV_LIST = [
   { k: "pv-log", t: "Employee Log History", d: "Team and profile changes over time", i: "bi-clock-history" },
   { k: "pv-sales", t: "Top Sales Report", d: "Best sales by customer and product", i: "bi-graph-up" },
   { k: "pv-ach", t: "Sales Achievement Report", d: "Sales against target and marketing budget", i: "bi-bullseye" },
+  { k: "pv-expenses", t: "Expenses Report", d: "Expenses and car expenses per employee and period, with totals", i: "bi-cash-coin" },
   { k: "pv-summary2", t: "Visits Summary Report", d: "Visits, customers and planned vs unplanned per day and customer type", i: "bi-list-check" },
   { k: "pv-daysdet", t: "Days Details", d: "Every rep, every day, every shift", i: "bi-calendar3" },
   { k: "pv-survey", t: "Surveys Report", d: "Survey answers recorded during visits", i: "bi-ui-checks" }
@@ -21833,6 +21834,7 @@ var PV_CARD_TYPE = {
   "pv-doctor": "pv_doctor", "pv-org": "pv_organization", "pv-days": "pv_visitDays", "pv-start": "pv_dailyStart",
   "pv-employee": "pv_employee", "pv-geo": "pv_geoArea", "pv-events": "pv_events", "pv-served": "pv_servedCustomers",
   "pv-log": "pv_employeeLog", "pv-sales": "pv_topSales", "pv-ach": "pv_salesAchievement",
+  "pv-expenses": "expensesReport",
   "pv-summary2": "pv_visitsSummary", "pv-daysdet": "pv_daysDetails", "pv-survey": "pv_surveys"
 };
 var pv_list_page = {
@@ -21864,6 +21866,15 @@ var pv_card_page = (k, title, desc) => ({
   }
 });
 PAGES["pv-list"] = [pv_list_page, "bi-file-earmark-bar-graph"];
+PAGES["pv-expenses"] = [{
+  title: "Expenses Report",
+  async render(host) {
+    VD_MODE = "visits";
+    PV_ST.key = "expensesReport";
+    PV_ST.page = 0;
+    return vd_reports_page.render(host);
+  }
+}, "bi-cash-coin"];
 PV_LIST.forEach((x3) => {
   if (PAGES[x3.k]) return;
   PAGES[x3.k] = [pv_card_page(x3.k, x3.t, x3.d), x3.i];
