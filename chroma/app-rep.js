@@ -1604,7 +1604,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.272";
+var APP_BUILD = "6.274";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2349,7 +2349,7 @@ function enterManagerApp(u, pd) {
   stopListeners();
   state.uid = u.uid;
   state.repId = u.uid;
-  state.me = { ...state.me || {}, role: String(pd && pd.role || "").trim().toLowerCase(), name: String(pd && pd.name || pd && pd.code || "Manager") };
+  state.me = { ...state.me || {}, role: String(pd && pd.role || "").trim().toLowerCase(), name: String(pd && pd.name || pd && pd.code || (String(pd && pd.role || "").trim().toLowerCase() === "manager" ? "Admin" : "Manager")) };
   state.rep = { id: u.uid, name: state.me.name, code: String(pd && pd.code || ""), role: state.me.role };
   state.mode = "manager";
   pendingNotice = "";

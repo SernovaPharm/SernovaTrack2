@@ -626,7 +626,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.272";
+var APP_BUILD = "6.274";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3032,7 +3032,7 @@ function watchAuth(onUser, onNone, onError) {
           || S(p.data().code)
           || (role === "supervisor" ? "Supervisor" : "Manager (Admin)"),
         role,
-        label: S(p.data().name) || (role === "supervisor" ? "Supervisor" : "Manager"),
+        label: S(p.data().name) || (role === "supervisor" ? "Supervisor" : "Admin"),
         pwDefault: p.data().pwDefault === true
       };
       if (state.me.pwDefault) dueMark(u.uid, true);
@@ -3364,6 +3364,7 @@ function stop() {
 async function visitsRange(from, to) {
   const sup = state.me?.role === "supervisor";
   if (from >= state.cacheFrom) return state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
+  const cachedRows = () => state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
   try {
     const parts = [
       (0, shared_fb_exports.collection)(db, "visits"),
@@ -3372,11 +3373,26 @@ async function visitsRange(from, to) {
     ];
     if (sup) parts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
     const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...parts));
-    return s.docs.map((d) => normVisit(d.id, d.data())).sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
+    const seen2 = /* @__PURE__ */ new Set();
+    const out = [];
+    s.docs.forEach((d) => {
+      const v = normVisit(d.id, d.data());
+      if (!seen2.has(v.id)) {
+        seen2.add(v.id);
+        out.push(v);
+      }
+    });
+    cachedRows().forEach((v) => {
+      if (!seen2.has(v.id)) {
+        seen2.add(v.id);
+        out.push(v);
+      }
+    });
+    return out.sort((a, b) => (b.deviceTime || "").localeCompare(a.deviceTime || ""));
   } catch (e) {
     const c = String(e && (e.code || e.message) || "");
     console.warn("visits range", c);
-    return sup ? state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to) : [];
+    return cachedRows();
   }
 }
 async function plansRange(from, to) {
@@ -6121,7 +6137,8 @@ var repOk = (f4, obj) => {
 var areasList = () => [...new Set(collValues(state.doctors).map((d) => S(d.area)).concat(collValues(state.reps).map((r) => S(r.area))).filter(Boolean))].filter((a) => areaAllowed(a)).sort((a, b) => a.localeCompare(b, "ar"));
 function newFilters(preset = "today") {
   const t3 = today();
-  return { rep: "", area: "", from: preset === "week" ? weekStartOf(t3) : preset === "month" ? t3.slice(0, 8) + "01" : t3, to: t3 };
+  const from = preset === "all" ? "2000-01-01" : preset === "week" ? weekStartOf(t3) : preset === "month" ? t3.slice(0, 8) + "01" : t3;
+  return { rep: "", area: "", from, to: t3 };
 }
 var isReady = (...k) => k.every((x3) => state.ready[x3]);
 
@@ -7760,7 +7777,7 @@ function show(p, refresh) {
 }
 
 // dash-page-visits.js
-var f2 = newFilters("week");
+var f2 = newFilters("all");
 var x = { text: "", loc: "", kind: "", vt: "", risk: "", manager: "" };
 var riskPill = (r) => r.level === "suspect" ? `<span class="risk-pill"><i class="bi bi-exclamation-triangle-fill"></i> <span dir="ltr">Fake GPS visit</span><span class="risk-score">${r.score}</span></span>` : r.level === "check" ? `<span class="risk-pill warn"><i class="bi bi-exclamation-circle-fill"></i> Needs review<span class="risk-score">${r.score}</span></span>` : "";
 var riskCell = (v) => {
@@ -7787,8 +7804,14 @@ var dash_page_visits_default = {
       <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
-      <div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="v-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
+      <div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="v-clear" title="Clear every filter on this screen"><i class="bi bi-funnel" aria-hidden="true"></i> Clear filters</button><button class="btn btn-soft" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="v-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
     bindFilters(host, f2, () => this.render(host), t3, weekStartOf);
+    const vClear = $("#v-clear", host);
+    if (vClear) vClear.onclick = () => {
+      x = { text: "", loc: "", kind: "", vt: "", risk: "", manager: "" };
+      Object.assign(f2, newFilters("all"));
+      this.render(host);
+    };
     bindPicker(host, "x-loc", (v) => {
       x.loc = v || "";
       draw3();
@@ -8583,6 +8606,16 @@ var titleCase = (v) => String(v == null ? "" : v).replace(/[_-]+/g, " ").replace
 var dayText = (v) => {
   if (!v) return "";
   if (isTs(v)) return dateOf(v);
+  {
+    const tm = String(v).match(/Timestamp\(seconds=(\d+)/);
+    if (tm) {
+      const d2 = new Date(Number(tm[1]) * 1e3);
+      if (!isNaN(d2.getTime())) {
+        const p2 = (n) => String(n).padStart(2, "0");
+        return d2.getFullYear() + "-" + p2(d2.getMonth() + 1) + "-" + p2(d2.getDate());
+      }
+    }
+  }
   const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return String(v);
   return m[1] + "-" + m[2] + "-" + m[3];
@@ -10109,19 +10142,6 @@ var dash_page_settings_default = {
         <input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
         <button class="btn btn-gold mt-3" type="button" id="km-save">Save rate</button>
       </div></div>
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Leave types</h6>
-        <p class="small text-secondary mb-2">These are the types the rep sees in the Type field of the leave screen. Days = the allowance for that type. Who = which role can pick it. The days of the types must add up to the leave balance of the same role.</p>
-        <div id="lt-list"></div>
-        <div id="lt-sum" class="small mb-2"></div>
-        <div class="d-flex gap-2 mt-2">
-          <select class="form-select form-select-sm" id="lt-name">${LEAVE_TYPE_CHOICES.map((t3) => `<option>${esc(t3)}</option>`).join("")}</select>
-          <input class="form-control form-control-sm" id="lt-days" type="number" min="0" max="365" step="0.5" placeholder="Days" style="max-width:92px">
-          <select class="form-select form-select-sm" id="lt-who" style="max-width:120px"><option value="all">All</option><option value="rep">Reps</option><option value="manager">Managers</option></select>
-          <button class="btn btn-soft text-nowrap" id="lt-add"><i class="bi bi-plus-lg ms-1"></i> Add</button>
-        </div>
-        <button class="btn btn-gold mt-3" id="lt-save"><i class="bi bi-check2 ms-1"></i> Save leave types</button>
-      </div></div>
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
           <div><h6 class="mb-1">Leave balance and daily visits target</h6>
@@ -10758,7 +10778,14 @@ function drawList(host, arg) {
     { t: "Submitted at", render: (x3) => esc(fmtDT(x3.plan?.submittedAt)), val: (x3) => toDate(x3.plan?.submittedAt)?.getTime() || 0 },
     { t: "", cls: "text-end", render: (x3) => `<div class="rq-act"><button class="btn btn-soft btn-sm" data-view="${esc(x3.e.id)}"><i class="bi bi-eye"></i> View</button>${x3.plan && isAdmin() ? `<button class="btn btn-soft btn-sm rq-rej" data-delplan="${esc(x3.plan.id)}" title="Delete plan"><i class="bi bi-trash"></i></button>` : ""}</div>` }
   ];
-  dataTable($("#bp-tbl", host), BP_COLS, list3, { pageSize: 50, searchPlaceholder: "Search name, code or anything\u2026" });
+  const sorted3 = list3.slice().sort((a, b) => {
+    const pa = hasPlan(a.plan) ? 1 : 0, pb = hasPlan(b.plan) ? 1 : 0;
+    if (pa !== pb) return pb - pa;
+    const ta = toDate(a.plan?.submittedAt)?.getTime() || 0, tb = toDate(b.plan?.submittedAt)?.getTime() || 0;
+    if (ta !== tb) return tb - ta;
+    return S4(a.e.name).localeCompare(S4(b.e.name));
+  });
+  dataTable($("#bp-tbl", host), BP_COLS, sorted3, { pageSize: 50, searchPlaceholder: "Search name, code or anything\u2026" });
   const bulk = $("#bp-approve-days", host);
   if (bulk) {
     bulk.disabled = false;
@@ -10827,11 +10854,21 @@ function drawList(host, arg) {
       });
     };
   }
-  $$("[data-view]", host).forEach((b) => {
-    b.onclick = () => {
-      location.hash = `#/b-plans/${b.dataset.view}`;
-    };
-  });
+  const bpTbl = $("#bp-tbl", host);
+  if (bpTbl && !bpTbl.dataset.viewWired) {
+    bpTbl.dataset.viewWired = "1";
+    bpTbl.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-view]");
+      if (!b) return;
+      ev.preventDefault();
+      const id = b.dataset.view;
+      try {
+        location.hash = `#/b-plans/${id}`;
+      } catch (e) {
+      }
+      drawPlan(host, id);
+    });
+  }
   $$("[data-delplan]", host).forEach((b) => {
     b.onclick = async () => {
       if (!await confirmBox("Delete this week's plan? The rep will have to submit it again.", "Delete", true)) return;
@@ -10901,7 +10938,7 @@ async function drawPlan(host, empId) {
     const sh2 = shiftOf(plan, selDate, selKey)[sh] || {};
     const stTime = S4(sh2.startTime) || "";
     const stPoint = startPointOf(plan, selDate, selKey, sh);
-    const acts = canDecide && list3.length ? `<span class="pl-shacts"><button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button><button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return the ${sh} visits"><i class="bi bi-x-lg"></i> Return</button></span>` : "";
+    const acts = canDecide && list3.length ? `<span class="pl-shacts">${okAll || kind === "approved" ? "" : `<button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button>`}<button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return the ${sh} visits"><i class="bi bi-x-lg"></i> Return</button></span>` : "";
     const rows5 = list3.map((v, i) => {
       const meta = [specOf(v), S4(v.area)].filter(Boolean).join(" · ");
       return `<div class="pl-v"><span class="pl-n">${i + 1}</span><span class="pl-vn"><b>${esc(v.doctorName || v.name || "")}</b><small>${esc(meta || "\u2014")}</small></span>${isOk(v) ? '<span class="badge-soft b-success">Approved</span>' : '<span class="badge-soft b-gold">Pending</span>'}</div>`;
@@ -10923,7 +10960,7 @@ async function drawPlan(host, empId) {
     if (!Array.isArray(list3) || !list3.length || !selecting && !plan?.approvedVisits) return "";
     return `<div class="plan-review" data-review-day="${key}">${selecting ? `<label><input type="checkbox" class="form-check-input" data-review-all> Select whole day</label>` : ""}${list3.map((x3) => `<div class="plan-review-row"><label><input type="checkbox" class="form-check-input" data-review-visit value="${esc(x3.doctorId)}" ${selecting ? "" : "disabled"} ${!selecting && plan.approvedVisits[key]?.includes(x3.doctorId) ? "checked" : ""}> ${esc(x3.doctorName)}</label>${selecting ? `<button type="button" class="btn btn-soft btn-sm plan-mini-x" data-vno="${esc(key)}|${esc(x3.doctorId)}" title="Reject this visit"><i class="bi bi-x"></i></button>` : ""}</div>`).join("")}</div>`;
   };
-  host.innerHTML = `
+  host.innerHTML = `<div data-plan-detail="1">
   <a class="back-link" href="#/b-plans"><i class="bi bi-arrow-left"></i> Back to Visits Plans</a>
   <div class="rep-hero">
     <div class="rh-av"><div class="avatar-fb" style="width:66px;height:66px;font-size:1.3rem">${esc(ini5 || "?")}</div></div>
@@ -10991,9 +11028,9 @@ async function drawPlan(host, empId) {
       <span class="pl-gap"></span>
       ${canDecide && selList.length ? `<button type="button" class="pl-sb undo" data-dayclear="1" title="Clear the approval of this day"><i class="bi bi-arrow-counterclockwise"></i> Clear this day</button>
       <button type="button" class="pl-sb no" data-dayno="${esc(selKey)}"><i class="bi bi-x-lg"></i> Return for editing</button>
-      <button type="button" class="pl-sb ok" data-dayok="${esc(selKey)}"><i class="bi bi-check2-all"></i> Approve whole day</button>` : ""}
+      ${(dayStatus(selKey) || {}).c === "b-success" ? "" : `<button type="button" class="pl-sb ok" data-dayok="${esc(selKey)}"><i class="bi bi-check2-all"></i> Approve whole day</button>`}` : ""}
     </div>
-  </div>`;
+  </div></div>`;
   $("[data-back]", host)?.addEventListener("click", () => {
     location.hash = "#/b-plans";
   });
@@ -11253,7 +11290,7 @@ var dash_page_bplans_default = {
     cur = { host: null, arg: void 0 };
   },
   render(host, arg) {
-    if (arg && cur.host === host && cur.arg === arg && host.querySelector(".wk")) return;
+    if (arg && cur.host === host && cur.arg === arg && host.querySelector("[data-plan-detail]")) return;
     cur = { host, arg };
     if (!ws2) ws2 = weekStartOf();
     draw();
@@ -11955,6 +11992,7 @@ function makePage(kind) {
       { n: rej, l: "Rejected", i: "bi-x-circle", k: "bad" },
       { n: onToday, l: isLeave ? "On leave today" : "Out of territory today", i: "bi-geo-alt" }
     ]);
+    const balCards = (items) => `<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:0 0 10px">${items.map((it) => `<div class="lvkpi${it.k ? " " + it.k : ""}" style="padding:5px 11px;min-height:0;border-radius:9px"><span class="ic" style="width:24px;height:24px;font-size:.72rem"><i class="bi ${it.i}"></i></span><div><b style="font-size:1rem">${esc(String(it.n))}</b><span style="font-size:.58rem">${esc(it.l)}</span></div></div>`).join("")}</div>`;
     const balBox = $("#lv-bal", host);
     if (balBox) {
       const year = new Date().getFullYear();
@@ -11963,14 +12001,14 @@ function makePage(kind) {
         const takenY = approved.filter((r) => S5(r.kind) === "leave").reduce((t2, r) => t2 + shiftDaysOf(r), 0);
         const allow = roleAllowance();
         const left = Math.max(0, allow - takenY);
-        balBox.innerHTML = lvPills([
+        balBox.innerHTML = balCards([
           { n: takenY, l: "Days taken this year", i: "bi-calendar-minus", k: "gd" },
           { n: left, l: `Remaining of ${allow}`, i: "bi-calendar-check", k: left > 0 ? "ok" : "bad" }
         ]);
       } else {
         const takenList = list3.filter((r) => S5(r.kind) !== "leave").reduce((t2, r) => t2 + shiftDaysOf(r), 0);
         const takenAll = approved.filter((r) => S5(r.kind) !== "leave").reduce((t2, r) => t2 + shiftDaysOf(r), 0);
-        balBox.innerHTML = lvPills([
+        balBox.innerHTML = balCards([
           { n: takenList, l: takenList !== takenAll ? `Days out of territory (this filter) \u00b7 ${takenAll} in total` : "Days out of territory", i: "bi-hourglass-split", k: "gd" }
         ]);
       }
@@ -17704,7 +17742,7 @@ function renderShell() {
   } catch (e) {
   }
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
-  const shownId = state.me && (state.me.label || state.me.code) || "Manager";
+  const shownId = (state.me && String(state.me.role || "") === "manager" ? "Admin" : state.me && (state.me.label || state.me.code)) || "Admin";
   const admin = !isSup();
   const NAV_GROUPS = [
     { label: "", keys: ["overview"] },
@@ -18502,7 +18540,7 @@ var pvEmpOf = (repId) => {
     profile: S5(e.profile || r.profile || e.line || r.line),
     title: S5(e.jobTitle || e.title || r.title),
     manager: S5(e.manager || e.managerName || r.manager),
-    hiring: S5(e.hiringDate || e.hireDate || r.hiringDate || r.createdAt)
+    hiring: dayText(e.hiringDate || e.hireDate || r.hiringDate || r.createdAt)
   };
 };
 // حقول الدكتور الجديدة (Frequency / Class / Target / Profile / نوع العميل)
