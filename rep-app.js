@@ -1,22 +1,22 @@
-import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.347";
-import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js?v=6.347";
-import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js?v=6.347";
-import { MGR_TABS, startManager, logAppSession } from "./rep-manager.js?v=6.347";
-import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js?v=6.347";
-import { initTitleAnim } from "./shared-title.js?v=6.347";
+import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.348";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js?v=6.348";
+import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js?v=6.348";
+import { MGR_TABS, startManager, logAppSession } from "./rep-manager.js?v=6.348";
+import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js?v=6.348";
+import { initTitleAnim } from "./shared-title.js?v=6.348";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
 applyDir();
 initTitleAnim();
-import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js?v=6.347";
-import { inApp } from "./rep-install.js?v=6.347";
-import { setPref, effective } from "./shared-theme.js?v=6.347";
-import { esc } from "./shared-utils.js?v=6.347";
-import { brandMark, brandNow } from "./shared-branding.js?v=6.347";
-import { PASSWORD_MIN } from "./shared-password.js?v=6.347";
-import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.347";
-import { APP_BUILD, initUpdate } from "./shared-updater.js?v=6.347";
-import { hybridNative, startNative } from "./shared-native.js?v=6.347";
-import { effSig } from "./shared-perms.js?v=6.347";
+import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js?v=6.348";
+import { inApp } from "./rep-install.js?v=6.348";
+import { setPref, effective } from "./shared-theme.js?v=6.348";
+import { esc } from "./shared-utils.js?v=6.348";
+import { brandMark, brandNow } from "./shared-branding.js?v=6.348";
+import { PASSWORD_MIN } from "./shared-password.js?v=6.348";
+import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.348";
+import { APP_BUILD, initUpdate } from "./shared-updater.js?v=6.348";
+import { hybridNative, startNative } from "./shared-native.js?v=6.348";
+import { effSig } from "./shared-perms.js?v=6.348";
 
 const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory], ["more", "More", "bi-three-dots", viewMore]];
 // التابات الmسmوحة لهذا Rep from شاشة الصلاحيات (تاب mحجوب لا يظهر ولا يُفتح حتى بالرابط)
@@ -253,36 +253,6 @@ tab = fixTab();
 
 // v2.74: أول دخول بالباسورد الافتراضي (أول 3 حروف من الاسم + 5 أرقام): لازم يغيّره قبل ما يكمّل
 // v3.2: أول دخول بالباسورد الافتراضي — لازم يختار باسورد بتاعه قبل أي شاشة
-function renderPasswordGate() {
-  const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">ST</div>`;
-  $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
-    <span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1>
-    <p style="font-size:.85rem;opacity:.85;margin:0 0 14px;text-align:center">Your manager gave you a temporary password.<br>Choose your own now.</p>
-    <form class="box" id="pg" autocomplete="off">
-      <label class="form-label fw-bold">New password</label>
-      <input id="pg1" type="password" class="form-control mb-2" maxlength="128" autocomplete="new-password" placeholder="At least ${PASSWORD_MIN} characters">
-      <label class="form-label fw-bold">Repeat the password</label>
-      <input id="pg2" type="password" class="form-control mb-3" maxlength="128" autocomplete="new-password" placeholder="Same password again">
-      <div id="pg-msg"></div>
-      <button class="btn btn-gold w-100 py-2" id="pg-btn">Save and continue</button></form></div>`;
-  const msg = $("#pg-msg");
-  $("#pg").onsubmit = async e => {
-    e.preventDefault();
-    const a = $("#pg1").value, b = $("#pg2").value;
-    if (String(a).length < PASSWORD_MIN) { msg.innerHTML = `<div class="alert alert-danger py-2">At least ${PASSWORD_MIN} characters</div>`; return; }
-    if (a !== b) { msg.innerHTML = `<div class="alert alert-danger py-2">The two passwords are not the same</div>`; return; }
-    const btn = $("#pg-btn"); btn.disabled = true; btn.textContent = "Saving...";
-    try { await changePassword(a); }
-    catch (x) {
-      if (x && x.code === "record-update-refused") { try { toast(x.message, "err", 9000); } catch (e2) {} }
-      else { msg.innerHTML = `<div class="alert alert-danger py-2">${esc(x.message || authErrorText(x))}</div>`; btn.disabled = false; btn.textContent = "Save and continue"; return; }
-    }
-    clearPinChange();
-    try { startAfterPinChange(); } catch (e3) {}
-    openSignedIn();
-  };
-  initBranding().then(() => { const m = $("#brand-mark"), n = $("#brand-name"); if (m && n && !$("#pg")?.dataset.done) { m.outerHTML = brandMark(state.branding, "logo brand-img") || `<div class="logo" id="brand-mark">ST</div>`; n.textContent = state.branding.name; } }).catch(() => {});
-}
 async function openSignedIn() {
   clearKick();
   const uid = state.uid;

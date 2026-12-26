@@ -1,38 +1,38 @@
-import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.347";
-import { initUpdate } from "./shared-updater.js?v=6.347";
-import { effective, setPref } from "./shared-theme.js?v=6.347";
-import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js?v=6.347";
-import { initTitleAnim } from "./shared-title.js?v=6.347";
+import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.348";
+import { initUpdate } from "./shared-updater.js?v=6.348";
+import { effective, setPref } from "./shared-theme.js?v=6.348";
+import { applyDir, translateTree, dateLoc, registerNames } from "./shared-i18n.js?v=6.348";
+import { initTitleAnim } from "./shared-title.js?v=6.348";
 applyDir();
 initTitleAnim();
-import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js?v=6.347";
-import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js?v=6.347";
-import { $, $$, toast } from "./dash-ui.js?v=6.347";
-import { esc } from "./shared-utils.js?v=6.347";
-import { brandMark } from "./shared-branding.js?v=6.347";
-import overview from "./dash-page-overview.js?v=6.347";
-import reps from "./dash-page-reps.js?v=6.347";
-import plans from "./dash-page-plans.js?v=6.347";
-import visits from "./dash-page-visits.js?v=6.347";
-import map from "./dash-page-map.js?v=6.347";
-import reports from "./dash-page-reports.js?v=6.347";
-import settings from "./dash-page-settings.js?v=6.347";
-import bplansPage from "./dash-page-bplans.js?v=6.347";
-import { leavesPage, timeOffPage } from "./dash-page-requests.js?v=6.347";
-import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js?v=6.347";
-import repPage from "./dash-page-rep.js?v=6.347";
-import repNew from "./dash-page-repnew.js?v=6.347";
-import managers from "./dash-page-managers.js?v=6.347";
-import { ffPeoplePage } from "./dash-page-ffpeople.js?v=6.347";
-import ffTeams from "./dash-page-ffteams.js?v=6.347";
-import ffProducts from "./dash-page-ffproducts.js?v=6.347";
-import appLogPage from "./dash-page-applog.js?v=6.347";
-import customersPage from "./dash-page-customers.js?v=6.347";
-import permsPage from "./dash-page-perms.js?v=6.347";
-import { effSig } from "./shared-perms.js?v=6.347";
-import { openPushPanel, initPush } from "./dash-pushui.js?v=6.347";
-import { startFF } from "./shared-ff.js?v=6.347";
-import { initMobile, applyMobile } from "./dash-mobile.js?v=6.347";
+import { watchAuth, login, logout, errText, state, subscribe, initBranding, can, peekNotice } from "./dash-data.js?v=6.348";
+import { changeOwnPassword, passwordProblem, PASSWORD_MIN } from "./shared-password.js?v=6.348";
+import { $, $$, toast } from "./dash-ui.js?v=6.348";
+import { esc } from "./shared-utils.js?v=6.348";
+import { brandMark } from "./shared-branding.js?v=6.348";
+import overview from "./dash-page-overview.js?v=6.348";
+import reps from "./dash-page-reps.js?v=6.348";
+import plans from "./dash-page-plans.js?v=6.348";
+import visits from "./dash-page-visits.js?v=6.348";
+import map from "./dash-page-map.js?v=6.348";
+import reports from "./dash-page-reports.js?v=6.348";
+import settings from "./dash-page-settings.js?v=6.348";
+import bplansPage from "./dash-page-bplans.js?v=6.348";
+import { leavesPage, timeOffPage } from "./dash-page-requests.js?v=6.348";
+import { visitsLogPage, movementPage, expensesPageObj, carExpensesPageObj, requestsPageObj, eventsPageObj } from "./dash-page-ops.js?v=6.348";
+import repPage from "./dash-page-rep.js?v=6.348";
+import repNew from "./dash-page-repnew.js?v=6.348";
+import managers from "./dash-page-managers.js?v=6.348";
+import { ffPeoplePage } from "./dash-page-ffpeople.js?v=6.348";
+import ffTeams from "./dash-page-ffteams.js?v=6.348";
+import ffProducts from "./dash-page-ffproducts.js?v=6.348";
+import appLogPage from "./dash-page-applog.js?v=6.348";
+import customersPage from "./dash-page-customers.js?v=6.348";
+import permsPage from "./dash-page-perms.js?v=6.348";
+import { effSig } from "./shared-perms.js?v=6.348";
+import { openPushPanel, initPush } from "./dash-pushui.js?v=6.348";
+import { startFF } from "./shared-ff.js?v=6.348";
+import { initMobile, applyMobile } from "./dash-mobile.js?v=6.348";
 
 const ffEmployees = ffPeoplePage("employees");
 const ffManagersPage = ffPeoplePage("managers");
@@ -82,12 +82,12 @@ const ADMIN_NAV = [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
+  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
     { key: "settings", label: "Settings", icon: "bi-gear" },
     { key: "perms", label: "Permissions", icon: "bi-shield-lock" },
     { key: "app-log", label: "App sign-ins", icon: "bi-phone" }
-  ] },
-  { type: "item", key: "b-reports", label: "Reports", icon: "bi-file-earmark-bar-graph" }
+  ] }
 ];
 const ADMIN_LABELS = (() => { const m = {}; ADMIN_NAV.forEach(n => { if (n.items) n.items.forEach(i => { m[i.key] = i.label; }); else if (n.key) m[n.key] = n.label; }); return m; })();
 const adminNavHtml = () => {

@@ -871,7 +871,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.347";
+var APP_BUILD = "6.348";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6244,6 +6244,23 @@ var SVG_SEARCH = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" st
 function dataTable(host, cols2, rows2, { pageSize = 25, onRow, sortIdx = null, sortDir = 1, rowCls = null, bulk = null, search = true, searchPlaceholder = "Search name or code" } = {}) {
   let sIdx = sortIdx, dir = sortDir, page = 0, mode = false, q2 = "";
   const idOf = bulk && bulk.idOf ? bulk.idOf : (r) => r && r.id != null ? r.id : "";
+  /* 6.348: every table opens newest first; the header arrow flips it to oldest first */
+  {
+    const di = cols2.findIndex((c) => {
+      if (!c.val) return false;
+      if (/^(date|time|day|when|last|created|updated)/i.test(String(c.t || ""))) return true;
+      try {
+        return rows2.length ? c.val(rows2[0]) instanceof Date : false;
+      } catch (e) {
+        return false;
+      }
+    });
+    if (di >= 0) {
+      sIdx = di;
+      dir = -1;
+    }
+  }
+
   const sel = /* @__PURE__ */ new Set();
   const noun = bulk && bulk.noun || "items";
   const cNoun = bulk && bulk.confirmNoun || noun;
@@ -18434,12 +18451,12 @@ var ADMIN_NAV = [
     { key: "b-requests", label: "Customer Request", icon: "bi-inbox" },
     { key: "b-events", label: "Events", icon: "bi-calendar-event" }
   ] },
+  { type: "item", key: "pv-list", label: "Reports", icon: "bi-file-earmark-bar-graph" },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
     { key: "settings", label: "Settings", icon: "bi-gear" },
     { key: "perms", label: "Permissions", icon: "bi-shield-lock" },
     { key: "app-log", label: "App sign-ins", icon: "bi-phone" }
-  ] },
-  { type: "item", key: "pv-list", label: "Reports", icon: "bi-file-earmark-bar-graph" }
+  ] }
 ];
 var ADMIN_LABELS = (() => {
   const m = {};
@@ -20700,8 +20717,10 @@ var coverage_page = {
 };
 PAGES["pv-coverage"] = [coverage_page, "bi-pie-chart"];
 try {
+  /* 6.348: only drop a duplicate Reports item right after Reports - Administration now sits there */
   const i2 = ADMIN_NAV.findIndex((n) => n.type === "item" && n.key === "pv-list");
-  if (i2 >= 0) ADMIN_NAV.splice(i2 + 1, 1);
+  const nx = i2 >= 0 ? ADMIN_NAV[i2 + 1] : null;
+  if (nx && nx.type === "item" && (nx.key === "pv-list" || nx.key === "b-reports")) ADMIN_NAV.splice(i2 + 1, 1);
 } catch (e) {
 }
 

@@ -1604,7 +1604,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.347";
+var APP_BUILD = "6.348";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2313,10 +2313,11 @@ var lockState = (c) => {
   }
 };
 function lockCheck(c) {
-  const s = lockState(c);
-  if (s.until && Date.now() < s.until) {
-    const m = Math.max(1, Math.ceil((s.until - Date.now()) / 6e4));
-    throw new Error(`Too many wrong attempts. Try again in ${m} ${m === 1 ? "min" : "min"}`);
+  /* 6.348: no attempt counter and no wait message on the rep login.
+     A manager reset must let the rep sign in at once, so the local lock never blocks a try. */
+  try {
+    localStorage.removeItem(LKEY(c));
+  } catch (e) {
   }
 }
 function lockFail(c) {
@@ -2335,16 +2336,8 @@ var lockReset = (c) => {
   }
 };
 var DEFAULT_PIN = "123456";
-var pinIsDefault = false;
 var recNow = null;
-var PWDEF_KEY = "pt-pin-default";
 var signingIn = false;
-var writeDef = (v) => {
-  try {
-    v ? localStorage.setItem(PWDEF_KEY, "1") : localStorage.removeItem(PWDEF_KEY);
-  } catch (e) {
-  }
-};
 function enterManagerApp(u, pd) {
   stopListeners();
   state.uid = u.uid;
@@ -2569,8 +2562,6 @@ async function performLogin(code, pin) {
       okLocal = localStorage.getItem("pt-pw-ok-" + String(state.uid || "")) === "1";
     } catch (e) {
     }
-    pinIsDefault = !okLocal && (recNow.pwDefault === true || String(pin) === DEFAULT_PIN);
-    writeDef(pinIsDefault);
     try {
       const uf = auth.currentUser;
       fpSave(c, pin, (uf && uf.uid) || state.uid, recNow && (recNow.pinResetAt || recNow.pwSetAt));
@@ -2729,7 +2720,7 @@ function logout() {
 function authErrorText(e) {
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or password is incorrect";
-  if (c.includes("too-many-requests")) return "Too many wrong attempts. Wait a moment and try again.";
+  if (c.includes("too-many-requests")) return "Please wait a moment and try again.";
   if (c.includes("network")) return "No internet connection. The first sign-in needs internet.";
   if (c.includes("permission-denied")) return "You do not have permission. Contact the manager.";
   return e.message || "Something went wrong";
@@ -6908,6 +6899,13 @@ function reqPart(kind, list) {
   if (kind === "crequest") return { ...base, headers: ["Date", "Customer", "Type", "Mobile", "Target date", "Cost (EGP)", "Status", "Rejection reason", "Notes"], rows: list.map((r) => [r.date || "", r.customerName || "", r.type || "", r.mobile || "", r.targetDate || "", r.amount ? Number(r.amount).toFixed(2) : "", st(r), why(r), r.description || ""]) };
   return { ...base, headers: ["Date", "Title", "Type", "Event date", "Venue", "Doctors", "Cost (EGP)", "Status", "Rejection reason"], rows: list.map((r) => [r.date || "", r.title || "", r.type || "", r.eventDate || "", r.venue || "", r.inviteeCount || 0, Number(r.amount || 0).toFixed(2), st(r), why(r)]) };
 }
+/* 6.348: every list opens newest first; the small arrow in the list header flips it to oldest first */
+var SORTDESC = {};
+var sortByKey = (list, keyFn, id) => list.slice().sort((a, b) => {
+  const x = String(keyFn(a) || ""), y = String(keyFn(b) || "");
+  return SORTDESC[id] === false ? x.localeCompare(y) : y.localeCompare(x);
+});
+var sortArrowBtn = (id) => `<button type="button" class="srt-tog" data-srt="${id}" title="${SORTDESC[id] === false ? "Oldest first" : "Newest first"}" aria-label="Sort by date" style="border:0;background:none;padding:0 6px;font-size:.85rem;line-height:1;opacity:.7;color:inherit"><i class="bi bi-arrow-down-up"></i></button>`;
 function viewHistory(el) {
   if (!state.ready.v) {
     el.innerHTML = skeleton(5);
@@ -6926,7 +6924,7 @@ function viewHistory(el) {
     const k = String(d || "");
     return !!k && k >= from && k <= to;
   };
-  const L = state.visits.filter((v) => inWin(v.dayKey));
+  const L = sortByKey(state.visits.filter((v) => inWin(v.dayKey)), (v) => String(v.dayKey || "") + " " + String(v.deviceTime || ""), "visits");
   const reqIn = (r) => {
     if (r.kind === "leave" || r.kind === "timeoff") {
       const a = S(r.from) || S(r.date), b = S(r.to) || a;
@@ -6939,10 +6937,10 @@ function viewHistory(el) {
   const ofKindAll = (k) => reqs.filter((r) => r.kind === k).sort((a, b) => String(reqDay(b)).localeCompare(String(reqDay(a))));
   const ofKind = (k) => ofKindAll(k).filter(stOk);
   const tab2 = hv.tab;
-  const reqList = tab2 === "visits" || tab2 === "plans" ? [] : ofKind(tab2);
+  const reqList = sortByKey(tab2 === "visits" || tab2 === "plans" ? [] : ofKind(tab2), (r) => String(reqDay(r) || ""), "reqs");
   const tabReqs = tab2 === "visits" || tab2 === "plans" ? [] : ofKindAll(tab2);
   const stCount = { all: tabReqs.length, approved: tabReqs.filter((r) => r.status === "approved").length, pending: tabReqs.filter((r) => !r.status || r.status === "pending").length, rejected: tabReqs.filter((r) => r.status === "rejected").length };
-  const plansAll = [...state.plans.values()].filter((p) => p && p.weekStart && (from === "0000" || p.weekStart <= to && addDays(p.weekStart, 6) >= from)).sort((a, b) => String(b.weekStart).localeCompare(String(a.weekStart)));
+  const plansAll = sortByKey([...state.plans.values()].filter((p) => p && p.weekStart && (from === "0000" || p.weekStart <= to && addDays(p.weekStart, 6) >= from)), (p) => String(p.weekStart || ""), "plans");
   const planVisits = (p) => Object.values(p.days || {}).reduce((n, arr) => n + (Array.isArray(arr) ? arr.length : 0), 0);
   const planState = (p) => (p.rejectedDays || []).length || (p.rejectedVisitIds || []).length ? "returned" : p.status === "approved" ? "approved" : p.status === "submitted" ? "submitted" : "draft";
   const planBadge = (p) => {
@@ -6962,18 +6960,19 @@ function viewHistory(el) {
       <span class="live-dot${navigator.onLine ? "" : " off"}" id="h-live" role="status" aria-label="Updates live from the server" title="Updates live from the server"></span>
     </div>
     ${state.requestsError ? `<div class="alert alert-danger py-2 small mb-2">Your requests could not be loaded (${esc(authErrorText(state.requestsError))}). <button class="btn btn-soft btn-sm ms-2" id="h-retry">Try again</button></div>` : ""}
-    ${tab2 === "plans" ? `<div class="small text-secondary mb-2">${plansAll.length} weekly plans</div>
+    ${tab2 === "plans" ? `<div class="small text-secondary mb-2">${plansAll.length} weekly plans ${sortArrowBtn("plans")}</div>
       ${plansAll.length ? plansAll.map((p) => `<button class="vitem hist-row" data-plan="${esc(p.id)}"><div class="av"><i class="bi bi-calendar3-week"></i></div>
         <div class="t"><b>Week of ${esc(p.weekStart)}</b><small>${planVisits(p)} visits \xB7 ${Object.keys(p.days || {}).filter((k) => (p.days[k] || []).length).length} days</small>
         ${planState(p) === "returned" ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Returned for editing${(p.rejectedDays || []).length ? `: ${esc((p.rejectedDays || []).map((k) => DAYS.find((d) => d.key === k)?.name || k).join(", "))}` : ""}</small>` : ""}</div>
-        ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits</div>
+        ${planBadge(p)}</button>`).join("") : empty("bi-calendar3-week", "No weekly plan in this period")}` : tab2 === "visits" ? `<div class="small text-secondary mb-2">${L.length} visits ${sortArrowBtn("visits")}</div>
       ${L.length ? L.map((v) => `<button class="vitem" data-id="${v.id}"><div class="av"><i class="bi bi-clipboard2-check"></i></div>
-      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()}</div>
+      <div class="t"><b>${esc(v.doctorName)}</b><small>${esc(fmtShortDate(v.dayKey))} \xB7 ${fmtTime(v.deviceTime)} \xB7 ${VISIT_KIND[v.kind]}${v.visitType === "double" ? " \xB7 double with " + esc(v.withManager) : ""}</small></div></button>`).join("") : empty("bi-clock-history", "No visits in this period")}` : `${tab2 === "leave" ? leaveBalanceCard(state.branding, leaveBalanceValue(), state.requests, String(today2).slice(0, 4), { id: "h-balance" }) : ""}<div class="small text-secondary mb-2">${reqList.length} ${esc((REQ_TABS.find(([k]) => k === tab2) || [])[1] || "records").toLowerCase()} ${sortArrowBtn("reqs")}</div>
       ${reqList.length ? reqList.map((r) => `<div class="vitem hist-row req-row" data-req="${esc(r.id)}" role="button" tabindex="0"><div class="av"><i class="bi ${r.kind === "leave" ? "bi-calendar-x" : r.kind === "carexpense" ? "bi-car-front" : r.kind === "crequest" ? "bi-inbox" : r.kind === "event" ? "bi-calendar-event" : "bi-receipt"}"></i></div>
         <div class="t"><b>${esc(reqTitle(r))}</b><small>${reqWhen(r)}</small>${r.description ? `<small class="hist-note">${esc(r.description)}</small>` : ""}${r.status === "rejected" && reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Reason: ${esc(reqReason(r))}</small>` : ""}${r.status === "rejected" && !reqReason(r) ? `<small class="hist-note hist-rej"><i class="bi bi-exclamation-circle"></i> Rejected by the manager</small>` : ""}</div>
         ${statusBadge(r.status)}${r.kind === "carexpense" && carRoute(r) ? `<small class="hist-note hist-route hist-route-wide" dir="ltr" title="${esc(carRouteFull(r))}">${carRoute(r)}</small>` : ""}</div>`).join("") : empty("bi-inbox", hv.status === "all" ? "Nothing in this period" : `No ${hv.status} requests in this period`)}`}
   </div>`;
   histEl = el;
+  $$("[data-srt]", el).forEach((b) => b.onclick = () => { SORTDESC[b.dataset.srt] = SORTDESC[b.dataset.srt] === false; viewHistory(el); });
   const liveDot = $("#h-live", el);
   if (liveDot) {
     const syncLive = () => liveDot.classList.toggle("off", !navigator.onLine);
@@ -7312,13 +7311,13 @@ function mgrViewVisits(el) {
     el.innerHTML = `<div class="pcard"><h6 class="text-danger">Could not load visits</h6><div class="small text-secondary">${esc(m.error)}</div></div>`;
     return;
   }
-  const vs = m.visits || [];
+  const vs = sortByKey(m.visits || [], (v) => String(v.dayKey || "") + " " + String(v.deviceTime || ""), "mgrvisits");
   const pending3 = vs.filter((v) => !v.review);
   el.innerHTML = `<div class="pcard">
       <button class="btn btn-gold w-100 mb-2" id="mgr-add-visit"><i class="bi bi-plus-circle ms-1"></i> Log my own visit</button>
       <div class="small text-secondary">Your own visits are saved under your name and reviewed by the general manager.</div></div>
     <div class="pcard"><div class="d-flex justify-content-between align-items-center">
-      <h6 class="mb-0">Today's visits</h6><span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${pending3.length} to review</span></div>
+      <h6 class="mb-0">Today's visits ${sortArrowBtn("mgrvisits")}</h6><span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${pending3.length} to review</span></div>
       <div class="small text-secondary mt-1">Tap a visit to review it. Every visit keeps its location data and its source (app or browser).</div></div>
     ${vs.length ? vs.map((v) => {
     const rep = repById(v.repId);
@@ -7330,6 +7329,7 @@ function mgrViewVisits(el) {
         <small class="text-secondary">${esc(rep?.name || v.repName || "")} \xB7 ${esc(v.area || "")} \xB7 ${fmtTime(v.deviceTime)}${v._shared || v.withManagerId && v.withManagerId === state.uid ? " \xB7 double with you" : ""}${v.verifiedSource === false ? " \xB7 browser (unverified)" : ""}</small>
         ${dev || devChanged ? `<div class="dev-line"><span class="dev-cell"><i class="bi bi-phone"></i> ${esc(dev || "Unknown phone")}</span>${devChanged ? `<span class="badge-soft b-danger dev-changed"><i class="bi bi-exclamation-triangle-fill"></i> Device changed</span>` : ""}</div>` : ""}</button>`;
   }).join("") : `<div class="pcard text-secondary small">No visits logged today.</div>`}`;
+  $$("[data-srt]", el).forEach((b) => b.onclick = () => { SORTDESC[b.dataset.srt] = SORTDESC[b.dataset.srt] === false; mgrViewVisits(el); });
   const add = $("#mgr-add-visit", el);
   if (add) add.onclick = () => pickDoctorForManager();
   $$("[data-v]", el).forEach((b) => b.onclick = () => openReviewSheet(b.dataset.v));

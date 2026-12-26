@@ -1,23 +1,23 @@
-import { confirmServerSave } from "./shared-save-confirm.js?v=6.347";
-import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.347";
-import { auth, db } from "./shared-firebase-config.js?v=6.347";
-import { loadBranding } from "./shared-branding.js?v=6.347";
+import { confirmServerSave } from "./shared-save-confirm.js?v=6.348";
+import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.348";
+import { auth, db } from "./shared-firebase-config.js?v=6.348";
+import { loadBranding } from "./shared-branding.js?v=6.348";
 import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser
-} from "./shared-fb.js?v=6.347";
-import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.347";
+} from "./shared-fb.js?v=6.348";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.348";
 // v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
-import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.347";
-import { geoOf, computeRisk } from "./shared-risk.js?v=6.347";
-import { nativeMockFacts } from "./rep-gps.js?v=6.347";
-import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.347";
-import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.347";
-import { guardAction } from "./shared-updater.js?v=6.347";
-import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.347";
-import { pushPermission, existingToken } from "./shared-push.js?v=6.347";
+import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.348";
+import { geoOf, computeRisk } from "./shared-risk.js?v=6.348";
+import { nativeMockFacts } from "./rep-gps.js?v=6.348";
+import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.348";
+import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.348";
+import { guardAction } from "./shared-updater.js?v=6.348";
+import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.348";
+import { pushPermission, existingToken } from "./shared-push.js?v=6.348";
 // v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
-import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.347";
+import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.348";
 
 export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 const subs = new Set();
@@ -58,11 +58,9 @@ export const areaAllowed = (a) => areaOkPerm(state.perms, a);
 const LKEY = c => "pt-lock-" + c;
 const lockState = c => { try { return JSON.parse(localStorage.getItem(LKEY(c)) || '{"n":0,"until":0}'); } catch (e) { return { n: 0, until: 0 }; } };
 function lockCheck(c) {
-  const s = lockState(c);
-  if (s.until && Date.now() < s.until) {
-    const m = Math.max(1, Math.ceil((s.until - Date.now()) / 60000));
-    throw new Error(`Too many wrong attempts. Try again in ${m} ${m === 1 ? 'min' : 'min'}`);
-  }
+  /* 6.348: no attempt counter and no wait message on the rep login.
+     A manager reset must let the rep sign in at once, so the local lock never blocks a try. */
+  try { localStorage.removeItem(LKEY(c)); } catch (e) {}
 }
 function lockFail(c) {
   const s = lockState(c); s.n = (s.n || 0) + 1;
@@ -74,7 +72,6 @@ const lockReset = c => { try { localStorage.removeItem(LKEY(c)); } catch (e) {} 
 // القيمة القديمة الافتراضية — بتُستخدم فقط لكشف الحسابات القديمة اللي لسه على نفس الباسورد
 // وإجبارها تغيّره عند أول دخول. مفيش أي حساب جديد بيتعمل بيها (بقى عشوائي من لوحة التحكم).
 export const DEFAULT_PIN = "12345678";
-let pinIsDefault = false;
 let recNow = null;      // سجل المندوب اللي دخل بيه دلوقتي (مقارنة الباسورد الافتراضي)
 // علاmة على الجهاز: الحساب ده دخل بالباسورد الافتراضي ولسه mغيّرهاش.
 // بتخلي الطلب يظهر حتى لو الجلسة كانت mحفوظة والتطبيق فتح على طول from غير شاشة Sign in.
@@ -132,8 +129,6 @@ async function performLogin(code, pin) {
     // بتمنع إنه يتسأل تاني على نفس الموبايل — وإلا كان بيلف في نفس الشاشة للأبد
     let okLocal = false;
     try { okLocal = localStorage.getItem("pt-pw-ok-" + String(state.uid || "")) === "1"; } catch (e) {}
-    pinIsDefault = !okLocal && (recNow.pwDefault === true || String(pin) === DEFAULT_PIN);
-    writeDef(pinIsDefault);
   };
   // الحساب بيتأكد إنه مربوط بمندوب فعلاً: حساب قديم لمندوب محذوف بيتجاهل ونكمل على حساب تاني
   const linked = async () => {
@@ -229,7 +224,7 @@ export function logout() { stopListeners(); state.uid = null; state.repId = null
 export function authErrorText(e) {
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found")) return "Rep code or password is incorrect";
-  if (c.includes("too-many-requests")) return "Too many wrong attempts. Wait a moment and try again.";
+  if (c.includes("too-many-requests")) return "Please wait a moment and try again.";
   if (c.includes("network")) return "No internet connection. The first sign-in needs internet.";
   if (c.includes("permission-denied")) return "You do not have permission. Contact the manager.";
   return e.message || "Something went wrong";
@@ -270,7 +265,7 @@ export async function markPasswordChanged(newPw = "") {
     return { ok: true, error: null };
   } catch (e) { return { ok: false, error: e }; }
 }
-export function clearPinChange() { pinIsDefault = false; writeDef(false); }
+export function clearPinChange() {}
 export const passwordRuleText = () => `At least ${PASSWORD_MIN} characters`;
 
 // v2.98: المقارنة بين كود السجل والكود المعروض كانت بالحرف — السجل بيخزن الكود بحروف صغيرة
