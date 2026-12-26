@@ -1161,7 +1161,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.350";
+var APP_BUILD = "6.353";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2018,7 +2018,10 @@ async function performLogin(code, pin) {
       if (gone && internal) {
         const prof = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", u0.uid)).catch(() => null);
         const pd = prof && prof.exists() ? prof.data() : null;
-        if (!pd || String(pd.role || "").trim().toLowerCase() !== "rep") {
+        const role0 = String((pd && pd.role) || "").trim().toLowerCase();
+        /* 6.352: a manager/supervisor signs in on the rep app with his code too - never delete that account */
+        const isManagerRole = role0 === "supervisor" || role0 === "manager" || role0 === "general manager" || role0 === "admin";
+        if (!pd || (role0 !== "rep" && !isManagerRole)) {
           try {
             await (0, shared_fb_exports.deleteUser)(u0);
           } catch (e) {

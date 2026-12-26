@@ -525,10 +525,14 @@ async function resetCodeAccounts(code, pw) {
     });
   } catch (e) {
   }
+  let profHit = null;
   try {
     const profs = await readAll("profiles");
     profs.forEach((p2) => {
-      if (normCode(p2.code) === c || normCode(p2.loginCode) === c) add(p2.id);
+      if (normCode(p2.code) === c || normCode(p2.loginCode) === c) {
+        add(p2.id);
+        if (!profHit) profHit = p2;
+      }
     });
   } catch (e) {
   }
@@ -577,6 +581,46 @@ async function resetCodeAccounts(code, pw) {
     try {
       await wqSet((0, shared_fb_exports.doc)(db, "loginIndex", c), { uid: firstOk }, { merge: true });
     } catch (e) {
+    }
+  }
+  if (!okCount) {
+    /* 6.352: no account took the password - the old rep-app guard may have deleted the login account.
+       Recreate the code's own login so that one Reset press repairs it. */
+    const role0 = String((profHit && profHit.role) || "").trim().toLowerCase();
+    const isMgr0 = role0 === "supervisor" || role0 === "manager" || role0 === "general manager";
+    try {
+      if (isMgr0) {
+        const res0 = await attachManagerLogin({ name: String((profHit && profHit.name) || ""), code, password: pw });
+        if (res0 && res0.state !== "error" && res0.uid) {
+          okCount = 1;
+          firstOk = String(res0.uid);
+          try {
+            await wqSet((0, shared_fb_exports.doc)(db, "loginIndex", c), { uid: firstOk, email: String(res0.email || "") }, { merge: true });
+          } catch (e) {
+          }
+        } else if (res0 && res0.error) lastErr = String(res0.error).slice(0, 80);
+      } else {
+        const made0 = await createCodeLogin(code, pw, "rep");
+        if (made0 && made0.uid) {
+          okCount = 1;
+          firstOk = String(made0.uid);
+          const rid0 = String((profHit && profHit.repId) || "");
+          try {
+            await wqSet((0, shared_fb_exports.doc)(db, "profiles", firstOk), { role: "rep", repId: rid0 || firstOk, code: c }, { merge: true });
+          } catch (e) {
+          }
+          try {
+            if (rid0) await wqSet((0, shared_fb_exports.doc)(db, "users", rid0), { authUid: firstOk, loginEmail: String(made0.email || ""), pwDefault: true, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true });
+          } catch (e) {
+          }
+          try {
+            await wqSet((0, shared_fb_exports.doc)(db, "loginIndex", c), { uid: firstOk, email: String(made0.email || ""), repId: rid0 || firstOk }, { merge: true });
+          } catch (e) {
+          }
+        }
+      }
+    } catch (e) {
+      lastErr = String(e && (e.code || e.message) || e).slice(0, 80);
     }
   }
   return { uids, okCount, firstOk, lastErr };
@@ -972,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.350";
+var APP_BUILD = "6.353";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -19526,6 +19570,22 @@ var pvMonthLabel = (d) => {
   return (PV_MONTHS[(m || 1) - 1] || "") + "-" + String(d || "").slice(0, 4);
 };
 // كل مندوب → كوده واسمه وفريقه ومديره وبروفايله
+/* 6.353: one person can appear under different ids (rep document id, auth uid, employee id, code, name).
+   Reports match on any of them instead of assuming one form. */
+var pvRepKeysOfRecord = (rid) => {
+  const r = state.reps.get(String(rid || "")) || {};
+  const e = asArray(ff.employees).find((x3) => String(x3.code || "").toUpperCase() === String(r.code || "").toUpperCase()) || {};
+  return [rid, r.id, r.authUid, r.uid, r.loginUid, r.code, r.name, e.id, e.code, e.name].map((v) => String(v == null ? "" : v).trim()).filter(Boolean);
+};
+var pvRepKeysOfVisit = (v) => [v && v.repId, v && v.authUid, v && v.uid, v && v.repCode, v && v.code, v && v.repName].map((x) => String(x == null ? "" : x).trim()).filter(Boolean);
+var pvVisitShifts = (v) => {
+  const s = String((v && v.shift) || "");
+  if (/^p/i.test(s)) return ["PM"];
+  if (/^a/i.test(s)) return ["AM"];
+  const dt = visitTime(v);
+  if (!dt) return ["AM", "PM"];
+  return [dt.getHours() >= 12 ? "PM" : "AM"];
+};
 var pvEmpOf = (repId) => {
   const r = state.reps.get(String(repId || "")) || {};
   const e = asArray(ff.employees).find((x3) => String(x3.code || "").toUpperCase() === String(r.code || "").toUpperCase()) || {};
@@ -19748,40 +19808,53 @@ async function pvBuildInner(key, from, to) {
   }
 
   if (key === "visitsSummary") {
-    // 6.331: زي PharmaVee — سطر لكل يوم × نوع عميل
-    const typeOf = (v) => pvDocMeta(pvDoctorOf(v)).type || "Doctor";
-    const map = /* @__PURE__ */ new Map();
-    visits.forEach((v) => {
-      const rid = String(v.repId || "");
-      const day = visitDayOf(v);
-      const t = typeOf(v);
-      const k = rid + "|" + day + "|" + t;
-      let o = map.get(k);
+    /* 6.351: row per customer type, with the columns he specified.
+       Total list = doctors in the assigned list for the period (same universe as the Coverage report),
+       Visited = those with at least one visit, Not visited = the difference, Visits = visit records,
+       Working day = the same AM/PM visit half-days the Days Analysis tab counts (0.5 each),
+       Call rate = Visits / Total list, Coverage = Visited / Total list (both as %). */
+    const cov = coverageRows();
+    const by = /* @__PURE__ */ new Map();
+    const slot = (t3) => {
+      let o = by.get(t3);
       if (!o) {
-        o = { repId: rid, day, type: t, visits: 0, ids: /* @__PURE__ */ new Set(), planned: 0 };
-        map.set(k, o);
+        o = { type: t3, totalList: 0, visited: 0, visits: 0 };
+        by.set(t3, o);
       }
-      o.visits += 1;
-      const did = docIdOf(v.doctorId) || doctorTextOf(v);
-      if (did) o.ids.add(did);
-      if (pvIsPlanned(v, plannedSet)) o.planned += 1;
+      return o;
+    };
+    cov.forEach((r) => {
+      const o = slot(r.type || "Doctor");
+      o.totalList += 1;
+      if (r.visits > 0) o.visited += 1;
+      o.visits += r.visits;
     });
-    const isDoc = (t) => !/hospital|pharmacy|clinic|organization/i.test(String(t));
-    return [...map.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(a.repId).localeCompare(String(b.repId))).map((o) => {
-      const emp = pvEmpOf(o.repId);
+    const shiftOf = (v) => {
+      const s = String(v.shift || "");
+      if (/^p/i.test(s)) return "PM";
+      if (/^a/i.test(s)) return "AM";
+      const dt = visitTime(v);
+      return dt && dt.getHours() >= 12 ? "PM" : "AM";
+    };
+    const half = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const t3 = pvDocMeta(pvDoctorOf(v)).type || "Doctor";
+      if (!half.has(t3)) half.set(t3, /* @__PURE__ */ new Set());
+      half.get(t3).add(String(v.repId || "") + "|" + String(v.dayKey || "") + "|" + shiftOf(v));
+    });
+    return [...by.values()].map((o) => {
+      const h = (half.get(o.type) || /* @__PURE__ */ new Set()).size;
       return {
         type: o.type,
-        employee: emp.name || o.repId,
-        speciality: o.type,
+        totalList: o.totalList,
+        visited: o.visited,
+        notVisited: Math.max(0, o.totalList - o.visited),
         visits: o.visits,
-        customers: o.ids.size,
-        visitedDoctors: isDoc(o.type) ? o.ids.size : 0,
-        planned: o.planned,
-        unplanned: o.visits - o.planned,
-        day: o.day,
-        repId: o.repId
+        workingDay: h ? String(h * 0.5) : "0",
+        callRate: pvPct(o.visits, o.totalList),
+        coverage: pvPct(o.visited, o.totalList)
       };
-    });
+    }).sort((a, b) => String(a.type).localeCompare(String(b.type)));
   }
 
   if (key === "visitDays") {
@@ -19831,19 +19904,29 @@ async function pvBuildInner(key, from, to) {
     const actShifts = reqShifts(actRaw);
     const visitShifts = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
-      const k = String(v.repId || "");
-      if (!visitShifts.has(k)) visitShifts.set(k, /* @__PURE__ */ new Set());
-      visitShifts.get(k).add(String(v.dayKey || "") + "|" + shiftOf(v));
+      const day0 = String(v.dayKey || (v.deviceTime || "").slice(0, 10) || "");
+      pvRepKeysOfVisit(v).forEach((id0) => {
+        if (!visitShifts.has(id0)) visitShifts.set(id0, /* @__PURE__ */ new Set());
+        pvVisitShifts(v).forEach((sh0) => visitShifts.get(id0).add(day0 + "|" + sh0));
+      });
     });
+    const visitSetOf = (rid) => {
+      const out0 = /* @__PURE__ */ new Set();
+      pvRepKeysOfRecord(rid).forEach((id0) => {
+        const s0 = visitShifts.get(id0);
+        if (s0) s0.forEach((x0) => out0.add(x0));
+      });
+      return out0;
+    };
     const has = (set, emp, day, sh) => set.has(emp.code + "|" + day + "|" + sh) || set.has(emp.name + "|" + day + "|" + sh);
     const reps = state.reps.size ? [...state.reps.keys()] : [...visitShifts.keys()];
     return reps.map((rid) => {
       const emp = pvEmpOf(rid);
-      const vs = visitShifts.get(String(rid)) || /* @__PURE__ */ new Set();
+      const vs = visitSetOf(rid);
       let weekend = 0, leave = 0, holiday = 0, activity = 0, visit = 0, overtime = 0;
       cal.forEach((day) => {
         const d = new Date(day + "T00:00:00"), wd = d.getDay();
-        const isWeekend = wd === 4 || wd === 5;
+        const isWeekend = wd === 5 || wd === 6;
         if (isWeekend) weekend += 1;
         ["AM", "PM"].forEach((sh) => {
           const isLeave = has(leaveShifts, emp, day, sh);
@@ -19965,9 +20048,21 @@ async function pvBuildInner(key, from, to) {
     const actShifts = reqShifts(await loadKind("timeoff").catch(() => []));
     const visitBy = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
-      const k = String(v.repId || "") + "|" + String(v.dayKey || "") + "|" + shiftOf(v);
-      visitBy.set(k, (visitBy.get(k) || 0) + 1);
+      const day0 = String(v.dayKey || (v.deviceTime || "").slice(0, 10) || "");
+      pvRepKeysOfVisit(v).forEach((id0) => {
+        pvVisitShifts(v).forEach((sh0) => {
+          const k = id0 + "|" + day0 + "|" + sh0;
+          visitBy.set(k, (visitBy.get(k) || 0) + 1);
+        });
+      });
     });
+    const visitCountFor = (rid, day, sh) => {
+      let n0 = 0;
+      pvRepKeysOfRecord(rid).forEach((id0) => {
+        n0 += visitBy.get(id0 + "|" + day + "|" + sh) || 0;
+      });
+      return n0;
+    };
     const has = (set, emp, day, sh) => set.has(emp.code + "|" + day + "|" + sh) || set.has(emp.name + "|" + day + "|" + sh);
     const reps = state.reps.size ? [...state.reps.keys()] : [...new Set(visits.map((v) => String(v.repId || "")))];
     const out = [];
@@ -19975,9 +20070,9 @@ async function pvBuildInner(key, from, to) {
       const emp = pvEmpOf(rid);
       cal.forEach((day) => {
         const d = new Date(day + "T00:00:00"), wd = d.getDay();
-        const isWeekend = wd === 4 || wd === 5;
+        const isWeekend = wd === 5 || wd === 6;
         ["AM", "PM"].forEach((sh) => {
-          const n = visitBy.get(String(rid) + "|" + day + "|" + sh) || 0;
+          const n = visitCountFor(rid, day, sh);
           const isVisit = n > 0;
           const isLeave = has(leaveShifts, emp, day, sh);
           const isPub = has(pubShifts, emp, day, sh);
@@ -20024,7 +20119,8 @@ var PV_REPORTS = [
     cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"], ["plans", "Plans Count"], ["planningCov", "Planning Coverage", "pct"], ["visits", "Visits Count"], ["visitCov", "Visit Coverage", "pct"], ["actualCov", "Actual Plan Coverage", "pct"]] },
   { k: "visitsSummary", t: "Visits Summary Report", period: "day", need: 1,
     filters: ["employee"],
-    cols: [["type", "Type"], ["employee", "Employee"], ["speciality", "Speciality"], ["visits", "Visits"], ["customers", "Customers"], ["visitedDoctors", "Visited Doctors"], ["planned", "Planned"], ["unplanned", "Unplanned"]] },
+    /* 6.351: the columns he specified, in his order */
+    cols: [["type", "Type"], ["totalList", "Total list"], ["visited", "Visited"], ["notVisited", "Not visited"], ["visits", "Visits"], ["workingDay", "Working day"], ["callRate", "Call rate", "pct"], ["coverage", "Coverage", "pct"]] },
   { k: "visitsDetailed", t: "Visits Detailed Report", period: "day", need: 1,
     filters: ["employee"],
     cols: [["doctor", "Doctor"], ["specialty", "Specialty"], ["date", "Date"], ["start", "Time"], ["area", "Area"], ["brick", "Brick"], ["employee", "Employee"], ["status", "Status"], ["vtype", "Type"], ["risk", "Risk"]] },
@@ -20138,16 +20234,22 @@ function pvFiltersRefresh(host) {
     const k2 = String(st.type).indexOf("pv_") === 0 ? String(st.type).slice(3) : "";
     box.innerHTML = PV_NEW_REPORTS.indexOf(k2) >= 0 ? pvFilterHtml(k2) : "";
     // 6.332: تغيير فلتر التقرير بيعيد التحميل لوحده — مفيش زرار
+    const rerun = () => {
+      try {
+        if (typeof host.__rpGo === "function") host.__rpGo().catch(() => {
+        });
+        else if (typeof host.__vdGo === "function") host.__vdGo().catch(() => {
+        });
+      } catch (e) {
+      }
+    };
     box.querySelectorAll("[id^='pvf-']").forEach((el) => {
-      el.onchange = () => {
-        try {
-          if (typeof host.__rpGo === "function") host.__rpGo().catch(() => {
-          });
-          else if (typeof host.__vdGo === "function") host.__vdGo().catch(() => {
-          });
-        } catch (e) {
-        }
-      };
+      el.onchange = rerun;
+    });
+    /* 6.353: every list filter in the report bar is searchable too */
+    box.querySelectorAll("[data-pk]").forEach((pk) => {
+      const pid = pk.getAttribute("data-pk");
+      if (pid) bindPicker(box, pid, rerun);
     });
   } catch (e) {
   }
@@ -20159,7 +20261,7 @@ function pvFilterHtml(key) {
     const m = PV_FMETA[k2] || { l: k2, t: "text" };
     const id = "pvf-" + k2;
     if (m.t === "date") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="date" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}"></div>`;
-    if (m.t === "select") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><select class="form-select form-select-sm" id="${id}"><option value="">All</option>${(m.o || []).map((o) => `<option value="${esc(o)}"${String(f[k2] || "").toLowerCase() === o.toLowerCase() ? " selected" : ""}>${esc(o)}</option>`).join("")}</select></div>`;
+    if (m.t === "select") return `<div class="pv-fx-f"><label>${esc(m.l)}</label>${picker({ id, value: String(f[k2] || ""), allLabel: "All", placeholder: "Search", items: (m.o || []).map((o) => ({ v: o, label: o })) })}</div>`;
     return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="text" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}" placeholder="All"></div>`;
   }).join("") + `</div></div>`;
 }
@@ -20491,10 +20593,10 @@ var vd_reports_page = {
     </style>
     <div class="vd-tb">${pvBackBtnHtml()}<h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div></div>
     <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
-      <div class="vd-f" style="min-width:230px"><label>Employee</label><select class="form-select form-select-sm" id="vd-emp"><option value="">All employees</option>${[...state.reps.values()].map((r) => `<option value="${esc(S5(r.code))}"${fEmp === S5(r.code) ? " selected" : ""}>${esc(r.name || "")}</option>`).join("")}</select></div>
+      <div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>
       <div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="vd-from" value="${esc(PV_ST.from)}"></div>
       <div class="vd-f"><label>To date</label><input type="date" class="form-control form-control-sm" id="vd-to" value="${esc(PV_ST.to)}"></div>
-      <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label><select class="form-select form-select-sm" id="vd-type"><option value="">All</option><option value="Doctor"${fType === "Doctor" ? " selected" : ""}>Doctor</option><option value="Clinic"${fType === "Clinic" ? " selected" : ""}>Clinic</option><option value="Hospital"${fType === "Hospital" ? " selected" : ""}>Hospital</option><option value="Pharmacy"${fType === "Pharmacy" ? " selected" : ""}>Pharmacy</option></select></div>
+      <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "vd-type", value: fType, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>
       <div style="flex:1"></div>
     </div></div>
     ${isCov ? "" : `<div class="vd-tabs">${VD_TABS.map((t3) => `<button type="button" class="vd-tab${t3.k === PV_ST.key ? " on" : ""}" data-vdtab="${t3.k}">${esc(t3.t)}</button>`).join("")}</div>`}
@@ -20536,7 +20638,11 @@ var vd_reports_page = {
           rows = [];
         }
         if (!Array.isArray(rows)) rows = [];
-        if (PV_ST.emp) rows = rows.filter((r) => String(r.empCode || r.code || "") === PV_ST.emp);
+        if (PV_ST.emp) {
+          const want = String(PV_ST.emp).trim().toLowerCase();
+          const keysOf = (rid) => pvRepKeysOfRecord(rid).map((x0) => x0.toLowerCase());
+          rows = rows.filter((r) => [r.empCode, r.code, r.repId, r.employee, r.empId].some((v0) => String(v0 == null ? "" : v0).trim().toLowerCase() === want) || (r.repId && keysOf(r.repId).indexOf(want) >= 0));
+        }
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
         PV_ST.rows = rows;
         PV_ST.loaded = true;
@@ -20570,9 +20676,18 @@ var vd_reports_page = {
       PV_ST.loaded = false;
       vd_reports_page.render(host);
     };
-    ["vd-emp", "vd-from", "vd-to", "vd-type"].forEach((id) => {
+    ["vd-from", "vd-to"].forEach((id) => {
       const el = host.querySelector("#" + id);
       if (el) el.onchange = vdReload;
+    });
+    /* 6.353: the list filters are searchable pickers - any part of the name or code */
+    bindPicker(host, "vd-emp", (v) => {
+      PV_ST.emp = v || "";
+      vdReload();
+    });
+    bindPicker(host, "vd-type", (v) => {
+      PV_ST.type = v || "";
+      vdReload();
     });
     setTimeout(() => {
       go().catch(() => {

@@ -1,23 +1,23 @@
-import { confirmServerSave } from "./shared-save-confirm.js?v=6.350";
-import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.350";
-import { auth, db } from "./shared-firebase-config.js?v=6.350";
-import { loadBranding } from "./shared-branding.js?v=6.350";
+import { confirmServerSave } from "./shared-save-confirm.js?v=6.353";
+import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.353";
+import { auth, db } from "./shared-firebase-config.js?v=6.353";
+import { loadBranding } from "./shared-branding.js?v=6.353";
 import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser
-} from "./shared-fb.js?v=6.350";
-import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.350";
+} from "./shared-fb.js?v=6.353";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.353";
 // v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
-import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.350";
-import { geoOf, computeRisk } from "./shared-risk.js?v=6.350";
-import { nativeMockFacts } from "./rep-gps.js?v=6.350";
-import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.350";
-import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.350";
-import { guardAction } from "./shared-updater.js?v=6.350";
-import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.350";
-import { pushPermission, existingToken } from "./shared-push.js?v=6.350";
+import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.353";
+import { geoOf, computeRisk } from "./shared-risk.js?v=6.353";
+import { nativeMockFacts } from "./rep-gps.js?v=6.353";
+import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.353";
+import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.353";
+import { guardAction } from "./shared-updater.js?v=6.353";
+import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.353";
+import { pushPermission, existingToken } from "./shared-push.js?v=6.353";
 // v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
-import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.350";
+import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.353";
 
 export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 const subs = new Set();
@@ -168,7 +168,10 @@ async function performLogin(code, pin) {
       if (gone && internal) {
         const prof = await getDoc(doc(db, "profiles", u0.uid)).catch(() => null);
         const pd = prof && prof.exists() ? prof.data() : null;
-        if (!pd || String(pd.role || "").trim().toLowerCase() !== "rep") {
+        const role0 = String((pd && pd.role) || "").trim().toLowerCase();
+        /* 6.352: a manager/supervisor signs in on the rep app with his code too - never delete that account */
+        const isManagerRole = role0 === "supervisor" || role0 === "manager" || role0 === "general manager" || role0 === "admin";
+        if (!pd || (role0 !== "rep" && !isManagerRole)) {
           try { await deleteUser(u0); } catch (e) { /* القواعد/الشبكة منعت الحذف: بنكمل بالخروج */ }
           try { await deleteDoc(doc(db, "accounts", u0.uid)); } catch (e) { /* القواعد بتسمح للمدير العام بس: بنسيبها */ }
           try { await signOut(auth); } catch (e) {}
