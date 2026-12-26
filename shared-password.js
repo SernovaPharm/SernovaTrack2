@@ -1,6 +1,6 @@
 // v2.74: الباسورد الافتراضي البسيط + تغييره إجباري أول دخول.
 // القاعدة: أول 3 حروف من الاسم + 5 أرقام (you48213). الاسم العربي بيتاخد أول 3 حروفه زي ما هو.
-import { auth, firebaseConfig } from "./shared-firebase-config.js?v=6.344";
+import { auth, firebaseConfig } from "./shared-firebase-config.js?v=6.345";
 
 const LATIN = /[A-Za-z]/;
 const LETTER = /\p{L}/u;          // أي حرف (لاتيني/عربي/غيره)

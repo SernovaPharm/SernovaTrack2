@@ -338,13 +338,20 @@ function pwReqBadge() {
       b.onclick = pwReqModal;
       host.parentNode.insertBefore(b, host.nextSibling);
     }
+    // 6.345: العدّاد بيعدّ كودات مميزة — مش مستندات، عشان الطلبات المكررة ما تضاعف الرقم
+    var codes2 = {};
+    (PWREQ || []).forEach(function(r) {
+      var k2 = normCode(r && (r.code || r.id));
+      if (k2) codes2[k2] = 1;
+    });
+    var nUniq = Object.keys(codes2).length;
     var n = document.getElementById("pwreq-n");
     if (n) {
-      n.textContent = PWREQ.length ? String(PWREQ.length) : "";
-      n.style.display = PWREQ.length ? "block" : "none";
+      n.textContent = nUniq ? String(nUniq) : "";
+      n.style.display = nUniq ? "block" : "none";
     }
     b.style.display = "";
-    b.title = PWREQ.length ? "Password: default " + DEFAULT_REP_PASSWORD + " · " + PWREQ.length + " request(s)" : "Password: default " + DEFAULT_REP_PASSWORD;
+    b.title = nUniq ? "Password: default " + DEFAULT_REP_PASSWORD + " · " + nUniq + " request(s)" : "Password: default " + DEFAULT_REP_PASSWORD;
   } catch (e) {
   }
 }
@@ -375,11 +382,53 @@ async function pwReqRefresh() {
 }
 function pwReqWho(code) {
   const c = normCode(code);
-  const r = collValues(state.reps).find((x3) => normCode(x3.code) === c);
+  const eq = (v) => normCode(v) === c;
+  const r = collValues(state.reps).find((x3) => eq(x3.code) || eq(x3.loginCode) || eq(x3.employeeCode));
   if (r) return { name: r.name || "", code: String(r.code || code) };
-  const m = collValues(state.managers || []).find((x3) => normCode(x3.code) === c);
+  const m = collValues(state.managers || []).find((x3) => eq(x3.code) || eq(x3.loginCode));
   if (m) return { name: m.name || "", code: String(m.code || code) };
   return { name: "", code: String(code) };
+}
+// 6.345: البحث عن صاحب الكود في كل المصادر — مناديب، مديرين، users، loginIndex
+async function waitStateReady(keys, ms) {
+  const t0 = Date.now();
+  while (!keys.every((k) => isReady(k))) {
+    if (Date.now() - t0 > ms) return false;
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return true;
+}
+async function findAccountByCode(code) {
+  const raw = String(code == null ? "" : code).trim();
+  const c = normCode(raw);
+  if (!c) return null;
+  const eq = (v) => normCode(v) === c;
+  await waitStateReady(["reps"], 4000).catch(() => false);
+  const rep2 = collValues(state.reps || []).find((r) => eq(r.code) || eq(r.loginCode) || eq(r.employeeCode)) || null;
+  if (rep2) return { kind: "rep", rec: rep2, uid: S(rep2.authUid) || S(rep2.loginUid) || S(rep2.uid) || "", name: S(rep2.name), code: S(rep2.code) || raw };
+  const mgr2 = collValues(state.managers || []).find((m) => eq(m.code) || eq(m.loginCode)) || null;
+  if (mgr2) return { kind: "manager", rec: mgr2, uid: S(mgr2.loginUid) || S(mgr2.uid) || S(mgr2.authUid) || "", name: S(mgr2.name), code: S(mgr2.code) || raw };
+  let users2 = [];
+  try {
+    users2 = await readAll("users");
+  } catch (e) {
+    users2 = [];
+  }
+  const u2 = users2.find((x3) => eq(x3.code) || eq(x3.loginCode) || eq(x3.employeeCode)) || null;
+  if (u2) return { kind: "user", rec: u2, uid: S(u2.authUid) || S(u2.loginUid) || S(u2.uid) || String(u2.id || ""), name: S(u2.name), code: S(u2.code) || raw };
+  const tries = [raw, c, raw.toUpperCase()].filter((v, i, a) => v && a.indexOf(v) === i);
+  for (const key of tries) {
+    try {
+      const d = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "loginIndex", key));
+      if (d && d.exists()) {
+        const j = d.data() || {};
+        const uid = S(j.uid);
+        if (uid) return { kind: "index", rec: { id: S(j.repId) || uid, code: raw, name: S(j.name) }, uid, name: S(j.name), code: raw };
+      }
+    } catch (e) {
+    }
+  }
+  return null;
 }
 // 6.332: صف واحد لكل موظف — لو فيه أكتر من طلب مفتوح لنفس الكود بنعرض الأحدث بس
 function pwReqList() {
@@ -415,31 +464,50 @@ function pwReqModal() {
           toast2(errText(e), "err");
         }
       });
+      const closeReq = async (code) => {
+        const donePatch = { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") };
+        const ids = PWREQ.filter((r) => normCode(r.code || r.id) === normCode(code)).map((r) => String(r.id));
+        if (!ids.length) ids.push(String(code));
+        for (const id2 of ids) {
+          await wqUpdSafe((0, shared_fb_exports.doc)(db, "passwordRequests", id2), donePatch).catch(() => {
+          });
+        }
+        PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
+        pwReqBadge();
+      };
       w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
         const code = btn.getAttribute("data-code");
         if (!await confirmBox(`Reset the password of <b>${esc(code)}</b>?`, "Reset password", true)) return;
         btn.disabled = true;
         try {
-          const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(code)) || null;
-          if (rep2) {
-            await resetPin(rep2, DEFAULT_REP_PASSWORD);
+          // 6.345: الكود بيتدوّر عليه في المناديب والمديرين والـusers والـloginIndex
+          const hit = await findAccountByCode(code);
+          if (!hit) {
+            btn.disabled = false;
+            const closeIt = await confirmBox(`No account with this code - the rep may have been deleted.<br><span class="small">Code: ${esc(code)}</span><br><br>Close this request?`, "Close request", true);
+            if (closeIt) {
+              await closeReq(code);
+              api.close();
+              pwReqModal();
+            }
+            return;
+          }
+          if (hit.kind === "manager") {
+            const mgr3 = hit.rec || {};
+            const res2 = await attachManagerLogin({ name: mgr3.name || hit.name, code: String(mgr3.code || hit.code || code), password: DEFAULT_REP_PASSWORD });
+            if (!res2 || res2.state === "error") throw new Error("Reset failed: manager-login");
+            await saveManagerLogin(mgr3.id || hit.uid, { email: res2.email || "", loginCode: String(mgr3.code || hit.code || code), ...res2 }).catch(() => {
+            });
           } else {
-            const mgr2 = collValues(state.managers || []).find((m) => normCode(m.code) === normCode(code)) || null;
-            if (!mgr2) throw new Error("No rep or manager with this code");
-            const res2 = await attachManagerLogin({ name: mgr2.name, code: String(mgr2.code || code), password: DEFAULT_REP_PASSWORD });
-            if (!res2 || res2.state === "error") throw new Error("Could not reset this manager password. Try again.");
-            await saveManagerLogin(mgr2.id, { email: res2.email || "", loginCode: String(mgr2.code || code), ...res2 }).catch(() => {
-            });
+            const rec2 = Object.assign({}, hit.rec || {}, { authUid: hit.uid || (hit.rec && hit.rec.authUid) || "", id: (hit.rec && hit.rec.id) || hit.uid, code: String((hit.rec && hit.rec.code) || hit.code || code) });
+            if (!rec2.authUid && !rec2.id) {
+              const er = new Error("Reset failed: no-uid");
+              er.reason = "no-uid";
+              throw er;
+            }
+            await resetPin(rec2, DEFAULT_REP_PASSWORD);
           }
-          const donePatch = { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") };
-          const ids = PWREQ.filter((r) => normCode(r.code || r.id) === normCode(code)).map((r) => String(r.id));
-          if (!ids.length) ids.push(String(code));
-          for (const id2 of ids) {
-            await wqUpdSafe((0, shared_fb_exports.doc)(db, "passwordRequests", id2), donePatch).catch(() => {
-            });
-          }
-          PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
-          pwReqBadge();
+          await closeReq(code);
           toast2(`Password for ${code} has been reset`, "ok", 8e3);
           api.close();
           pwReqRefresh();
@@ -710,7 +778,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.344";
+var APP_BUILD = "6.345";
 
 // shared-updater.js
 var VURL = "version.json";

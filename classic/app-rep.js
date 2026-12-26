@@ -1628,7 +1628,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.344";
+var APP_BUILD = "6.345";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7166,6 +7166,12 @@ async function forgotPassword(code) {
     await (0, shared_fb_exports.setDoc)(ref, { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)() }, { merge: true });
     return { ok: true, id: c };
   } catch (e2) {
+  }
+  // 6.345: مفيش مستند جديد لو الطلب موجود بالفعل — بنحدّثه بدل ما نكرره
+  try {
+    await (0, shared_fb_exports.updateDoc)(ref, { code: c, status: "open", at: (0, shared_fb_exports.serverTimestamp)() });
+    return { ok: true, id: c };
+  } catch (e2b) {
   }
   // 6.302: الطلب مفتوح من قبل (المستند موجود) والقواعد بتسمح بالإنشاء بس — طلب جديد بمعرّف جديد
   var fresh = c + "-" + Date.now().toString(36);
