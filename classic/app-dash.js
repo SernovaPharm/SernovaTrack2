@@ -699,7 +699,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.328";
+var APP_BUILD = "6.331";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1344,6 +1344,83 @@ function serverDayKey(x3) {
   } catch (e) {
     return "";
   }
+}
+// 6.330: قراءة الزيارة من أي شكل للدوك. النسخ القديمة كانت بتكتب date/time/ts
+// بدل dayKey/deviceTime، والطبيب كان ممكن يتخزن كمرجع مش كنص — والتقارير كانت
+// بتقرأ الأسماء القديمة بس، فاليوم والوقت واسم الطبيب كانوا بيطلعوا فاضيين
+// وكل الزيارات بتتجمّع تحت "(no date)".
+function pkDate(c) {
+  if (c == null || c === "") return null;
+  if (typeof c === "object") {
+    if (typeof c.toDate === "function") {
+      try {
+        const d = c.toDate();
+        return d && !isNaN(d.getTime()) ? d : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    if (typeof c.seconds === "number") return new Date(c.seconds * 1e3);
+    if (typeof c._seconds === "number") return new Date(c._seconds * 1e3);
+    return null;
+  }
+  if (typeof c === "number") return new Date(c < 1e11 ? c * 1e3 : c);
+  const t = String(c).trim();
+  if (!t || /^\d{1,2}:\d{2}$/.test(t)) return null;
+  const d = new Date(t);
+  return isNaN(d.getTime()) ? null : d;
+}
+function visitStampOf(v) {
+  if (!v || typeof v !== "object") return null;
+  const keys = ["serverTime", "deviceTime", "ts", "createdAt", "at", "timestamp", "dateTime", "visitTime", "serverDate", "time", "date"];
+  for (let i = 0; i < keys.length; i++) {
+    const d = pkDate(v[keys[i]]);
+    if (d) return d;
+  }
+  return null;
+}
+function visitIsoOf(v) {
+  const d = visitStampOf(v);
+  return d ? d.toISOString() : S(v && v.deviceTime);
+}
+function visitDayOf(v) {
+  if (!v || typeof v !== "object") return "";
+  const keys = ["dayKey", "date", "visitDate", "day", "planDate", "serverDate"];
+  for (let i = 0; i < keys.length; i++) {
+    const k = v[keys[i]];
+    if (typeof k === "string" && DAYKEY_RE.test(k.slice(0, 10))) return k.slice(0, 10);
+  }
+  const d = visitStampOf(v);
+  return d ? dayKeyOf(d) : "";
+}
+function visitClockOf(v) {
+  const d = visitStampOf(v);
+  if (d) return d;
+  const t = String(v && (v.clock || v.startTime || v.hour) || "").trim();
+  const m = /^(\d{1,2}):(\d{2})/.exec(t);
+  if (!m) return null;
+  const out = /* @__PURE__ */ new Date();
+  out.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  return out;
+}
+function docIdOf(v) {
+  if (v == null || v === "") return "";
+  if (typeof v === "object") {
+    if (typeof v.id === "string" && v.id) return v.id;
+    if (typeof v.path === "string" && v.path) return v.path.split("/").pop();
+    return "";
+  }
+  return S(v);
+}
+function doctorTextOf(v) {
+  if (!v || typeof v !== "object") return "";
+  const list = [v.doctorName, v.doctor, v.docName, v.customerName, v.customer];
+  for (let i = 0; i < list.length; i++) {
+    const x = list[i];
+    if (typeof x === "string" && x.trim()) return x.trim();
+    if (x && typeof x === "object" && typeof x.name === "string" && x.name.trim()) return x.name.trim();
+  }
+  return "";
 }
 function parseDayKey(k) {
   const [y, m, d] = k.split("-").map(Number);
@@ -2971,7 +3048,7 @@ var applyRef = (v) => {
   v.locationStatus = locStatusOf(v, ref, MATCH_RADIUS_M);
   return v;
 };
-var normVisit = (id, x3) => applyRef({ id, ...x3, device: devOf(x3) || void 0, repId: S(x3.repId), repName: S(x3.repName), doctorName: drName(S(x3.doctorName)), doctorId: S(x3.doctorId), area: S(x3.area), dayKey: serverDayKey(x3) || S(x3.dayKey), deviceTime: serverIso(x3) || S(x3.deviceTime), planDate: S(x3.planDate), locationStatus: S(x3.locationStatus), kind: S(x3.kind), notes: S(x3.notes), visitType: S(x3.visitType) || "single", withManager: S(x3.withManager) });
+var normVisit = (id, x3) => applyRef({ id, ...x3, device: devOf(x3) || void 0, repId: S(x3.repId), repName: S(x3.repName || x3.employeeName || x3.rep), doctorName: drName(doctorTextOf(x3)), doctorId: docIdOf(x3.doctorId), area: S(x3.area), dayKey: serverDayKey(x3) || visitDayOf(x3), deviceTime: serverIso(x3) || visitIsoOf(x3), planDate: S(x3.planDate), locationStatus: S(x3.locationStatus), kind: S(x3.kind), notes: S(x3.notes), visitType: S(x3.visitType) || "single", withManager: S(x3.withManager) });
 var subs2 = /* @__PURE__ */ new Set();
 function subscribe(fn) {
   subs2.add(fn);
@@ -2982,7 +3059,7 @@ var notify2 = () => subs2.forEach((f4) => f4());
 function errText(e) {
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "Incorrect email or password";
-  if (c.includes("too-many-requests")) return "Too many attempts. Wait a bit";
+  if (c.includes("too-many-requests")) return "The sign-in service is throttling attempts from this network. Nothing was changed. Try again in about " + (e && e.retryMinutes ? e.retryMinutes : 15) + " minutes.";
   if (c.includes("email-already-in-use")) return "This code is already used by a sign-in account";
   if (c.includes("permission-denied")) return "No permission (check that the server permissions are published and the manager profile exists)";
   if (c.includes("network")) return "No internet connection";
@@ -3633,7 +3710,7 @@ function authErrText(e) {
   if (c.includes("invalid-api-key") || c.includes("api-key-not-valid")) return "The app configuration key is wrong.";
   if (c.includes("weak-password")) return "The password is too weak.";
   if (c.includes("invalid-email")) return "The generated login email is not valid.";
-  if (c.includes("too-many-requests") || c.includes("TOO_MANY_ATTEMPTS")) return "Too many attempts. Wait a minute and try again.";
+  if (c.includes("too-many-requests") || c.includes("TOO_MANY_ATTEMPTS")) return "The sign-in service is throttling attempts from this network. Nothing was changed. Try again in about " + (e && e.retryMinutes ? e.retryMinutes : 15) + " minutes.";
   if (c.includes("network")) return "No connection to the server. Check the internet and try again.";
   return e && (e.code || e.message) || "Unknown error";
 }
@@ -3648,17 +3725,18 @@ async function restAuth2(path, body) {
     const m = j && j.error && j.error.message || "HTTP " + r.status;
     const e = new Error(m);
     e.code = m === "EMAIL_EXISTS" ? "auth/email-already-in-use" : m === "WEAK_PASSWORD : Password should be at least 6 characters" ? "auth/weak-password" : m === "INVALID_EMAIL" ? "auth/invalid-email" : m === "OPERATION_NOT_ALLOWED" ? "auth/operation-not-allowed" : m === "TOO_MANY_ATTEMPTS_TRY_LATER" ? "auth/too-many-requests" : "auth/" + String(m).toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    if (e.code === "auth/too-many-requests") e.retryMinutes = 15;
     throw e;
   }
   return j;
 }
 async function createAuthUser(email, pin, meta = {}) {
+  // 6.330: الـReset مبقاش بيعمل محاولة دخول. كان بعد إنشاء الحساب بيعمل signInWithPassword
+  // للتأكيد، ودي كانت بتتحسب «محاولة دخول» على الشبكة — وبعد كام Reset الخدمة كانت
+  // بترد TOO_MANY_ATTEMPTS وتقفل الـReset نفسه برسالة "Too many attempts".
+  // signUp بيرجع idToken أصلاً، يعني الباسورد اتسجل ومظبوط من غير أي محاولة دخول.
   const j = await restAuth2("signUp", { email, password: pin });
-  try {
-    await restAuth2("signInWithPassword", { email, password: pin });
-  } catch (v) {
-    throw new Error("Login was created but cannot sign in: " + authErrText(v));
-  }
+  if (!j || !j.localId) throw new Error("The sign-in service did not confirm the new account. Try again.");
   try {
     await wqSet((0, shared_fb_exports.doc)(db, "accounts", j.localId), { email, code: String(meta && meta.code || "").toUpperCase(), role: String(meta && meta.role || "rep"), pwState: "default", createdAt: (0, shared_fb_exports.serverTimestamp)() });
   } catch (e) {
@@ -3751,7 +3829,7 @@ async function resetPin(rep, pin) {
   if (!pwOk(pw)) throw new Error(`The new password must be at least ${PASSWORD_MIN} characters`);
   const code = normCode(rep.code);
   const made = await createCodeLogin(code, pw);
-  if (!made) throw new Error("Could not create a new login for this code. Try again later.");
+  if (!made) throw new Error("Every login address for this code is already taken. Nothing was changed \u2014 try again in a few minutes.");
   const { uid, email } = made;
   const b = wqBatch(db);
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId: rep.id });
@@ -6152,26 +6230,67 @@ function bindPicker(root, id, onChange) {
     if (xEl) xEl.classList.toggle("hide", !hid.value);
   };
   if (xEl) {
+    // 6.330: زرار المسح بيمسح الاختيار بس. كان بعد المسح بينده btn.click() بعد timeout،
+    // فالقايمة كانت بتفتح تاني — وأحيانًا على نسخة قديمة من الفيلد اتشالت من الصفحة،
+    // فالإحداثيات كانت بتطلع 0,0 والقايمة تقع في ركن الصفحة فوق شمال.
     const doClear = (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
+      if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
       if (!hid.value) return;
       hid.value = "";
       paint2();
-      onChange("");
-      setTimeout(() => {
-        btn.click();
-        const q3 = box.querySelector(".pk-q");
-        if (q3) q3.focus();
-      }, 0);
+      close();
+      onChange && onChange("");
     };
     xEl.onclick = doClear;
     xEl.onkeydown = (ev) => {
       if (ev.key === "Enter" || ev.key === " ") doClear(ev);
     };
   }
+  // 6.330: مكان القايمة بيتحسب من الـ rect بتاع الفيلد نفسه بإحداثيات fixed،
+  // وبيتعاد حسابه مع أي scroll/resize، ولو الفيلد خرج من الشاشة أو مش متقاس (مخفي
+  // أو اتشال من الصفحة) القايمة بتتقفل — مفيش أي رجوع لإحداثيات صفحة أو 0,0.
+  function pkPlace() {
+    try {
+      const rr = btn.getBoundingClientRect();
+      const rb = box.getBoundingClientRect();
+      const ref = rr && (rr.width || rr.height) ? rr : rb;
+      if (!ref || !ref.width || !ref.height) return false;
+      if (ref.bottom < 0 || ref.top > window.innerHeight) return false;
+      const maxW = Math.min(window.innerWidth - 16, 400);
+      const width = Math.max(200, Math.min(Math.max(ref.width, 260), maxW));
+      const left = Math.max(8, Math.min(ref.left, window.innerWidth - width - 8));
+      const roomBelow = Math.max(0, window.innerHeight - ref.bottom - 12);
+      pop.style.position = "fixed";
+      pop.style.zIndex = "200000";
+      pop.style.width = Math.round(width) + "px";
+      // 6.330: القايمة كانت بتتعرض بعرض الصفحة كله لأن min-width:100% في الـCSS
+      // بتتحسب على body لما القايمة تتحط فيه — فبنثبّت العرض بالكامل
+      pop.style.minWidth = Math.round(width) + "px";
+      pop.style.maxWidth = Math.round(width) + "px";
+      pop.style.left = Math.round(left) + "px";
+      pop.style.right = "auto";
+      pop.style.top = Math.round(ref.bottom + 6) + "px";
+      pop.style.bottom = "auto";
+      pop.classList.remove("up");
+      pop.style.maxHeight = Math.max(60, Math.min(320, roomBelow)) + "px";
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+  function pkWinMove() {
+    if (pop.hidden) return;
+    if (!box.isConnected || !pkPlace()) close();
+  }
   const close = () => {
     pop.hidden = true;
+    try {
+      window.removeEventListener("scroll", pkWinMove, true);
+      window.removeEventListener("resize", pkWinMove);
+    } catch (e) {
+    }
     box.classList.remove("on");
     btn.setAttribute("aria-expanded", "false");
     idx = -1;
@@ -6182,7 +6301,10 @@ function bindPicker(root, id, onChange) {
       pop.style.left = "";
       pop.style.top = "";
       pop.style.bottom = "";
+      pop.style.right = "";
       pop.style.width = "";
+      pop.style.minWidth = "";
+      pop.style.maxWidth = "";
       pop.style.maxHeight = "";
       pop.classList.remove("up");
       if (pop.parentNode !== box) box.appendChild(pop);
@@ -6213,49 +6335,18 @@ function bindPicker(root, id, onChange) {
     box.classList.add("on");
     try {
       rebuild();
-      q2.value = "";
-      filter();
     } catch (e) {
     }
     btn.setAttribute("aria-expanded", "true");
     q2.value = "";
     filter();
-    try {
-      const br = btn.getBoundingClientRect();
-      const w = Math.max(br.width, 260);
-      const maxW = Math.min(window.innerWidth - 16, 400);
-      pop.style.position = "fixed";
-      pop.style.zIndex = "200000";
-      pop.style.width = Math.min(w, maxW) + "px";
-      pop.style.left = Math.max(8, Math.min(br.left, window.innerWidth - Math.min(w, maxW) - 8)) + "px";
-      const roomBelow = Math.max(0, window.innerHeight - br.bottom - 12);
-      pop.classList.remove("up");
-      // 6.328: القايمة بتفتح لتحت دايمًا لو فيه أي مساحة معقولة، وبتتقطع بارتفاع الشاشة مش بتطلع فوق
-      if (roomBelow < 160 && br.top > roomBelow) {
-        pop.classList.add("up");
-        pop.style.top = "auto";
-        pop.style.bottom = Math.round(window.innerHeight - br.top + 6) + "px";
-        pop.style.maxHeight = Math.max(140, Math.min(320, br.top - 12)) + "px";
-      } else {
-        pop.style.top = Math.round(br.bottom + 6) + "px";
-        pop.style.bottom = "auto";
-        pop.style.maxHeight = Math.max(140, Math.min(320, roomBelow)) + "px";
-      }
-      if (pop.parentNode !== document.body) document.body.appendChild(pop);
-      try {
-        const pr0 = pop.getBoundingClientRect();
-        if (!pop.classList.contains("up") && pr0.top < br.bottom) {
-          pop.style.top = Math.round(br.bottom + 6) + "px";
-          pop.style.bottom = "auto";
-        }
-        const pr1 = pop.getBoundingClientRect();
-        if (pr1.bottom > window.innerHeight - 6) {
-          pop.style.maxHeight = Math.max(140, Math.round(window.innerHeight - 12 - pr1.top)) + "px";
-        }
-      } catch (e) {
-      }
-    } catch (e) {
+    if (pop.parentNode !== document.body) document.body.appendChild(pop);
+    if (!pkPlace()) {
+      close();
+      return;
     }
+    window.addEventListener("scroll", pkWinMove, true);
+    window.addEventListener("resize", pkWinMove);
     setTimeout(() => {
       try {
         q2.focus({ preventScroll: true });
@@ -10327,6 +10418,20 @@ var rpInOrg = (r) => {
   const e = (asArray(ff.employees)).find((x4) => String(x4.id) === String(r.id) || (x4.code && r.code && String(x4.code).trim().toUpperCase() === String(r.code).trim().toUpperCase()));
   return !!(e && repManagerMatch(e, m));
 };
+// 6.330: زرار رجوع لصفحة التقارير (الكروت) من أي تقرير مفتوح من كارت.
+// كان لازم يرجع من الشريط الجانبي كل مرة.
+function pvBackBtnHtml() {
+  return `<div class="pv-backbar"><button type="button" class="btn btn-soft pv-back" id="pv-back"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i> All reports</button></div>`;
+}
+function pvBackWire(host) {
+  const b = host && host.querySelector("#pv-back");
+  if (!b) return;
+  b.onclick = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    location.hash = "#/pv-list";
+  };
+}
 var dash_page_reports_default = {
   title: "Reports center",
   async render(host) {
@@ -10341,7 +10446,8 @@ var dash_page_reports_default = {
     }
     if (!typesNow().includes(st.type)) st.type = typesNow()[0];
     host.dataset.built = "1";
-    host.innerHTML = pageHead(
+    const pvFromCard = String(st.type || "").indexOf("pv_") === 0;
+    host.innerHTML = (pvFromCard ? pvBackBtnHtml() : "") + pageHead(
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
       lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
@@ -10354,6 +10460,7 @@ var dash_page_reports_default = {
       <div data-manager-filter><label>Accompanying manager</label>${picker({ id: "rp-m", value: st.manager || "", allLabel: "All managers", placeholder: "Search manager", items: pvManagerItems() })}</div>
       <div style="flex:none"><button class="btn btn-gold px-4" id="rp-go"><i class="bi bi-bar-chart ms-1"></i> View report</button></div></div>
       <div class="small text-secondary mt-2" id="rp-hint"></div></div><div id="pv-filters"></div><div id="rp-out">${empty("bi-file-earmark-bar-graph", "Choose a report type then press View report")}</div>`;
+    if (pvFromCard) pvBackWire(host);
     const hint = () => {
       const [a, b] = range();
       $("#rp-hint", host).textContent = `Period: ${a} to ${b}`;
@@ -18385,7 +18492,10 @@ function go() {
   clearTimeout(watch);
   watch = setTimeout(() => {
     const pg = $("#page");
-    if (pg && pg.querySelector(".skel")) {
+    const errsNow = Object.keys(state.errors || {}).length > 0;
+    const dataMissing = !isReady("reps", "doctors", "plans", "visits");
+    // 6.329: الشريط بيظهر بس لما يكون فيه فشل حقيقي أو الداتا لسه ما وصلتش
+    if (pg && pg.querySelector(".skel") && (errsNow || dataMissing)) {
       let dbg = "";
       try {
         const errs = Object.entries(state.errors || {}).map(([k, v]) => k + "=" + v).join(", ");
@@ -18952,6 +19062,49 @@ var pvEmpOf = (repId) => {
     hiring: dayText(e.hiringDate || e.hireDate || r.hiringDate || r.createdAt)
   };
 };
+// 6.330: الطبيب من مرجع الزيارة (id، وبعده الكود، وبعده الاسم) — مش من نص مخزّن بس
+function pvDoctorOf(v) {
+  const map = state.doctors || /* @__PURE__ */ new Map();
+  const id = docIdOf(v && v.doctorId);
+  if (id) {
+    const byId = map.get(id);
+    if (byId) return byId;
+    let byCode = null;
+    map.forEach((d) => {
+      if (byCode) return;
+      if (S5(d.code) && S5(d.code) === id) byCode = d;
+    });
+    if (byCode) return byCode;
+  }
+  const nm = doctorTextOf(v || {});
+  const key = mgrKeyOf(stripDr(nm));
+  if (!key) return {};
+  let hit = null;
+  map.forEach((d) => {
+    if (hit) return;
+    if (mgrKeyOf(stripDr(S5(d.name))) === key) hit = d;
+  });
+  return hit || {};
+}
+// 6.330: مخطط/غير مخطط من العلامة الحقيقية، مش من نص الحالة
+function pvIsPlanned(v, plannedSet) {
+  const k = String(v && v.kind || "").toLowerCase();
+  if (k === "planned" || k === "late") return true;
+  if (k === "unplanned") return false;
+  const b = v && (v.planned != null ? v.planned : v.isPlanned);
+  if (b === true || b === "true" || b === 1 || b === "1") return true;
+  if (b === false || b === "false" || b === 0 || b === "0") return false;
+  if (S5(v && v.planDate)) return true;
+  if (plannedSet && plannedSet.has(String(v && v.repId || "") + "|" + docIdOf(v && v.doctorId))) return true;
+  return false;
+}
+function pvKindText(v, planned) {
+  const k = String(v && v.kind || "").toLowerCase();
+  if (k === "planned") return "Planned";
+  if (k === "late") return "Late";
+  if (k === "unplanned") return "Unplanned";
+  return planned ? "Planned" : "Unplanned";
+}
 // حقول الدكتور الجديدة (Frequency / Class / Target / Profile / نوع العميل)
 var pvDocMeta = (d) => {
   const o = d || {};
@@ -19023,10 +19176,10 @@ async function pvBuildInner(key, from, to) {
       slot(p.repId, p.doctorId).plans += 1;
     });
     visits.forEach((v) => {
-      const r = slot(String(v.repId || ""), String(v.doctorId || ""));
+      const r = slot(String(v.repId || ""), docIdOf(v.doctorId));
       r.visits += 1;
-      if (String(v.kind || "") !== "unplanned") r.plannedVisits += 1;
-      const when = String(v.deviceTime || v.dayKey || "");
+      if (pvIsPlanned(v, plannedSet)) r.plannedVisits += 1;
+      const when = String(v.deviceTime || visitDayOf(v) || "");
       if (when > r.last) r.last = when;
     });
     [...state.doctors.values()].forEach((d) => {
@@ -19053,24 +19206,22 @@ async function pvBuildInner(key, from, to) {
   if (key === "coverage" || key === "coverageSummary") {
     const all = coverageRows();
     if (key === "coverage") return all;
-    const by = new Map();
+    // 6.331: صف لكل مندوب × نوع عميل — زي PharmaVee (عمود Customer Type)
+    const by = /* @__PURE__ */ new Map();
     all.forEach((r) => {
-      const k = r.repId;
+      const k = r.repId + "|" + r.type;
       let o = by.get(k);
       if (!o) {
-        o = { period: r.period, type: "All", team: r.team, profile: r.profile, empCode: r.empCode, employee: r.employee, hiring: r.hiring, title: r.title, manager: r.manager, visited: 0, notVisited: 0, plans: 0, visits: 0, plannedVisits: 0 };
+        o = { period: r.period, type: r.type || "Doctor", team: r.team, profile: r.profile, empCode: r.empCode, employee: r.employee, hiring: r.hiring, title: r.title, manager: r.manager, visited: 0, notVisited: 0, plans: 0, visits: 0, plannedVisits: 0, freq: 0 };
         by.set(k, o);
       }
       if (r.visits > 0) o.visited += 1; else o.notVisited += 1;
       o.plans += r.plans;
       o.visits += r.visits;
       o.plannedVisits += r.plannedVisits;
+      o.freq += pvNum(r.freq);
     });
-    return [...by.values()].map((o) => {
-      const docs = all.filter((r) => r.repId === o.empCode || r.empCode === o.empCode);
-      const freq = docs.reduce((s, r) => s + pvNum(r.freq), 0);
-      return Object.assign(o, { freq, planningCov: pvPct(o.plans, freq), visitCov: pvPct(o.visits, freq), actualCov: pvPct(o.plannedVisits, o.plans) });
-    });
+    return [...by.values()].map((o) => Object.assign(o, { planningCov: pvPct(o.plans, o.freq), visitCov: pvPct(o.visits, o.freq), actualCov: pvPct(o.plannedVisits, o.plans) }));
   }
 
   if (key === "doctor" || key === "organization") {
@@ -19080,7 +19231,7 @@ async function pvBuildInner(key, from, to) {
       const meta = pvDocMeta(d);
       const repId = S5(d.repId);
       const emp = pvEmpOf(repId);
-      const mine = visits.filter((v) => String(v.doctorId) === String(d.id));
+      const mine = visits.filter((v) => docIdOf(v.doctorId) === String(d.id) || (!docIdOf(v.doctorId) && mgrKeyOf(stripDr(doctorTextOf(v))) === mgrKeyOf(stripDr(S5(d.name)))));
       const lastV = mine.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")))[0];
       return {
         type: meta.type, docCode: S5(d.code), docName: S5(d.name), specialty: S5(d.specialty), cls: meta.cls,
@@ -19096,85 +19247,63 @@ async function pvBuildInner(key, from, to) {
   if (key === "visitsDetailed") {
     const RISK = { suspect: "Suspected", check: "Needs review", unknown: "No detailed data", ok: "No flag" };
     return visits.map((v) => {
-      const d = state.doctors.get(String(v.doctorId)) || {};
+      const d = pvDoctorOf(v);
       const emp = pvEmpOf(v.repId);
-      const t = visitTime(v);
+      const day = visitDayOf(v);
+      const clock = visitClockOf(v);
+      const planned = pvIsPlanned(v, plannedSet);
       return {
-        doctor: stripDr(v.doctorName || S5(d.name)),
+        doctor: stripDr(doctorTextOf(v) || S5(d.name)),
         specialty: S5(d.specialty) || S5(v.specialty),
-        date: v.dayKey || "",
-        start: t ? fmtTime(t) : "",
+        date: day,
+        start: clock ? fmtTime(clock) : "",
         area: S5(v.area) || S5(d.area),
         brick: S5(d.brick),
         employee: emp.name || S5(v.repName),
-        status: KIND_EN[String(v.kind || "planned").toLowerCase()] || "Planned",
+        status: pvKindText(v, planned),
+        planned: planned ? 1 : 0,
         vtype: v.visitType === "double" ? ["Double", v.withManager].filter(Boolean).join(" \u00b7 ") : "Single",
         risk: RISK[v._risk && v._risk.level || "ok"] || "No flag",
-        repId: v.repId, doctorId: v.doctorId
+        repId: v.repId, doctorId: docIdOf(v.doctorId)
       };
     });
   }
 
   if (key === "visitsSummary") {
-    const typeOf = (d) => (pvDocMeta(d || {}).type || "Doctor");
-    const listByRep = /* @__PURE__ */ new Map();
-    [...state.doctors.values()].forEach((d) => {
-      const rid = String(d.repId || "");
-      if (!rid) return;
-      const t = typeOf(d);
-      if (!listByRep.has(rid)) listByRep.set(rid, /* @__PURE__ */ new Map());
-      const m = listByRep.get(rid);
-      m.set(t, (m.get(t) || 0) + 1);
-    });
-    const vByRep = /* @__PURE__ */ new Map();
+    // 6.331: زي PharmaVee — سطر لكل يوم × نوع عميل
+    const typeOf = (v) => pvDocMeta(pvDoctorOf(v)).type || "Doctor";
+    const map = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
       const rid = String(v.repId || "");
-      const t = typeOf(state.doctors.get(String(v.doctorId)));
-      let o = vByRep.get(rid);
+      const day = visitDayOf(v);
+      const t = typeOf(v);
+      const k = rid + "|" + day + "|" + t;
+      let o = map.get(k);
       if (!o) {
-        o = { types: /* @__PURE__ */ new Map(), all: { visits: 0, docs: /* @__PURE__ */ new Set(), days: /* @__PURE__ */ new Set() } };
-        vByRep.set(rid, o);
+        o = { repId: rid, day, type: t, visits: 0, ids: /* @__PURE__ */ new Set(), planned: 0 };
+        map.set(k, o);
       }
-      let x3 = o.types.get(t);
-      if (!x3) {
-        x3 = { visits: 0, docs: /* @__PURE__ */ new Set(), days: /* @__PURE__ */ new Set() };
-        o.types.set(t, x3);
-      }
-      const did = String(v.doctorId || ""), dk = String(v.dayKey || "");
-      x3.visits++; x3.docs.add(did); x3.days.add(dk);
-      o.all.visits++; o.all.docs.add(did); o.all.days.add(dk);
+      o.visits += 1;
+      const did = docIdOf(v.doctorId) || doctorTextOf(v);
+      if (did) o.ids.add(did);
+      if (pvIsPlanned(v, plannedSet)) o.planned += 1;
     });
-    const repIds = /* @__PURE__ */ new Set([...listByRep.keys(), ...vByRep.keys()]);
-    [...state.reps.values()].forEach((r) => {
-      const id = String(r.id || "");
-      if (id) repIds.add(id);
-    });
-    const ORDER = ["Doctor", "Hospital", "Pharmacy", "Clinic"];
-    const rank = (t) => {
-      const i = ORDER.indexOf(t);
-      return i < 0 ? 9 : i;
-    };
-    const out = [];
-    [...repIds].forEach((rid) => {
-      const emp = pvEmpOf(rid);
-      const lm = listByRep.get(rid) || /* @__PURE__ */ new Map();
-      const vo = vByRep.get(rid) || { types: /* @__PURE__ */ new Map(), all: { visits: 0, docs: /* @__PURE__ */ new Set(), days: /* @__PURE__ */ new Set() } };
-      const types = [.../* @__PURE__ */ new Set([...lm.keys(), ...vo.types.keys()])].sort((a, b) => rank(a) - rank(b));
-      const push = (typeLabel, totalList, a) => {
-        const visited = a.docs.size;
-        out.push({
-          empCode: emp.code || rid, employee: emp.name || rid, team: emp.team || "", type: typeLabel,
-          totalList, visited, notVisited: Math.max(0, totalList - visited),
-          visits: a.visits, workingDay: a.days.size,
-          callRate: a.days.size ? (a.visits / a.days.size).toFixed(2) : "0.00",
-          coverage: pvPct(visited, totalList)
-        });
+    const isDoc = (t) => !/hospital|pharmacy|clinic|organization/i.test(String(t));
+    return [...map.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(a.repId).localeCompare(String(b.repId))).map((o) => {
+      const emp = pvEmpOf(o.repId);
+      return {
+        type: o.type,
+        employee: emp.name || o.repId,
+        speciality: o.type,
+        visits: o.visits,
+        customers: o.ids.size,
+        visitedDoctors: isDoc(o.type) ? o.ids.size : 0,
+        planned: o.planned,
+        unplanned: o.visits - o.planned,
+        day: o.day,
+        repId: o.repId
       };
-      types.forEach((t) => push(t, lm.get(t) || 0, vo.types.get(t) || { visits: 0, docs: /* @__PURE__ */ new Set(), days: /* @__PURE__ */ new Set() }));
-      const tot = [...lm.values()].reduce((a, b) => a + b, 0);
-      if (types.length > 1) push("All types", tot, vo.all);
     });
-    return out;
   }
 
   if (key === "visitDays") {
@@ -19253,8 +19382,18 @@ async function pvBuildInner(key, from, to) {
       const supposed = totalDays - weekend - leave - holiday;
       const missing = Math.max(0, supposed - visit - activity + overtime);
       const r2 = (n) => Math.round(n * 100) / 100;
+      const mine = visits.filter((v) => String(v.repId || "") === String(rid));
+      const uniq = /* @__PURE__ */ new Set();
+      mine.forEach((v) => {
+        const did = docIdOf(v.doctorId) || doctorTextOf(v);
+        if (did) uniq.add(did);
+      });
       return {
-        empCode: emp.code, employee: emp.name, totalDays, visitDays: r2(visit), timeOff: r2(activity),
+        empCode: emp.code, employee: emp.name, team: emp.team, profile: emp.profile,
+        hiring: pvDay(emp.hiring), title: emp.title, manager: emp.manager,
+        totalDays, visitDays: r2(visit), visits: mine.length, customers: uniq.size,
+        perDay: visit ? (mine.length / visit).toFixed(2) : "0.00",
+        timeOff: r2(activity),
         leave: r2(leave), weekend, holiday: r2(holiday), supposed: r2(supposed),
         missing: r2(missing), overtime: r2(overtime), repId: String(rid)
       };
@@ -19281,7 +19420,7 @@ async function pvBuildInner(key, from, to) {
     return [...state.reps.keys()].map((rid) => {
       const emp = pvEmpOf(rid);
       const mine = visits.filter((v) => String(v.repId) === String(rid));
-      const clinic = mine.filter((v) => !pvDocMeta(state.doctors.get(String(v.doctorId)) || {}).isOrg).length;
+      const clinic = mine.filter((v) => !pvDocMeta(pvDoctorOf(v)).isOrg).length;
       const org = mine.length - clinic;
       return {
         code: emp.code, name: emp.name, profile: emp.profile, hiring: pvDay(emp.hiring), manager: emp.manager,
@@ -19387,7 +19526,7 @@ async function pvBuildInner(key, from, to) {
     }).map((e) => {
       const emp = pvEmpOf(e.repId || e.employeeId);
       return {
-        account: S5(e.customerName || e.doctorName), event: S5(e.title || e.name), type: S5(e.type),
+        account: S5(e.customerName || e.doctorName), event: S5(e.title || e.name), type: S5(e.type), docOrgVisits: "",
         addedBy: S5(e.createdByName || e.employeeName), team: S5(e.team || emp.team), area: S5(e.area || emp.area),
         cls: "", docVisits: "", clinicVisits: "", orgVisits: "", planned: e.planned ? "Yes" : "No",
         custAddedBy: "", invitedBy: "", inviteDate: pvDay(e.eventDate || e.date), regBy: "", regDate: "",
@@ -19404,10 +19543,10 @@ var PV_REPORTS = [
     cols: [["employee", "Employee"], ["hiring", "Hiring date"], ["manager", "Manager"], ["type", "Type"], ["docName", "Customer"], ["specialty", "Speciality"], ["brick", "Brick"], ["freq", "Frequency"], ["visits", "Visits count"], ["last", "Last visit date"]] },
   { k: "coverageSummary", t: "Coverage Summary Report", period: "month", need: 1,
     filters: ["team", "profile", "employee", "target", "area"],
-    cols: [["period", "Period"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"], ["plans", "Plans Count"], ["planningCov", "Planning Coverage", "pct"], ["visits", "Visits Count"], ["visitCov", "Visit Coverage", "pct"], ["plannedVisits", "Planned Visits Count"], ["actualCov", "Actual Plan Coverage", "pct"]] },
+    cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"], ["plans", "Plans Count"], ["planningCov", "Planning Coverage", "pct"], ["visits", "Visits Count"], ["visitCov", "Visit Coverage", "pct"], ["actualCov", "Actual Plan Coverage", "pct"]] },
   { k: "visitsSummary", t: "Visits Summary Report", period: "day", need: 1,
     filters: ["employee"],
-    cols: [["empCode", "Employee Code"], ["employee", "Employee"], ["team", "Team"], ["type", "Type"], ["totalList", "Total List"], ["visited", "Visited"], ["notVisited", "Not Visited"], ["visits", "Visits"], ["workingDay", "Working Day"], ["callRate", "Call Rate"], ["coverage", "Coverage", "pct"]] },
+    cols: [["type", "Type"], ["employee", "Employee"], ["speciality", "Speciality"], ["visits", "Visits"], ["customers", "Customers"], ["visitedDoctors", "Visited Doctors"], ["planned", "Planned"], ["unplanned", "Unplanned"]] },
   { k: "visitsDetailed", t: "Visits Detailed Report", period: "day", need: 1,
     filters: ["employee"],
     cols: [["doctor", "Doctor"], ["specialty", "Specialty"], ["date", "Date"], ["start", "Time"], ["area", "Area"], ["brick", "Brick"], ["employee", "Employee"], ["status", "Status"], ["vtype", "Type"], ["risk", "Risk"]] },
@@ -19419,7 +19558,7 @@ var PV_REPORTS = [
     cols: [["type", "Type"], ["docCode", "Organization Code"], ["docName", "Organization Name"], ["cls", "Class"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
   { k: "visitDays", t: "Visit Days Analysis", period: "day", need: 1,
     filters: ["team", "employee"],
-    cols: [["empCode", "Employee Code"], ["employee", "Employee"], ["totalDays", "Total Days"], ["visitDays", "Visit Days"], ["timeOff", "Time Off Days"], ["leave", "Leave Days"], ["weekend", "Weekend"], ["holiday", "Holiday"], ["supposed", "Supposed Working Days"], ["missing", "Missing Day"], ["overtime", "Over Time"]] },
+    cols: [["empCode", "Employee Code"], ["employee", "Employee Name"], ["team", "Team"], ["profile", "Profile"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["totalDays", "Total Days"], ["visitDays", "Visit Days"], ["visits", "Visits"], ["customers", "Customers"], ["supposed", "Supposed Working Days"], ["perDay", "Visits Per Day"], ["leave", "Leave Days"], ["timeOff", "Activity Days"], ["holiday", "Holiday Days"], ["weekend", "Weekend Days"], ["missing", "Missing Days"], ["overtime", "OverTime"]] },
   { k: "dailyStart", t: "Daily Visit Start Report", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["employee", "Employee Name"], ["team", "Team Name"], ["day", "Working Day"], ["first", "First Visit Time"]] },
@@ -19431,25 +19570,25 @@ var PV_REPORTS = [
     cols: [["areaCode", "Area Code"], ["area", "Area Name"], ["empCode", "Employee Code"], ["employee", "Employee Name"], ["profileCode", "Profile Code"], ["profile", "Profile Name"]] },
   { k: "events", t: "Events Report", period: "day", need: 1,
     filters: ["team"],
-    cols: [["account", "Account"], ["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["area", "Area"], ["cls", "Class"], ["docVisits", "Doctor Visits"], ["clinicVisits", "Clinic Visits"], ["orgVisits", "Organization Visits"], ["planned", "Planned"], ["custAddedBy", "Customer Added By"], ["invitedBy", "Invited By"], ["inviteDate", "Invitation Date"], ["regBy", "Registered By"], ["regDate", "Registration Date"], ["cost", "Total Cost"], ["products", "Products"], ["employees", "Employees"]] },
+    cols: [["account", "Account"], ["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["area", "Area"], ["cls", "Class"], ["docVisits", "Doctor Visits"], ["clinicVisits", "Clinic Visits"], ["docOrgVisits", "Doctor Organization Visits"], ["orgVisits", "Organization Visits"], ["planned", "Planned"], ["custAddedBy", "Customer Added By"], ["invitedBy", "Invited By"], ["inviteDate", "Invitation Date"], ["regBy", "Registered By"], ["regDate", "Registration Date"], ["cost", "Total Cost"], ["products", "Products"], ["employees", "Employees"]] },
   { k: "daysDetails", t: "Days Details", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
   { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
-    cols: [["customer", "Customer"], ["type", "Type"], ["area", "Area"], ["employee", "Employee"], ["visits", "Visits count"], ["plans", "Plans count"], ["last", "Last visit date"]] },
+    cols: [["customer", "Customer"], ["serviceType", "Service Type"], ["type", "Type"], ["id", "ID"], ["title", "Title"], ["employee", "Employee"], ["team", "Team"], ["manager", "Manager"], ["date", "Date"], ["status", "Status"], ["serviceCost", "Service Cost"], ["visits", "Visits"], ["totalCost", "Total Cost"], ["totalSales", "Total Sales"]] },
   { k: "employeeLog", t: "Employee Log History", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["code", "Employee Code"], ["name", "Employee"], ["team", "Team"], ["manager", "Manager"], ["hiring", "Hiring Date"], ["status", "Status"]] },
+    cols: [["code", "Employee Code"], ["name", "Employee Name"], ["title", "Job Title"], ["manager", "Manager"], ["team", "Team Name"], ["fromPeriod", "From Period"], ["toPeriod", "To Period"], ["profile", "Profile Name"], ["profileFrom", "Profile From Period"], ["profileTo", "Profile To Period"]] },
   { k: "topSales", t: "Top Sales Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
-    cols: [["employee", "Employee"], ["team", "Team"], ["area", "Area"], ["visits", "Visits count"], ["workingDay", "Working Days"], ["callRate", "Call Rate"]] },
+    cols: [["employee", "Employee"], ["customer", "Customer"], ["area", "Area"], ["product", "Product"], ["dosage", "Dosage Form"], ["salesDate", "Sales Date"], ["amount", "Amount"], ["quantity", "Quantity"]] },
   { k: "salesAchievement", t: "Sales Achievement Report", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["employee", "Employee"], ["team", "Team"], ["visits", "Visits count"], ["planned", "Planned Visits"], ["ach", "Achievement"]] },
+    cols: [["employee", "Employee"], ["team", "Team"], ["product", "Product"], ["dosage", "Dosage Form"], ["salesAmount", "Sales Amount"], ["salesTargetAmount", "Sales Target Amount"], ["salesAmountAch", "Sales Amount Achievement"], ["salesQty", "Sales Quantity"], ["salesTargetQty", "Sales Target Quantity"], ["salesQtyAch", "Sales Quantity Achievement"], ["costingAmount", "Costing Amount"], ["marketingBudget", "Marketing Budget Amount"], ["budgetConsumption", "Budget Consumption"]] },
   { k: "surveys", t: "Surveys Report", period: "month", need: 1,
     filters: ["team", "employee"],
-    cols: [["type", "Type"], ["customer", "Customer"], ["employee", "Employee"], ["date", "Date"], ["answer", "Location check"]] }
+    cols: [["type", "Type"], ["code", "Code"], ["name", "Name"], ["employee", "Employee Name"], ["date", "Date"], ["survey", "Survey"], ["question", "Question"], ["answer", "Answer"]] }
 ];
 var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 
@@ -19586,45 +19725,66 @@ function pvMissingRows(key) {
     return [...seen.values()].map((o) => {
       const d = state.doctors.get(String(o.docId)) || {};
       const r = reps.find((x3) => x3.id === o.repId) || {};
+      const emp = pvEmpOf(o.repId);
       return {
-        customer: S5(d.name), type: S5(d.type) || "Doctor", area: S5(d.area || r.area), employee: S5(r.name),
-        visits: o.n, plans: planKey.get(String(o.repId) + "|" + String(o.docId)) || 0, last: o.last
+        customer: S5(d.name) || S5(o.docName), serviceType: "", type: pvDocMeta(d).type || "Doctor",
+        id: S5(d.code), title: S5(d.title), employee: S5(emp.name || r.name), team: S5(emp.team || r.team),
+        manager: S5(emp.manager || r.managerName || r.manager), date: o.last ? fmtDay2(o.last) : "",
+        status: "", serviceCost: "", visits: o.n, totalCost: "", totalSales: "",
+        repId: o.repId
       };
     });
   }
   if (key === "employeeLog") {
-    return reps.map((r) => ({
-      code: S5(r.code), name: S5(r.name), team: S5(r.team), manager: S5(r.managerName) || S5(r.manager),
-      hiring: S5(r.hiringDate || r.hiring), status: S5(r.status) || "active"
-    }));
+    return reps.map((r) => {
+      const emp = pvEmpOf(r.id);
+      return {
+        code: S5(emp.code || r.code), name: S5(emp.name || r.name), title: S5(emp.title || r.jobTitle),
+        manager: S5(emp.manager || r.managerName || r.manager), team: S5(emp.team || r.team),
+        fromPeriod: "", toPeriod: "", profile: S5(emp.profile),
+        profileFrom: "", profileTo: "", repId: String(r.id)
+      };
+    });
   }
   if (key === "topSales") {
-    return reps.map((r) => {
-      const o = byRep.get(String(r.id)) || { n: 0, days: /* @__PURE__ */ new Set() };
-      const wd = o.days.size;
+    // 6.331: أعمدة PharmaVee مبيعات منتجات — سيرنوفا مش مسجّلة مبيعات، فالسطر لكل مندوب × عميل
+    // والأعمدة اللي ملهاش مصدر بتطلع «—» لحد ما تتسجل
+    const seen2 = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const k2 = String(v.repId || "") + "|" + docIdOf(v.doctorId);
+      if (!seen2.has(k2)) seen2.set(k2, { repId: v.repId, docId: docIdOf(v.doctorId), name: doctorTextOf(v) });
+    });
+    return [...seen2.values()].map((o) => {
+      const d = state.doctors.get(String(o.docId)) || {};
+      const emp = pvEmpOf(o.repId);
       return {
-        employee: S5(r.name), team: S5(r.team), area: S5(r.area), visits: o.n, workingDay: wd,
-        callRate: wd ? (o.n / wd).toFixed(2) : "0.00"
+        employee: S5(emp.name) || S5(o.repId), customer: S5(d.name) || S5(o.name),
+        area: S5(d.area) || S5(emp.area), product: "", dosage: "", salesDate: "",
+        amount: "", quantity: "", repId: o.repId
       };
     });
   }
   if (key === "salesAchievement") {
+    // 6.331: أعمدة PharmaVee كلها مبيعات/تارجت/موازنة — مش مسجّلة في سيرنوفا، بتطلع «—»
     return reps.map((r) => {
-      const o = byRep.get(String(r.id)) || { n: 0, planned: 0 };
-      const pl = plansBy.get(String(r.id)) || 0;
+      const emp = pvEmpOf(r.id);
       return {
-        employee: S5(r.name), team: S5(r.team), visits: o.n, planned: o.planned,
-        ach: pl ? pvPct(o.planned, pl) : pvPct(0, 1)
+        employee: S5(emp.name || r.name), team: S5(emp.team || r.team), product: "", dosage: "",
+        salesAmount: "", salesTargetAmount: "", salesAmountAch: "",
+        salesQty: "", salesTargetQty: "", salesQtyAch: "",
+        costingAmount: "", marketingBudget: "", budgetConsumption: "", repId: String(r.id)
       };
     });
   }
   if (key === "surveys") {
+    // 6.331: أعمدة PharmaVee للاستبيانات (سؤال/جواب) مش مسجّلة في سيرنوفا — بتطلع «—»
     return visits.map((v) => {
-      const d = state.doctors.get(String(v.doctorId)) || {};
-      const r = reps.find((x3) => x3.id === v.repId) || {};
+      const d = pvDoctorOf(v);
+      const emp = pvEmpOf(v.repId);
       return {
-        type: S5(v.kind) || "planned", customer: S5(v.doctorName || d.name), employee: S5(r.name || v.repName),
-        date: String(v.dayKey || ""), answer: S5(v.locationStatus) || "not checked"
+        type: pvDocMeta(d).type || "Doctor", code: S5(d.code), name: S5(d.name) || doctorTextOf(v),
+        employee: S5(emp.name) || S5(v.repName), date: visitDayOf(v) ? fmtDay2(visitDayOf(v)) : "",
+        survey: "", question: "", answer: "", repId: v.repId
       };
     });
   }
@@ -19822,9 +19982,12 @@ var vd_reports_page = {
       .vd-emphead b{color:var(--title);font-size:13px;font-weight:800}
       .vd-empcode{font-size:11px;font-weight:800;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 7px}
       .vd-empn{margin-inline-start:auto;font-size:11px;font-weight:700;color:var(--mut)}
+      .pv-backbar{margin:0 0 12px}
+      .pv-back{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+      .vd-tb .pv-backbar{margin:0}
       .vd-b{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap;flex:none !important;border:1px solid var(--line2);background:var(--soft);color:var(--title);border-radius:6px;padding:6px 12px !important;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;height:32px !important;width:auto !important;min-width:0}
     </style>
-    <div class="vd-tb"><h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div>
+    <div class="vd-tb">${pvBackBtnHtml()}<h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div>
       <button class="btn btn-gold" id="vd-go" style="white-space:nowrap;flex:none"><i class="bi bi-play-fill ms-1"></i> Display</button></div>
     <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
       <div class="vd-f" style="min-width:230px"><label>Employee</label><select class="form-select form-select-sm" id="vd-emp"><option value="">All employees</option>${[...state.reps.values()].map((r) => `<option value="${esc(S5(r.code))}"${fEmp === S5(r.code) ? " selected" : ""}>${esc(r.name || "")}</option>`).join("")}</select></div>
@@ -19895,6 +20058,7 @@ var vd_reports_page = {
       await exportParts({ filename: `${(VD_TABS.find((t3) => t3.k === PV_ST.key) || {}).t || "Report"}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
       toast2("Excel exported \u2014 every row, not only this page.", "ok");
     };
+    pvBackWire(host);
     if (PV_ST.loaded) pvWire(host);
   }
 };
@@ -19910,7 +20074,7 @@ function vdPageHtml() {
   const dayLog = PV_ST.key === "visitsDetailed";
   const isPct = (k2) => (rep.cols.find((c) => c[0] === k2) || [])[2] === "pct";
   const groups = PV_ST.groups || [];
-  const dayOf = (r) => String(r.visitDate || r.day || r.date || "").slice(0, 10);
+  const dayOf = (r) => String(r.date || r.visitDate || r.day || "").slice(0, 10);
   const byDay = /* @__PURE__ */ new Map();
   const days = [];
   if (dayLog) rows.forEach((r) => {
@@ -19944,10 +20108,14 @@ function vdPageHtml() {
     days.slice(from, from + size).forEach((d) => {
       const dr = byDay.get(d) || [];
       const isOpen = !!open[d];
-      const cust = new Set(dr.map((r) => String(r.customer || r.doctor || r.customerName || ""))).size;
+      const cust = new Set(dr.map((r) => String(r.doctor || r.customer || r.customerName || ""))).size;
       let pl = 0;
       dr.forEach((r) => {
-        const v = String(r.status || r.planned || r.locStatus || r.planStatus || "").toLowerCase();
+        if (r.planned != null) {
+          if (Number(r.planned) === 1) pl++;
+          return;
+        }
+        const v = String(r.status || "").toLowerCase();
         if (v.indexOf("unplanned") < 0 && v.indexOf("planned") >= 0) pl++;
       });
       body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
@@ -20142,7 +20310,7 @@ var PV_LIST = [
   { k: "pv-log", t: "Employee Log History", d: "Team and profile changes over time", i: "bi-clock-history" },
   { k: "pv-sales", t: "Top Sales Report", d: "Best sales by customer and product", i: "bi-graph-up" },
   { k: "pv-ach", t: "Sales Achievement Report", d: "Sales against target and marketing budget", i: "bi-bullseye" },
-  { k: "pv-summary2", t: "Visits Summary Report", d: "Visits, coverage and call rate per rep and customer type", i: "bi-list-check" },
+  { k: "pv-summary2", t: "Visits Summary Report", d: "Visits, customers and planned vs unplanned per day and customer type", i: "bi-list-check" },
   { k: "pv-daysdet", t: "Days Details", d: "Every rep, every day, every shift", i: "bi-calendar3" },
   { k: "pv-survey", t: "Surveys Report", d: "Survey answers recorded during visits", i: "bi-ui-checks" }
 ];

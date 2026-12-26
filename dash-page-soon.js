@@ -1,5 +1,5 @@
 // صفحة مؤقتة للأقسام اللي لسه مش مبنية: بتوضح إن البند في القائمة بس الشاشة مش موجودة
-import { esc } from "./shared-utils.js?v=6.328";
+import { esc } from "./shared-utils.js?v=6.331";
 
 export function soonPage(title, note) {
   return {
