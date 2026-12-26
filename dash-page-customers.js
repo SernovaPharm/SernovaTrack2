@@ -1,13 +1,13 @@
 // ===== Customers: شاشة العملاء (نفس مجموعة doctors) + استيراد/تصدير Excel ونموذج جاهز وطباعة =====
-import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js?v=6.357";
-import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js?v=6.357";
-import { esc, doctorId, stripDr, dayKeyOf, normCode } from "./shared-utils.js?v=6.357";
-import { repsList } from "./dash-common.js?v=6.357";
-import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js?v=6.357";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.357";
-import { ensureXlsx } from "./shared-libs.js?v=6.357";
-import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.357";
-import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js?v=6.357";
+import { state, subscribe, saveCustomer, importCustomers, deleteDoctorOnly, bulkDeleteDoctors, errText } from "./dash-data.js?v=6.358";
+import { $, modal, toast, confirmBox, pageHead, skeleton, exportXlsx, blockedMsg, picker, bindPicker, ini } from "./dash-ui.js?v=6.358";
+import { esc, doctorId, stripDr, dayKeyOf, normCode } from "./shared-utils.js?v=6.358";
+import { repsList } from "./dash-common.js?v=6.358";
+import { SPECS, comboHtml, wireFF, val, pickVal, setPick } from "./shared-ff.js?v=6.358";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.358";
+import { ensureXlsx } from "./shared-libs.js?v=6.358";
+import { bulkBar, bulkCell, wireBulk } from "./shared-bulk.js?v=6.358";
+import { ff, startFF, ffReady, onFF, multiHtml, pickVals } from "./shared-ff.js?v=6.358";
 
 const COLS = ["Name", "Type", "Specialty", "Area", "Governorate", "Brick", "Address", "Frequency", "Assigned to"];
 const norm = (v) => String(v || "").toLowerCase().replace(/\s+/g, " ").trim();

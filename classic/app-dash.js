@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.357";
+var APP_BUILD = "6.358";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4582,6 +4582,43 @@ async function repairManagerLinks() {
         }
       }
       if (recId && uid && recId !== uid) map.set(recId, uid);
+    }
+    /* 6.358: also link straight from the employee record's Manager name - some reps only ever had the
+       name filled in, with no id at all, so the manager's own screens had nothing to match. */
+    const uidByName = new Map();
+    for (const m of mgrs) {
+      const nm = mgrKeyOf(m.name);
+      if (!nm) continue;
+      let uid2 = S5(m.loginUid);
+      if (!uid2 && m.code) {
+        try {
+          uid2 = S5(await uidOf(m.code));
+        } catch (e) {
+          uid2 = "";
+        }
+      }
+      if (uid2) uidByName.set(nm, uid2);
+    }
+    if (uidByName.size) {
+      for (const e of asArray(ff.employees || [])) {
+        const uid3 = uidByName.get(mgrKeyOf(e.manager));
+        if (!uid3) continue;
+        const acc = collValues(state.reps).find((a) => (normCode(a.code) && normCode(a.code) === normCode(e.code)) || (mgrKeyOf(a.name) && mgrKeyOf(a.name) === mgrKeyOf(e.name)));
+        if (!acc) continue;
+        if (S5(acc.managerId) === uid3) continue;
+        await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: uid3 }).catch(() => {
+        });
+        for (const col of ["doctors", "plans", "visits"]) {
+          const sn2 = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, col), (0, shared_fb_exports.where)("repId", "==", acc.id))).catch(() => null);
+          if (!sn2 || !sn2.docs.length) continue;
+          for (const part2 of chunk(sn2.docs, 400)) {
+            const b2 = wqBatch(db);
+            part2.forEach((d3) => b2.update((0, shared_fb_exports.doc)(db, col, d3.id), { managerId: uid3 }));
+            await b2.commit().catch(() => {
+            });
+          }
+        }
+      }
     }
     if (!map.size) return;
     for (const col of ["users", "doctors", "plans", "visits"]) {
