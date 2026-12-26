@@ -710,7 +710,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.333";
+var APP_BUILD = "6.336";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3873,8 +3873,19 @@ async function workerSetPassword(uid, pw) {
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify(Object.assign({ action, uid }, extra || {}))
     });
-    const j = await r.json().catch(() => ({}));
-    return { code: r.status, ok: r.ok, j: j || {} };
+    // 6.336: بنقرا الرد كنص ونسجّله — عشان لو الوركر رفض نعرف السبب الحقيقي
+    const txt = await r.text().catch(() => "");
+    let j = {};
+    try {
+      j = txt ? JSON.parse(txt) : {};
+    } catch (e) {
+      j = { error: txt.slice(0, 200) };
+    }
+    try {
+      console.log("[auth-admin]", action, "status", r.status, "body", txt.slice(0, 400));
+    } catch (e) {
+    }
+    return { code: r.status, ok: r.ok, j: j || {}, txt: txt.slice(0, 200) };
   };
   try {
     let res = await post("setpassword", { password: pw });
@@ -3888,8 +3899,9 @@ async function workerSetPassword(uid, pw) {
     }
     if (res.code === 401) return { status: "unauthorized", detail: String(res.j && (res.j.reason || res.j.error) || "") };
     if (res.code === 403) return { status: "not-manager", detail: String(res.j && (res.j.reason || res.j.error) || "") };
-    return { status: "failed", detail: String(res.j && (res.j.error || res.j.reason || res.j.detail) || "http-" + res.code) };
+    return { status: "failed", detail: [String(res.j && (res.j.error || res.j.reason) || "http-" + res.code), String(res.j && res.j.detail || "")].filter(Boolean).join(": ") };
   } catch (e) {
+    // فشل الشبكة/CORS بيوصل هنا كـ TypeError
     return { status: "network", detail: String(e && e.message || e) };
   }
 }
@@ -3928,9 +3940,11 @@ async function resetPin(rep, pin) {
         setSessionPw(uid0, shown);
         return { uid: uid0, email: S(rep.loginEmail) || repEmail(code), password: shown };
       }
-      if (r.status === "unauthorized" || r.status === "not-manager") {
-        throw new Error(r.status === "not-manager" ? "Only the general manager can reset passwords." : "Sign in again, then reset the password.");
-      }
+      // 6.336: مفيش سقوط صامت على مسار إنشاء حساب جديد — بنقول السبب الحقيقي
+      if (r.status === "not-manager") throw new Error("Only the general manager can reset passwords.");
+      if (r.status === "unauthorized") throw new Error("Sign in again, then reset the password.");
+      if (r.status === "network") throw new Error("The password service could not be reached (network or CORS). Check the worker URL and that it is deployed. Details: " + (r.detail || "no detail"));
+      throw new Error("The password service refused the reset: " + (r.detail || "unknown reason"));
     }
   }
   const made = await createCodeLogin(code, pw);
@@ -10648,7 +10662,6 @@ var dash_page_reports_default = {
       const still = repsList().filter(rpInOrg).some((r) => r.id === st.rep);
       if (!still) st.rep = "";
       host.dataset.built = "0";
-      host.dataset.rpauto = "0";
       dash_page_reports_default.render(host);
     });
     bindPicker(host, "rp-r", (v) => {
@@ -10698,10 +10711,8 @@ var dash_page_reports_default = {
       runReport().catch(() => {
       });
     };
-    if (host.dataset.rpauto !== "1") {
-      host.dataset.rpauto = "1";
-      setTimeout(rpAuto, 0);
-    }
+    // 6.334: كل رندر بيحمّل — مفيش فلاج يمنع التحميل في رندر تاني
+    setTimeout(rpAuto, 0);
   }
 };
 
@@ -15044,7 +15055,7 @@ var dash_page_rep_default = {
           a2.close();
           toast2(`New password for ${r.name}: ${pw}`, "ok", 12e3);
         } catch (e) {
-          $("#np-msg", w2).innerHTML = `<div class="alert alert-danger py-2">${esc(errText(e))}</div>`;
+          $("#np-msg", w2).innerHTML = `<div class="alert alert-danger py-2">${esc((e && e.message) || errText(e))}</div>`;
         }
       } }
     );
@@ -15926,7 +15937,7 @@ function passwordModal(row2, rep, refresh) {
           toast2(`${isNew ? "Login created" : "New password"} for ${row2.code}: ${val3}`, "ok", 9e3);
           refresh();
         } catch (e) {
-          m.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(errText(e))}</div>`;
+          m.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc((e && e.message) || errText(e))}</div>`;
           ok.disabled = false;
         }
       };
@@ -19396,7 +19407,7 @@ async function pvBuildInner(key, from, to) {
         type: meta.type, docCode: S5(d.code), docName: S5(d.name), specialty: S5(d.specialty), cls: meta.cls,
         area: S5(d.area), address: S5(d.address), clinicGroup: S5(d.clinicGroup || d.group), team: emp.team,
         profile: meta.profile || emp.profile, empCode: emp.code, employee: emp.name, hiring: pvDay(emp.hiring),
-        title: emp.title, manager: emp.manager, freq: meta.freq, visits: mine.length,
+        title: emp.title, manager: emp.manager, freq: meta.freq, target: meta.target, visits: mine.length,
         last: lastV ? fmtShortDate(String(lastV.deviceTime || lastV.dayKey || "").slice(0, 10)) + " " + fmtTime(lastV.deviceTime) : "",
         repId, doctorId: String(d.id)
       };
@@ -19757,22 +19768,22 @@ var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 var PV_F = {};
 var PV_FILTERS = {
   coverage: ["from", "to", "team", "employee", "profile", "area", "type"],
-  coverageSummary: ["from", "to", "team", "employee", "profile"],
-  visitsSummary: ["from", "to", "employee", "type"],
+  coverageSummary: ["from", "to", "team", "profile", "employee", "target", "area"],
+  visitsSummary: ["from", "to", "employee"],
   visitsDetailed: ["from", "to", "employee", "type", "kind"],
-  doctor: ["from", "to", "team", "employee", "area", "cls"],
-  organization: ["from", "to", "team", "employee", "area", "type"],
-  visitDays: ["from", "to", "team", "employee"],
+  doctor: ["from", "to", "team", "profile", "employee", "target", "area"],
+  organization: ["from", "to", "team", "profile", "employee", "target", "area"],
+  visitDays: ["from", "to", "team", "type", "employee"],
   dailyStart: ["from", "to", "team", "employee"],
+  servedCustomers: ["from", "to", "team", "doctor", "serviceType", "employee", "organization", "type", "kind"],
   employee: ["from", "to", "team", "employee"],
-  geoArea: ["from", "to", "team"],
-  events: ["from", "to", "team", "area", "type"],
-  daysDetails: ["from", "to", "team", "employee"],
-  servedCustomers: ["from", "to", "team", "employee", "doctor", "type", "area"],
   employeeLog: ["from", "to", "team", "employee"],
-  topSales: ["from", "to", "team", "employee", "area"],
-  salesAchievement: ["from", "to", "team", "employee"],
-  surveys: ["from", "to", "team", "employee", "type"]
+  geoArea: ["from", "to", "team"],
+  events: ["from", "to", "team", "event"],
+  topSales: ["from", "to", "product", "dosage", "salesOrg", "distributor", "team", "area"],
+  salesAchievement: ["from", "to", "team", "product", "dosage"],
+  surveys: ["from", "to", "survey", "team", "doctor", "surveyType", "employee", "organization"],
+  daysDetails: ["from", "to", "team", "employee"]
 };
 var PV_FMETA = {
   from: { l: "From date", t: "date" },
@@ -19784,7 +19795,17 @@ var PV_FMETA = {
   type: { l: "Customer type", t: "select", o: ["Doctor", "Clinic", "Hospital", "Pharmacy"] },
   cls: { l: "Class", t: "text" },
   doctor: { l: "Doctor", t: "text" },
-  kind: { l: "Visit type", t: "select", o: ["planned", "unplanned", "late"] }
+  kind: { l: "Visit type", t: "select", o: ["planned", "unplanned", "late"] },
+  target: { l: "Target", t: "select", o: ["In", "Out"] },
+  serviceType: { l: "Service type", t: "text" },
+  organization: { l: "Organization", t: "text" },
+  event: { l: "Event", t: "text" },
+  product: { l: "Product", t: "text" },
+  dosage: { l: "Dosage form", t: "text" },
+  salesOrg: { l: "Sales organization", t: "text" },
+  distributor: { l: "Distributor", t: "text" },
+  survey: { l: "Survey", t: "text" },
+  surveyType: { l: "Survey type", t: "text" }
 };
 var pvManagerItems = () => {
   const base = state.managers || [];
@@ -19799,7 +19820,9 @@ function pvFilterState(key) {
   return f;
 }
 // 6.327: التقارير الشغالة زي ما هي بفلاترها — الفلاتر بتظهر للتقارير اللي كانت واقفة بس
-var PV_NEW_REPORTS = ["servedCustomers", "employeeLog", "topSales", "salesAchievement", "surveys"];
+// 6.335: كل تقرير ليه فلاتره زي PharmaVee — مفيش مجموعة واحدة ثابتة للكل
+var PV_NEW_REPORTS = ["coverageSummary", "visitsSummary", "doctor", "organization", "visitDays", "dailyStart",
+  "servedCustomers", "employee", "employeeLog", "geoArea", "events", "topSales", "salesAchievement", "surveys", "daysDetails"];
 function pvFiltersRefresh(host) {
   try {
     const box = host.querySelector("#pv-filters");
@@ -19848,7 +19871,7 @@ function pvApplyFilters(key, rows) {
     if (!s2) return true;
     return String(v == null ? "" : v).toLowerCase().indexOf(s2) >= 0;
   };
-  return (rows || []).filter((r) => has(r.employee || r.name, f.employee) && has(r.team, f.team) && has(r.area, f.area) && has(r.profile, f.profile) && has(r.type, f.type) && has(r.cls, f.cls) && has(r.docName || r.customer, f.doctor) && has(r.kind || r.vtype, f.kind));
+  return (rows || []).filter((r) => has(r.employee || r.name, f.employee) && has(r.team, f.team) && has(r.area, f.area) && has(r.profile, f.profile) && has(r.type, f.type) && has(r.cls, f.cls) && has(r.docName || r.customer, f.doctor) && has(r.kind || r.vtype, f.kind) && has(r.target, f.target) && has(r.serviceType, f.serviceType) && has(r.docName || r.customer, f.organization) && has(r.event || r.account, f.event) && has(r.product, f.product) && has(r.dosage, f.dosage) && has(r.salesOrg, f.salesOrg) && has(r.distributor, f.distributor) && has(r.survey, f.survey) && has(r.surveyType || r.type, f.surveyType));
 }
 
 var PV_GAP_NOTE = "Columns shown as \u2014 are not captured in Sernova yet. They fill in once the field is recorded.";
@@ -20141,7 +20164,7 @@ var vd_reports_page = {
       .vd-gap{padding:0 4px}
       .vd-tgt{display:flex;align-items:center;gap:8px;margin:10px 12px 0;font-size:12px;font-weight:700;color:var(--mut)}
       .vd-tgt select{width:auto;display:inline-block}
-      .vd-day td{background:var(--soft);font-weight:800;color:var(--title);border-top:1px solid var(--line2);font-size:12.5px}
+      .vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2);font-size:12.5px}
       .vd-day i{color:var(--gold);font-size:11px;margin-inline-end:5px}
       .vd-dsum{font-weight:600;color:var(--mut);font-size:11.5px;margin-inline-start:8px}
       .vd-tbl tr.vd-sub td:first-child{box-shadow:inset 3px 0 0 var(--line2)}
@@ -20175,14 +20198,25 @@ var vd_reports_page = {
       PV_ST.filters = {};
       PV_ST.groups = [];
       PV_ST.open = null;
+      PV_ST.openDays = {};
       PV_ST.loaded = false;
       vd_reports_page.render(host);
     });
     const go = async () => {
-      PV_ST.from = host.querySelector("#vd-from").value || PV_ST.from;
-      PV_ST.to = host.querySelector("#vd-to").value || PV_ST.to;
-      PV_ST.emp = host.querySelector("#vd-emp").value || "";
-      PV_ST.type = host.querySelector("#vd-type").value || "";
+      const qv = (sel) => {
+        const el = host.querySelector(sel);
+        return el ? String(el.value || "") : "";
+      };
+      const fv = qv("#vd-from"), tv = qv("#vd-to");
+      if (validDayKey(fv)) PV_ST.from = fv;
+      if (validDayKey(tv)) PV_ST.to = tv;
+      PV_ST.emp = qv("#vd-emp");
+      PV_ST.type = qv("#vd-type");
+      if (!validDayKey(PV_ST.from) || !validDayKey(PV_ST.to) || PV_ST.from > PV_ST.to) {
+        const t0 = today();
+        PV_ST.from = pvMonthStart(t0);
+        PV_ST.to = t0;
+      }
       const out = host.querySelector("#vd-out");
       if (!out) return;
       out.innerHTML = skeleton(2);
@@ -20200,6 +20234,7 @@ var vd_reports_page = {
         PV_ST.loaded = true;
         PV_ST.page = 0;
         PV_ST.open = null;
+        PV_ST.openDays = {};
         try {
           out.innerHTML = vdPageHtml();
           pvWire(host);
@@ -20213,6 +20248,8 @@ var vd_reports_page = {
     // 6.332: مفيش زرار Display ولا Apply filters — الشاشة/التاب بيحمّلوا لوحدهم،
     // وأي تغيير في فلتر بيعيد التحميل فورًا.
     host.__vdGo = go;
+    // 6.334: مفيش فلاج بيمنع التحميل. أي رندر للشاشة (حتى لو حصل مرتين) بيحمّل من جديد،
+    // فمستحيل تفضل واقفة على "Loading…" بسبب رندر تاني شال الجدول.
     const vdReload = () => {
       // 6.332: تغيير أي فلتر بيعيد تحميل الشاشة كلها — نفس مسار الفتح الأول
       try {
@@ -20222,7 +20259,6 @@ var vd_reports_page = {
         PV_ST.type = host.querySelector("#vd-type").value || "";
       } catch (e) {
       }
-      host.dataset.vdauto = "0";
       PV_ST.loaded = false;
       vd_reports_page.render(host);
     };
@@ -20230,13 +20266,10 @@ var vd_reports_page = {
       const el = host.querySelector("#" + id);
       if (el) el.onchange = vdReload;
     });
-    if (host.dataset.vdauto !== "1") {
-      host.dataset.vdauto = "1";
-      setTimeout(() => {
-        go().catch(() => {
-        });
-      }, 0);
-    }
+    setTimeout(() => {
+      go().catch(() => {
+      });
+    }, 0);
     VD_EXPORT = async () => {
       const rows = pvFiltered();
       if (!rows.length) return toast2("Nothing to export yet.", "inf");
@@ -20272,6 +20305,8 @@ function vdPageHtml() {
     byDay.get(d).push(r);
   });
   if (dayLog) days.sort();
+  // 6.334: كل الأيام مقفولة افتراضيًا، والسهم بيفتح/يقفل اليوم بتاعه بس
+  const openDays = PV_ST.openDays || (PV_ST.openDays = {});
   const units = dayLog ? days.length : rows.length;
   const pages = Math.max(1, Math.ceil(units / size));
   if (PV_ST.page >= pages) PV_ST.page = pages - 1;
@@ -20288,6 +20323,7 @@ function vdPageHtml() {
   if (dayLog) {
     days.slice(from, from + size).forEach((d) => {
       const dr = byDay.get(d) || [];
+      const isOpen = !!openDays[d];
       const cust = new Set(dr.map((r) => String(r.doctor || r.customer || r.customerName || ""))).size;
       let pl = 0;
       dr.forEach((r) => {
@@ -20298,8 +20334,8 @@ function vdPageHtml() {
         const v = String(r.status || "").toLowerCase();
         if (v.indexOf("unplanned") < 0 && v.indexOf("planned") >= 0) pl++;
       });
-      body += `<tr class="vd-day"><td colspan="${rep.cols.length}"><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
-      dr.forEach((r) => {
+      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
+      if (isOpen) dr.forEach((r) => {
         body += vdRow(r, true);
       });
     });
@@ -20387,6 +20423,14 @@ function pvWire(host) {
   if (xb) xb.onclick = () => {
     if (typeof VD_EXPORT === "function") VD_EXPORT();
   };
+  out.querySelectorAll("[data-vdday]").forEach((tr) => tr.onclick = (e) => {
+    if (e.target.closest("button,input")) return;
+    const d = tr.getAttribute("data-vdday");
+    PV_ST.openDays = PV_ST.openDays || {};
+    PV_ST.openDays[d] = !PV_ST.openDays[d];
+    rerender();
+    pvWire(host);
+  });
   out.querySelectorAll("[data-pvung]").forEach((b) => b.onclick = () => {
     PV_ST.groups = PV_ST.groups.filter((g) => g !== b.getAttribute("data-pvung"));
     rerender();
@@ -20523,7 +20567,6 @@ var pv_card_page = (k, title, desc) => ({
   async render(host) {
     st.type = PV_CARD_TYPE[k] || "daily";
     host.dataset.built = "0";
-    host.dataset.rpauto = "0";
     await dash_page_reports_default.render(host);
   }
 });
