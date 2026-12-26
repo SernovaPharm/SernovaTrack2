@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.366";
+var APP_BUILD = "6.369";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4760,6 +4760,23 @@ async function assignTeam(uid, repIds) {
   const cur2 = new Set(collValues(state.reps).filter((r) => r.managerId === uid).map((r) => r.id));
   for (const id of [...next].filter((id2) => !cur2.has(id2))) await setRepManager(id, uid);
   for (const id of [...cur2].filter((id2) => !next.has(id2))) await setRepManager(id, "");
+  /* 6.369: خانة MANAGER في سجل الموظف كانت بتفضل على حالها، فكانت بتقول اسم مدير تاني
+     والفريق محفوظ صح. بنخلي الحفظ هو اللي يكتبها، فالشاشة والداتا يبقوا متفقين. */
+  try {
+    const mgrName = mrec2 ? S5(mrec2.name) : "";
+    const emps = asArray(ff.employees);
+    const allReps = collValues(state.reps);
+    const setEmpMgr = async (repId, nm) => {
+      const u = allReps.find((r) => S5(r.id) === S5(repId));
+      const e = u ? emps.find((x3) => normCode(x3.code) === normCode(u.code) || (x3.name && u.name && nameKey(x3.name) === nameKey(u.name))) : null;
+      if (!e || S5(e.manager) === S5(nm)) return;
+      await wqUpdSafe((0, shared_fb_exports.doc)(db, "employees", e.id), { manager: nm }).catch(() => {
+      });
+    };
+    for (const id of next) await setEmpMgr(id, mgrName);
+    for (const id of [...cur2].filter((id2) => !next.has(id2))) await setEmpMgr(id, "");
+  } catch (e) {
+  }
   log("assign_team", { uid, count: next.size });
 }
 async function setRepManager(repId, mid) {
@@ -14585,7 +14602,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
   function draw3() {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
+      ${err && !rows2.length ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
       ${lvHeader(title, isCarKind ? "Employee / code / place" : "Employee / code / type", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
       <div id="lv-pills"></div>
       <div class="lvcard">
@@ -14982,7 +14999,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
   function draw3() {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
+      ${err && !rows2.length ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
       ${lvHeader(title, isEvent ? "Title / employee / venue" : "Customer / employee", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
       <div id="lv-pills"></div>
       <div class="lvcard">
@@ -15836,15 +15853,32 @@ async function draw2(host, refresh) {
     }
   };
 }
-function teamModal(uid, name, refresh) {
+async function teamModal(uid, name, refresh) {
   startFF();
   const all = collValues(state.reps);
   const emps = asArray(ff.employees);
   const ready = ffReady("employees");
   const reps = (ready ? all.filter((r) => employeeFor(emps, r)) : all).sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  /* 6.368: الهوية بتتحدد من البروفايل القياسي للكود، مش من الحقل القديم اللي ممكن يكون
+     لحساب مكرر. كل الصيغ المقبولة بتتجمّع في مجموعة واحدة والقارن بيستخدمها. */
+  const myIds = /* @__PURE__ */ new Set();
+  const addId = (v) => {
+    const k = S5(v);
+    if (k) myIds.add(k);
+  };
+  addId(uid);
+  try {
+    const mrec = (asArray(ff.managers) || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid)) || (state.managers || []).find((m) => S5(m.id) === S5(uid) || S5(m.code) === S5(uid));
+    if (mrec) {
+      addId(await mgrAccountUidOf(mrec));
+      addId(mrec.id);
+      addId(mrec.loginUid);
+    }
+  } catch (e) {
+  }
   modal(`Supervisor team: ${esc(name)}`, `<div class="small text-secondary mb-2">Pick the reps who report to this supervisor. A rep who already belongs to another manager moves here when selected.</div>
     <div class="mb-2">${SEARCH}</div><div style="max-height:320px;overflow:auto" id="tm-list">${reps.map((r) => {
-    const owner = r.managerId || "", mine = owner === uid;
+    const owner = r.managerId || "", mine = !!owner && myIds.has(S5(owner));
     return `<label class="d-flex align-items-center gap-2 py-1 tm-row" data-q="${esc([r.name, r.code, r.phone, r.area].join(" "))}"><input type="checkbox" class="form-check-input tm-cb" value="${r.id}" ${mine ? "checked" : ""}>
         <span>${esc(r.name)} <small class="text-secondary">${esc(displayCode(r.code))}</small></span>
         ${owner && !mine ? '<small class="badge-soft b-gold">Belongs to another manager</small>' : ""}</label>`;
@@ -16083,8 +16117,8 @@ var dash_page_ffteams_default = {
         host.innerHTML = pageHead("Team", "") + skeleton(3);
         return;
       }
-      const err = ffError("teams");
       const rows2 = asArray(ff.teams);
+      const err = rows2.length ? null : ffError("teams");
       host.innerHTML = pageHead(
         "Team",
         "",
@@ -16585,19 +16619,21 @@ function ffPeoplePage(kind) {
           host.innerHTML = pageHead(label, "") + skeleton(3);
           return;
         }
-        const err = ffError(kind);
         const rows2 = (ff[kind] || []).filter((r) => kind !== "employees" || inScope(r));
+        /* 6.367: الشريط الأحمر يظهر بس لما الصفحة فعلاً من غير بيانات بسبب رفض.
+           لو الصفوف موجودة، مفيش شريط مهما كان فيه خطأ قديم مسجّل. */
+        const err = rows2.length ? null : ffError(kind);
         const mgrUid = /* @__PURE__ */ new Map();
         if (kind === "managers") {
           for (const r of rows2) {
-            let u = String(r.loginUid || "");
-            if (!u) {
-              try {
-                u = await uidOf(r.code);
-              } catch (e) {
-                u = "";
-              }
+            /* 6.368: نفس الحساب القياسي اللي الدخول بيمشي عليه، مش الحقل القديم loginUid */
+            let u = "";
+            try {
+              u = await mgrAccountUidOf(r);
+            } catch (e) {
+              u = "";
             }
+            if (!u) u = String(r.loginUid || "");
             mgrUid.set(r.id, u);
           }
         }
@@ -18334,7 +18370,7 @@ var approvalsPageObj = (() => {
     });
     const list3 = rowsFor(tab);
     host.innerHTML = `
-      ${err ? `<div class="alert alert-warning py-2 small">Approvals did not load (${esc(errText(err))}). Use the reload icon.</div>` : ""}
+      ${err && !rowsFor(tab).length ? `<div class="alert alert-warning py-2 small">Approvals did not load (${esc(errText(err))}). Use the reload icon.</div>` : ""}
       ${lvHeader("My Approvals", "Employee / customer / type", "")}
       <div class="apv-rep"><span>Employee</span><div id="apv-rep" class="apv-rep-pick"></div></div>
       <div class="apv-tabs">${KINDS.map((k) => `<button type="button" class="apv-tab${tab === k.k ? " on" : ""}" data-apvtab="${k.k}"><i class="bi ${k.i}"></i><span>${esc(k.l)}</span><b>${counts[k.k] || 0}</b></button>`).join("")}</div>
@@ -19280,7 +19316,20 @@ function go() {
 function showHealth() {
   const pg = $("#page");
   if (!pg) return;
-  const errs = Object.entries(state.errors || {});
+  /* 6.367: بنعرض بس الأخطاء اللي بياناتها فعلاً ناقصة. خطأ قديم اتسجل قبل ما الجلسة تتجهز
+     ما يفضلش يعلّق شريط أحمر فوق صفحة بياناتها موجودة. */
+  const missing = (k) => {
+    try {
+      if (k === "visits") return !(state.visits || []).length;
+      if (k === "reps") return !(state.reps ? state.reps.size : 0);
+      if (k === "plans") return !(state.plans ? state.plans.size : 0);
+      if (k === "doctors") return !(state.doctors ? state.doctors.size : 0);
+      return true;
+    } catch (e) {
+      return true;
+    }
+  };
+  const errs = Object.entries(state.errors || {}).filter(([k]) => missing(k));
   pg.querySelector("#health")?.remove();
   if (!errs.length) return;
   const hint = errs.some(([, c]) => String(c).includes("permission")) ? "Most likely the server permissions or the manager profile: make sure you published the full permissions file, and that your profile record exists with role set to exactly manager (lowercase, no spaces)." : "Check your internet connection, then reload the page.";

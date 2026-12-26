@@ -1,10 +1,10 @@
-import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js?v=6.366";
-import { sectionEnabled } from "./shared-sections.js?v=6.366";
-import { openWorkRequest } from "./rep-work-requests.js?v=6.366";
-import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePassword, logout, authErrorText, savePhoto, can, areaAllowed, refreshRepData } from "./rep-data.js?v=6.366";
-import { themeSegHtml, bindThemeSeg } from "./shared-theme.js?v=6.366";
-import { getInstallEvent, clearInstallEvent } from "./rep-install.js?v=6.366";
-import { getValidPosition } from "./rep-gps.js?v=6.366";
+import { managerValue, managerNameKey, productNameKey } from "./shared-manager-roster.js?v=6.369";
+import { sectionEnabled } from "./shared-sections.js?v=6.369";
+import { openWorkRequest } from "./rep-work-requests.js?v=6.369";
+import { state, subscribe, getPlan, savePlan, markPlanOpened, saveDoctor, removeDoctor, importMyDoctors, saveVisit, overdueItems, todayItems, visitedSet, changePassword, logout, authErrorText, savePhoto, can, areaAllowed, refreshRepData } from "./rep-data.js?v=6.369";
+import { themeSegHtml, bindThemeSeg } from "./shared-theme.js?v=6.369";
+import { getInstallEvent, clearInstallEvent } from "./rep-install.js?v=6.369";
+import { getValidPosition } from "./rep-gps.js?v=6.369";
 
 // نص واضح لكل mرحلة from mراحل تحديد Location
 const locPhaseTxt = (i, n, ph) => ph === "net"
@@ -13,12 +13,12 @@ const locPhaseTxt = (i, n, ph) => ph === "net"
   : `attempt ${i} from ${n} — Looking for a GPS signal. Stay in an open area if you can..`;
 // في تطبيق أندرويد: نطلب إذن Location تاني قبل Try again
 const askLocPerm = () => { try { if (window.AndroidNative && window.AndroidNative.askPermission) window.AndroidNative.askPermission(); } catch (e) {} };
-import { $, $$, toast, openSheet, confirmBox, skeleton, empty, locBadge, chipInput, searchList } from "./rep-ui.js?v=6.366";
-import { stripDr, parseDoctorRows, haversine, esc, dayKeyOf, weekStartOf, addDays, planDayKey, fmtDate, fmtShortDate, fmtTime, fmtDist, pct, normText, mapsLink, dayIndexInWeek, S } from "./shared-utils.js?v=6.366";
-import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, LOC_STATUS, APP_ANDROID_OPEN, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN, APP_BROWSER_MSG } from "./shared-constants.js?v=6.366";
-import { hybridNative } from "./shared-native.js?v=6.366";
-import { PASSWORD_MIN } from "./shared-password.js?v=6.366";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.366";
+import { $, $$, toast, openSheet, confirmBox, skeleton, empty, locBadge, chipInput, searchList } from "./rep-ui.js?v=6.369";
+import { stripDr, parseDoctorRows, haversine, esc, dayKeyOf, weekStartOf, addDays, planDayKey, fmtDate, fmtShortDate, fmtTime, fmtDist, pct, normText, mapsLink, dayIndexInWeek, S } from "./shared-utils.js?v=6.369";
+import { DAYS, VISIT_KIND, VISIT_TYPE, MATCH_RADIUS_M, LOC_STATUS, APP_ANDROID_OPEN, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN, APP_BROWSER_MSG } from "./shared-constants.js?v=6.369";
+import { hybridNative } from "./shared-native.js?v=6.369";
+import { PASSWORD_MIN } from "./shared-password.js?v=6.369";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.369";
 
 // صورة Rep or الأحرف الorلى from اسmه
 export function avatarHtml(rep, size = 40) {
