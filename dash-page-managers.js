@@ -1,12 +1,12 @@
-import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText } from "./dash-data.js?v=6.346";
-import { authWarnText } from "./shared-auth-admin.js?v=6.346";
-import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js?v=6.346";
-import { esc, displayCode, managerRecordFor } from "./shared-utils.js?v=6.346";
-import { defaultPassword } from "./shared-password.js?v=6.346";
-import { isReady } from "./dash-common.js?v=6.346";
-import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.346";
+import { state, listSupervisors, createSupervisor, renameSupervisor, deleteSupervisor, assignTeam, nextManagerCode, errText } from "./dash-data.js?v=6.347";
+import { authWarnText } from "./shared-auth-admin.js?v=6.347";
+import { $, modal, toast, confirmBox, skeleton, pageHead } from "./dash-ui.js?v=6.347";
+import { esc, displayCode, managerRecordFor } from "./shared-utils.js?v=6.347";
+import { defaultPassword } from "./shared-password.js?v=6.347";
+import { isReady } from "./dash-common.js?v=6.347";
+import { ff, startFF, ffReady, onFF } from "./shared-ff.js?v=6.347";
 // v2.79: قائمة الفريق من سجلات الموظفين بس؛ الحسابات اللي ملهاش سجل بتتشال أوتوماتيك
-import { employeeFor } from "./shared-utils.js?v=6.346";
+import { employeeFor } from "./shared-utils.js?v=6.347";
 
 // توحيد النص للبحث: عربي/إنجليزي، تجاهل التشكيل والهمزات والتاء المربوطة والياء
 const norm = v => String(v || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/\s+/g, " ").trim();

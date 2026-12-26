@@ -541,5 +541,34 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isFull();
     }
+
+    // ===== 6.346: طلبات الباسورد من شاشة الدخول (قبل تسجيل الدخول) =====
+    // المستند: passwordRequests/{code}. التطبيق (classic + chroma) بيكتب:
+    //   code, status:'open', at: serverTimestamp(), surface:'rep', uid, ua
+    // مفيش قراءة ولا حذف للعامة — الإنشاء بحقول محددة بس، والتعديل بيفتح طلبًا مقفولًا وبس.
+    function pwReqOpenOk() {
+      return request.resource.data.keys().hasAll(['code', 'status'])
+        && request.resource.data.code is string
+        && request.resource.data.code.size() > 0
+        && request.resource.data.code.size() <= 40
+        && request.resource.data.status == 'open'
+        && request.resource.data.get('at', null) == request.time
+        && request.resource.data.get('surface', 'rep') is string
+        && request.resource.data.get('surface', 'rep').size() <= 12
+        && request.resource.data.get('uid', '') is string
+        && request.resource.data.get('uid', '').size() <= 128
+        && request.resource.data.get('ua', '') is string
+        && request.resource.data.get('ua', '').size() <= 200;
+    }
+    match /passwordRequests/{code} {
+      allow read: if isManager();
+      allow create: if pwReqOpenOk()
+        && request.resource.data.keys().hasOnly(['code', 'status', 'at', 'surface', 'uid', 'ua', 'createdAt', 'attemptCount']);
+      allow update: if pwReqOpenOk()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'at', 'code', 'surface', 'uid', 'ua']);
+      allow update: if isManager()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'doneAt', 'doneBy']);
+      allow delete: if isFull();
+    }
   }
 }

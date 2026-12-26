@@ -1,4 +1,4 @@
-import { esc, normText } from "./shared-utils.js?v=6.346";
+import { esc, normText } from "./shared-utils.js?v=6.347";
 
 export const doctorPickerHtml = (key, label = "Invitees") => `<fieldset class="doctor-picker" data-doctor-picker="${key}">
   <legend>${label}</legend>

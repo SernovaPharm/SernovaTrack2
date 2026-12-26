@@ -809,7 +809,28 @@ function srvDoc(r) {
     }
   });
 }
-var AUTH_ADMIN_URL = "https://sernova-auth-admin.mano-mano-vet200000.workers.dev";
+// 6.347: صفحات Pages الأول (بتفتح من شبكات الشركات) وبعدها الوركر — أول واحد يرد JSON هو المستخدم
+var AUTH_ADMIN_URLS = ["https://sernova-auth.pages.dev", "https://sernova-auth-admin.mano-mano-vet200000.workers.dev"];
+var AUTH_ADMIN_URL = AUTH_ADMIN_URLS[0];
+var authAdminChosen = "";
+async function authAdminFetch(opts) {
+  const list = (authAdminChosen ? [authAdminChosen] : []).concat(AUTH_ADMIN_URLS.filter((u) => u !== authAdminChosen));
+  let lastErr = null;
+  for (const url of list) {
+    try {
+      const r = await fetch(url, opts);
+      const ct = String(r.headers && r.headers.get ? r.headers.get("content-type") || "" : "");
+      if (ct.indexOf("json") >= 0) {
+        authAdminChosen = url;
+        return r;
+      }
+      lastErr = new TypeError("non-json from " + url);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr || new TypeError("Failed to fetch");
+}
 
 // shared-sections.js
 init_shared_fb();
@@ -850,7 +871,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.346";
+var APP_BUILD = "6.347";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2824,7 +2845,7 @@ async function callWorker(action, uid) {
     return "no-access";
   }
   try {
-    const r = await fetch(AUTH_ADMIN_URL, {
+    const r = await authAdminFetch({
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token2 },
       body: JSON.stringify({ action, uid: id })
@@ -2861,7 +2882,7 @@ async function setTempPassword(uid) {
     return { status: "unauthorized" };
   }
   try {
-    const r = await fetch(AUTH_ADMIN_URL, {
+    const r = await authAdminFetch({
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token2 },
       body: JSON.stringify({ action: "password", uid: id })
@@ -2891,7 +2912,7 @@ async function checkDeletionService() {
     return { status: "unauthorized", reason: "token-error", detail: String(e && e.message || e) };
   }
   try {
-    const r = await fetch(AUTH_ADMIN_URL, {
+    const r = await authAdminFetch({
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token2 },
       body: JSON.stringify({ action: "ping" })
@@ -4012,7 +4033,7 @@ async function workerSetPassword(uid, pw) {
     return { status: "unauthorized" };
   }
   const post = async (action, extra) => {
-    const r = await fetch(AUTH_ADMIN_URL, {
+    const r = await authAdminFetch({
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify(Object.assign({ action, uid }, extra || {}))
