@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.380";
+var APP_BUILD = "6.381";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -20161,7 +20161,8 @@ function pvAttachDrills(rows, key, from, to) {
       ["totalDays", "visitDays", "supposed", "perDay", "leave", "timeOff", "holiday", "weekend", "missing", "overtime", "workingDay", "callRate", "coverage"].forEach((c) => {
         if (!isNum(r[c])) return;
         if (c === "visitDays") set(c, vdDrillSpec(`Visit days \u2014 ${label} (${repDays.size})`, ["Day", "Visits"], [...repDays].sort().map((d) => [d, String(repVs.filter((v) => visitDayOf(v) === d).length)])));
-        else if (c === "workingDay" || c === "callRate" || c === "coverage") set(c, vdDrillSpec(`Visits \u2014 ${label} (${repVs.length})`, head, vrows(repVs)));
+        else if (c === "workingDay") set(c, vdDrillSpec(`Working day \u2014 ${label} (${repDays.size})`, ["Day", "Visits"], [...repDays].sort().map((d) => [d, String(repVs.filter((v) => visitDayOf(v) === d).length)])));
+        else if (c === "callRate" || c === "coverage") set(c, vdDrillSpec(`Visits \u2014 ${label} (${repVs.length})`, head, vrows(repVs)));
         else set(c, EMPTY);
       });
       const cols = (pvReport(key).cols || []).map((c) => c[0]);
@@ -20399,6 +20400,7 @@ async function pvBuildInner(key, from, to) {
       return dt && dt.getHours() >= 12 ? "PM" : "AM";
     };
     const half = /* @__PURE__ */ new Map();
+    const daySet = /* @__PURE__ */ new Map();
     visits.forEach((v) => {
       const ty = pvDocMeta(pvDoctorOf(v)).type || "Doctor";
       const o = slot(ty);
@@ -20411,6 +20413,8 @@ async function pvBuildInner(key, from, to) {
         time: fmtTime(visitClockOf(v)),
         employee: emp0.name || S5(v.repName)
       });
+      if (!daySet.has(ty)) daySet.set(ty, /* @__PURE__ */ new Set());
+      daySet.get(ty).add(String(v.dayKey || ""));
       if (!half.has(ty)) half.set(ty, /* @__PURE__ */ new Set());
       const key0 = String(v.repId || "") + "|" + String(v.dayKey || "") + "|" + shiftOf(v);
       if (!half.get(ty).has(key0)) {
@@ -20419,15 +20423,15 @@ async function pvBuildInner(key, from, to) {
       }
     });
     return [...by.values()].map((o) => {
-      const h = (half.get(o.type) || /* @__PURE__ */ new Set()).size;
+      const h = (daySet.get(o.type) || /* @__PURE__ */ new Set()).size;
       return {
         type: o.type,
         totalList: o.totalList,
         visited: o.visited,
         notVisited: Math.max(0, o.totalList - o.visited),
         visits: o.visits,
-        workingDay: h ? String(h * 0.5) : "0",
-        callRate: pvPct(o.visits, o.totalList),
+        workingDay: h ? String(h) : "0",
+        callRate: h ? String(Math.round(o.visits / h * 100) / 100) : "0",
         coverage: pvPct(o.visited, o.totalList),
         _drill: detail.get(o.type) || { list: [], visited: [], notVisited: [], visits: [], shifts: [] }
       };
@@ -20740,7 +20744,7 @@ var PV_REPORTS = [
   { k: "visitsSummary", t: "Visits Summary Report", period: "day", need: 1,
     filters: ["employee"],
     /* 6.351: the columns he specified, in his order */
-    cols: [["type", "Type"], ["totalList", "Total list"], ["visited", "Visited"], ["notVisited", "Not visited"], ["visits", "Visits"], ["workingDay", "Working day"], ["callRate", "Call rate", "pct"], ["coverage", "Coverage", "pct"]] },
+    cols: [["type", "Type"], ["totalList", "Total list"], ["visited", "Visited"], ["notVisited", "Not visited"], ["visits", "Visits"], ["workingDay", "Working day"], ["callRate", "Call rate"], ["coverage", "Coverage", "pct"]] },
   { k: "visitsDetailed", t: "Visits Detailed Report", period: "day", need: 1,
     filters: ["employee"],
     cols: [["doctor", "Doctor"], ["specialty", "Specialty"], ["date", "Date"], ["start", "Time"], ["area", "Area"], ["brick", "Brick"], ["employee", "Employee"], ["status", "Status"], ["vtype", "Type"], ["risk", "Risk"]] },
@@ -21412,8 +21416,16 @@ function vdDrillOpen(row, kind) {
     const list = (d.visits || []).slice().sort((a, b) => String(b.date + " " + b.time).localeCompare(String(a.date + " " + a.time)));
     return modal(`Visits \u2014 ${ty} (${list.length})`, `<div class="small text-secondary mb-2">Every visit record counted in this figure.</div>` + tbl(["Doctor", "Date", "Time", "Employee"], list.map((x) => [x.doctor, x.date, x.time, x.employee]), "No visits in this period."), closeBtn);
   }
-  const list = (d.shifts || []).slice().sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(a.shift).localeCompare(String(b.shift)));
-  return modal(`Working day \u2014 ${ty} (${String(row.workingDay || "0")})`, `<div class="small text-secondary mb-2">The shifts counted: each AM or PM shift with at least one visit counts 0.5.</div>` + tbl(["Day", "Shift", "Employee"], list.map((x) => [x.day, x.shift, x.employee]), "No shifts in this period."), closeBtn);
+  const byDay = /* @__PURE__ */ new Map();
+  (d.shifts || []).forEach((x) => {
+    const k = String(x.day || "");
+    if (!byDay.has(k)) byDay.set(k, { day: k, shifts: /* @__PURE__ */ new Set(), emps: /* @__PURE__ */ new Set() });
+    const o2 = byDay.get(k);
+    if (x.shift) o2.shifts.add(String(x.shift));
+    if (x.employee) o2.emps.add(String(x.employee));
+  });
+  const list = [...byDay.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)));
+  return modal(`Working day \u2014 ${ty} (${String(row.workingDay || "0")})`, `<div class="small text-secondary mb-2">Each day with at least one visit counts as one working day, whatever the shift.</div>` + tbl(["Day", "Shifts", "Employee"], list.map((x) => [x.day, [...x.shifts].join(" + ") || "-", [...x.emps].join(", ")]), "No working days in this period."), closeBtn);
 }
 function vdPageHtml() {
   const rep = pvReport(PV_ST.key);

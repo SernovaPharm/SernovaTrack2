@@ -247,9 +247,11 @@ function wqRefFor(path) {
   return shared_fb_exports.doc(db, ...parts);
 }
 var wqBusy = false;
+var wqLast = { ok: 0, failed: 0, reasons: [] };
 async function wqFlush() {
   if (wqBusy || wqOffline()) return;
   wqBusy = true;
+  wqLast = { ok: 0, failed: 0, reasons: [] };
   try {
     const rows = await wqAll();
     wqPending = rows.length;
@@ -270,8 +272,11 @@ async function wqFlush() {
         }
         await wqDel(r.id);
         wqPending = Math.max(0, wqPending - 1);
+        wqLast.ok++;
       } catch (e) {
         const code = String(e && (e.code || e.message) || "");
+        wqLast.failed++;
+        if (wqLast.reasons.length < 3) wqLast.reasons.push(code || "failed");
         if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
           wqRejected++;
           await wqDel(r.id);
@@ -325,9 +330,54 @@ function lampPaint() {
   } catch (e) {
   }
 }
+function syncPaint() {
+  try {
+    var b = document.getElementById("net-sync");
+    if (!b) return;
+    var n = wqPending || 0;
+    b.style.display = n > 0 || wqRejected > 0 ? "flex" : "none";
+    b.innerHTML = '<i class="bi bi-arrow-repeat"></i>' + (n > 0 ? '<span class="ns-n">' + n + "</span>" : "");
+    b.title = n > 0 ? n + " item(s) waiting to upload - tap to upload now" : "Nothing waiting";
+    b.setAttribute("aria-label", b.title);
+  } catch (e) {
+  }
+}
+function syncBoot() {
+  try {
+    if (document.getElementById("net-sync")) return;
+    var b = document.createElement("button");
+    b.id = "net-sync";
+    b.type = "button";
+    b.style.cssText = "position:fixed;top:6px;left:26px;z-index:2147483000;display:none;align-items:center;gap:4px;border:0;border-radius:14px;background:#f39c12;color:#fff;font:700 11px/1 Arial,sans-serif;padding:5px 8px;box-shadow:0 1px 4px rgba(0,0,0,.25);cursor:pointer";
+    b.onclick = async function() {
+      try {
+        if (wqOffline()) {
+          toast2("No connection yet. The upload starts by itself when the phone is back online.", "err", 5e3);
+          return;
+        }
+        b.disabled = true;
+        b.innerHTML = '<i class="bi bi-arrow-repeat"></i>';
+        await wqFlush();
+        var ok = wqLast.ok, bad = wqLast.failed;
+        if (!ok && !bad) toast2("Nothing waiting to upload.", "ok", 4e3);
+        else if (bad) toast2("Uploaded " + ok + ", failed " + bad + " (" + (wqLast.reasons.join(", ") || "error") + ").", "err", 7e3);
+        else toast2("Uploaded " + ok + " item(s).", "ok", 5e3);
+      } catch (e) {
+        toast2("Upload failed: " + String(e && e.message || e), "err", 6e3);
+      } finally {
+        b.disabled = false;
+        wqPaint();
+      }
+    };
+    document.body.appendChild(b);
+  } catch (e) {
+  }
+}
 function lampBoot() {
   try {
+    syncBoot();
     lampPaint();
+    syncPaint();
     offlineHint();
     window.addEventListener("online", function() {
       lampPaint();
@@ -342,6 +392,7 @@ function lampBoot() {
 }
 function wqPaint() {
   lampPaint();
+  syncPaint();
 }
 var wqTimer = null;
 function wqSchedule() {
@@ -1641,7 +1692,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.380";
+var APP_BUILD = "6.381";
 
 // shared-updater.js
 var VURL = "version.json";
