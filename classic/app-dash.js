@@ -355,8 +355,8 @@ function pwReqNotice(list) {
     if (pwReqSeen) {
       const fresh = (list || []).filter((r) => !pwReqSeen.has(String(r.id)));
       if (fresh.length) {
-        const codes = fresh.map((r) => String(r.code || r.id)).slice(0, 3).join("\u060c ");
-        toast2(`\u0637\u0644\u0628 \u0643\u0644\u0645\u0629 \u0633\u0631 \u062c\u062f\u064a\u062f: ${codes}`, "inf", 12e3);
+        const codes = fresh.map((r) => String(r.code || r.id)).slice(0, 3).join(", ");
+        toast2(`New password request: ${codes}`, "inf", 12e3);
       }
     }
     pwReqSeen = ids;
@@ -699,7 +699,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.307";
+var APP_BUILD = "6.312";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2478,7 +2478,7 @@ var pickVals = (w, sel) => {
 // shared-logins.js
 var S3 = (v) => v == null ? "" : String(v).trim();
 var normCode2 = (v) => S3(v).toUpperCase();
-var LOGIN_HEADERS = ["Code", "Full name", "Role", "Job title", "Team", "Manager", "\u0628\u0627\u0633\u0648\u0631\u062F \u0645\u0624\u0642\u062A", "Login state", "Note"];
+var LOGIN_HEADERS = ["Code", "Full name", "Role", "Job title", "Team", "Manager", "Temporary password", "Login state", "Note"];
 var EMAIL_COL = LOGIN_HEADERS.length;
 var PW_COL = 6;
 var STOPPED = /* @__PURE__ */ new Set(["inactive", "stopped", "suspended", "disabled", "blocked", "paused", "off", "deleted"]);
@@ -2986,10 +2986,10 @@ function errText(e) {
   if (c.includes("permission-denied")) return "No permission (check that the server permissions are published and the manager profile exists)";
   if (c.includes("network")) return "No internet connection";
   const raw = c + " " + String(e && e.message || "");
-  if (/no document to update|not-found|NOT_FOUND/i.test(raw)) return "\u0627\u0644\u0633\u062c\u0644 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0641\u064a \u0642\u0627\u0639\u062f\u0629 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a \u2014 \u0627\u062a\u0639\u0645\u0644 \u0625\u0646\u0634\u0627\u0621 \u0628\u062f\u0644 \u0627\u0644\u062a\u0639\u062f\u064a\u0644";
-  if (/unavailable|deadline-exceeded|timeout/i.test(raw)) return "\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a";
-  if (/already-exists/i.test(raw)) return "\u0627\u0644\u0633\u062c\u0644 \u0645\u0648\u062c\u0648\u062f \u0628\u0627\u0644\u0641\u0639\u0644";
-  return "\u062d\u0635\u0644 \u062e\u0637\u0623 \u063a\u064a\u0631 \u0645\u062a\u0648\u0642\u0639 \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a";
+  if (/no document to update|not-found|NOT_FOUND/i.test(raw)) return "This record was not found on the server - it was created instead of updated";
+  if (/unavailable|deadline-exceeded|timeout/i.test(raw)) return "No connection to the server - try again";
+  if (/already-exists/i.test(raw)) return "This record already exists";
+  return "Something went wrong - try again";
 }
 var can2 = (g, k) => can(state.perms, g, k);
 var areaAllowed = (a) => areaOk(state.perms, a);
@@ -3432,6 +3432,7 @@ function start() {
     mark("visits");
   };
   const onVisitsSnap = (s) => {
+    state.visitsPrimaryOk = true;
     try {
       applyVisits(visitsMap(s), !(s && s.metadata && s.metadata.fromCache));
     } catch (e) {
@@ -3487,7 +3488,8 @@ function start() {
       }
     }
     state.visitsErrDetail = fails.join(" | ") || String(why || "");
-    if (fails.length) state.errors.visits = failCode;
+    if (fails.length && !state.visitsPrimaryOk) state.errors.visits = failCode;
+    else if (state.visitsPrimaryOk) delete state.errors.visits;
     state.ready.visits = true;
     notify2();
     return false;
@@ -3511,7 +3513,7 @@ function start() {
     });
   };
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(
-    sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince())),
+    sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()), (0, shared_fb_exports.limit)(2500)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()), (0, shared_fb_exports.limit)(2500)),
     onVisitsSnap,
     onVisitsErr
   ));
@@ -3533,6 +3535,7 @@ function stop() {
   state.visitsErrDetail = "";
   state.visitsQuery = "";
   state.visitsAltTried = false;
+  state.visitsPrimaryOk = false;
   state.supVisitsWide = false;
   state.reps = /* @__PURE__ */ new Map();
   state.doctors = /* @__PURE__ */ new Map();
@@ -7396,7 +7399,7 @@ function openKpi(kind, ctx) {
 }
 
 // dash-page-overview.js
-var f = newFilters("today");
+var f = newFilters("month");
 var rangeKey = "";
 var rangeVisits = null;
 var rangePlans = null;
@@ -7590,12 +7593,12 @@ var dash_page_overview_default = {
       ${(() => {
         if (Number(S7.visitsCount) > 0) return "";
         const e = (state.errors || {}).visits;
+        if (!e) return "";
         const det = String(state.visitsErrDetail || "");
         const perm = String(e || "").indexOf("permission-denied") >= 0;
-        const why = e ? (perm ? `\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0627\u062a\u062d\u0645\u0644\u062a\u0634 \u0628\u0633\u0628\u0628 \u0627\u0644\u0635\u0644\u0627\u062d\u064a\u0627\u062a (\u0642\u0648\u0627\u0639\u062f Firestore) \u2014 ${esc(String(e))}` : `\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u2014 ${esc(String(e))}`) : (!state.live || !state.live.visits) ? "\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0644\u0633\u0647 \u0645\u0627\u062c\u062a\u0634 \u0645\u0646 \u0627\u0644\u0633\u064a\u0631\u0641\u0631" : "\u0645\u0641\u064a\u0634 \u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0633\u062c\u0644\u0629 \u0641\u064a \u0627\u0644\u0645\u062f\u0649 \u0627\u0644\u0645\u062d\u062f\u062f";
         const dg = state.visitsDiag || null;
-        const dbg2 = `q: ${state.visitsQuery || "serverTime"} \u00b7 docs: ${dg ? dg.docs : 0} \u00b7 rows: ${(state.visits || []).length}${dg && dg.bad ? " \u00b7 bad: " + dg.bad : ""}${det ? " \u00b7 err: " + esc(det) : ""}${dg && dg.err ? " \u00b7 row-err: " + esc(dg.err) : ""}`;
-        return `<div class="alert alert-warning py-2 small mb-2" style="display:flex;gap:8px;align-items:flex-start"><i class="bi bi-info-circle"></i><span>\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a = 0 \u2014 ${why}<div class="small" style="margin-top:4px;opacity:.75;direction:ltr;text-align:left">${dbg2}</div></span></div>`;
+        const dbg2 = `q: ${state.visitsQuery || "serverTime"} \u00b7 docs: ${dg ? dg.docs : 0} \u00b7 rows: ${(state.visits || []).length}${det ? " \u00b7 err: " + esc(det) : ""}`;
+        return `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> Visits could not be loaded: <b>${esc(String(e))}</b>${perm ? " \u2014 Firestore rules blocked the read" : ""}<div class="small" style="margin-top:4px;opacity:.75;direction:ltr;text-align:left">${dbg2}</div></div>`;
       })()}
       <div class="ov2-scope">
         <span>Manager <b>${esc(mgrName)}</b></span>
@@ -7613,15 +7616,23 @@ var dash_page_overview_default = {
       } catch (e) {
       }
     };
-    bindPicker(host, "ov-mgr", (v) => {
-      ovFilter.mgr = v || "";
-      f.rep = "";
-      repaint();
-    });
-    bindPicker(host, "ov-rep", (v) => {
-      f.rep = v || "";
-      repaint();
-    });
+    try {
+      bindPicker(host, "ov-mgr", (v) => {
+        ovFilter.mgr = v || "";
+        f.rep = "";
+        repaint();
+      });
+    } catch (e) {
+      console.error("manager picker", e);
+    }
+    try {
+      bindPicker(host, "ov-rep", (v) => {
+        f.rep = v || "";
+        repaint();
+      });
+    } catch (e) {
+      console.error("rep picker", e);
+    }
     const fromIn = $("#ov-from", host), toIn = $("#ov-to", host);
     if (fromIn) fromIn.onchange = () => {
       f.from = fromIn.value || f.from;
@@ -7635,11 +7646,18 @@ var dash_page_overview_default = {
     };
     $$("#ov-quick [data-q]", host).forEach((b) => {
       b.onclick = () => {
+        try {
         const k = b.dataset.q;
         const now = today();
         f.from = k === "today" ? now : k === "week" ? weekStartOf(now) : now.slice(0, 8) + "01";
         f.to = now;
+        rangeBusy = false;
         repaint();
+        } catch (e) {
+          console.error("range preset failed", e);
+          rangeBusy = false;
+          repaint();
+        }
       };
     });
   },
@@ -10275,7 +10293,7 @@ var dash_page_reports_default = {
       "Reports center",
       "Pick a report type and a period, or export every part of the system in one Excel file",
       lvClearBtn() + (can2("actions", "export") ? `<button class="btn btn-soft" id="rp-full" title="One Excel file, data only, a sheet for each part of the system" aria-label="Export the whole system to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-full-print" title="Print or save as PDF (A4)" aria-label="Print the whole system" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="rp-bk" title="Save a backup copy on this device" aria-label="Backup now" style="padding-inline:10px"><i class="bi bi-hdd" aria-hidden="true"></i></button>` : "")
-    ) + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
+    ) + pvHubHtml() + `<div id="rep-band">${repBand(repOf(st.rep))}</div><div class="card-x"><div class="filters">
       <div style="flex:2"><label>Report type</label>${picker({ id: "rp-t", value: st.type, allLabel: "All report types", placeholder: "Search report type", items: typesNow().map((k) => ({ v: k, label: TYPES[k] })) })}</div>
       <div><label>Date</label><input type="date" id="rp-d" class="form-control" value="${st.date}"></div>
       <div><label>Manager</label>${picker({ id: "rp-orgm", allLabel: "All managers", value: st.orgMgr || "", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
@@ -10290,6 +10308,10 @@ var dash_page_reports_default = {
     };
     hint();
     refreshManagerFilter(host);
+    try {
+      pvHubMount(host);
+    } catch (e) {
+    }
     const fb = $("#rp-full", host);
     if (fb) fb.onclick = async () => {
       const old = fb.innerHTML;
@@ -10681,17 +10703,35 @@ var dash_page_settings_default = {
           const msg = $("#acct-purge-msg", leftHost);
           if (!await confirmBox(`Remove <b>${info.leftovers.length}</b> leftover account record${info.leftovers.length === 1 ? "" : "s"}?<br><span class="small">Their sign-in accounts are deleted from the sign-in service first. Records that still belong to a live account are not touched.</span>`, "Clean up", true)) return;
           btn.disabled = true;
-          if (msg) msg.textContent = "Working\u2026";
-          const out = await purgeAccountLeftovers((n, total) => {
-            if (msg) msg.textContent = `Working\u2026 ${n}/${total}`;
-          });
-          if (out.stopped === "not-configured") {
+          if (msg) msg.textContent = "Working...";
+          let out = null;
+          try {
+            out = await purgeAccountLeftovers((n, total) => {
+              if (msg) msg.textContent = `Working... ${n}/${total}`;
+            });
+          } catch (e) {
+            if (msg) msg.innerHTML = `<span class="text-danger">Clean up failed: ${esc(String(e && (e.code || e.message) || e))}</span>`;
+            btn.disabled = false;
+            return;
+          }
+          if (out && out.stopped === "not-configured") {
             if (msg) msg.innerHTML = `<span class="text-danger">The deletion service is not set up yet, so nothing was removed. Do the setup steps first.</span>`;
             btn.disabled = false;
             return;
           }
-          toast2(`Cleaned up ${out.removed} account record${out.removed === 1 ? "" : "s"}${out.kept ? ` · ${out.kept} kept` : ""}`, out.kept ? "inf" : "ok", 9e3);
-          await paintLeftovers();
+          if (out && out.stopped && !out.removed) {
+            if (msg) msg.innerHTML = `<span class="text-danger">Clean up stopped (${esc(String(out.stopped))}) - nothing was removed.</span>`;
+            btn.disabled = false;
+            return;
+          }
+          const doneN = out ? out.removed : 0;
+          const keptN = out ? out.kept : 0;
+          leftHost.innerHTML = `<div class="card-x"><div class="small text-success"><i class="bi bi-check2-circle"></i> Cleaned up ${doneN} record${doneN === 1 ? "" : "s"}${keptN ? ` \u00b7 ${keptN} kept` : ""}.</div></div>`;
+          toast2(`Cleaned up ${doneN} account record${doneN === 1 ? "" : "s"}${keptN ? ` \u00b7 ${keptN} kept` : ""}`, keptN ? "inf" : "ok", 9e3);
+          setTimeout(() => {
+            leftHost.innerHTML = "";
+            paintLeftovers();
+          }, 2600);
         };
       };
       paintLeftovers();
@@ -14377,7 +14417,7 @@ var moneyOrDash = (v) => v === null || v === void 0 || !Number.isFinite(Number(v
 function reqWanted(r) {
   const items = Array.isArray(r.products) ? r.products : [];
   const parts = items.filter((it) => it && it.name && Number(it.qty) > 0).map((it) => `${it.name} \xD7 ${Number(it.qty)}`);
-  if (parts.length) return parts.join("\u060C ");
+  if (parts.length) return parts.join(", ");
   return S6(r.description || r.type || "");
 }
 function doctorVisits(name) {
@@ -14595,7 +14635,7 @@ var dash_page_rep_default = {
     } else {
       body.innerHTML = `<div class="card-x"><h6>Account</h6><div class="acct-list">
         <div class="acct-row"><div><b>PIN</b><small>Creating a new PIN stops the old one immediately</small></div><button class="btn btn-soft" id="d-pin"><i class="bi bi-key ms-1"></i> Reset</button></div>
-        <div class="acct-row"><div><b>\u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D (\u0622\u064A\u0641\u0648\u0646)</b><small dir="rtl" style="text-align:right;display:block">\u0645\u0641\u0639\u0651\u0644: \u0627\u0644\u0645\u0646\u062F\u0648\u0628 \u064A\u0642\u062F\u0631 \u064A\u0633\u062C\u0644 \u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0645\u062A\u0635\u0641\u062D \u0627\u0644\u0622\u064A\u0641\u0648\u0646\u060C \u0648\u0643\u0644 \u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u062A\u062A\u062D\u0641\u0638 \u0628\u0639\u0644\u0627\u0645\u0629 \xAB\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642\xBB \u0648\u0628\u062A\u062F\u062E\u0644 \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629. \u0645\u0642\u0641\u0648\u0644: \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0645\u0631\u0641\u0648\u0636\u0629.</small><small>Browser visits for this rep: every browser visit is stored as unverified and goes to review.</small></div><button class="btn ${r.allowBrowserVisits ? "btn-soft text-danger" : "btn-navy"}" id="d-browser">${r.allowBrowserVisits ? "\u0625\u0642\u0641\u0627\u0644" : "\u062A\u0641\u0639\u064A\u0644"}</button></div>
+        <div class="acct-row"><div><b>Browser visits (iPhone)</b><small>On: the rep can record a visit from the iPhone browser. Every browser visit is stored as unverified and goes to review. Off: browser visits are rejected.</small></div><button class="btn ${r.allowBrowserVisits ? "btn-soft text-danger" : "btn-navy"}" id="d-browser">${r.allowBrowserVisits ? "Turn off" : "Turn on"}</button></div>
         <div class="acct-row"><div><b>Account status</b><small>${r.status === "active" ? "The account is active. Suspending it stops the rep from using the app" : "The account is suspended now"}</small></div><button class="btn ${r.status === "active" ? "btn-soft text-danger" : "btn-navy"}" id="d-stat">${r.status === "active" ? "Suspend account" : "Activate account"}</button></div>
         <div class="acct-row"><div><b>Delete rep</b><small>Removes the rep, his visits, his plans and his notifications, and his sign-in account too when the app still knows his password. This cannot be undone</small></div><button class="btn btn-soft text-danger" id="d-del"><i class="bi bi-trash ms-1"></i> Permanent delete</button></div></div></div>`;
     }
@@ -14629,11 +14669,11 @@ var dash_page_rep_default = {
     );
     if ($("#d-browser", host)) $("#d-browser", host).onclick = async () => {
       const on = !r.allowBrowserVisits;
-      const q2 = on ? "\u0627\u0644\u0633\u0645\u0627\u062D \u0644\u0644\u0645\u0646\u062F\u0648\u0628 \u0628\u062A\u0633\u062C\u064A\u0644 \u0632\u064A\u0627\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D\u061F \u0643\u0644 \u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0628\u062A\u062A\u062D\u0641\u0638 \xAB\u0645\u0635\u062F\u0631 \u063A\u064A\u0631 \u0645\u062A\u062D\u0642\u0642\xBB \u0648\u0628\u062A\u062F\u062E\u0644 \u0627\u0644\u0645\u0631\u0627\u062C\u0639\u0629." : "\u0625\u0642\u0641\u0627\u0644 \u062A\u0633\u062C\u064A\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0627\u062A \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D \u0644\u0647\u0630\u0627 \u0627\u0644\u0645\u0646\u062F\u0648\u0628\u061F";
-      if (!await confirmBox(q2, on ? "\u062A\u0641\u0639\u064A\u0644" : "\u0625\u0642\u0641\u0627\u0644")) return;
+      const q2 = on ? "Allow this rep to record visits from the browser? Every browser visit is stored as unverified and goes to review." : "Turn off browser visits for this rep?";
+      if (!await confirmBox(q2, on ? "Turn on" : "Turn off")) return;
       try {
         await setBrowserVisits(id, on);
-        toast2(on ? "\u062A\u0645 \u0627\u0644\u062A\u0641\u0639\u064A\u0644" : "\u062A\u0645 \u0627\u0644\u0625\u0642\u0641\u0627\u0644", "ok");
+        toast2(on ? "Browser visits are on" : "Browser visits are off", "ok");
       } catch (e) {
         toast2(errText(e), "err");
       }
@@ -15734,7 +15774,7 @@ function ffPeoplePage(kind) {
               parts: [{ name: "Employees", headers: LOGIN_HEADERS, rows: stripMeta(empOut) }, { name: "Managers", headers: LOGIN_HEADERS, rows: stripMeta(mgrOut) }]
             });
             const tempCount = [...sessionPw.values()].filter(Boolean).length;
-            toast2(`Logins exported: ${emp2.total + mgr2.total} records · ${tempCount ? `${tempCount} temporary password${tempCount === 1 ? "" : "s"} in the \u201C\u0628\u0627\u0633\u0648\u0631\u062F \u0645\u0624\u0642\u062A\u201D column` : "no temporary passwords in this session (press New temp password on a row first)"}${written === "csv" ? " · CSV (the Excel library did not load)" : ""}`, "ok", 12e3);
+            toast2(`Logins exported: ${emp2.total + mgr2.total} records \u00b7 ${tempCount ? `${tempCount} temporary password${tempCount === 1 ? "" : "s"} in the "Temporary password" column` : "no temporary passwords in this session (press New temp password on a row first)"}${written === "csv" ? " \u00b7 CSV (the Excel library did not load)" : ""}`, "ok", 9e3);
           } catch (e) {
             toast2(errText(e) || "Could not export the logins", "err", 8e3);
           } finally {
@@ -16880,7 +16920,7 @@ function bodyHtml() {
       const on = pv.v === false ? false : true;
       const pr = permRange(p, rp, g.g, it.k), rg = pr.r, rs = rangeState(pr.inh ? rp : p, g.g, it.k);
       const lbv = lbOf(p, g.g, it.k).mode || lbOf(p, g.g, it.k).days ? lbOf(p, g.g, it.k) : lbOf(rp, g.g, it.k);
-      const tag = (rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "") + (pv.inh || pr.inh ? `<span class="pm-tag inh">\u0645\u0646 \u0627\u0644\u062F\u0648\u0631</span>` : "");
+      const tag = (rs === "active" ? `<span class="pm-tag act">Timed</span>` : rs === "expired" ? `<span class="pm-tag exp">Expired</span>` : rs === "before" ? `<span class="pm-tag bef">Not started</span>` : "") + (pv.inh || pr.inh ? `<span class="pm-tag inh">From the role</span>` : "");
       const hasAdv = !!(rg.from || rg.to || lbv.mode);
       return `<label class="pm-row ${can(p, g.g, it.k) ? "" : "off"}${pv.inh || pr.inh ? " inh" : ""}"><input type="checkbox" class="form-check-input" data-g="${g.g}" data-k="${it.k}" ${on ? "checked" : ""}>
           <span class="pm-name"><span>${esc(it.l)}</span>${tag}${hintOf(g.g, it.k) ? `<span class="pm-hint">${esc(hintOf(g.g, it.k))}</span>` : ""}</span>
@@ -18879,8 +18919,7 @@ async function pvVisits(from, to) {
 }
 // ---- بناء صفوف التقارير ----
 async function pvBuild(key, from, to) {
-  const planned = await pvPlannedLines(from, to);
-  const visits = await pvVisits(from, to);
+  const [planned, visits] = await Promise.all([pvPlannedLines(from, to), pvVisits(from, to)]);
   const plannedSet = new Set(planned.map((p) => p.repId + "|" + p.doctorId));
   const rows = [];
 
@@ -19311,18 +19350,128 @@ var PV_REPORTS = [
   { k: "daysDetails", t: "Days Details", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
-  { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 0, why: "needs service cost and sales data the app does not capture",
-    filters: [], cols: [["customer", "Customer"]] },
-  { k: "employeeLog", t: "Employee Log History", period: "month", need: 0, why: "needs a history of team/profile changes the app does not record",
-    filters: [], cols: [["code", "Employee Code"]] },
-  { k: "topSales", t: "Top Sales Report", period: "day", need: 0, why: "needs sales data (amount and quantity) the app does not capture",
-    filters: [], cols: [["employee", "Employee"]] },
-  { k: "salesAchievement", t: "Sales Achievement Report", period: "month", need: 0, why: "needs sales against target and a marketing budget the app does not capture",
-    filters: [], cols: [["employee", "Employee"]] },
-  { k: "surveys", t: "Surveys Report", period: "month", need: 0, why: "needs survey questions and answers the app does not capture",
-    filters: [], cols: [["type", "Type"]] }
+  { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1, gap: 1,
+    filters: ["team", "employee", "area"],
+    cols: [["customer", "Customer"], ["type", "Type"], ["area", "Area"], ["employee", "Employee"], ["visits", "Visits count"], ["last", "Last visit date"], ["serviceCost", "Service cost"]] },
+  { k: "employeeLog", t: "Employee Log History", period: "month", need: 1, gap: 1,
+    filters: ["team", "employee"],
+    cols: [["code", "Employee Code"], ["name", "Employee"], ["field", "Field"], ["old", "Old value"], ["new", "New value"], ["at", "Changed at"]] },
+  { k: "topSales", t: "Top Sales Report", period: "day", need: 1, gap: 1,
+    filters: ["team", "employee", "area"],
+    cols: [["employee", "Employee"], ["team", "Team"], ["area", "Area"], ["visits", "Visits count"], ["amount", "Sales amount"], ["qty", "Sales quantity"]] },
+  { k: "salesAchievement", t: "Sales Achievement Report", period: "month", need: 1, gap: 1,
+    filters: ["team", "employee"],
+    cols: [["employee", "Employee"], ["team", "Team"], ["target", "Sales target"], ["amount", "Sales amount"], ["ach", "Achievement"], ["visits", "Visits count"]] },
+  { k: "surveys", t: "Surveys Report", period: "month", need: 1, gap: 1,
+    filters: ["team", "employee"],
+    cols: [["type", "Type"], ["survey", "Survey"], ["customer", "Customer"], ["employee", "Employee"], ["date", "Date"], ["answer", "Answer"]] }
 ];
 var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
+
+// ---- 6.308: مركز التقارير — كل تقارير PharmaVee في مكان واحد ----
+var PV_GAP_NOTE = "Columns shown as \u2014 are not captured in Sernova yet. They fill in once the field is recorded.";
+var PV_DASH = "\u2014";
+function pvInRange(v) {
+  const d = String(v.dayKey || (v.deviceTime || "").slice(0, 10) || "");
+  return (!PV_ST.from || d >= PV_ST.from) && (!PV_ST.to || d <= PV_ST.to);
+}
+function pvMissingRows(key) {
+  const reps = repsList();
+  const visits = (state.visits || []).filter(pvInRange);
+  const empOf = (r) => ({ employee: r.name, team: r.team || "", area: r.area || "" });
+  if (key === "servedCustomers") {
+    const seen = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const k2 = String(v.repId || "") + "|" + String(v.doctorId || "");
+      const o = seen.get(k2) || { repId: v.repId, docId: v.doctorId, n: 0, last: "" };
+      o.n++;
+      const d = String(v.dayKey || "");
+      if (d > o.last) o.last = d;
+      seen.set(k2, o);
+    });
+    return [...seen.values()].map((o) => {
+      const d = state.doctors.get(String(o.docId)) || {};
+      const r = reps.find((x3) => x3.id === o.repId) || {};
+      return { customer: S5(d.name), type: S5(d.type) || "Doctor", area: S5(d.area || r.area), employee: S5(r.name), visits: o.n, last: o.last, serviceCost: PV_DASH };
+    });
+  }
+  if (key === "employeeLog") {
+    return reps.map((r) => ({ code: S5(r.code), name: S5(r.name), field: PV_DASH, old: PV_DASH, new: PV_DASH, at: PV_DASH }));
+  }
+  if (key === "topSales" || key === "salesAchievement") {
+    const byRep = /* @__PURE__ */ new Map();
+    visits.forEach((v) => byRep.set(String(v.repId || ""), (byRep.get(String(v.repId || "")) || 0) + 1));
+    return reps.map((r) => {
+      const base = { ...empOf(r), visits: byRep.get(String(r.id)) || 0 };
+      if (key === "topSales") return { ...base, amount: PV_DASH, qty: PV_DASH };
+      return { ...base, target: PV_DASH, amount: PV_DASH, ach: PV_DASH };
+    });
+  }
+  if (key === "surveys") {
+    return reps.map((r) => ({ type: PV_DASH, survey: PV_DASH, customer: PV_DASH, employee: S5(r.name), date: PV_DASH, answer: PV_DASH }));
+  }
+  return [];
+}
+function pvHubHtml() {
+  if (!PV_ST.to) {
+    PV_ST.to = today();
+    PV_ST.from = today().slice(0, 8) + "01";
+  }
+  const ready = PV_REPORTS.filter((r) => !r.gap);
+  const gap = PV_REPORTS.filter((r) => r.gap);
+  const btn = (r) => `<button type="button" class="pv-rb${PV_ST.key === r.k ? " on" : ""}" data-pvreport="${esc(r.k)}"><b>${esc(r.t)}</b><small>${r.period === "month" ? "Monthly" : "Daily"}${r.gap ? " \u00b7 some fields are missing" : ""}</small></button>`;
+  return `<div class="card-x pv-hub"><div class="pv-hub-h"><b>PharmaVee reports</b><span class="n">${PV_REPORTS.length}</span></div>
+    <div class="pv-hub-g">${ready.map(btn).join("")}</div>
+    <div class="pv-hub-h" style="margin-top:10px"><b>Reports with fields not captured yet</b><span class="n">${gap.length}</span></div>
+    <div class="pv-hub-g">${gap.map(btn).join("")}</div>
+    <div class="pv-hub-f"><input type="date" id="pv-from" class="form-control form-control-sm" value="${esc(PV_ST.from || "")}" style="max-width:150px"><input type="date" id="pv-to" class="form-control form-control-sm" value="${esc(PV_ST.to || "")}" style="max-width:150px">
+      <button type="button" class="btn btn-gold btn-sm" id="pv-go"><i class="bi bi-play-fill ms-1"></i> Display</button>
+      <button type="button" class="btn btn-soft btn-sm" id="pv-xl"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42"></i> Excel</button>
+      <span class="small text-secondary" id="pv-cur">${esc(pvReport(PV_ST.key).t)}</span></div>
+    <div id="pv-out">${PV_ST.loaded ? (PV_ST.note ? `<div class="pv-note">${esc(PV_GAP_NOTE)}</div>` : "") + pvPageHtml() : `<div class="small text-secondary" style="padding:10px 12px">${esc(PV_GAP_NOTE ? "Pick a report, then press Display." : "")}</div>`}</div></div>`;
+}
+async function pvOpenReport(host, key) {
+  const rep = pvReport(key);
+  PV_ST.key = key;
+  PV_ST.page = 0;
+  PV_ST.sort = "";
+  PV_ST.filters = {};
+  PV_ST.groups = [];
+  const t3 = today();
+  PV_ST.to = host.querySelector("#pv-to")?.value || PV_ST.to || t3;
+  PV_ST.from = host.querySelector("#pv-from")?.value || PV_ST.from || (rep.period === "month" ? t3.slice(0, 8) + "01" : t3);
+  const out = host.querySelector("#pv-out");
+  const cur = host.querySelector("#pv-cur");
+  if (cur) cur.textContent = rep.t;
+  host.querySelectorAll("[data-pvreport]").forEach((b) => b.classList.toggle("on", b.getAttribute("data-pvreport") === key));
+  if (!out) return;
+  out.innerHTML = skeleton(1);
+  try {
+    const rows = rep.gap ? pvMissingRows(key) : await pvBuild(key, PV_ST.from, PV_ST.to);
+    PV_ST.rows = rows || [];
+    PV_ST.loaded = true;
+    PV_ST.note = !!rep.gap;
+    out.innerHTML = (PV_ST.note ? `<div class="pv-note">${esc(PV_GAP_NOTE)}</div>` : "") + pvPageHtml();
+    pvWire(host);
+  } catch (e) {
+    out.innerHTML = `<div class="alert alert-danger">Could not build this report: ${esc(String(e && e.message || e))}</div>`;
+  }
+}
+function pvHubMount(host) {
+  host.querySelectorAll("[data-pvreport]").forEach((b) => b.onclick = () => pvOpenReport(host, b.getAttribute("data-pvreport")));
+  const go = host.querySelector("#pv-go");
+  if (go) go.onclick = () => pvOpenReport(host, PV_ST.key);
+  const xl = host.querySelector("#pv-xl");
+  if (xl) xl.onclick = async () => {
+    const rows = pvFiltered();
+    if (!rows.length) return toast2("Nothing to export yet \u2014 press Display first.", "inf");
+    const cols = pvReport(PV_ST.key).cols;
+    await exportParts({ filename: `${pvReport(PV_ST.key).t}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
+    toast2("Excel exported \u2014 every row, not only this page.", "ok");
+  };
+  if (PV_ST.loaded) pvWire(host);
+}
+
 
 // ---- الجدول: فلتر/ترتيب/تجميع/صفحات ----
 function pvFiltered() {
@@ -20249,7 +20398,7 @@ function __themesSection(host) {
   box.id = "thm-sec";
   box.className = "card-x";
   box.style.cssText = "padding:14px 16px;margin-bottom:14px";
-  const head = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><i class="bi bi-palette" style="color:var(--gold)"></i><b style="color:var(--title);font-size:13.5px">Theme</b><span style="font-size:11.5px;color:var(--mut)">الوضع الفاتح بيتغير من هنا، والداكن زي ما هو</span></div>';
+  const head = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><i class="bi bi-palette" style="color:var(--gold)"></i><b style="color:var(--title);font-size:13.5px">Theme</b><span style="font-size:11.5px;color:var(--mut)">Light mode is chosen here; dark mode stays as it is</span></div>';
   const grid = '<div class="thm-grid">' + opts.map((o) => '<button type="button" class="thm-opt' + (on(o.k) ? " on" : "") + '" data-thm="' + o.k + '">' +
     (on(o.k) ? '<i class="bi bi-check-circle-fill ck"></i>' : '') +
     '<div class="thm-sw">' + o.sw.map((c) => '<i style="background:' + c + '"></i>').join("") + '</div>' +

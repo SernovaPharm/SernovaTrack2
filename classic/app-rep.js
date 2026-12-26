@@ -543,8 +543,8 @@ var GPS_ATTEMPTS = 3;
 var GPS_WATCH_MS = 8e3;
 var LOGIN_DOMAIN = "pharmatrack.local";
 var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" + encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";
-var APP_ONLY_TITLE = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0645\u0646 \u062A\u0637\u0628\u064A\u0642 Sernova";
-var APP_ONLY_MSG = "\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0634 \u0647\u062A\u062A\u0642\u0628\u0644 \u0645\u0646 \u0627\u0644\u0645\u062A\u0635\u0641\u062D. \u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova \u0639\u0644\u0649 \u0627\u0644\u0645\u0648\u0628\u0627\u064A\u0644 \u0648\u0633\u062C\u0651\u0644 \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0645\u0646 \u0647\u0646\u0627\u0643\u060C \u0648\u0628\u0639\u062F\u0647\u0627 \u0627\u0631\u062C\u0639 \u0644\u0644\u062A\u0627\u0628\u0644\u062A \u0623\u0648 \u0627\u0644\u0643\u0645\u0628\u064A\u0648\u062A\u0631 \u0644\u0648 \u062A\u062D\u0628.";
+var APP_ONLY_TITLE = "Visits are recorded from the Sernova app";
+var APP_ONLY_MSG = "A visit cannot be accepted from the browser. Open the Sernova app on the phone and record it there, then come back to the tablet or computer.";
 var APP_ONLY_EN = "Visits can only be logged from the Sernova Android app.";
 var DAYS = [
   { key: "sat", name: "Saturday" },
@@ -723,7 +723,7 @@ function drDays(days) {
   });
   return o;
 }
-var DOCTOR_WEEK_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0639\u0646\u062F\u0643 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u062F\u0647 \u062E\u0644\u0627\u0635";
+var DOCTOR_WEEK_MSG = "This doctor is already booked for you this week";
 function visitDoneInWeek(doctorIdValue, weekStart, visits) {
   const id = String(doctorIdValue || "");
   if (!id || !weekStart) return false;
@@ -742,7 +742,7 @@ function duplicateDoctorInWeek(items) {
   }
   return "";
 }
-var DOCTOR_TODAY_MSG = "\u0627\u0644\u062F\u0643\u062A\u0648\u0631 \u062F\u0647 \u0645\u062A\u0633\u062C\u0644 \u0627\u0644\u0646\u0647\u0627\u0631\u062F\u0629 \u062E\u0644\u0627\u0635";
+var DOCTOR_TODAY_MSG = "This doctor is already booked for you today";
 function visitDoneOn(doctorIdValue, dayKey, visits) {
   const id = String(doctorIdValue || "");
   if (!id) return false;
@@ -1614,7 +1614,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.307";
+var APP_BUILD = "6.312";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2404,7 +2404,7 @@ function offlineHint() {
   el = document.createElement("div");
   el.id = "offline-hint";
   el.style.cssText = "position:fixed;left:8px;right:8px;bottom:12px;z-index:2147482000;background:#1f4e79;color:#fff;font:600 13px/1.5 Arial,sans-serif;padding:10px 14px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.25);text-align:center";
-  el.textContent = "\u0627\u062a\u0635\u0644 \u0628\u0627\u0644\u0646\u062a \u0645\u0631\u0629 \u0648\u0627\u062d\u062f\u0629 \u0639\u0634\u0627\u0646 \u0628\u064a\u0627\u0646\u0627\u062a\u0643 \u062a\u0646\u0632\u0644";
+  el.textContent = "Connect to the internet once so your data can download";
   try {
     document.body.appendChild(el);
   } catch (e) {
@@ -3424,7 +3424,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
 
   if (visitDoneOn(doctor && doctor.id, dayKeyOf(), state.visits)) throw new Error(DOCTOR_TODAY_MSG);
   if (visitDoneInWeek(doctor && doctor.id, weekStartOf(dayKeyOf()), state.visits)) throw new Error(DOCTOR_WEEK_MSG);
-  if (planDate && String(planDate) < dayKeyOf()) throw new Error("\u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u062F\u064A \u0645\u0646 \u064A\u0648\u0645 \u0641\u0627\u062A\u060C \u0645\u064A\u0646\u0641\u0639\u0634 \u062A\u062A\u0633\u062C\u0644 \u0628\u0639\u062F \u0645\u0627 \u0627\u0644\u064A\u0648\u0645 \u062E\u0644\u0635. \u0627\u0644\u0632\u064A\u0627\u0631\u0629 \u0628\u062A\u062A\u0633\u062C\u0644 \u0641\u064A \u064A\u0648\u0645\u0647\u0627 \u0628\u0633.");
+  if (planDate && String(planDate) < dayKeyOf()) throw new Error("This visit is from a past day. A visit can only be recorded on its own day.");
   await guardAction();
   const manager = visitType === "double" && state.managers.find((m) => managerValue(m) === withManagerKey);
   if (visitType === "double" && !manager) throw new Error("Choose a manager from the current list.");
@@ -5865,7 +5865,7 @@ function openVisitSheet(doctor, kind, planDate) {
             msg.innerHTML = `<div class="alert alert-danger py-3 mb-0" dir="rtl" style="text-align:right">
               <b>${esc(APP_ONLY_TITLE)}</b><br>${esc(APP_ONLY_MSG)}
               <div class="mt-2" dir="ltr" style="font-size:.85em;opacity:.85;text-align:left">${esc(APP_ONLY_EN)}</div>
-              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">\u0627\u0641\u062A\u062D \u062A\u0637\u0628\u064A\u0642 Sernova</a></div>`;
+              <a class="btn btn-navy btn-sm mt-2" href="${APP_ANDROID_OPEN}">Open the Sernova app</a></div>`;
           } else {
             msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(authErrorText(e))}</div>`;
           }
@@ -7093,12 +7093,12 @@ async function offlineSignIn(code, pin) {
 function pwReqErrorText(e) {
   var c = String(e && (e.code || e.message) || e || "");
   var k = c.toLowerCase();
-  if (k.indexOf("permission-denied") >= 0) return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634: \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u0631\u0641\u0636 \u0627\u0644\u0643\u062a\u0627\u0628\u0629 (permission-denied) \u2014 \u0642\u0648\u0627\u0639\u062f Firestore \u0645\u062d\u062a\u0627\u062c\u0629 \u062a\u062d\u062f\u064a\u062b. \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
-  if (k.indexOf("unavailable") >= 0 || k.indexOf("network-request-failed") >= 0 || k.indexOf("deadline-exceeded") >= 0 || k.indexOf("offline") >= 0) return "\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u062f\u0644\u0648\u0642\u062a \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0628\u0639\u062f \u0644\u062d\u0638\u0629.";
-  if (k.indexOf("resource-exhausted") >= 0) return "\u0645\u062d\u0627\u0648\u0644\u0627\u062a \u0643\u062a\u064a\u0631 \u2014 \u0627\u0633\u062a\u0646\u0649 \u062f\u0642\u064a\u0642\u0629 \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
-  if (k.indexOf("not-found") >= 0) return "\u0627\u0644\u0645\u0633\u0627\u0631 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0639\u0644\u0649 \u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u2014 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
-  if (k.indexOf("invalid-argument") >= 0) return "\u0627\u0644\u0643\u0648\u062f \u0645\u0634 \u0645\u0642\u0628\u0648\u0644 \u2014 \u0631\u0627\u062c\u0639 \u0627\u0644\u0643\u0648\u062f \u0648\u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a.";
-  return "\u0627\u0644\u0637\u0644\u0628 \u0645\u0627\u062a\u0628\u0639\u062a\u0634 (" + c + ") \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a \u0623\u0648 \u0643\u0644\u0645 \u0627\u0644\u0625\u062f\u0627\u0631\u0629.";
+  if (k.indexOf("permission-denied") >= 0) return "The request was not sent: the server refused the write (permission-denied). Firestore rules need updating - tell the admin.";
+  if (k.indexOf("unavailable") >= 0 || k.indexOf("network-request-failed") >= 0 || k.indexOf("deadline-exceeded") >= 0 || k.indexOf("offline") >= 0) return "No connection to the server right now - try again in a moment.";
+  if (k.indexOf("resource-exhausted") >= 0) return "Too many attempts - wait a minute and try again.";
+  if (k.indexOf("not-found") >= 0) return "This path does not exist on the server - tell the admin.";
+  if (k.indexOf("invalid-argument") >= 0) return "That code is not accepted - check it and try again.";
+  return "The request was not sent (" + c + ") - try again or tell the admin.";
 }
 async function forgotPassword(code) {
   var c = normCode(code);
@@ -7176,7 +7176,7 @@ function renderLogin(err = "", notice = "") {
     fb.disabled = true;
     try {
       await forgotPassword(code);
-      toast2("\u062a\u0645 \u0625\u0631\u0633\u0627\u0644 \u0627\u0644\u0637\u0644\u0628 \u0644\u0644\u0625\u062f\u0627\u0631\u0629 \u2014 \u062d\u064a\u062a\u0638\u0628\u0637 \u0644\u0643 \u0627\u0644\u0628\u0627\u0633\u0648\u0631\u062f \u0648\u062a\u062f\u062e\u0644 \u0628\u0640 123456", "ok", 12e3);
+      toast2("Request sent to the admin. Your password will be reset and you can sign in with 123456.", "ok", 12e3);
       fb.disabled = false;
     } catch (e) {
       toast2(String(e && e.message || e), "err", 12e3);

@@ -1,9 +1,9 @@
-import { esc } from "./shared-utils.js?v=6.307";
-import { ensureXlsx } from "./shared-libs.js?v=6.307";
-import { LOC_STATUS } from "./shared-constants.js?v=6.307";
+import { esc } from "./shared-utils.js?v=6.312";
+import { ensureXlsx } from "./shared-libs.js?v=6.312";
+import { LOC_STATUS } from "./shared-constants.js?v=6.312";
 
-import { translateTree, t, tExact, dateLoc, getLang } from "./shared-i18n.js?v=6.307";
-import { toast as slimToast } from "./shared-toast.js?v=6.307";
+import { translateTree, t, tExact, dateLoc, getLang } from "./shared-i18n.js?v=6.312";
+import { toast as slimToast } from "./shared-toast.js?v=6.312";
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 
