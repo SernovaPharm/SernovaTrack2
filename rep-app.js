@@ -1,22 +1,22 @@
-import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.393";
-import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js?v=6.393";
-import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js?v=6.393";
-import { MGR_TABS, startManager, logAppSession } from "./rep-manager.js?v=6.393";
-import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js?v=6.393";
-import { initTitleAnim } from "./shared-title.js?v=6.393";
+import { sectionEnabled, watchSections } from "./shared-sections.js?v=6.395";
+import { watchAuth, login, authErrorText, state, subscribe, refreshRepData, markNotifsRead, overdueItems, initBranding, setKickHandler, saveDeviceToken, syncDeviceToken, can, peekNotice, clearKick, changePassword, logout, needsPinChange, startAfterPinChange, clearPinChange } from "./rep-data.js?v=6.395";
+import { viewToday, viewPlan, viewDoctors, viewHistory, viewMore, moreAvailable, openPasswordSheet, openPhotoPicker, avatarHtml } from "./rep-views.js?v=6.395";
+import { MGR_TABS, startManager, logAppSession } from "./rep-manager.js?v=6.395";
+import { applyDir, forceLang, translateTree, dateLoc, t, registerNames } from "./shared-i18n.js?v=6.395";
+import { initTitleAnim } from "./shared-title.js?v=6.395";
 // الواجهة إنجليزي فقط في Rep app (بدون تغيير أي وظيفة or تصmيm)
 applyDir();
 initTitleAnim();
-import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js?v=6.393";
-import { inApp } from "./rep-install.js?v=6.393";
-import { setPref, effective } from "./shared-theme.js?v=6.393";
-import { esc } from "./shared-utils.js?v=6.393";
-import { brandMark, brandNow } from "./shared-branding.js?v=6.393";
-import { PASSWORD_MIN } from "./shared-password.js?v=6.393";
-import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.393";
-import { APP_BUILD, initUpdate } from "./shared-updater.js?v=6.393";
-import { hybridNative, startNative } from "./shared-native.js?v=6.393";
-import { effSig } from "./shared-perms.js?v=6.393";
+import { $, $$, toast, openSheet, noteBox } from "./rep-ui.js?v=6.395";
+import { inApp } from "./rep-install.js?v=6.395";
+import { setPref, effective } from "./shared-theme.js?v=6.395";
+import { esc } from "./shared-utils.js?v=6.395";
+import { brandMark, brandNow } from "./shared-branding.js?v=6.395";
+import { PASSWORD_MIN } from "./shared-password.js?v=6.395";
+import { pushSupported, pushConfigured, pushPermission, enablePush, existingToken } from "./shared-push.js?v=6.395";
+import { APP_BUILD, initUpdate } from "./shared-updater.js?v=6.395";
+import { hybridNative, startNative } from "./shared-native.js?v=6.395";
+import { effSig } from "./shared-perms.js?v=6.395";
 
 const TABS = [["today", "Today", "bi-house-door", viewToday], ["plan", "Plan", "bi-calendar-week", viewPlan], ["doctors", "Doctors", "bi-people", viewDoctors], ["history", "History", "bi-clock-history", viewHistory], ["more", "More", "bi-three-dots", viewMore]];
 // التابات الmسmوحة لهذا Rep from شاشة الصلاحيات (تاب mحجوب لا يظهر ولا يُفتح حتى بالرابط)
