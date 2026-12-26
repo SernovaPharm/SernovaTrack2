@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.362";
+var APP_BUILD = "6.363";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4705,6 +4705,21 @@ async function repairManagerLinks() {
   }
 }
 async function assignTeam(uid, repIds) {
+  /* 6.363: always store the manager's LOGIN uid - the same value his own session carries */
+  let uid2 = S5(uid);
+  const mrec2 = asArray(ff.managers).find((m) => S5(m.id) === S5(uid) || S5(m.loginUid) === S5(uid) || S5(m.uid) === S5(uid));
+  if (mrec2) {
+    let cand = S5(mrec2.loginUid);
+    if (!cand && mrec2.code) {
+      try {
+        cand = S5(await uidOf(mrec2.code));
+      } catch (e) {
+        cand = "";
+      }
+    }
+    if (cand) uid2 = cand;
+  }
+  uid = uid2;
   const next = new Set(repIds);
   const cur2 = new Set(collValues(state.reps).filter((r) => r.managerId === uid).map((r) => r.id));
   for (const id of [...next].filter((id2) => !cur2.has(id2))) await setRepManager(id, uid);
@@ -18860,7 +18875,7 @@ var MANAGER_ONLY = /* @__PURE__ */ new Set(["b-movement"]);
 // 6.172: مدير الفريق بقى يفتح نفس شاشات الأدمن (بس على فريقه)، وممنوع عليه شاشات الإدارة بس
 /* 6.360: the team manager gets the same sidebar as the admin, minus the screens that touch other teams */
 var SUP_HIDDEN = /* @__PURE__ */ new Set(["reps", "managers", "app-log", "ff-managers", "ff-products", "ff-teams", "rep", "rep-new", "perms", "settings"]);
-var canPage = (k) => sectionEnabled(k) && (!isSup() || !SUP_HIDDEN.has(k)) && can2("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager" || (isSup() && k === "b-movement"));
+var canPage = (k) => sectionEnabled(k) && (!isSup() || !SUP_HIDDEN.has(k)) && ((isSup() && !(state.perms && state.perms.pages)) ? true : can2("pages", k)) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager" || (isSup() && k === "b-movement"));
 watchSections(() => {
   if (signedIn) renderShell();
 });
