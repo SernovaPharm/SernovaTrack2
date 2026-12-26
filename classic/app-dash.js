@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.399";
+var APP_BUILD = "6.400";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -20049,7 +20049,7 @@ function pmReadOnly(host) {
 // نفس سلوك PharmaVee: زر Display، فلتر لكل عمود، ترتيب بالعنوان، تجميع بسحب العمود،
 // صفحات 5/10/20/50/100/200، وتصدير إكسيل لكل الصفوف. مفيش زر طباعة في القسم ده.
 var PV_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-var PV_ST = { key: "coverage", from: "", to: "", rows: [], shown: [], page: 0, size: 20, sort: "", dir: 1, groups: [], filters: {}, busy: false, loaded: false, open: {}, tabs: true };
+var PV_ST = { key: "coverage", from: "", to: "", rows: [], shown: [], page: 0, size: 20, sort: "", dir: 1, groups: [], filters: {}, busy: false, loaded: false, open: {}, tabs: true, datesInit: false };
 var PV_PAGES = [5, 10, 20, 50, 100, 200];
 
 var pvNum = (v) => {
@@ -20069,6 +20069,12 @@ var pvDay = (v) => {
   }
 };
 var pvMonthStart = (d) => d.slice(0, 8) + "01";
+// 6.400: الفترة الافتراضية للتقرير بقت لآخر الشهر، عشان الإيفنتات والخطط الجاية تبان من غير ما يغيّر التاريخ
+var pvMonthEnd = (d) => {
+  const y3 = Number(d.slice(0, 4)), m3 = Number(d.slice(5, 7));
+  const last = new Date(Date.UTC(y3, m3, 0)).getUTCDate();
+  return d.slice(0, 8) + String(last).padStart(2, "0");
+};
 var pvMonthEnd = (d) => {
   const y3 = +d.slice(0, 4), m = +d.slice(5, 7);
   const e = new Date(y3, m, 0);
@@ -20281,10 +20287,17 @@ async function pvBuild(key, from, to) {
   }
 }
 async function pvBuildInner(key, from, to) {
+  // 6.400: التاريخ اختياري — لو from أو to فاضيين يبقى مفيش حد من الناحية دي
+  from = validDayKey(from) ? from : "1900-01-01";
+  to = validDayKey(to) ? to : "2999-12-31";
   const [plannedAll, visitsAll] = await Promise.all([
     pvPlannedLines(from, to).catch(() => []),
     pvVisits(from, to).catch(() => [])
   ]);
+  // 6.400: لما التاريخ يبقى فاضي، تقارير الأيام بتحسب النطاق من الداتا نفسها بدل ما تلف من سنة 0
+  const __span = [...asArray(visitsAll).map((v) => String(v.dayKey || v.date || "").slice(0, 10)), ...asArray(plannedAll).map((p) => String(p.dayKey || p.week || p.date || "").slice(0, 10))].filter(validDayKey).sort();
+  const RLO = validDayKey(PV_ST.from) ? from : __span[0] || pvMonthStart(today());
+  const RHI = validDayKey(PV_ST.to) ? to : __span[__span.length - 1] || today();
   /* 6.354: the employee filter has to scope the DATA, not only the rendered rows - aggregated tabs
      (Visits Summary) have no employee column to filter on, so they came out empty once a rep was picked. */
   const empSel = String(PV_ST.emp || "").trim().toLowerCase();
@@ -20381,7 +20394,7 @@ async function pvBuildInner(key, from, to) {
       const meta = pvDocMeta(d);
       const emp = pvEmpOf(r.repId);
       return {
-        period: pvMonthLabel(from), team: emp.team, profile: meta.profile || emp.profile,
+        period: pvMonthLabel(validDayKey(PV_ST.from) ? from : today()), team: emp.team, profile: meta.profile || emp.profile,
         empCode: emp.code, employee: emp.name, hiring: pvDay(emp.hiring), title: emp.title, manager: emp.manager,
         type: meta.type, docCode: S5(d.code), docName: S5(d.name), specialty: S5(d.specialty),
         cls: meta.cls, area: S5(d.area), address: S5(d.address), clinicGroup: S5(d.clinicGroup || d.group), brick: S5(d.brick),
@@ -20583,8 +20596,8 @@ async function pvBuildInner(key, from, to) {
   if (key === "visitDays") {
     const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const cal = [];
-    const dEnd = new Date(to + "T00:00:00");
-    for (let d = new Date(from + "T00:00:00"); d <= dEnd; d.setDate(d.getDate() + 1)) cal.push(ymd(d));
+    const dEnd = new Date(RHI + "T00:00:00");
+    for (let d = new Date(RLO + "T00:00:00"); d <= dEnd; d.setDate(d.getDate() + 1)) cal.push(ymd(d));
     const calSet = /* @__PURE__ */ new Set(cal);
     const totalDays = cal.length;
     const shiftOf = (v) => {
@@ -20762,8 +20775,8 @@ async function pvBuildInner(key, from, to) {
   if (key === "daysDetails") {
     const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
     const cal = [];
-    const dEnd = new Date(to + "T00:00:00");
-    for (let d = new Date(from + "T00:00:00"); d <= dEnd; d.setDate(d.getDate() + 1)) cal.push(ymd(d));
+    const dEnd = new Date(RHI + "T00:00:00");
+    for (let d = new Date(RLO + "T00:00:00"); d <= dEnd; d.setDate(d.getDate() + 1)) cal.push(ymd(d));
     const shiftOf = (v) => {
       const t = String(v.shift || "");
       if (/^p/i.test(t)) return "PM";
@@ -20914,7 +20927,7 @@ var PV_REPORTS = [
     cols: [["areaCode", "Area Code"], ["area", "Area Name"], ["empCode", "Employee Code"], ["employee", "Employee Name"], ["profileCode", "Profile Code"], ["profile", "Profile Name"]] },
   { k: "events", t: "Events Report", period: "day", need: 1,
     filters: ["team"],
-    cols: [["account", "Account"], ["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["area", "Area"], ["cls", "Class"], ["docVisits", "Doctor Visits"], ["clinicVisits", "Clinic Visits"], ["docOrgVisits", "Doctor Organization Visits"], ["orgVisits", "Organization Visits"], ["planned", "Planned"], ["custAddedBy", "Customer Added By"], ["invitedBy", "Invited By"], ["inviteDate", "Invitation Date"], ["regBy", "Registered By"], ["regDate", "Registration Date"], ["cost", "Total Cost"], ["products", "Products"], ["employees", "Employees"]] },
+    cols: [["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["planned", "Planned"], ["invitedBy", "Invited By"], ["inviteDate", "Invitation Date"], ["cost", "Total Cost"], ["products", "Products"], ["employees", "Employees"]] },
   { k: "daysDetails", t: "Days Details", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
@@ -21154,9 +21167,10 @@ function pvMissingRows(key) {
 }
 
 function pvHubHtml() {
-  if (!PV_ST.to) {
+  if (!PV_ST.datesInit) {
     PV_ST.to = today();
     PV_ST.from = today().slice(0, 8) + "01";
+    PV_ST.datesInit = true;
   }
   const ready = PV_REPORTS.filter((r) => !r.gap);
   const gap = PV_REPORTS.filter((r) => r.gap);
@@ -21178,9 +21192,9 @@ async function pvOpenReport(host, key) {
   PV_ST.sort = "";
   PV_ST.filters = {};
   PV_ST.groups = [];
-  const t3 = today();
-  PV_ST.to = host.querySelector("#pv-to")?.value || PV_ST.to || t3;
-  PV_ST.from = host.querySelector("#pv-from")?.value || PV_ST.from || (rep.period === "month" ? t3.slice(0, 8) + "01" : t3);
+  const toEl = host.querySelector("#pv-to"), fromEl = host.querySelector("#pv-from");
+  PV_ST.to = toEl ? String(toEl.value || "") : PV_ST.to || "";
+  PV_ST.from = fromEl ? String(fromEl.value || "") : PV_ST.from || "";
   const out = host.querySelector("#pv-out");
   const cur = host.querySelector("#pv-cur");
   if (cur) cur.textContent = rep.t;
@@ -21291,10 +21305,11 @@ var vd_reports_page = {
       PV_ST.page = 0;
     }
     const rep = pvReport(PV_ST.key);
-    if (!PV_ST.from) {
+    if (!PV_ST.datesInit) {
       const t3 = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       PV_ST.from = pvMonthStart(t3);
-      PV_ST.to = t3;
+      PV_ST.to = pvMonthEnd(t3);
+      PV_ST.datesInit = true;
     }
     if (!isCov && !PV_REPORTS.some((r) => r.k === PV_ST.key)) PV_ST.key = "visitsDetailed";
     const vdShowTabs = !isCov && !!PV_ST.tabs;
@@ -21389,14 +21404,14 @@ var vd_reports_page = {
         return el ? String(el.value || "") : "";
       };
       const fv = qv("#vd-from"), tv = qv("#vd-to");
-      if (validDayKey(fv)) PV_ST.from = fv;
-      if (validDayKey(tv)) PV_ST.to = tv;
+      PV_ST.from = validDayKey(fv) ? fv : "";
+      PV_ST.to = validDayKey(tv) ? tv : "";
       PV_ST.emp = qv("#vd-emp");
       PV_ST.type = qv("#vd-type");
-      if (!validDayKey(PV_ST.from) || !validDayKey(PV_ST.to) || PV_ST.from > PV_ST.to) {
-        const t0 = today();
-        PV_ST.from = pvMonthStart(t0);
-        PV_ST.to = t0;
+      if (PV_ST.from && PV_ST.to && PV_ST.from > PV_ST.to) {
+        const x9 = PV_ST.from;
+        PV_ST.from = PV_ST.to;
+        PV_ST.to = x9;
       }
       const out = host.querySelector("#vd-out");
       if (!out) return;
@@ -21451,8 +21466,8 @@ var vd_reports_page = {
     const vdReload = () => {
       // 6.332: تغيير أي فلتر بيعيد تحميل الشاشة كلها — نفس مسار الفتح الأول
       try {
-        PV_ST.from = host.querySelector("#vd-from").value || PV_ST.from;
-        PV_ST.to = host.querySelector("#vd-to").value || PV_ST.to;
+        PV_ST.from = host.querySelector("#vd-from").value || "";
+        PV_ST.to = host.querySelector("#vd-to").value || "";
         PV_ST.emp = host.querySelector("#vd-emp").value || "";
         PV_ST.type = host.querySelector("#vd-type").value || "";
       } catch (e) {
