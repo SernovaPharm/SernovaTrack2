@@ -1628,7 +1628,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.358";
+var APP_BUILD = "6.362";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6731,6 +6731,51 @@ async function startManager() {
     m.visits = (full ? all : all.filter((x) => S(x.dayKey) === d)).sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).slice(0, 400);
     m.doctors = dd.docs.map((x) => ({ id: x.id, ...x.data() || {} }));
     m.plans = pp ? pp.docs.map((x) => ({ id: x.id, ...x.data() || {} })).filter((x) => !isFull() || true).sort((a, b) => String(b.weekStart || "").localeCompare(String(a.weekStart || ""))).slice(0, 60) : [];
+    /* 6.362: the admin's Team dialog saves the manager under the id it resolves for him, which is not
+       always the uid he signs in with. Pull by every handle he has and merge, so the team is never empty. */
+    if (!full) {
+      const extra = [];
+      const addE = (v) => {
+        const s = S(v);
+        if (s && s !== S(uid) && extra.indexOf(s) < 0) extra.push(s);
+      };
+      const me0 = state.me || {};
+      addE(me0.repId);
+      addE(me0.uid);
+      addE(me0.id);
+      const codeE = normCode((state.rep && state.rep.code) || me0.code || "");
+      const nmE = (state.rep && state.rep.name) || me0.name || "";
+      const recE = (state.managers || []).find((x) => (codeE && normCode(x.code) === codeE) || (nmE && mgrKeyOf(x.name) === mgrKeyOf(nmE)));
+      if (recE) {
+        addE(recE.id);
+        addE(recE.uid);
+        addE(recE.loginUid);
+        addE(recE.authUid);
+      }
+      for (const idE of extra) {
+        const qu = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", idE))).catch(() => null);
+        if (qu) qu.docs.forEach((x) => {
+          const o = { id: x.id, ...x.data() || {} };
+          if (String(o.status || "").toLowerCase() !== "deleted" && !m.reps.some((r) => r.id === o.id)) m.reps.push(o);
+        });
+        const qv = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", idE))).catch(() => null);
+        if (qv) qv.docs.forEach((x) => {
+          const o = { id: x.id, ...x.data() || {} };
+          if (!m.visits.some((v) => v.id === o.id)) m.visits.push(o);
+        });
+        const qd = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "doctors"), (0, shared_fb_exports.where)("managerId", "==", idE))).catch(() => null);
+        if (qd) qd.docs.forEach((x) => {
+          const o = { id: x.id, ...x.data() || {} };
+          if (!m.doctors.some((d3) => d3.id === o.id)) m.doctors.push(o);
+        });
+        const qp = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "plans"), (0, shared_fb_exports.where)("managerId", "==", idE))).catch(() => null);
+        if (qp) qp.docs.forEach((x) => {
+          const o = { id: x.id, ...x.data() || {} };
+          if (!(m.plans || []).some((p3) => p3.id === o.id)) m.plans.push(o);
+        });
+      }
+      m.visits.sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")));
+    }
     m.ready = true;
   } catch (e) {
     m.error = String(e && (e.code || e.message) || e);

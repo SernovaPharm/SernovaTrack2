@@ -1,6 +1,6 @@
 // Service Worker: (rep) يخزن الواجهة ليعمل التطبيق دون إنترنت. بيانات Firestore ليست جزءًا من كاش التطبيق.
 // v6.146: الشبكة أولًا للمستندات، ومفتاح الكاش بدون query string، ومسح كل الكاشات القديمة عند التفعيل.
-const VERSION = "pt-sernova-v6.358";
+const VERSION = "pt-sernova-v6.362";
 const SHELL = [
   "./rep2.html",
   "./rep.html",

@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.358";
+var APP_BUILD = "6.362";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3937,6 +3937,55 @@ function start() {
     visitsFallback("no visits snapshot after 9s").catch(() => {
     });
   }, 9e3);
+  /* 6.362: the Team dialog saves the manager under the id it resolves for him, which is not always the
+     uid he signs in with. Read by every handle he has and merge, so his team appears without re-linking. */
+  if (sup) {
+    const ids = [];
+    const add = (v) => {
+      const s = S(v);
+      if (s && s !== S(state.uid) && ids.indexOf(s) < 0) ids.push(s);
+    };
+    const p0 = state.me || {};
+    add(p0.repId);
+    add(p0.uid);
+    add(p0.id);
+    const code0 = normCode(p0.code || "");
+    const rec0 = asArray(ff.managers).find((m) => (code0 && normCode(m.code) === code0) || (p0.name && mgrKeyOf(m.name) === mgrKeyOf(p0.name)));
+    if (rec0) {
+      add(rec0.id);
+      add(rec0.uid);
+      add(rec0.loginUid);
+      add(rec0.authUid);
+    }
+    if (ids.length) {
+      setTimeout(() => {
+        const pull = async (col) => {
+          for (const id of ids) {
+            const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, col), (0, shared_fb_exports.where)("managerId", "==", id))).catch(() => null);
+            if (!sn || !sn.docs.length) continue;
+            if (col === "users") sn.docs.forEach((d) => {
+              if (!state.reps.has(d.id)) state.reps.set(d.id, normRep(d.id, d.data()));
+            });
+            if (col === "doctors") sn.docs.forEach((d) => {
+              if (!state.doctors.has(d.id)) state.doctors.set(d.id, normDoc(d.id, d.data()));
+            });
+            if (col === "plans") sn.docs.forEach((d) => {
+              if (!state.plans.has(d.id)) state.plans.set(d.id, normPlan(d.id, d.data()));
+            });
+            if (col === "visits") sn.docs.forEach((d) => {
+              if (!state.visits.some((v) => v.id === d.id)) state.visits.push(normVisit(d.id, d.data()));
+            });
+          }
+        };
+        (async () => {
+          for (const col of ["users", "doctors", "plans", "visits"]) await pull(col);
+          mark("reps");
+          notify2();
+        })().catch(() => {
+        });
+      }, 2200);
+    }
+  }
 }
 function stop() {
   state.unsubs.forEach((u) => u());
@@ -4619,6 +4668,24 @@ async function repairManagerLinks() {
           }
         }
       }
+    }
+    /* 6.361: a manager whose profile is missing, or whose role is not exactly supervisor/manager,
+       is refused by the published rules on every read ("No permission"). Repair it from his record. */
+    for (const m of mgrs) {
+      let muid = S5(m.loginUid);
+      if (!muid && m.code) {
+        try {
+          muid = S5(await uidOf(m.code));
+        } catch (e) {
+          muid = "";
+        }
+      }
+      if (!muid) continue;
+      const pr = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "profiles", muid)).catch(() => null);
+      const role0 = pr && pr.exists() ? String((pr.data() || {}).role || "").trim().toLowerCase() : "";
+      if (role0 === "supervisor" || role0 === "manager") continue;
+      await wqSet((0, shared_fb_exports.doc)(db, "profiles", muid), { role: "supervisor", name: S5(m.name), code: normCode(m.code), status: "active" }, { merge: true }).catch(() => {
+      });
     }
     if (!map.size) return;
     for (const col of ["users", "doctors", "plans", "visits"]) {
@@ -18791,7 +18858,8 @@ var watch = null;
 var lastPerms = "";
 var MANAGER_ONLY = /* @__PURE__ */ new Set(["b-movement"]);
 // 6.172: مدير الفريق بقى يفتح نفس شاشات الأدمن (بس على فريقه)، وممنوع عليه شاشات الإدارة بس
-var SUP_HIDDEN = /* @__PURE__ */ new Set(["reps", "managers", "app-log", "ff-managers", "ff-products", "ff-teams", "rep", "rep-new"]);
+/* 6.360: the team manager gets the same sidebar as the admin, minus the screens that touch other teams */
+var SUP_HIDDEN = /* @__PURE__ */ new Set(["reps", "managers", "app-log", "ff-managers", "ff-products", "ff-teams", "rep", "rep-new", "perms", "settings"]);
 var canPage = (k) => sectionEnabled(k) && (!isSup() || !SUP_HIDDEN.has(k)) && can2("pages", k) && (!MANAGER_ONLY.has(k) || state.me?.role === "manager" || (isSup() && k === "b-movement"));
 watchSections(() => {
   if (signedIn) renderShell();
@@ -18862,13 +18930,7 @@ function renderShell() {
     startPendingWatch();
   } catch (e) {
   }
-  try {
-    setTimeout(() => {
-      repairManagerLinks().catch(() => {
-      });
-    }, 2500);
-  } catch (e) {
-  }
+  /* 6.362: nothing is written on sign-in any more - the team link is read, not repaired. */
   const smark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
   const shownId = (state.me && String(state.me.role || "") === "manager" ? "Admin" : state.me && (state.me.label || state.me.code)) || "Admin";
   const admin = !isSup();
@@ -18890,7 +18952,8 @@ function renderShell() {
   const legacyNav = groups.filter((g) => g.keys.length).map(
     (g) => (g.label ? `<div class="nav-sec"><span>${esc(g.label)}</span></div>` : "") + g.keys.map((k) => `<a class="nl" href="#/${k}" data-k="${k}" style="--i:${idx += 1}" title="${esc(PAGES[k][0].title)}"><i class="bi ${PAGES[k][1]}"></i><span class="nl-t">${esc(PAGES[k][0].title)}</span></a>`).join("")
   ).join("");
-  const navHtml = admin ? adminNavHtml() : legacyNav;
+  /* 6.360: same sidebar for everyone - the supervisor's items are filtered by canPage, and every listener is already scoped to his team */
+  const navHtml = adminNavHtml();
   const min = (() => {
     try {
       return localStorage.getItem("pt-side-min") === "1";
@@ -19818,7 +19881,7 @@ async function pvBuildInner(key, from, to) {
       const k = repId + "|" + doctorId;
       let r = map.get(k);
       if (!r) {
-        r = { repId, doctorId, plans: 0, visits: 0, plannedVisits: 0, last: "" };
+        r = { repId, doctorId, plans: 0, visits: 0, plannedVisits: 0, last: "", list: [] };
         map.set(k, r);
       }
       return r;
@@ -19829,6 +19892,7 @@ async function pvBuildInner(key, from, to) {
     visits.forEach((v) => {
       const r = slot(String(v.repId || ""), docIdOf(v.doctorId));
       r.visits += 1;
+      r.list.push(v);
       if (pvIsPlanned(v, plannedSet)) r.plannedVisits += 1;
       const when = String(v.deviceTime || visitDayOf(v) || "");
       if (when > r.last) r.last = when;
@@ -19851,7 +19915,11 @@ async function pvBuildInner(key, from, to) {
         freq: meta.freq, plans: r.plans, plannedVisits: r.plannedVisits, visits: r.visits,
         planningCov: pvPct(r.plans, meta.freq), visitCov: pvPct(r.visits, meta.freq), actualCov: pvPct(r.plannedVisits, r.plans),
         last: r.last ? fmtShortDate(r.last.slice(0, 10)) + " " + fmtTime(r.last) : "",
-        repId: r.repId, doctorId: r.doctorId
+        repId: r.repId, doctorId: r.doctorId,
+        _drill: {
+          visits: vdDrillSpec(`Visits \u2014 ${S5(d.name) || ""}`, ["Date", "Time", "Employee"], (r.list || []).slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName)])),
+          last: vdDrillSpec(`Visits \u2014 ${S5(d.name) || ""}`, ["Date", "Time", "Employee"], (r.list || []).slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName)]))
+        }
       };
     });
   };
@@ -19892,7 +19960,10 @@ async function pvBuildInner(key, from, to) {
         profile: meta.profile || emp.profile, empCode: emp.code, employee: emp.name, hiring: pvDay(emp.hiring),
         title: emp.title, manager: emp.manager, freq: meta.freq, target: meta.target, visits: mine.length,
         last: lastV ? fmtShortDate(String(lastV.deviceTime || lastV.dayKey || "").slice(0, 10)) + " " + fmtTime(lastV.deviceTime) : "",
-        repId, doctorId: String(d.id)
+        repId, doctorId: String(d.id),
+        _drill: {
+          visits: vdDrillSpec(`Visits \u2014 ${S5(d.name) || ""}`, ["Date", "Time", "Employee"], mine.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName)]))
+        }
       };
     });
   }
@@ -20100,10 +20171,12 @@ async function pvBuildInner(key, from, to) {
       const emp = pvEmpOf(rid);
       const vs = visitSetOf(rid);
       let weekend = 0, leave = 0, holiday = 0, activity = 0, visit = 0, overtime = 0;
+      const Lall = [], Lweek = [], Lleave = [], Lact = [], Lpub = [], Lmiss = [], Lot = [];
       cal.forEach((day) => {
         const d = new Date(day + "T00:00:00"), wd = d.getDay();
         const isWeekend = wd === 5 || wd === 6;
         if (isWeekend) weekend += 1;
+        Lall.push([day, ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][wd], isWeekend ? "Weekend" : "Working day"]);
         ["AM", "PM"].forEach((sh) => {
           const isLeave = has(leaveShifts, emp, day, sh);
           const isPub = has(pubShifts, emp, day, sh);
@@ -20113,7 +20186,12 @@ async function pvBuildInner(key, from, to) {
           if (isPub) holiday += 0.5;
           if (isAct) activity += 0.5;
           if (isVisit) visit += 0.5;
-          if ((isVisit || isAct) && (isWeekend || isLeave || isPub)) overtime += 0.5;
+          if (isWeekend) Lweek.push([day, sh]);
+          if (isLeave) Lleave.push([day, sh]);
+          if (isPub) Lpub.push([day, sh]);
+          if (isAct) Lact.push([day, sh]);
+          if (!isWeekend && !isLeave && !isPub && !isVisit && !isAct) Lmiss.push([day, sh]);
+          if ((isVisit || isAct) && (isWeekend || isLeave || isPub)) Lot.push([day, sh, isVisit ? "Visit" : "Activity"]);
         });
       });
       const supposed = totalDays - weekend - leave - holiday;
@@ -20132,7 +20210,31 @@ async function pvBuildInner(key, from, to) {
         perDay: visit ? (mine.length / visit).toFixed(2) : "0.00",
         timeOff: r2(activity),
         leave: r2(leave), weekend, holiday: r2(holiday), supposed: r2(supposed),
-        missing: r2(missing), overtime: r2(overtime), repId: String(rid)
+        missing: r2(missing), overtime: r2(overtime), repId: String(rid),
+        _drill: {
+          totalDays: vdDrillSpec(`Days \u2014 ${emp.name || ""} (${totalDays})`, ["Day", "Weekday", "Type"], Lall),
+          visitDays: vdDrillSpec(`Visit days \u2014 ${emp.name || ""} (${r2(visit)})`, ["Day", "Shift"], [...vs].map((x) => x.split("|"))),
+          visits: vdDrillSpec(`Visits \u2014 ${emp.name || ""} (${mine.length})`, ["Doctor", "Date", "Time", "Type"], mine.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || ""))).map((v) => [stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)), visitDayOf(v), fmtTime(visitClockOf(v)), S5(v.kind)])),
+          customers: vdDrillSpec(`Customers \u2014 ${emp.name || ""} (${uniq.size})`, ["Customer", "Visits", "Last visit"], (() => {
+            const m2 = new Map();
+            mine.forEach((v) => {
+              const k = docIdOf(v.doctorId) || doctorTextOf(v);
+              if (!k) return;
+              const o = m2.get(k) || { name: stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)), n: 0, last: "" };
+              o.n += 1;
+              const w = String(v.deviceTime || visitDayOf(v) || "");
+              if (w > o.last) o.last = w;
+              m2.set(k, o);
+            });
+            return [...m2.values()].map((o) => [o.name, o.n, o.last ? fmtShortDate(o.last.slice(0, 10)) + " " + fmtTime(o.last) : ""]);
+          })()),
+          leave: vdDrillSpec(`Leave \u2014 ${emp.name || ""} (${r2(leave)})`, ["Day", "Shift"], Lleave),
+          timeOff: vdDrillSpec(`Activity \u2014 ${emp.name || ""} (${r2(activity)})`, ["Day", "Shift"], Lact),
+          holiday: vdDrillSpec(`Holiday \u2014 ${emp.name || ""} (${r2(holiday)})`, ["Day", "Shift"], Lpub),
+          weekend: vdDrillSpec(`Weekend \u2014 ${emp.name || ""} (${weekend})`, ["Day", "Shift"], Lweek),
+          missing: vdDrillSpec(`Missing \u2014 ${emp.name || ""} (${r2(missing)})`, ["Day", "Shift"], Lmiss),
+          overtime: vdDrillSpec(`Overtime \u2014 ${emp.name || ""} (${r2(overtime)})`, ["Day", "Shift", "What"], Lot)
+        }
       };
     });
   }
@@ -20257,10 +20359,22 @@ async function pvBuildInner(key, from, to) {
           const missing = !off && !isVisit && !isAct;
           const overtime = off && (isVisit || isAct);
           const tick = (b) => b ? "\u2713" : "";
+          const rowKeys = pvRepKeysOfRecord(rid);
+          const dayVisits = isVisit ? visits.filter((v) => String(v.dayKey || "") === day && pvVisitShifts(v).indexOf(sh) >= 0 && pvRepKeysOfVisit(v).some((k) => rowKeys.indexOf(k) >= 0)).map((v) => [stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)), fmtTime(visitClockOf(v)), S5(v.kind)]) : [];
+          const cell = (what, has2, rows2, head) => has2 ? vdDrillSpec(`${what} \u2014 ${emp.name || ""} ${day} ${sh}`, head || ["Record"], rows2) : null;
           out.push({
             empCode: emp.code, employee: emp.name, day, shift: sh, repId: String(rid),
             visit: tick(isVisit), leave: tick(isLeave), activity: tick(isAct), holiday: tick(isPub),
-            weekend: tick(isWeekend), missing: tick(missing), overtime: tick(overtime)
+            weekend: tick(isWeekend), missing: tick(missing), overtime: tick(overtime),
+            _drill: {
+              visit: cell("Visit", isVisit, dayVisits, ["Doctor", "Time", "Type"]),
+              leave: cell("Leave", isLeave, [[day, sh, "Approved leave request"]]),
+              activity: cell("Activity", isAct, [[day, sh, "Approved time off request"]]),
+              holiday: cell("Holiday", isPub, [[day, sh, "Public holiday"]]),
+              weekend: cell("Weekend", isWeekend, [[day, sh, "Weekend day"]]),
+              missing: cell("Missing", missing, [[day, sh, "No visit and no activity"]]),
+              overtime: cell("Overtime", overtime, [[day, sh, isVisit ? "Visit on a weekend / leave day" : "Activity on a weekend / leave day"]])
+            }
           });
         });
       });
@@ -20826,7 +20940,7 @@ var vd_reports_page = {
           });
         }
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
-        PV_ST.rows = rows;
+        PV_ST.rows = rows.map((r0, i0) => (r0 && typeof r0 === "object" ? Object.assign({ _id: i0 }, r0) : r0));
         PV_ST.loaded = true;
         PV_ST.page = 0;
         PV_ST.open = null;
@@ -20837,6 +20951,11 @@ var vd_reports_page = {
           out.querySelectorAll("[data-drill]").forEach((b) => b.onclick = () => {
             const row0 = (PV_ST.rows || []).find((x0) => String(x0.type || "") === String(b.getAttribute("data-type") || ""));
             vdDrillOpen(row0, b.getAttribute("data-drill"));
+          });
+          out.querySelectorAll("[data-ri]").forEach((b) => b.onclick = () => {
+            const row0 = (PV_ST.rows || []).find((x0) => String(x0._id) === String(b.getAttribute("data-ri")));
+            const spec = row0 && row0._drill && row0._drill[b.getAttribute("data-col")];
+            if (spec) vdDrillShow(spec);
           });
         } catch (e) {
           out.innerHTML = `<div class="card-x"><div class="small text-secondary">No records for this range.</div></div>`;
@@ -20897,6 +21016,14 @@ function vdChip(v) {
 }
 /* 6.355: every number in Visits Summary opens the records behind it */
 var VD_DRILL_KEY = { totalList: "list", visited: "visited", notVisited: "notVisited", visits: "visits", callRate: "visits", coverage: "visited", workingDay: "shifts" };
+var vdDrillSpec = (title, head, rows2, note) => ({ title, head, rows: rows2 || [], note: note || "" });
+function vdDrillShow(spec) {
+  if (!spec) return;
+  const head = spec.head || ["Record"];
+  const list = (spec.rows || []).map((r) => Array.isArray(r) ? r : [r]);
+  const html = (spec.note ? `<div class="small text-secondary mb-2">${esc(spec.note)}</div>` : "") + `<div class="tbl-wrap" style="max-height:60vh;overflow:auto"><table class="table table-sm mb-0"><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.length ? list.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}" class="text-secondary">Nothing to show for this period.</td></tr>`}</tbody></table></div>`;
+  modal(spec.title, html, { footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>` });
+}
 function vdDrillOpen(row, kind) {
   if (!row) return;
   const d = row._drill || {};
@@ -20950,6 +21077,8 @@ function vdPageHtml() {
       const v = r[c[0]];
       const dk = PV_ST.key === "visitsSummary" && r._drill ? VD_DRILL_KEY[c[0]] : "";
       if (dk) return `<td>${isPct(c[0]) ? `<button type="button" class="vd-drill" data-drill="${dk}" data-type="${esc(r.type || "")}">${vdChip(v)}</button>` : `<button type="button" class="vd-drill vd-n" data-drill="${dk}" data-type="${esc(r.type || "")}">${esc(v == null ? "" : v)}</button>`}</td>`;
+      const spec = r._drill && r._drill[c[0]];
+      if (spec) return `<td><button type="button" class="vd-drill vd-n" data-ri="${esc(String(r._id == null ? "" : r._id))}" data-col="${esc(c[0])}">${isPct(c[0]) ? vdChip(v) : esc(v == null ? "" : v)}</button></td>`;
       if (isPct(c[0])) return `<td>${vdChip(v)}</td>`;
       return `<td class="${typeof v === "number" ? "vd-n" : ""}">${esc(v == null ? "" : v)}</td>`;
     }).join("")}</tr>`;

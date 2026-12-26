@@ -1,9 +1,9 @@
-import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js?v=6.358";
-import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, logout, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers, dbJunkScan, dbJunkRun, DB_WINDOWS } from "./dash-data.js?v=6.358";
-import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js?v=6.358";
-import { esc, toDate } from "./shared-utils.js?v=6.358";
-import { compressLogo } from "./shared-branding.js?v=6.358";
-import { PASSWORD_MIN } from "./shared-password.js?v=6.358";
+import { SECTION_FLAGS, sectionEnabled, saveSections } from "./shared-sections.js?v=6.362";
+import { state, saveProduct, deleteProduct, subscribe as stateSub, errText, updateBranding, logout, changeOwnPassword, passwordProblem, markOwnPasswordChanged, accountLeftovers, purgeAccountLeftovers, dbJunkScan, dbJunkRun, DB_WINDOWS } from "./dash-data.js?v=6.362";
+import { $, $$, toast, confirmBox, dataTable, skeleton, modal } from "./dash-ui.js?v=6.362";
+import { esc, toDate } from "./shared-utils.js?v=6.362";
+import { compressLogo } from "./shared-branding.js?v=6.362";
+import { PASSWORD_MIN } from "./shared-password.js?v=6.362";
 
 const ACTIONS = { create_rep: "Create rep", update_rep: "Edit rep", rep_status: "Change rep status", reset_pin: "Reset PIN", add_doctor: "Add doctor", edit_doctor: "Edit doctor", delete_doctor: "Delete doctor", import_doctors: "Import doctors", reset_ref: "Reset reference location", reopen_plan: "Reopen plan", approve_plan: "Approve plan", delete_plan: "Delete plan", delete_visit: "Delete visit", delete_rep: "Delete rep", send_note: "Send note", save_product: "Save product", save_branding: "Save company identity", delete_product: "Delete product", visit: "Log visit", submit_plan: "Approve plan", save_draft: "Save draft", add_doctor_rep: "Add doctor", change_pin: "Change PIN" };
 export default {
