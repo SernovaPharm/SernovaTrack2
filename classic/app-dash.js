@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.384";
+var APP_BUILD = "6.386";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8456,14 +8456,18 @@ var dash_page_overview_default = {
     const ovDocRows = (list) => list.map((d) => [S5(d.name), S5(d.code), S5(d.area)]);
     const ovActiveReps = (ovFilter.mgr && mgrObj ? scopedReps : reps).filter((r) => ovVisits.some((v) => S5(v.repId) === S5(r.id)));
     const ovDocs = [...state.doctors.values()].filter((d) => !ovScopeIds.size || ovScopeIds.has(S5(d.repId)));
+    const ovPlanItems = (S7.items || []).filter((it) => it.dayKey >= f.from && it.dayKey <= f.to);
+    const ovPlanKeys = new Set(ovPlanItems.map((it) => S5(it.repId) + "|" + S5(it.dayKey) + "|" + S5(it.doctorId)));
+    const ovUnplanned = ovVisits.filter((v) => !ovPlanKeys.has(S5(v.repId) + "|" + S5(visitDayOf(v)) + "|" + S5(v.doctorId)));
+    const ovPlanRows = (list) => list.slice().sort((a, b) => String(a.dayKey).localeCompare(String(b.dayKey))).map((it) => [it.dayKey, stripDr(doctorTextOf({ doctorId: it.doctorId })) || S5((pvDoctorOf({ doctorId: it.doctorId }) || {}).name), pvEmpOf(it.repId).name || S5(it.repName), it.status === "approved" ? "Approved" : it.status === "submitted" ? "Submitted" : S5(it.status)]);
     const cards2 = [
       { n: 1, c: "i-blue", i: "bi-people-fill", v: repsInScope.length, l: "Total reps", s: "in the selected manager", d: () => vdDrillSpec(`Total reps (${repsInScope.length})`, ["Employee", "Code", "Area"], ovRepRows(repsInScope)) },
       { n: 2, c: "i-green", i: "bi-person-check-fill", v: S7.activeReps, l: "Active reps" + suffix, s: "reps with at least one visit", d: () => vdDrillSpec(`Active reps (${ovActiveReps.length})`, ["Employee", "Code", "Area"], ovRepRows(ovActiveReps)) },
       { n: 3, c: "i-blue", i: "bi-journal-medical", v: doctorsCount, l: "Total registered doctors", s: "all doctors on the system", d: () => vdDrillSpec(`Doctors (${ovDocs.length})`, ["Customer", "Code", "Area"], ovDocRows(ovDocs)) },
-      { n: 4, c: "i-gold", i: "bi-calendar-check", v: S7.planned, l: "Planned visits" + suffix, s: "from the approved plans", d: () => vdDrillSpec("Planned visits", ["Record"], []) },
-      { n: 5, c: "i-green", i: "bi-check2-circle", v: S7.visitsCount, l: "Completed visits" + suffix, s: "recorded in the selected range", d: () => vdDrillSpec(`Completed visits (${ovVisits.length})`, ovVHead, ovVRows(ovVisits)) },
+      { n: 4, c: "i-gold", i: "bi-calendar-check", v: ovPlanItems.length, l: "Planned visits" + suffix, s: "from the submitted and approved plans", d: () => vdDrillSpec(`Planned visits (${ovPlanItems.length})`, ["Date", "Customer", "Employee", "Plan status"], ovPlanRows(ovPlanItems), ovPlanItems.length ? "" : "No plan entries fall in this period for the current filters.") },
+      { n: 5, c: "i-green", i: "bi-check2-circle", v: ovVisits.length, l: "Completed visits" + suffix, s: "recorded in the selected range", d: () => vdDrillSpec(`Completed visits (${ovVisits.length})`, ovVHead, ovVRows(ovVisits)) },
       { n: 6, c: "i-red", i: "bi-geo", v: S7.mismatch, l: "Location-mismatch visits", s: "recorded away from the clinic", d: () => { const l = ovVisits.filter((v) => String(v.locationStatus) === "mismatch"); return vdDrillSpec(`Location-mismatch visits (${l.length})`, ovVHead, ovVRows(l)); } },
-      { n: 7, c: "i-gold", i: "bi-plus-circle", v: unplanned, l: "Unplanned visits", s: "visits with no plan for the day", d: () => vdDrillSpec("Unplanned visits", ["Record"], []) }
+      { n: 7, c: "i-gold", i: "bi-plus-circle", v: ovUnplanned.length, l: "Unplanned visits", s: "visits with no plan entry for that day", d: () => vdDrillSpec(`Unplanned visits (${ovUnplanned.length})`, ovVHead, ovVRows(ovUnplanned), ovUnplanned.length ? "" : "Every visit in this period matched a plan entry.") }
     ];
     host.innerHTML = pageHead("Overview", "", lvClearBtn()) + `
       <div class="ov2-filters">
@@ -21214,6 +21218,7 @@ var vd_reports_page = {
       .vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2);font-size:12.5px}
       .vd-day i{color:var(--gold);font-size:11px;margin-inline-end:5px}
       .vd-dsum{font-weight:600;color:var(--mut);font-size:11.5px;margin-inline-start:8px}
+      .vd-dsum .vd-ty{display:inline-block;margin-inline-start:6px;white-space:nowrap}
       .vd-tbl tr.vd-sub td:first-child{box-shadow:inset 3px 0 0 var(--line2)}
       .vd-tbl tr.vd-sub td{color:var(--mut)}
       .vd-tbl tr.vd-sub td b{color:var(--title)}
@@ -21471,6 +21476,8 @@ var PV_SYN = {
   "\u062c\u0631\u0627\u062d\u0629": "Surgery", "\u0639\u0638\u0627\u0645": "Ortho",
   "\u062c\u0644\u062f\u064a\u0629": "Derma", "\u062c\u0644\u062f\u064a\u0647": "Derma",
   "\u0645\u0633\u062a\u0634\u0641\u0649": "Hospital", "hospital": "Hospital",
+  "clinic": "Clinic", "clinics": "Clinic", "\u0639\u064a\u0627\u062f\u0629": "Clinic", "\u0639\u064a\u0627\u062f\u0647": "Clinic",
+  "pharmacies": "Pharmacy", "doctors": "Doctor",
   "\u0635\u064a\u062f\u0644\u064a\u0629": "Pharmacy", "pharmacy": "Pharmacy",
   "\u062f\u0643\u062a\u0648\u0631": "Doctor", "doctor": "Doctor"
 };
@@ -21483,6 +21490,7 @@ function pvGroupKey(v) {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 function vdPageHtml() {
+  vdTypeDrillBind();
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
   const size = PV_ST.size;
@@ -21501,6 +21509,31 @@ function vdPageHtml() {
     byDay.get(d).push(r);
   });
   if (dayLog) days.sort();
+  const ovTypeByName = /* @__PURE__ */ new Map();
+  [...state.doctors.values()].forEach((d) => {
+    const n = pvGroupKey(S5(d.name));
+    if (n && !ovTypeByName.has(n)) ovTypeByName.set(n, pvGroupKey(S5(d.type) || "Type not set"));
+  });
+  const OV_TYPE_ORDER = ["Doctor", "Hospital", "Pharmacy", "Clinic", "Type not set"];
+  const OV_TYPE_LABEL = { Doctor: "Doctors", Hospital: "Hospitals", Pharmacy: "Pharmacies", Clinic: "Clinics", "Type not set": "Type not set" };
+  const ovTypeChips = (dr) => {
+    const by = {};
+    const seen = /* @__PURE__ */ new Set();
+    dr.forEach((r) => {
+      const nm = String(r.doctor || r.customer || r.customerName || "").trim();
+      const key = pvGroupKey(nm);
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      const ty = ovTypeByName.get(key) || "Type not set";
+      const t = OV_TYPE_ORDER.indexOf(ty) >= 0 ? ty : "Type not set";
+      if (!by[t]) by[t] = [];
+      by[t].push({ name: nm, code: S5(r.code || ""), area: S5(r.area || "") });
+    });
+    return OV_TYPE_ORDER.map((t) => {
+      const list = by[t] || [];
+      return `<span class="vd-ty">${OV_TYPE_LABEL[t]} <button type="button" class="vd-drill vd-n" data-vdt="${vdTypeDrill(OV_TYPE_LABEL[t], list)}">${list.length}</button></span>`;
+    }).join(" ");
+  };
   // 6.334: كل الأيام مقفولة افتراضيًا، والسهم بيفتح/يقفل اليوم بتاعه بس
   const openDays = PV_ST.openDays || (PV_ST.openDays = {});
   const units = dayLog ? days.length : rows.length;
@@ -21534,7 +21567,7 @@ function vdPageHtml() {
         const v = String(r.status || "").toLowerCase();
         if (v.indexOf("unplanned") < 0 && v.indexOf("planned") >= 0) pl++;
       });
-      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned</span></td></tr>`;
+      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned \u00b7 ${ovTypeChips(dr)}</span></td></tr>`;
       if (isOpen) dr.forEach((r) => {
         body += vdRow(r, true);
       });
