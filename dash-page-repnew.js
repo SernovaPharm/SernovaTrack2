@@ -1,9 +1,9 @@
-import { state, createRep, updateRep, errText } from "./dash-data.js?v=6.287";
-import { $, toast, skeleton, repAvatar } from "./dash-ui.js?v=6.287";
-import { esc } from "./shared-utils.js?v=6.287";
-import { defaultPassword } from "./shared-password.js?v=6.287";
-import { isReady } from "./dash-common.js?v=6.287";
-import { comboHtml, wireFF, JOB_TITLES } from "./shared-ff.js?v=6.287";
+import { state, createRep, updateRep, errText } from "./dash-data.js?v=6.299";
+import { $, toast, skeleton, repAvatar } from "./dash-ui.js?v=6.299";
+import { esc } from "./shared-utils.js?v=6.299";
+import { defaultPassword } from "./shared-password.js?v=6.299";
+import { isReady } from "./dash-common.js?v=6.299";
+import { comboHtml, wireFF, JOB_TITLES } from "./shared-ff.js?v=6.299";
 
 export default {
   title: "Reps",

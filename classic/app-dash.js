@@ -368,20 +368,12 @@ function pwReqWho(code) {
 function pwReqModal() {
   const rows = PWREQ.map((r) => {
     const who = pwReqWho(r.code || r.id);
-    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset to ${esc(DEFAULT_REP_PASSWORD)}</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(who.code)}">Dismiss</button></td></tr>`;
+    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(who.code)}">Dismiss</button></td></tr>`;
   }).join("");
-  modal("Password", `<div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3" style="background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 14px">
-      <div><div class="small text-secondary">Default password for every rep and manager</div><div style="font-weight:800;font-size:20px;letter-spacing:.06em;color:var(--title)">${esc(DEFAULT_REP_PASSWORD)}</div></div>
-      <button class="btn btn-soft btn-sm" id="pw-copy"><i class="bi bi-clipboard ms-1"></i> Copy</button></div>
-    <div class="small text-secondary mb-2">Password change requests</div>
+  modal("Password", `<div class="small text-secondary mb-2">Password change requests</div>
     <table class="table table-sm"><thead><tr><th>Employee</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
     footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>`,
     onMount: (w, api) => {
-      const cp = w.querySelector("#pw-copy");
-      if (cp) cp.onclick = async () => {
-        try { await navigator.clipboard.writeText(DEFAULT_REP_PASSWORD); toast2("Copied " + DEFAULT_REP_PASSWORD, "ok", 4e3); }
-        catch (e) { toast2(DEFAULT_REP_PASSWORD, "ok", 8e3); }
-      };
       w.querySelectorAll("[data-dismiss]").forEach((btn) => btn.onclick = async () => {
         const code = btn.getAttribute("data-dismiss");
         btn.disabled = true;
@@ -398,7 +390,7 @@ function pwReqModal() {
       });
       w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
         const code = btn.getAttribute("data-code");
-        if (!await confirmBox(`Reset the password of <b>${esc(code)}</b> to <b>${esc(DEFAULT_REP_PASSWORD)}</b>?`, "Reset password", true)) return;
+        if (!await confirmBox(`Reset the password of <b>${esc(code)}</b>?`, "Reset password", true)) return;
         btn.disabled = true;
         try {
           const rep2 = collValues(state.reps).find((r) => normCode(r.code) === normCode(code)) || null;
@@ -412,8 +404,11 @@ function pwReqModal() {
             await saveManagerLogin(mgr2.id, { email: res2.email || "", loginCode: String(mgr2.code || code), ...res2 }).catch(() => {
             });
           }
-          await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
-          toast2(`Password for ${code} is now ${DEFAULT_REP_PASSWORD}`, "ok", 12e3);
+          await wqUpdSafe((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") }).catch(() => {
+          });
+          PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
+          pwReqBadge();
+          toast2(`Password for ${code} has been reset`, "ok", 8e3);
           api.close();
           pwReqRefresh();
         } catch (e) {
@@ -424,15 +419,30 @@ function pwReqModal() {
     }
   });
 }
-setTimeout(function() {
-  pwReqRefresh();
-}, 6000);
-setInterval(function() {
+var pwReqUnsub = null;
+function pwReqListen() {
+  if (pwReqUnsub) return;
   try {
-    if (navigator.onLine) pwReqRefresh();
+    pwReqUnsub = (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "passwordRequests"), (0, shared_fb_exports.where)("status", "==", "open")), (s) => {
+      PWREQ = s.docs.map((d) => Object.assign({ id: d.id }, d.data() || {}));
+      pwReqBadge();
+    }, () => {
+      try { pwReqUnsub(); } catch (e) {}
+      pwReqUnsub = null;
+    });
   } catch (e) {
   }
-}, 6e4);
+}
+setTimeout(function() {
+  pwReqRefresh();
+  pwReqListen();
+}, 1200);
+setInterval(function() {
+  try {
+    if (navigator.onLine && !pwReqUnsub) pwReqRefresh();
+  } catch (e) {
+  }
+}, 15e3);
 setTimeout(lampBoot, 1200);
 setTimeout(function() {
   try {
@@ -454,6 +464,13 @@ function wqUpd(ref, data) {
   kindMemoDrop(ref);
   if (wqOffline()) wqEnqueue("upd", ref, data);
   return shared_fb_exports.updateDoc(ref, data);
+}
+function wqUpdSafe(ref, data) {
+  return wqUpd(ref, data).catch((e) => {
+    const c = String(e && (e.code || e.message) || "");
+    if (/no document to update|not-found|NOT_FOUND/i.test(c)) return wqSet(ref, data, { merge: true });
+    throw e;
+  });
 }
 function wqDel2(ref) {
   kindMemoDrop(ref);
@@ -660,7 +677,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.287";
+var APP_BUILD = "6.299";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2169,7 +2186,7 @@ async function saveEmployee(kind, f4, id, opts = {}) {
       const cur3 = S5(acc.managerId);
       const next = S5(mgrId);
       if (cur3 === next) return;
-      await wqUpd((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: next });
+      await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", acc.id), { managerId: next });
     } catch (e) {
     }
   };
@@ -2946,7 +2963,11 @@ function errText(e) {
   if (c.includes("email-already-in-use")) return "This code is already used by a sign-in account";
   if (c.includes("permission-denied")) return "No permission (check that the server permissions are published and the manager profile exists)";
   if (c.includes("network")) return "No internet connection";
-  return e.message || "Unexpected error";
+  const raw = c + " " + String(e && e.message || "");
+  if (/no document to update|not-found|NOT_FOUND/i.test(raw)) return "\u0627\u0644\u0633\u062c\u0644 \u0645\u0634 \u0645\u0648\u062c\u0648\u062f \u0641\u064a \u0642\u0627\u0639\u062f\u0629 \u0627\u0644\u0628\u064a\u0627\u0646\u0627\u062a \u2014 \u0627\u062a\u0639\u0645\u0644 \u0625\u0646\u0634\u0627\u0621 \u0628\u062f\u0644 \u0627\u0644\u062a\u0639\u062f\u064a\u0644";
+  if (/unavailable|deadline-exceeded|timeout/i.test(raw)) return "\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644 \u0628\u0627\u0644\u0633\u064a\u0631\u0641\u0631 \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a";
+  if (/already-exists/i.test(raw)) return "\u0627\u0644\u0633\u062c\u0644 \u0645\u0648\u062c\u0648\u062f \u0628\u0627\u0644\u0641\u0639\u0644";
+  return "\u062d\u0635\u0644 \u062e\u0637\u0623 \u063a\u064a\u0631 \u0645\u062a\u0648\u0642\u0639 \u2014 \u062c\u0631\u0651\u0628 \u062a\u0627\u0646\u064a";
 }
 var can2 = (g, k) => can(state.perms, g, k);
 var areaAllowed = (a) => areaOk(state.perms, a);
@@ -3534,11 +3555,11 @@ async function createRep(f4) {
   return { uid, code: code.toUpperCase(), email, password: pw };
 }
 async function updateRep(id, f4) {
-  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { name: f4.name.trim(), phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim() });
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { name: f4.name.trim(), phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim() });
   log("update_rep", { repId: id });
 }
 async function setRepStatus(id, status) {
-  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { status });
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { status });
   log("rep_status", { repId: id, status });
 }
 async function markTempPassword(uid) {
@@ -3546,7 +3567,7 @@ async function markTempPassword(uid) {
   if (!id) return false;
   let ok = false;
   try {
-    await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { pwDefault: true, pwSetAt: (0, shared_fb_exports.serverTimestamp)() });
+    await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { pwDefault: true, pwSetAt: (0, shared_fb_exports.serverTimestamp)() });
     ok = true;
   } catch (e) {
   }
@@ -3560,7 +3581,7 @@ async function markTempPassword(uid) {
 }
 async function setBrowserVisits(id, on) {
   if (String(state.me && state.me.role || "") !== "manager") throw new Error("Only the general manager can change this");
-  await wqUpd((0, shared_fb_exports.doc)(db, "users", id), { allowBrowserVisits: !!on });
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { allowBrowserVisits: !!on });
   log("browser_visits", { repId: id, on: !!on });
 }
 async function resetPin(rep, pin) {
@@ -3574,7 +3595,7 @@ async function resetPin(rep, pin) {
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId: rep.id });
   if (rep.authUid && rep.authUid !== uid) b.delete((0, shared_fb_exports.doc)(db, "profiles", rep.authUid));
   b.set((0, shared_fb_exports.doc)(db, "loginIndex", code), { email, repId: rep.id, uid, legacy: true });
-  b.update((0, shared_fb_exports.doc)(db, "users", rep.id), { authUid: uid, loginEmail: email, loginCode: (0, shared_fb_exports.deleteField)(), pwDefault: true, pinResetAt: (0, shared_fb_exports.serverTimestamp)() });
+  b.set((0, shared_fb_exports.doc)(db, "users", rep.id), { authUid: uid, loginEmail: email, loginCode: (0, shared_fb_exports.deleteField)(), pwDefault: true, pinResetAt: (0, shared_fb_exports.serverTimestamp)() }, { merge: true });
   await b.commit();
   log("reset_pin", { repId: rep.id });
   await writeLoginMapping(code, email).catch(() => "");
@@ -3857,7 +3878,7 @@ async function assignTeam(uid, repIds) {
   log("assign_team", { uid, count: next.size });
 }
 async function setRepManager(repId, mid) {
-  await wqUpd((0, shared_fb_exports.doc)(db, "users", repId), { managerId: mid });
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", repId), { managerId: mid });
   for (const col of ["doctors", "plans", "visits", "notifs"]) {
     const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, col), (0, shared_fb_exports.where)("repId", "==", repId)));
     for (const part of chunk(sn.docs, 400)) {
@@ -5971,6 +5992,18 @@ function bindPicker(root, id, onChange) {
     btn.setAttribute("aria-expanded", "false");
     idx = -1;
     items.forEach((x3) => x3.classList.remove("on"));
+    try {
+      pop.style.position = "";
+      pop.style.zIndex = "";
+      pop.style.left = "";
+      pop.style.top = "";
+      pop.style.bottom = "";
+      pop.style.width = "";
+      pop.style.maxHeight = "";
+      pop.classList.remove("up");
+      if (pop.parentNode !== box) box.appendChild(pop);
+    } catch (e) {
+    }
   };
   const filter = () => {
     const s = norm8(q2.value);
@@ -5997,6 +6030,29 @@ function bindPicker(root, id, onChange) {
     btn.setAttribute("aria-expanded", "true");
     q2.value = "";
     filter();
+    try {
+      const br = btn.getBoundingClientRect();
+      const w = Math.max(br.width, 260);
+      const maxW = Math.min(window.innerWidth - 16, 400);
+      pop.style.position = "fixed";
+      pop.style.zIndex = "200000";
+      pop.style.width = Math.min(w, maxW) + "px";
+      pop.style.left = Math.max(8, Math.min(br.left, window.innerWidth - Math.min(w, maxW) - 8)) + "px";
+      const roomBelow = window.innerHeight - br.bottom - 12;
+      pop.classList.remove("up");
+      if (roomBelow < 240 && br.top > roomBelow) {
+        pop.classList.add("up");
+        pop.style.top = "auto";
+        pop.style.bottom = Math.round(window.innerHeight - br.top + 6) + "px";
+        pop.style.maxHeight = Math.max(160, Math.min(320, br.top - 12)) + "px";
+      } else {
+        pop.style.top = Math.round(br.bottom + 6) + "px";
+        pop.style.bottom = "auto";
+        pop.style.maxHeight = Math.max(160, Math.min(320, roomBelow)) + "px";
+      }
+      if (pop.parentNode !== document.body) document.body.appendChild(pop);
+    } catch (e) {
+    }
     setTimeout(() => {
       try {
         q2.focus({ preventScroll: true });
@@ -6049,7 +6105,7 @@ function bindPicker(root, id, onChange) {
       document.removeEventListener("mousedown", onDoc);
       return;
     }
-    if (!pop.hidden && !box.contains(e.target)) close();
+    if (!pop.hidden && !box.contains(e.target) && !pop.contains(e.target)) close();
   };
   document.addEventListener("mousedown", onDoc);
   setVal(hid.value);
@@ -7347,6 +7403,12 @@ var dash_page_overview_default = {
         <div class="quick" id="ov-quick"><button type="button" data-q="today" class="${rangeIsToday ? "on" : ""}">Today</button><button type="button" data-q="week">Week</button><button type="button" data-q="month">Month</button></div>
       </div>
       ${ovFilter.mgr && mgrObj && !scopedReps.length ? `<div class="alert alert-warning py-2 small mb-2"><i class="bi bi-exclamation-triangle"></i> No rep is linked to <b>${esc(mgrName)}</b> in the data. Link the reps from Employees, or pick another manager.</div>` : ""}
+      ${(() => {
+        if (Number(S7.visitsCount) > 0) return "";
+        const e = (state.errors || {}).visits;
+        const why = e ? `\u062a\u0639\u0630\u0631 \u062a\u062d\u0645\u064a\u0644 \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a: ${esc(e)}` : (!state.live || !state.live.visits) ? "\u0628\u064a\u0627\u0646\u0627\u062a \u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a \u0644\u0633\u0647 \u0645\u0627\u062c\u062a\u0634 \u0645\u0646 \u0627\u0644\u0633\u064a\u0631\u0641\u0631" : "\u0645\u0641\u064a\u0634 \u0632\u064a\u0627\u0631\u0627\u062a \u0645\u0633\u062c\u0644\u0629 \u0641\u064a \u0627\u0644\u0645\u062f\u0649 \u0627\u0644\u0645\u062d\u062f\u062f";
+        return `<div class="alert alert-warning py-2 small mb-2" style="display:flex;gap:8px;align-items:center"><i class="bi bi-info-circle"></i><span>\u0627\u0644\u0632\u064a\u0627\u0631\u0627\u062a = 0 \u2014 ${why}</span></div>`;
+      })()}
       <div class="ov2-scope">
         <span>Manager <b>${esc(mgrName)}</b></span>
         <span>Reps <b>${repsInScope.length}</b></span>
@@ -7354,7 +7416,7 @@ var dash_page_overview_default = {
         <span>${esc(f.from)} &rarr; ${esc(f.to)}</span>
       </div>
       <div class="ov2-cards">
-        ${cards2.map((c) => `<div class="ov2-card"><span class="n">${c.n}</span><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
+        ${cards2.map((c) => `<div class="ov2-card"><div class="ic ${c.c}"><i class="bi ${c.i}"></i></div><div class="v">${esc(String(c.v))}</div><div class="l">${esc(c.l)}</div><div class="sub">${esc(c.s)}</div></div>`).join("")}
       </div>
 `;
     const repaint = () => {
@@ -18024,7 +18086,15 @@ function go() {
   clearTimeout(watch);
   watch = setTimeout(() => {
     const pg = $("#page");
-    if (pg && pg.querySelector(".skel")) pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the server permissions are published. If it keeps happening, send a screenshot of this page.</div>`);
+    if (pg && pg.querySelector(".skel")) {
+      let dbg = "";
+      try {
+        const errs = Object.entries(state.errors || {}).map(([k, v]) => k + "=" + v).join(", ");
+        dbg = `reps ${(state.reps || new Map()).size} · visits ${(state.visits || []).length} · plans ${(state.plans || new Map()).size} · doctors ${(state.doctors || new Map()).size} · from ${state.cacheFrom || "-"} · role ${state.me && state.me.role || "-"}` + (errs ? ` · errors: ${errs}` : " · errors: none");
+      } catch (e) {
+      }
+      pg.insertAdjacentHTML("afterbegin", `<div class="alert alert-warning">The data has not arrived yet. Check your internet connection and that the server permissions are published. If it keeps happening, send a screenshot of this page.<div class="small" style="margin-top:6px;opacity:.75" id="dbg-line">${esc(dbg)}</div></div>`);
+    }
   }, 9e3);
 }
 function showHealth() {
@@ -19484,7 +19554,7 @@ try {
 // 6.258: شاشة Reports = قائمة بنود. بند واحد شغال (Visits Details Report) والباقي بنود موجودة بدون شغل.
 var PV_LIST = [
   { k: "pv-reports", t: "Visits Details Report", d: "Details · Visits Summary · Days Analysis · Days Details", i: "bi-clipboard2-check", on: 1 },
-  { k: "pv-coverage", t: "Coverage Report", d: "Plans, visits and plan execution against the doctor's monthly frequency", i: "bi-pie-chart" },
+  { k: "pv-coverage", t: "Coverage Report", d: "Plans, visits and plan execution against the doctor's monthly frequency", i: "bi-pie-chart", on: 1 },
   { k: "pv-summary", t: "Coverage Summary Report", d: "One row per rep instead of one row per doctor", i: "bi-bar-chart" },
   { k: "pv-doctor", t: "Doctor Report", d: "Every doctor with his class, area, frequency and last visit", i: "bi-person-vcard" },
   { k: "pv-org", t: "Organization Report", d: "Hospitals, pharmacies and clinics", i: "bi-hospital" },
@@ -19640,7 +19710,9 @@ function pmbCss() {
 .pmb-sw.on{background:var(--gold)!important}
 .pmb-sw.on:after{left:15px}
 .pmb-sw:disabled{opacity:.75;cursor:default}
-.pmb-person{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:0;overflow:hidden}
+.pmb-person{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:0;overflow:visible;position:relative;z-index:6}
+.pmb-person .pmb-ph{border-radius:13px 13px 0 0}
+.pmb-person .pmb-chips:last-child{border-radius:0 0 13px 13px}
 .pmb-ph{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--soft);flex-wrap:wrap}
 .pmb-ph .pk{flex:0 1 300px}
 .pmb-ph b{font-size:12.5px;font-weight:800;color:var(--title)}
@@ -19674,11 +19746,30 @@ async function pmbLoad() {
     if (String(k2).startsWith("role-")) pmb.roleMap.set(k2, v);
     else pmb.userMap.set(k2, v);
   });
-  const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name || r.code || "", role: "rep", sub: `Rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, code: r.code || "" }));
-  const mgrs = sups.map((s2) => ({ uid: s2.uid, name: s2.name || s2.code || "", role: "supervisor", sub: `Manager · ${s2.code || ""}`, code: s2.code || "" }));
-  pmb.people = reps.concat(mgrs);
+  pmb.sups = sups || [];
+  pmbPeopleRefresh();
   pmb.ready = true;
   if (!pmb.people.some((p) => p.uid === pmb.uid)) pmb.uid = pmb.people[0]?.uid || "";
+}
+function pmbPeopleRefresh() {
+  const reps = collValues(state.reps).map((r) => ({ uid: r.id, name: r.name || r.code || "", role: "rep", sub: "Rep \u00b7 " + (r.code || "") + (r.area ? " \u00b7 " + r.area : ""), code: r.code || "" }));
+  const seen = /* @__PURE__ */ new Set(reps.map((p) => p.uid));
+  const mgrs = [];
+  (pmb.sups || []).forEach((s2) => {
+    if (!s2 || !s2.uid || seen.has(s2.uid)) return;
+    seen.add(s2.uid);
+    mgrs.push({ uid: s2.uid, name: s2.name || s2.code || "", role: "supervisor", sub: "Manager \u00b7 " + (s2.code || ""), code: s2.code || "" });
+  });
+  collValues(state.managers || []).forEach((m) => {
+    const uid = m.uid || m.id;
+    if (!uid || seen.has(uid)) return;
+    seen.add(uid);
+    mgrs.push({ uid, name: m.name || m.code || "", role: "supervisor", sub: "Manager \u00b7 " + (m.code || ""), code: m.code || "" });
+  });
+  const all = reps.concat(mgrs);
+  all.sort((a, b) => String(a.name).localeCompare(String(b.name), "ar"));
+  pmb.people = all;
+  if (pmb.uid && !all.some((p) => p.uid === pmb.uid)) pmb.uid = "";
 }
 function pmbRoleCards() {
   const role = pmb.role;
@@ -19719,6 +19810,7 @@ function pmbPersonChips() {
 }
 function pmbPaint(host) {
   pmbCss();
+  pmbPeopleRefresh();
   const u = pmb.people.find((x3) => x3.uid === pmb.uid) || null;
   const key = u ? permRoleKey(u.role) : "rep";
   const ovCount = (() => {

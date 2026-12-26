@@ -1,9 +1,9 @@
-import { state } from "./dash-data.js?v=6.287";
-import { summarize } from "./dash-analytics.js?v=6.287";
-import { $, dataTable, skeleton, repAvatar, pageHead } from "./dash-ui.js?v=6.287";
-import { esc } from "./shared-utils.js?v=6.287";
-import { L, repsList, today, isReady } from "./dash-common.js?v=6.287";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.287";
+import { state } from "./dash-data.js?v=6.299";
+import { summarize } from "./dash-analytics.js?v=6.299";
+import { $, dataTable, skeleton, repAvatar, pageHead } from "./dash-ui.js?v=6.299";
+import { esc } from "./shared-utils.js?v=6.299";
+import { L, repsList, today, isReady } from "./dash-common.js?v=6.299";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.299";
 
 export default {
   title: "Reps",
