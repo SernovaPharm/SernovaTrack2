@@ -310,9 +310,11 @@ function wqRefFor(path) {
   return shared_fb_exports.doc(db, ...parts);
 }
 var wqBusy = false;
+var wqLast = { ok: 0, failed: 0, reasons: [] };
 async function wqFlush() {
   if (wqBusy || wqOffline()) return;
   wqBusy = true;
+  wqLast = { ok: 0, failed: 0, reasons: [] };
   try {
     const rows = await wqAll();
     wqPending = rows.length;
@@ -333,8 +335,11 @@ async function wqFlush() {
         }
         await wqDel(r.id);
         wqPending = Math.max(0, wqPending - 1);
+        wqLast.ok++;
       } catch (e) {
         const code = String(e && (e.code || e.message) || "");
+        wqLast.failed++;
+        if (wqLast.reasons.length < 3) wqLast.reasons.push(code || "failed");
         if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
           await wqDel(r.id);
           wqPending = Math.max(0, wqPending - 1);
@@ -348,13 +353,55 @@ async function wqFlush() {
   }
   wqBusy = false;
 }
+function syncPaint() {
+  try {
+    const b = document.getElementById("net-sync");
+    if (!b) return;
+    const n = wqPending || 0;
+    b.style.display = n > 0 ? "inline-flex" : "none";
+    b.innerHTML = '<i class="bi bi-arrow-repeat"></i><span class="ns-n">' + n + "</span>";
+    b.title = n + " item(s) waiting to upload - tap to upload now";
+    b.setAttribute("aria-label", b.title);
+  } catch (e) {
+  }
+}
+function syncBoot() {
+  try {
+    if (document.getElementById("net-sync")) return;
+    const b = document.createElement("button");
+    b.id = "net-sync";
+    b.type = "button";
+    b.style.cssText = "position:fixed;top:6px;left:30px;z-index:2147483000;display:none;align-items:center;gap:4px;border:0;border-radius:14px;background:#f39c12;color:#fff;font:700 11px/1 Arial,sans-serif;padding:5px 8px;box-shadow:0 1px 4px rgba(0,0,0,.25)";
+    b.onclick = async function() {
+      try {
+        if (wqOffline()) {
+          toast2("No connection yet. The upload starts by itself when the phone is back online.", "err", 5e3);
+          return;
+        }
+        b.disabled = true;
+        await wqFlush();
+        const ok = wqLast.ok, bad = wqLast.failed;
+        if (!ok && !bad) toast2("Nothing waiting to upload.", "ok", 4e3);
+        else if (bad) toast2("Uploaded " + ok + ", failed " + bad + " (" + (wqLast.reasons.join(", ") || "error") + ").", "err", 7e3);
+        else toast2("Uploaded " + ok + " item(s).", "ok", 5e3);
+      } catch (e) {
+        toast2("Upload failed: " + String(e && e.message || e), "err", 6e3);
+      } finally {
+        b.disabled = false;
+        wqPaint();
+      }
+    };
+    document.body.appendChild(b);
+  } catch (e) {
+  }
+}
 function wqPaint() {
   try {
     const el = document.getElementById("net-dot");
-    if (!el) return;
-    el.classList.toggle("q", wqPending > 0);
+    if (el) el.classList.toggle("q", wqPending > 0);
   } catch (e) {
   }
+  syncPaint();
 }
 function wqSet(ref, data, opts) {
   if (wqOffline()) wqEnqueue("set", ref, data, opts);
@@ -388,11 +435,24 @@ function wqBatch(dbArg) {
       return wrap;
     },
     commit() {
-      if (wqOffline()) {
+      const queueIt = () => {
         ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
-        return Promise.resolve();
+      };
+      if (wqOffline()) {
+        queueIt();
+        try {
+          real.commit().catch(() => {
+          });
+        } catch (e) {
+        }
+        return Promise.resolve("queued");
       }
-      return real.commit();
+      return real.commit().then(() => "sent").catch((e) => {
+        const code = String(e && (e.code || e.message) || "");
+        if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0) throw e;
+        queueIt();
+        return "queued";
+      });
     }
   };
   return wrap;
@@ -1604,7 +1664,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.381";
+var APP_BUILD = "6.382";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3445,6 +3505,13 @@ function paintRepOffline() {
   }
 }
 try {
+  setTimeout(function() {
+    try {
+      syncBoot();
+      wqPaint();
+    } catch (e) {
+    }
+  }, 1200);
   window.addEventListener("online", function () {
     state.offlineSession = false;
     paintRepOffline();
@@ -3750,8 +3817,9 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       const already = await (0, shared_fb_exports.getDocFromServer)(vref);
       if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
     } else {
+      let commitRes = "sent";
       try {
-        await batch.commit();
+        commitRes = await batch.commit();
       } catch (e) {
         if (String(e && e.code || "").includes("permission-denied")) {
           const err = new Error(APP_ONLY_MSG);
@@ -3763,7 +3831,12 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
         throw e;
       }
       saveAttempt.written = true;
-      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: false };
+      saveAttempt.result = { id: vref.id, locationStatus: ev.status, distance: ev.distance, lowAccuracy: !!pos.lowAccuracy, mock: !!(nmock && nmock.flag), queued: commitRes === "queued" };
+      saveAttempt.queued = commitRes === "queued";
+    }
+    if (saveAttempt.queued) {
+      addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
+      return saveAttempt.result;
     }
     let saved = null;
     try {
