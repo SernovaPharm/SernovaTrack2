@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.374";
+var APP_BUILD = "6.377";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4200,7 +4200,7 @@ async function createRep(f4) {
   if (!made) throw new Error("Could not create a login for this code. Try again.");
   const { uid, email } = made;
   const b = wqBatch(db);
-  b.set((0, shared_fb_exports.doc)(db, "users", uid), { name, code, loginEmail: email, phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim(), status: "active", authUid: uid, pwDefault: true, createdAt: (0, shared_fb_exports.serverTimestamp)() });
+  b.set((0, shared_fb_exports.doc)(db, "users", uid), { name, code, loginEmail: email, phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim(), status: "active", authUid: uid, pwDefault: true, managerId: S5(f4.managerId || ""), createdAt: (0, shared_fb_exports.serverTimestamp)() });
   b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "rep", repId: uid });
   await b.commit();
   log("create_rep", { repId: uid, code });
@@ -7160,6 +7160,15 @@ async function primeMgrCanon() {
 }
 var mgrAccountUid = (m) => {
   if (!m) return "";
+  /* 6.375: لو السجل هو حساب المستخدم نفسه (نفس الكود أو الاسم)، فحسابه هو الـuid بتاع جلسته.
+     من غير كده المشرف كان بياخد الحقل القديم loginUid، وسكوب فريقه كان بيطلع فاضي. */
+  try {
+    const mine = S5(state.uid);
+    const myCode = normCode(state.me && state.me.code);
+    const myName = mgrKeyOf(state.me && state.me.name);
+    if (mine && ((myCode && normCode(m.code) === myCode) || (myName && mgrKeyOf(m.name) === myName))) return mine;
+  } catch (e) {
+  }
   const canon = MGR_CANON.get(normCode(m && m.code));
   if (canon) return canon;
   // 6.184: مودال Supervisor team بيقارن rep.managerId بـ loginUid بتاع المدير.
@@ -7229,6 +7238,14 @@ var repsList = () => {
       hasLogin: !!acc
     };
   });
+  /* 6.377: أي حساب مندوب مش ليه سجل موظف كان بيختفي من القائمة. بنضيفه باسمه فوراً. */
+  try {
+    accounts.forEach((a2) => {
+      if (list3.some((x3) => S5(x3.accountId) === S5(a2.id) || S5(x3.id) === S5(a2.id))) return;
+      list3.push({ id: a2.id, accountId: a2.id, empId: "", name: S(a2.name), code: String(a2.code || "").toUpperCase(), area: S(a2.area), team: S(a2.team || ""), manager: S(a2.managerName || a2.manager || ""), phone: S(a2.phone), title: S(a2.title), status: S(a2.status || "active"), hiredAt: a2.hiredAt || "", managerId: S(a2.managerId || ""), loginCode: S(a2.loginCode || "") });
+    });
+  } catch (e) {
+  }
   return list3.filter(inScope).sort((a, b) => a.name.localeCompare(b.name, "ar"));
 };
 var repMatches = (sel, o) => {
@@ -13120,7 +13137,9 @@ function makePage(kind) {
       if (!a && !b) return 1;
       return a === "AM" && b === "PM" ? 1 : 0.5;
     }
-    let n = daysBetween(from, to);
+    /* 6.376: المدة لازم تتحسب شاملة اليوم الأخير — daysBetween بترجع الفرق، فالرحلة من 23 لـ24
+       كانت بتتحسب يوم واحد بدل يومين. */
+    let n = daysBetween(from, to) + 1;
     if (n <= 0) n = 1;
     if (a === "PM") n -= 0.5;
     if (b === "AM") n -= 0.5;
@@ -13252,7 +13271,8 @@ function makePage(kind) {
     const balBox = $("#lv-bal", host);
     if (balBox) {
       const year = new Date().getFullYear();
-      const approved = rows2.filter((r) => S5(r.status) === "approved" && !nonDeduct(r) && yearOf(r.from) === year);
+      /* 6.376: الكروت بقت تتبع فلتر الموظف — كانت بتقرا كل الصفوف (rows2) مش المفلترة (list3) */
+      const approved = list3.filter((r) => S5(r.status) === "approved" && !nonDeduct(r) && yearOf(r.from) === year);
       if (isLeave) {
         const takenY = approved.filter((r) => S5(r.kind) === "leave").reduce((t2, r) => t2 + shiftDaysOf(r), 0);
         const allow = roleAllowance();
@@ -15741,7 +15761,7 @@ var dash_page_repnew_default = {
         <div class="col-md-6"><label class="form-label">Phone</label><input id="rf-phone" type="tel" class="form-control" value="${esc(r?.phone || "")}"></div>
         <div class="col-md-6"><label class="form-label">Area responsible for</label><input id="rf-area" class="form-control" value="${esc(r?.area || "")}"></div>
         <div class="col-md-6"><label class="form-label">Job title</label><div id="rf-title">${comboHtml(JOB_TITLES, "Search job title", "")}</div></div>
-        <div class="col-md-6"></div></div>
+        <div class="col-md-6"><label class="form-label">Manager</label><div id="rf-mgr">${comboHtml((state.managers || []).map((m) => m.name).filter(Boolean), "Search manager", "", { text: "No managers yet", btn: "Add manager", act: "manager" })}</div></div></div>
         ${r ? "" : `<div class="ff-gap"></div><div class="small text-secondary">The login password is made from the name: the first three letters plus eight digits (example: you48213719). It is shown once after saving and is not stored anywhere. The rep must choose his own password the first time he signs in.</div>`}
         <div id="rf-msg" class="mt-3"></div>
         <div class="d-flex gap-2 mt-4"><button class="btn btn-gold px-4" id="rf-ok"><i class="bi bi-check2 ms-1"></i> ${r ? "Save changes" : "Save and create account"}</button><a class="btn btn-soft" href="${back}">Cancel</a></div></div></div>
@@ -15759,7 +15779,10 @@ var dash_page_repnew_default = {
       b.disabled = true;
       try {
         const titleV = titleBox ? (titleBox.dataset.value || titleBox.querySelector(".ff-in").value || "").trim() : "";
-        const form4 = { name: v("rf-name"), code: v("rf-code"), phone: v("rf-phone"), area: v("rf-area"), pin: defaultPassword(v("rf-name")), title: titleV };
+        const mgrBox2 = host.querySelector("#rf-mgr .ff-combo");
+        const mgrName2 = mgrBox2 ? S5(mgrBox2.dataset.value || mgrBox2.querySelector(".ff-in").value) : "";
+        const mgrRec2 = mgrName2 ? (state.managers || []).find((m) => mgrKeyOf(m.name) === mgrKeyOf(mgrName2)) : null;
+        const form4 = { name: v("rf-name"), code: v("rf-code"), phone: v("rf-phone"), area: v("rf-area"), pin: defaultPassword(v("rf-name")), title: titleV, managerId: mgrRec2 ? S5(mgrRec2.uid || mgrRec2.loginUid || mgrRec2.id) : "" };
         if (r) {
           await updateRep(r.id, form4);
           toast2("Rep updated", "ok");
@@ -17021,17 +17044,25 @@ function ffPeoplePage(kind) {
             b.disabled = false;
             return;
           }
+          /* 6.377: لازم مدير للموظف، والرسالة تفضل جوه المودال بدل توست بيختفي */
+          if (!isMgr && !S5(f4.manager)) {
+            const mb = w.querySelector(".modal-body");
+            if (mb) mb.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger py-2 mb-2" id="ff-err">Pick a manager for this employee before saving.</div>`);
+            b.disabled = false;
+            return;
+          }
           if (!isEdit) {
             f4.pw = defaultPassword(f4.name);
           }
-          api.close();
           const makeLogin = () => createRep({ name: f4.name, code: f4.code, pin: f4.pw || defaultPassword(f4.name), area: f4.area, phone: "" });
-          if (isEdit) toast2("Saved", "ok");
-          else if (!isMgr) credsBox(f4.name, f4.code, isMgr, f4.pw);
           const recId = row2 ? row2.id : newRecordId(kind);
           const before = ffUpsert(kind, { id: recId, ...f4 });
           refresh();
+          /* 6.377: مفيش "تم الحفظ" غير بعد ما الكتابة تنجح فعلاً */
           saveEmployee(kind, f4, row2 ? row2.id : null, { id: recId }).then((rec) => {
+            api.close();
+            toast2(isEdit ? "Saved" : "Saved", "ok");
+            if (!isEdit && !isMgr) credsBox(f4.name, f4.code, isMgr, f4.pw);
             if (isEdit) return null;
             if (isMgr) return managerLogin2(rec, f4, refresh).then((r) => {
               if (r.state === "created" || r.state === "reused") credsBox(f4.name, f4.code, true, r.pw, { ready: true });
@@ -17040,7 +17071,15 @@ function ffPeoplePage(kind) {
           }).catch((e) => {
             ffRevert(kind, before);
             refresh();
-            toast2(errText(e) || e.message, "err", 8e3);
+            const msg = errText(e) || e.message || "Could not save";
+            const mb = w.querySelector(".modal-body");
+            if (mb) {
+              const old = w.querySelector("#ff-err");
+              if (old) old.remove();
+              mb.insertAdjacentHTML("afterbegin", `<div class="alert alert-danger py-2 mb-2" id="ff-err">Not saved: ${esc(msg)}</div>`);
+            }
+            const sb = w.querySelector("#ff-save");
+            if (sb) sb.disabled = false;
           });
         };
       }
