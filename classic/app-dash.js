@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.365";
+var APP_BUILD = "6.366";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2511,9 +2511,9 @@ async function freshProductRefs(name) {
   const ts = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "teams"));
   const teams = ts.docs.map((d) => d.data()).filter((t3) => (t3.products || []).indexOf(name) !== -1).map((t3) => String(t3.name || "")).filter(Boolean);
   const vsParts = [(0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("products", "array-contains", name)];
-  if (state.me?.role === "supervisor") vsParts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
   const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...vsParts));
-  return { teams, visits: vs.size };
+  const vsRows = vs.docs.map((d) => d.data()).filter((v) => state.me?.role !== "supervisor" || S(v.managerId) === S(state.uid));
+  return { teams, visits: vsRows.length };
 }
 var newRecordId = (col) => (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, col)).id;
 var SORT_KEY = { employees: "name", managers: "name", teams: "name" };
@@ -3884,7 +3884,6 @@ function start() {
     const tries = [];
     try {
       if (sup) {
-        tries.push(["managerId+serverTime", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()))]);
         tries.push(["managerId", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid))]);
       } else {
         tries.push(["serverTime", (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()))]);
@@ -3942,7 +3941,9 @@ function start() {
     });
   };
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(
-    sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()), (0, shared_fb_exports.limit)(2500)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()), (0, shared_fb_exports.limit)(2500)),
+    // 6.366: المشرف بيقرا بفلتر واحد (managerId) — أي فلتر تاني معاه كان بيطلب فهرس مركّب
+    // من غير ما يكون موجود. التاريخ بيتفلتر في التطبيق.
+    sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("managerId", "==", myUid), (0, shared_fb_exports.limit)(2500)) : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("serverTime", ">=", visitsSince()), (0, shared_fb_exports.limit)(2500)),
     onVisitsSnap,
     onVisitsErr
   ));
@@ -4027,6 +4028,9 @@ function stop() {
 }
 async function visitsRange(from, to) {
   const sup = state.me?.role === "supervisor";
+  // 6.366: المشرف عنده كل زيارات فريقه محمّلة بفلتر واحد، فالمدى بيتحسب في التطبيق
+  // بدل استعلام مركّب (managerId + serverTime/dayKey) محتاج فهرس.
+  if (sup) return state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
   if (from >= state.cacheFrom) return state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
   const cachedRows = () => state.visits.filter((v) => v.dayKey >= from && v.dayKey <= to);
   try {
@@ -4789,8 +4793,8 @@ function findRepByName(v) {
 }
 async function freshDoctorRefs(id) {
   const dvParts = [(0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("doctorId", "==", id)];
-  if (state.me?.role === "supervisor") dvParts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
-  const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...dvParts));
+  const vsAll = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...dvParts));
+  const vs = state.me?.role === "supervisor" ? { docs: vsAll.docs.filter((d) => S(d.data().managerId) === S(state.uid)) } : vsAll;
   let lastVisit = "";
   vs.docs.forEach((d) => {
     const k = S(d.data().dayKey) || "";
@@ -9176,12 +9180,13 @@ function carPoints(rec) {
   return { from, to };
 }
 async function managerRequestRows(kind, legacyCollection = "settings", opts = {}) {
-  const filters = [(0, shared_fb_exports.where)("kind", "==", kind)];
-  if (opts.managerId) filters.push((0, shared_fb_exports.where)("managerId", "==", opts.managerId));
+  // 6.366: فلتر واحد بس للمشرف (managerId) والنوع بيتفلتر بعد القراءة — kind + managerId
+  // مع بعض كانوا بيطلبوا فهرس مركّب.
+  const filters = opts.managerId ? [(0, shared_fb_exports.where)("managerId", "==", opts.managerId)] : [(0, shared_fb_exports.where)("kind", "==", kind)];
   const read2 = async (source, required) => {
     try {
       const result = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, source), ...filters));
-      return result.docs.map((d) => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` }));
+      return result.docs.map((d) => ({ ...d.data(), id: d.id, source, rowKey: `${source}/${d.id}` })).filter((r) => opts.managerId ? S(r.kind) === S(kind) : true);
     } catch (e) {
       if (required) throw e;
       console.warn("legacy request read skipped:", source, e && e.code || e);
