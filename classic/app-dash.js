@@ -343,7 +343,8 @@ function pwReqBadge() {
       n.textContent = PWREQ.length ? String(PWREQ.length) : "";
       n.style.display = PWREQ.length ? "block" : "none";
     }
-    b.style.display = PWREQ.length ? "" : "none";
+    b.style.display = "";
+    b.title = PWREQ.length ? "Password: default " + DEFAULT_REP_PASSWORD + " · " + PWREQ.length + " request(s)" : "Password: default " + DEFAULT_REP_PASSWORD;
   } catch (e) {
   }
 }
@@ -356,12 +357,45 @@ async function pwReqRefresh() {
   } catch (e) {
   }
 }
+function pwReqWho(code) {
+  const c = normCode(code);
+  const r = collValues(state.reps).find((x3) => normCode(x3.code) === c);
+  if (r) return { name: r.name || "", code: String(r.code || code) };
+  const m = collValues(state.managers || []).find((x3) => normCode(x3.code) === c);
+  if (m) return { name: m.name || "", code: String(m.code || code) };
+  return { name: "", code: String(code) };
+}
 function pwReqModal() {
-  const rows = PWREQ.map((r) => `<tr><td><b>${esc(r.code || r.id)}</b></td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td><button class="btn btn-gold btn-sm" data-code="${esc(r.code || r.id)}">Reset to ${esc(DEFAULT_REP_PASSWORD)}</button></td></tr>`).join("");
-  modal("Password requests", `<p class="small text-secondary">A rep asked for a new password. Resetting sets it to <b>${esc(DEFAULT_REP_PASSWORD)}</b> and closes the request.</p>
-    <table class="table table-sm"><thead><tr><th>Code</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
+  const rows = PWREQ.map((r) => {
+    const who = pwReqWho(r.code || r.id);
+    return `<tr><td><b>${esc(who.name || who.code)}</b>${who.name ? ` <span class="small text-secondary">${esc(who.code)}</span>` : ""}</td><td class="small">${esc(r.at && r.at.toDate ? r.at.toDate().toLocaleString() : "")}</td><td class="text-nowrap text-end"><button class="btn btn-gold btn-sm" data-code="${esc(who.code)}">Reset to ${esc(DEFAULT_REP_PASSWORD)}</button> <button class="btn btn-soft btn-sm" data-dismiss="${esc(who.code)}">Dismiss</button></td></tr>`;
+  }).join("");
+  modal("Password", `<div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3" style="background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 14px">
+      <div><div class="small text-secondary">Default password for every rep and manager</div><div style="font-weight:800;font-size:20px;letter-spacing:.06em;color:var(--title)">${esc(DEFAULT_REP_PASSWORD)}</div></div>
+      <button class="btn btn-soft btn-sm" id="pw-copy"><i class="bi bi-clipboard ms-1"></i> Copy</button></div>
+    <div class="small text-secondary mb-2">Password change requests</div>
+    <table class="table table-sm"><thead><tr><th>Employee</th><th>Asked</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="text-secondary">No open requests.</td></tr>'}</tbody></table>`, {
     footer: `<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>`,
     onMount: (w, api) => {
+      const cp = w.querySelector("#pw-copy");
+      if (cp) cp.onclick = async () => {
+        try { await navigator.clipboard.writeText(DEFAULT_REP_PASSWORD); toast2("Copied " + DEFAULT_REP_PASSWORD, "ok", 4e3); }
+        catch (e) { toast2(DEFAULT_REP_PASSWORD, "ok", 8e3); }
+      };
+      w.querySelectorAll("[data-dismiss]").forEach((btn) => btn.onclick = async () => {
+        const code = btn.getAttribute("data-dismiss");
+        btn.disabled = true;
+        try {
+          await wqUpd((0, shared_fb_exports.doc)(db, "passwordRequests", String(code)), { status: "done", doneAt: (0, shared_fb_exports.serverTimestamp)(), doneBy: String(state.uid || "") });
+          PWREQ = PWREQ.filter((r) => normCode(r.code || r.id) !== normCode(code));
+          pwReqBadge();
+          api.close();
+          pwReqModal();
+        } catch (e) {
+          btn.disabled = false;
+          toast2(errText(e), "err");
+        }
+      });
       w.querySelectorAll("[data-code]").forEach((btn) => btn.onclick = async () => {
         const code = btn.getAttribute("data-code");
         if (!await confirmBox(`Reset the password of <b>${esc(code)}</b> to <b>${esc(DEFAULT_REP_PASSWORD)}</b>?`, "Reset password", true)) return;
@@ -626,7 +660,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.274";
+var APP_BUILD = "6.287";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1075,6 +1109,7 @@ function applyTheme() {
   const t3 = effective(), h = document.documentElement;
   h.setAttribute("data-theme", t3);
   h.setAttribute("data-bs-theme", t3);
+  h.setAttribute("data-light", (function () { try { return localStorage.getItem("pt-light") || "ivory"; } catch (e) { return "ivory"; } })());
   const m = document.querySelector('meta[name="theme-color"]');
   if (m) m.setAttribute("content", t3 === "dark" ? "#0A1424" : "#0B1F3A");
   window.dispatchEvent(new Event("pt-theme"));
@@ -2032,7 +2067,9 @@ async function freshManagerUsers(name) {
 async function freshProductRefs(name) {
   const ts = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "teams"));
   const teams = ts.docs.map((d) => d.data()).filter((t3) => (t3.products || []).indexOf(name) !== -1).map((t3) => String(t3.name || "")).filter(Boolean);
-  const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("products", "array-contains", name)));
+  const vsParts = [(0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("products", "array-contains", name)];
+  if (state.me?.role === "supervisor") vsParts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
+  const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...vsParts));
   return { teams, visits: vs.size };
 }
 var newRecordId = (col) => (0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, col)).id;
@@ -3849,7 +3886,9 @@ function findRepByName(v) {
   return list3.find((r) => repNameKey(r.name) === k) || list3.find((r) => normCode(r.code) === normCode(v)) || null;
 }
 async function freshDoctorRefs(id) {
-  const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("doctorId", "==", id)));
+  const dvParts = [(0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("doctorId", "==", id)];
+  if (state.me?.role === "supervisor") dvParts.splice(1, 0, (0, shared_fb_exports.where)("managerId", "==", state.uid));
+  const vs = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)(...dvParts));
   let lastVisit = "";
   vs.docs.forEach((d) => {
     const k = S(d.data().dayKey) || "";
@@ -10607,7 +10646,7 @@ function rejectPatch(plan, { days = [], visits = [] } = {}) {
     approvedDays: [...ad],
     approvedVisitIds: [...av],
     approvedVisits: Object.keys(map2).length ? map2 : null,
-    status: "draft",
+    status: days.length ? "draft" : plan.status === "approved" ? "submitted" : plan.status || "submitted",
     dayStatus: Object.keys(ds).length ? ds : null,
     reopenedDays: Object.keys(reopened).length ? reopened : null,
     partiallyApproved: approved > 0,
@@ -10920,7 +10959,7 @@ async function drawPlan(host, empId) {
     if (S4(plan?.status) === "draft") return { t: "Draft at rep", c: "b-secondary" };
     return { t: "Awaiting approval", c: "b-secondary" };
   };
-  const canDecide = ["submitted", "approved"].includes(S4(plan?.status));
+  const canDecide = ["submitted", "approved"].includes(S4(plan?.status)) || S4(plan?.status) === "draft" && ((plan?.approvedVisitIds || []).length > 0 || (plan?.rejectedVisitIds || []).length > 0);
   const confirmed = confirmedDays(plan);
   const pending2 = pendingDays(plan);
   const total = visitsOf(plan);
@@ -10932,13 +10971,13 @@ async function drawPlan(host, empId) {
     const apprIds = plan?.approvedVisits?.[selKey] || [];
     const isOk = (v) => dayAppr || apprIds.includes(S4(v.doctorId));
     const okAll = list3.length > 0 && list3.every(isOk);
-    const anyNo = rejectedDays.has(selKey) || list3.some((v) => rejectedVisits.has(S4(v.doctorId)));
+    const anyNo = rejectedDays.has(selKey) || list3.some((v) => rejectedVisits.has(`${selKey}|${S4(v.doctorId)}`) || rejectedVisits.has(S4(v.doctorId)));
     const kind = !list3.length ? "none" : okAll ? "approved" : anyNo ? "returned" : "wait";
     const chip = kind === "approved" ? '<span class="badge-soft b-success">Approved</span>' : kind === "returned" ? '<span class="badge-soft b-danger">Returned for editing</span>' : kind === "none" ? '<span class="badge-soft b-secondary">No visits</span>' : '<span class="badge-soft b-gold">Waiting approval</span>';
     const sh2 = shiftOf(plan, selDate, selKey)[sh] || {};
     const stTime = S4(sh2.startTime) || "";
     const stPoint = startPointOf(plan, selDate, selKey, sh);
-    const acts = canDecide && list3.length ? `<span class="pl-shacts">${okAll || kind === "approved" ? "" : `<button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button>`}<button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return the ${sh} visits"><i class="bi bi-x-lg"></i> Return</button></span>` : "";
+    const acts = canDecide && list3.length ? `<span class="pl-shacts">${okAll || kind === "approved" ? "" : `<button type="button" class="pl-sb ok" data-dayshift="${sh}|ok" title="Approve the ${sh} visits of this day"><i class="bi bi-check2-all"></i> Approve</button>`}<button type="button" class="pl-sb no" data-dayshift="${sh}|no" title="Return only the ${sh} visits"><i class="bi bi-x-lg"></i> Return ${sh}</button></span>` : "";
     const rows5 = list3.map((v, i) => {
       const meta = [specOf(v), S4(v.area)].filter(Boolean).join(" · ");
       return `<div class="pl-v"><span class="pl-n">${i + 1}</span><span class="pl-vn"><b>${esc(v.doctorName || v.name || "")}</b><small>${esc(meta || "\u2014")}</small></span>${isOk(v) ? '<span class="badge-soft b-success">Approved</span>' : '<span class="badge-soft b-gold">Pending</span>'}</div>`;
@@ -11027,7 +11066,6 @@ async function drawPlan(host, empId) {
       <span class="pl-chip">1 day selected · ${selList.length} visits</span>
       <span class="pl-gap"></span>
       ${canDecide && selList.length ? `<button type="button" class="pl-sb undo" data-dayclear="1" title="Clear the approval of this day"><i class="bi bi-arrow-counterclockwise"></i> Clear this day</button>
-      <button type="button" class="pl-sb no" data-dayno="${esc(selKey)}"><i class="bi bi-x-lg"></i> Return for editing</button>
       ${(dayStatus(selKey) || {}).c === "b-success" ? "" : `<button type="button" class="pl-sb ok" data-dayok="${esc(selKey)}"><i class="bi bi-check2-all"></i> Approve whole day</button>`}` : ""}
     </div>
   </div></div>`;
@@ -15413,7 +15451,7 @@ function ffPeoplePage(kind) {
             }
             return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}"${isDefault ? ' title="Default balance from the settings (no balance set for this employee)"' : ""}>${esc(String(val3))}</span>`;
           })()}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button><button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details"><i class="bi bi-key"></i></button>` : ``}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
                   <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
@@ -17577,9 +17615,9 @@ var ADMIN_NAV = [
   ] },
   { type: "group", id: "adm", label: "Administration", icon: "bi-sliders", items: [
     { key: "settings", label: "Settings", icon: "bi-gear" },
-    { key: "perms", label: "Permissions", icon: "bi-shield-lock" }
+    { key: "perms", label: "Permissions", icon: "bi-shield-lock" },
+    { key: "app-log", label: "App sign-ins", icon: "bi-phone" }
   ] },
-  { type: "item", key: "app-log", label: "App sign-ins", icon: "bi-phone" },
   { type: "item", key: "pv-list", label: "Reports", icon: "bi-file-earmark-bar-graph" }
 ];
 var ADMIN_LABELS = (() => {
@@ -19091,8 +19129,7 @@ var VD_TABS = [
   { k: "visitsDetailed", t: "Details" },
   { k: "visitsSummary", t: "Visits Summary" },
   { k: "visitDays", t: "Days Analysis" },
-  { k: "daysDetails", t: "Days Details" },
-  { k: "coverage", t: "Coverage Report" }
+  { k: "daysDetails", t: "Days Details" }
 ];
 var VD_MODE = "visits";
 var VD_EXPORT = null;
@@ -19153,6 +19190,12 @@ var vd_reports_page = {
       .vd-tbl tr.vd-sub td:first-child{box-shadow:inset 3px 0 0 var(--line2)}
       .vd-tbl tr.vd-sub td{color:var(--mut)}
       .vd-tbl tr.vd-sub td b{color:var(--title)}
+      .vd-empcard{margin-bottom:12px}
+      .vd-emphead{display:flex;align-items:center;gap:9px;padding:9px 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+      .vd-emphead i{color:var(--gold);font-size:14px}
+      .vd-emphead b{color:var(--title);font-size:13px;font-weight:800}
+      .vd-empcode{font-size:11px;font-weight:800;color:var(--mut);background:var(--card);border:1px solid var(--line);border-radius:5px;padding:1px 7px}
+      .vd-empn{margin-inline-start:auto;font-size:11px;font-weight:700;color:var(--mut)}
       .vd-b{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap;flex:none !important;border:1px solid var(--line2);background:var(--soft);color:var(--title);border-radius:6px;padding:6px 12px !important;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;height:32px !important;width:auto !important;min-width:0}
     </style>
     <div class="vd-tb"><h4>${isCov ? "Coverage Report" : "Visits Details Report"}</h4><div style="flex:1"></div>
@@ -19183,10 +19226,6 @@ var vd_reports_page = {
       PV_ST.emp = host.querySelector("#vd-emp").value || "";
       PV_ST.type = host.querySelector("#vd-type").value || "";
       const out = host.querySelector("#vd-out");
-      if (PV_ST.key === "daysDetails" && !PV_ST.emp) {
-        out.innerHTML = `<div class="vd-card"><div class="vd-gz">Choose an employee from the Employee filter to see the day-by-day sheet.</div></div>`;
-        return;
-      }
       out.innerHTML = skeleton(2);
       try {
         let rows = await pvBuild(PV_ST.key, PV_ST.from, PV_ST.to);
@@ -19293,6 +19332,20 @@ function vdPageHtml() {
   }).join("");
   const pager = Array.from({ length: pages }, (_, i) => i).filter((i) => i === 0 || i === pages - 1 || Math.abs(i - PV_ST.page) <= 2).map((i, idx, arr) => (idx && arr[idx - 1] !== i - 1 ? `<span class="vd-gap">\u2026</span>` : "") + `<button type="button" class="vd-pg${i === PV_ST.page ? " on" : ""}" data-pvpg="${i}">${i + 1}</button>`).join("");
   const unitWord = dayLog ? (units === 1 ? "day" : "days") : "rows";
+  if (PV_ST.key === "daysDetails" && !PV_ST.emp) {
+    const byEmp = /* @__PURE__ */ new Map();
+    rows.forEach((r) => {
+      const k2 = S5(r.empCode) + "|" + S5(r.employee);
+      if (!byEmp.has(k2)) byEmp.set(k2, []);
+      byEmp.get(k2).push(r);
+    });
+    const list = [...byEmp.values()].sort((a, b) => S5(a[0].employee).localeCompare(S5(b[0].employee)));
+    if (!list.length) return `<div class="vd-card"><div class="vd-gz">It seems like no records were found.</div></div>`;
+    return list.map((rowsOfEmp) => `<div class="vd-card vd-empcard" style="padding:0;overflow:hidden">
+      <div class="vd-emphead"><i class="bi bi-person-badge"></i><b>${esc(S5(rowsOfEmp[0].employee) || "\u2014")}</b><span class="vd-empcode">${esc(S5(rowsOfEmp[0].empCode) || "")}</span><span class="vd-empn">${rowsOfEmp.length} ${rowsOfEmp.length === 1 ? "row" : "rows"}</span></div>
+      <div class="vd-scroll"><table class="vd-tbl"><thead><tr>${head}</tr></thead><tbody>${rowsOfEmp.map((r) => vdRow(r)).join("")}</tbody></table></div>
+    </div>`).join("");
+  }
   return `<div class="vd-card" style="padding:0;overflow:hidden">
     ${PV_ST.key === "coverage" ? `<div class="vd-tgt"><span>Target</span><select id="pv-target" class="form-select form-select-sm"><option value="in"${(PV_ST.target || "in") !== "all" ? " selected" : ""}>In (frequency above 0)</option><option value="all"${(PV_ST.target || "in") === "all" ? " selected" : ""}>All customers</option></select></div>` : ""}
     ${dayLog ? "" : `<div class="vd-gz" id="pv-gz" style="margin:10px 12px">${groups.length ? groups.map((g) => `<span class="vd-gtag">${esc((rep.cols.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>`}
@@ -19470,3 +19523,505 @@ var pv_list_page = {
   }
 };
 PAGES["pv-list"] = [pv_list_page, "bi-file-earmark-bar-graph"];
+
+
+// ---- Permissions (design B): role cards + per-person overrides ----
+var PMB_ROLES = [
+  { k: "admin", l: "Admin", who: "all" },
+  { k: "manager", l: "Manager", who: "mgr" },
+  { k: "rep", l: "Rep", who: "rep" },
+  { k: "marketing", l: "Marketing", who: "all" }
+];
+var pmb = { ready: false, role: "rep", roleMap: /* @__PURE__ */ new Map(), userMap: /* @__PURE__ */ new Map(), people: [], uid: "", draftRole: null, draftUser: null, dirtyRole: false, dirtyUser: false };
+var PMB_GROUPS_FOR = (who) => GROUPS.filter((g) => who === "all" || g.who === "any" || g.who === who);
+var pmbRoleDoc = (key) => pmb.roleMap.get("role-" + key) || null;
+var pmbRoleVal = (key, g, k) => {
+  if (key === "admin") return true;
+  const d = pmbRoleDoc(key);
+  if (!d || !d[g] || d[g][k] === void 0) return true;
+  return d[g][k] !== false;
+};
+var pmbDraftVal = (key, g, k) => {
+  const d = pmb.draftRole;
+  if (!d || !d[g] || d[g][k] === void 0) return pmbRoleVal(key, g, k);
+  return d[g][k] !== false;
+};
+var pmbUserDoc = () => pmb.userMap.get(pmb.uid) || null;
+var pmbOverride = (g, k) => {
+  const d = pmb.draftUser;
+  if (!d || !d[g] || d[g][k] === void 0) return void 0;
+  return d[g][k] !== false;
+};
+var pmbRoleRange = (key, g, k) => rangeOf(pmbRoleDoc(key), g, k);
+var pmbDraftRoleRange = (key, g, k) => {
+  const d = pmb.draftRole;
+  const r = d && d.ranges && d.ranges[g] && d.ranges[g][k];
+  if (r && typeof r === "object") return { from: DK.test(r.from || "") ? r.from : "", to: DK.test(r.to || "") ? r.to : "" };
+  return pmbRoleRange(key, g, k);
+};
+var pmbUserRange = (g, k) => rangeOf(pmbUserDoc(), g, k);
+var pmbDraftUserRange = (g, k) => {
+  const d = pmb.draftUser;
+  const r = d && d.ranges && d.ranges[g] && d.ranges[g][k];
+  if (r && typeof r === "object") return { from: DK.test(r.from || "") ? r.from : "", to: DK.test(r.to || "") ? r.to : "" };
+  return pmbUserRange(g, k);
+};
+var pmbHasRange = (r) => !!(r && (r.from || r.to));
+var pmbSetRange = (scope, g, k, r) => {
+  const tgt = scope === "role" ? pmb.draftRole : pmb.draftUser;
+  const box = scope === "role" ? pmb.draftRole = tgt || {} : pmb.draftUser = tgt || {};
+  box.ranges = box.ranges || {};
+  box.ranges[g] = box.ranges[g] || {};
+  if (!r || (!r.from && !r.to)) delete box.ranges[g][k];
+  else box.ranges[g][k] = { from: r.from || "", to: r.to || "" };
+  if (!Object.keys(box.ranges[g]).length) delete box.ranges[g];
+  if (!Object.keys(box.ranges).length) delete box.ranges;
+};
+var pmbInherited = (g, k) => {
+  const u = pmb.people.find((x3) => x3.uid === pmb.uid);
+  const key = u ? permRoleKey(u.role) : "rep";
+  return pmbRoleVal(key, g, k);
+};
+var pmbEffective = (g, k) => {
+  const o = pmbOverride(g, k);
+  return o === void 0 ? pmbInherited(g, k) : o;
+};
+function pmbCss() {
+  if (document.getElementById("pmb-css")) return;
+  const s = document.createElement("style");
+  s.id = "pmb-css";
+  s.textContent = `
+.pmb{--pmb-gap:12px}
+.pmb-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:9px}
+.pmb-top h4{margin:0;font-size:16px;font-weight:800;color:var(--title)}
+.pmb-roles{display:flex;gap:6px;background:var(--soft);border:1px solid var(--line);border-radius:11px;padding:4px}
+.pmb-role{border:0;background:transparent;color:var(--mut);font-family:inherit;font-size:12px;font-weight:800;padding:6px 13px;border-radius:8px;cursor:pointer}
+.pmb-role.on{background:var(--card);color:var(--title);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.pmb-role.on[data-rk="admin"]{color:var(--gold-ink)}
+.pmb-btn{border:1px solid var(--line2);background:var(--card);color:var(--title);border-radius:9px;padding:6px 12px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
+.pmb-btn.gold{background:var(--gold);border-color:var(--gold);color:#1b1505}
+.pmb-btn:disabled{opacity:.5;cursor:default}
+.pmb-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start;grid-auto-flow:row dense;margin-bottom:12px}
+.pmb-card.g-reports{grid-row:span 2}
+@media(max-width:1440px){.pmb-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.pmb-card.g-pages{grid-column:span 2}}
+@media(max-width:900px){.pmb-grid{grid-template-columns:1fr}.pmb-card.g-pages{grid-column:auto}.pmb-card.g-reports{grid-row:auto}}
+.pmb-card.g-pages{grid-column:span 3}
+.pmb-card.g-reports .pmb-rows{display:grid;grid-template-columns:1fr;gap:0}
+.pmb-card.g-pages .pmb-rows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 10px}
+.pmb-card{background:var(--card);border:1px solid var(--line);border-radius:13px;overflow:hidden;display:flex;flex-direction:column}
+.pmb-card .pmb-rows{flex:1}
+.pmb-h{display:flex;align-items:center;gap:7px;padding:6px 11px;border-bottom:1px solid var(--line);background:var(--soft)}
+.pmb-h b{font-size:12px;font-weight:800;color:var(--title)}
+.pmb-h .n{font-size:10.5px;font-weight:800;color:var(--mut);background:var(--chip,#1b2740);border-radius:20px;padding:1px 8px}
+.pmb-h .mini{margin-inline-start:auto;display:flex;gap:6px}
+.pmb-h .mini button{border:0;background:transparent;color:var(--mut);font-family:inherit;font-size:10.5px;font-weight:800;cursor:pointer;padding:2px 4px;border-radius:5px}
+.pmb-h .mini button:hover{color:var(--gold-ink);background:var(--card)}
+.pmb-rows{display:flex;flex-direction:column;padding:4px 6px 6px}
+.pmb-it{display:flex;align-items:center;gap:8px;padding:2px 8px;border-radius:7px;min-height:29px;justify-content:space-between}
+.pmb-it:hover{background:var(--soft)}
+.pmb-it + .pmb-it{border-top:1px solid var(--line)}
+.pmb-lb{font-size:11.6px;font-weight:700;color:var(--ink);flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pmb-cal{width:22px;height:22px;border:0;background:transparent;color:var(--mut);border-radius:6px;display:grid;place-items:center;cursor:pointer;flex:none;padding:0}
+.pmb-cal:hover{color:var(--gold-ink);background:var(--soft)}
+.pmb-cal svg{width:12px;height:12px}
+.pmb-cal.on{color:var(--gold-ink);background:var(--t-gold,rgba(201,162,75,.16));border-radius:6px;position:relative}
+.pmb-cal.on:after{content:"";position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:var(--gold)}
+.pmb-pop{position:fixed;z-index:200500;width:262px;background:var(--card);border:1px solid var(--line2);border-radius:11px;box-shadow:0 14px 34px rgba(6,14,26,.28);padding:10px}
+.pmb-pop h6{margin:0 0 8px;font-size:11.5px;font-weight:800;color:var(--title);display:flex;gap:6px;align-items:center}
+.pmb-pop h6 span{font-weight:700;color:var(--mut);font-size:10.5px}
+.pmb-pop label{display:block;font-size:10.5px;font-weight:800;color:var(--mut);margin-bottom:2px}
+.pmb-pop input{width:100%;font-family:inherit;font-size:12px;padding:4px 7px;border-radius:7px;border:1px solid var(--line2);background:var(--soft);color:var(--ink);margin-bottom:7px}
+.pmb-pop-f{display:flex;gap:6px;justify-content:flex-end;margin-top:2px}
+.pmb-pop-f button{border:1px solid var(--line2);background:var(--card);color:var(--title);border-radius:7px;padding:5px 11px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
+.pmb-pop-f button.gold{background:var(--gold);border-color:var(--gold);color:#1b1505}
+.pmb-pop small{display:block;font-size:10px;color:var(--mut);font-weight:700;margin-top:2px}
+.pmb-sw{width:31px;height:17px;border-radius:20px;background:var(--line2);position:relative;flex:none;cursor:pointer;border:0;padding:0;transition:background .15s}
+.pmb-sw:after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.pmb-sw.on{background:var(--gold)!important}
+.pmb-sw.on:after{left:15px}
+.pmb-sw:disabled{opacity:.75;cursor:default}
+.pmb-person{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:0;overflow:hidden}
+.pmb-ph{display:flex;align-items:center;gap:10px;padding:9px 12px;border-bottom:1px solid var(--line);background:var(--soft);flex-wrap:wrap}
+.pmb-ph .pk{flex:0 1 300px}
+.pmb-ph b{font-size:12.5px;font-weight:800;color:var(--title)}
+.pmb-ph .pk{min-width:250px}
+.pmb-tag{font-size:10.5px;font-weight:800;border-radius:20px;padding:2px 9px;border:1px solid var(--line2);color:var(--mut)}
+.pmb-tag.role{color:var(--gold-ink);border-color:var(--gold)}
+.pmb-chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:7px 8px;padding:10px 12px}
+.pmb-chip .pmb-cal{width:16px;height:16px;border-radius:4px}
+.pmb-chip .pmb-cal svg{width:10px;height:10px}
+.pmb-cal.inh{color:var(--mut);opacity:.7}
+.pmb-chip{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:var(--soft);border-radius:16px;padding:3px 8px;font-size:10.6px;font-weight:800;color:var(--mut);cursor:pointer;font-family:inherit}
+.pmb-chip .d{width:12px;height:12px;border-radius:50%;border:1.6px solid var(--line2);flex:none}
+.pmb-chip.inh-on{color:var(--ink)}
+.pmb-chip.inh-on .d{background:var(--gold);border-color:var(--gold)}
+.pmb-chip.inh-off{opacity:.55}
+.pmb-chip.ov-on{border-color:var(--ok);color:var(--title)}
+.pmb-chip.ov-on .d{background:var(--ok);border-color:var(--ok)}
+.pmb-chip.ov-off{border-color:var(--bad);color:var(--bad)}
+.pmb-chip.ov-off .d{background:var(--bad);border-color:var(--bad)}
+.pmb-legend{display:flex;gap:14px;align-items:center;font-size:9.5px;font-weight:700;color:var(--mut);padding:0 12px 8px;flex-wrap:nowrap;white-space:nowrap;overflow:hidden}
+.pmb-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:5px}
+@media (max-width:1100px){.pmb-grid{grid-template-columns:1fr}.pmb-card.g-pages{grid-column:auto}}`;
+  document.head.appendChild(s);
+}
+var PMB_CAL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>';
+async function pmbLoad() {
+  const [all, sups] = await Promise.all([listPerms().catch(() => /* @__PURE__ */ new Map()), listSupervisors().catch(() => [])]);
+  pmb.roleMap = /* @__PURE__ */ new Map();
+  pmb.userMap = /* @__PURE__ */ new Map();
+  all.forEach((v, k2) => {
+    if (String(k2).startsWith("role-")) pmb.roleMap.set(k2, v);
+    else pmb.userMap.set(k2, v);
+  });
+  const reps = collValues(state.reps).map((r) => ({ uid: r.id, alt: r.authUid && r.authUid !== r.id ? r.authUid : "", name: r.name || r.code || "", role: "rep", sub: `Rep · ${r.code || ""}${r.area ? " · " + r.area : ""}`, code: r.code || "" }));
+  const mgrs = sups.map((s2) => ({ uid: s2.uid, name: s2.name || s2.code || "", role: "supervisor", sub: `Manager · ${s2.code || ""}`, code: s2.code || "" }));
+  pmb.people = reps.concat(mgrs);
+  pmb.ready = true;
+  if (!pmb.people.some((p) => p.uid === pmb.uid)) pmb.uid = pmb.people[0]?.uid || "";
+}
+function pmbRoleCards() {
+  const role = pmb.role;
+  const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
+  const groups = PMB_GROUPS_FOR(meta.who);
+  const locked = role === "admin";
+  return groups.map((g) => {
+    const on = g.items.filter((it) => pmbDraftVal(role, g.g, it.k)).length;
+    return `<section class="pmb-card g-${g.g}">
+      <div class="pmb-h"><b>${esc(g.l)}</b><span class="n">${g.items.length}</span>
+        ${locked ? `<span class="pmb-tag role" style="margin-inline-start:auto">Always allowed</span>` : `<span class="mini"><button type="button" data-pmb-all="${esc(g.g)}">All</button><button type="button" data-pmb-none="${esc(g.g)}">None</button></span>`}
+      </div>
+      <div class="pmb-rows">${g.items.map((it) => {
+      const v = locked ? true : pmbDraftVal(role, g.g, it.k);
+      return `<div class="pmb-it"><span class="pmb-lb" title="${esc(it.l)}">${esc(it.l)}</span>
+          <button type="button" class="pmb-cal${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button>
+          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button></div>`;
+    }).join("")}</div></section>`;
+  }).join("");
+}
+function pmbPersonChips() {
+  if (!pmb.uid) return `<div class="pmb-chips" style="color:var(--mut);font-size:12px;font-weight:700">No people yet.</div>`;
+  const u = pmb.people.find((x3) => x3.uid === pmb.uid);
+  const key = u ? permRoleKey(u.role) : "rep";
+  const groups = PMB_GROUPS_FOR(key === "manager" ? "mgr" : key === "rep" ? "rep" : "all");
+  return groups.map((g) => `<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 12px;border-top:1px solid var(--line)">
+      <span style="font-size:10px;font-weight:800;color:var(--mut);min-width:112px">${esc(g.l)}</span>
+      ${g.items.map((it) => {
+    const inh = pmbInherited(g.g, it.k), ov = pmbOverride(g.g, it.k);
+    const cls = ov === void 0 ? inh ? "inh-on" : "inh-off" : ov ? "ov-on" : "ov-off";
+    const eff = ov === void 0 ? inh : ov;
+    const rng = pmbDraftUserRange(g.g, it.k);
+    const inhRng = pmbRoleRange(key, g.g, it.k);
+    const hasOwn = pmbHasRange(rng), hasInh = !hasOwn && pmbHasRange(inhRng);
+    return `<span class="pmb-chip ${cls}" data-pmb-chip="${esc(g.g)}|${esc(it.k)}" role="button" tabindex="0" title="${eff ? "Allowed" : "Blocked"}${ov === void 0 ? " (from the role)" : " (changed for this person)"}"><span class="d"></span>${esc(it.l)}<button type="button" class="pmb-cal${hasOwn ? " on" : hasInh ? " inh" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="person" title="${hasOwn ? "Date limit for this person" : hasInh ? "Date limit inherited from the role" : "Limit dates"}">${PMB_CAL}</button></span>`;
+  }).join("")}
+    </div>`).join("");
+}
+function pmbPaint(host) {
+  pmbCss();
+  const u = pmb.people.find((x3) => x3.uid === pmb.uid) || null;
+  const key = u ? permRoleKey(u.role) : "rep";
+  const ovCount = (() => {
+    let n = 0;
+    const d = pmb.draftUser;
+    if (!d) return 0;
+    Object.keys(d).forEach((g) => {
+      if (!d[g] || typeof d[g] !== "object") return;
+      Object.keys(d[g]).forEach((k2) => {
+        if (g === "ranges" || d[g][k2] !== void 0) n++;
+      });
+    });
+    return n;
+  })();
+  host.innerHTML = `<div class="pmb">
+    <div class="pmb-top">
+      <h4>Permissions</h4>
+      <div class="pmb-roles">${PMB_ROLES.map((r) => `<button type="button" class="pmb-role${r.k === pmb.role ? " on" : ""}" data-rk="${r.k}">${esc(r.l)}</button>`).join("")}</div>
+      <div style="flex:1"></div>
+      <button type="button" class="pmb-btn" id="pmb-reset">Reset role</button>
+      <button type="button" class="pmb-btn gold" id="pmb-save-role" ${pmb.role === "admin" ? "disabled" : ""}>Save ${esc((PMB_ROLES.find((r) => r.k === pmb.role) || {}).l || "")}</button>
+    </div>
+    <div class="pmb-grid">${pmbRoleCards()}</div>
+    <section class="pmb-person">
+      <div class="pmb-ph"><b>Extra permissions for one person</b>
+        <span id="pmb-pick">${picker({ id: "pmb-who", value: pmb.uid, placeholder: "Search name or code", items: pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub })) })}</span>
+        <span class="pmb-tag role">Inherits: ${esc((PMB_ROLES.find((r) => r.k === key) || {}).l || key)}</span>
+        <span class="pmb-tag" id="pmb-ovcount">${ovCount} change${ovCount === 1 ? "" : "s"}</span>
+        <div style="flex:1"></div>
+        <button type="button" class="pmb-btn" id="pmb-clear-person" ${ovCount ? "" : "disabled"}>Clear changes</button>
+        <button type="button" class="pmb-btn gold" id="pmb-save-person" ${ovCount ? "" : "disabled"}>Save person</button>
+      </div>
+      <div class="pmb-legend"><span><i style="background:var(--gold)"></i>Allowed by the role</span><span><i style="background:var(--line2)"></i>Blocked by the role</span><span><i style="background:var(--ok)"></i>Added for this person</span><span><i style="background:var(--bad)"></i>Removed for this person</span><span style="color:var(--gold-ink)">Click a permission to override it, click again to inherit it back.</span></div>
+      ${pmbPersonChips()}
+    </section>
+  </div>`;
+  host.querySelectorAll("[data-rk]").forEach((b) => b.onclick = () => {
+    pmb.role = b.dataset.rk;
+    pmb.draftRole = null;
+    pmbPaint(host);
+  });
+  host.querySelectorAll("[data-pmb-sw]").forEach((b) => b.onclick = () => {
+    if (pmb.role === "admin") return;
+    const [g, k2] = String(b.dataset.pmbSw).split("|");
+    const cur = pmbDraftVal(pmb.role, g, k2);
+    pmb.draftRole = pmb.draftRole || {};
+    pmb.draftRole[g] = pmb.draftRole[g] || {};
+    pmb.draftRole[g][k2] = !cur;
+    pmbPaint(host);
+  });
+  host.querySelectorAll("[data-pmb-all]").forEach((b) => b.onclick = () => {
+    const g = b.dataset.pmbAll;
+    pmb.draftRole = pmb.draftRole || {};
+    pmb.draftRole[g] = pmb.draftRole[g] || {};
+    (GROUPS.find((x3) => x3.g === g) || { items: [] }).items.forEach((it) => pmb.draftRole[g][it.k] = true);
+    pmbPaint(host);
+  });
+  host.querySelectorAll("[data-pmb-none]").forEach((b) => b.onclick = () => {
+    const g = b.dataset.pmbNone;
+    pmb.draftRole = pmb.draftRole || {};
+    pmb.draftRole[g] = pmb.draftRole[g] || {};
+    (GROUPS.find((x3) => x3.g === g) || { items: [] }).items.forEach((it) => pmb.draftRole[g][it.k] = false);
+    pmbPaint(host);
+  });
+  host.querySelectorAll("[data-pmb-dates]").forEach((b) => b.onclick = (ev) => {
+    ev.preventDefault();
+    const [g, k2] = String(b.dataset.pmbDates).split("|");
+    const scope = b.dataset.scope || "role";
+    openPmbRange(host, b, scope, g, k2);
+  });
+  host.querySelectorAll("[data-pmb-chip]").forEach((b) => b.onclick = (ev) => {
+    if (ev.target.closest(".pmb-cal")) return;
+    const [g, k2] = String(b.dataset.pmbChip).split("|");
+    const inh = pmbInherited(g, k2), ov = pmbOverride(g, k2);
+    pmb.draftUser = pmb.draftUser || {};
+    pmb.draftUser[g] = pmb.draftUser[g] || {};
+    if (ov === void 0) pmb.draftUser[g][k2] = !inh;
+    else delete pmb.draftUser[g][k2];
+    pmbPaint(host);
+  });
+  const pick = host.querySelector("#pmb-who");
+  if (pick) bindPicker(host, "pmb-who", (v) => {
+    pmb.uid = v;
+    const doc = pmb.userMap.get(v);
+    pmb.draftUser = doc ? JSON.parse(JSON.stringify(doc)) : null;
+    if (pmb.draftUser && !Object.keys(pmb.draftUser).length) pmb.draftUser = null;
+    pmbPaint(host);
+  });
+  const sr = host.querySelector("#pmb-save-role");
+  if (sr) sr.onclick = async () => {
+    if (pmb.role === "admin") return;
+    const key2 = pmb.role;
+    const base = pmbRoleDoc(key2) || {};
+    const baseRanges = JSON.parse(JSON.stringify(base.ranges || {}));
+    const draftRanges = (pmb.draftRole && pmb.draftRole.ranges) || null;
+    if (draftRanges) Object.keys(draftRanges).forEach((g) => {
+      baseRanges[g] = baseRanges[g] || {};
+      Object.keys(draftRanges[g]).forEach((k3) => {
+        baseRanges[g][k3] = draftRanges[g][k3];
+      });
+    });
+    const out = { ranges: baseRanges };
+    GROUPS.forEach((g) => {
+      out[g.g] = out[g.g] || {};
+      g.items.forEach((it) => {
+        out[g.g][it.k] = pmbDraftVal(key2, g.g, it.k);
+      });
+    });
+    sr.disabled = true;
+    try {
+      await savePerms("role-" + key2, out);
+      pmb.roleMap.set("role-" + key2, out);
+      rolePermsCache.set(key2, out);
+      pmb.draftRole = null;
+      toast2(`${(PMB_ROLES.find((r) => r.k === key2) || {}).l || key2} permissions saved`, "ok");
+      pmbPaint(host);
+    } catch (e) {
+      toast2(errText(e) || e.message || "Could not save", "err");
+      sr.disabled = false;
+    }
+  };
+  const rs = host.querySelector("#pmb-reset");
+  if (rs) rs.onclick = () => {
+    pmb.draftRole = null;
+    pmbPaint(host);
+  };
+  const sp = host.querySelector("#pmb-save-person");
+  if (sp) sp.onclick = async () => {
+    if (!pmb.uid) return;
+    const out = { ranges: JSON.parse(JSON.stringify((pmbUserDoc() || {}).ranges || {})) };
+    const dr2 = (pmb.draftUser && pmb.draftUser.ranges) || null;
+    if (dr2) Object.keys(dr2).forEach((g) => {
+      out.ranges[g] = out.ranges[g] || {};
+      Object.keys(dr2[g]).forEach((k3) => {
+        out.ranges[g][k3] = dr2[g][k3];
+      });
+    });
+    Object.keys(pmb.draftUser || {}).forEach((g) => {
+      if (g === "ranges") return;
+      const obj = pmb.draftUser[g];
+      if (!obj || typeof obj !== "object" || !Object.keys(obj).length) return;
+      out[g] = obj;
+    });
+    sp.disabled = true;
+    try {
+      if (Object.keys(out).length <= 1) await clearPerms(pmb.uid);
+      else await savePerms(pmb.uid, out);
+      pmb.userMap.set(pmb.uid, out);
+      pmb.draftUser = null;
+      toast2("Personal permissions saved", "ok");
+      pmbPaint(host);
+    } catch (e) {
+      toast2(errText(e) || e.message || "Could not save", "err");
+      sp.disabled = false;
+    }
+  };
+  const cp = host.querySelector("#pmb-clear-person");
+  if (cp) cp.onclick = () => {
+    pmb.draftUser = null;
+    pmbPaint(host);
+  };
+}
+function openPmbRange(host, btn, scope, g, k2) {
+  document.querySelectorAll(".pmb-pop").forEach((x3) => x3.remove());
+  const cur = scope === "role" ? pmbDraftRoleRange(pmb.role, g, k2) : pmbDraftUserRange(g, k2);
+  const inherited = scope === "role" ? null : pmbRoleRange(permRoleKey((pmb.people.find((x3) => x3.uid === pmb.uid) || {}).role), g, k2);
+  const label = ((GROUPS.find((x3) => x3.g === g) || { items: [] }).items.find((it) => it.k === k2) || {}).l || k2;
+  const pop = document.createElement("div");
+  pop.className = "pmb-pop";
+  pop.innerHTML = `<h6>${esc(label)}<span>${scope === "role" ? "role" : "this person"}</span></h6>
+    <label>From</label><input type="date" id="pmb-rf" value="${esc(cur.from || "")}">
+    <label>To</label><input type="date" id="pmb-rt" value="${esc(cur.to || "")}">
+    ${scope !== "role" && pmbHasRange(inherited) ? `<small>Inherited from the role: ${esc(inherited.from || "\u2026")} \u2192 ${esc(inherited.to || "\u2026")}</small>` : ""}
+    <div class="pmb-pop-f"><button type="button" data-x="clear">Clear</button><button type="button" class="gold" data-x="save">Save</button></div>`;
+  document.body.appendChild(pop);
+  const rc = btn.getBoundingClientRect();
+  const top = Math.min(window.innerHeight - pop.offsetHeight - 10, rc.bottom + 6);
+  const left = Math.max(10, Math.min(window.innerWidth - pop.offsetWidth - 10, rc.left - 210));
+  pop.style.top = top + "px";
+  pop.style.left = left + "px";
+  const close = () => pop.remove();
+  pop.querySelector('[data-x="clear"]').onclick = () => {
+    pmbSetRange(scope, g, k2, null);
+    close();
+    pmbPaint(host);
+  };
+  pop.querySelector('[data-x="save"]').onclick = () => {
+    const from = pop.querySelector("#pmb-rf").value, to = pop.querySelector("#pmb-rt").value;
+    if (from && to && to < from) return toast2("The end date cannot be before the start date.", "err");
+    pmbSetRange(scope, g, k2, { from, to });
+    close();
+    pmbPaint(host);
+  };
+  setTimeout(() => {
+    const off = (e) => {
+      if (!pop.isConnected) {
+        document.removeEventListener("mousedown", off);
+        return;
+      }
+      if (pop.contains(e.target) || e.target === btn) return;
+      close();
+      document.removeEventListener("mousedown", off);
+    };
+    document.addEventListener("mousedown", off);
+  }, 60);
+}
+var perms_page_b = {
+  title: "Permissions",
+  async render(host) {
+    if (!pmb.ready) {
+      host.innerHTML = skeleton(3);
+      try {
+        await pmbLoad();
+      } catch (e) {
+        host.innerHTML = `<div class="alert alert-danger">Could not load permissions: ${esc(e.message || String(e))}</div>`;
+        return;
+      }
+    }
+    if (!pmb.draftUser) pmb.draftUser = JSON.parse(JSON.stringify(pmbUserDoc() || {}));
+    if (pmb.draftUser && !Object.keys(pmb.draftUser).length) pmb.draftUser = null;
+    pmbPaint(host);
+  }
+};
+PAGES.perms = [perms_page_b, "bi-shield-lock"];
+
+
+// ===== 6.280: اختيار ثيم الوضع الفاتح من الإعدادات =====
+function __lightPrefGet() {
+  try { return localStorage.getItem("pt-light") || "ivory"; } catch (e) { return "ivory"; }
+}
+function __lightPrefSet(v) {
+  try { localStorage.setItem("pt-light", v); } catch (e) {}
+  applyTheme();
+}
+function __themesSection(host) {
+  if (!host || host.querySelector("#thm-sec")) return;
+  const cur = effective(), lv = __lightPrefGet();
+  const opts = [
+    { k: "dark", n: "Dark", f: "Cairo", sw: ["#0A1424", "#111D31", "#C9A24B"] },
+    { k: "ivory", n: "Warm Ivory", f: "IBM Plex Sans Arabic", sw: ["#F4F1EA", "#FFFDF8", "#A9711F"] },
+    { k: "mist", n: "Cool Mist", f: "Noto Kufi Arabic", sw: ["#EDF1F6", "#FFFFFF", "#25668A"] },
+    { k: "sage", n: "Sage Paper", f: "Tajawal", sw: ["#F3F2EB", "#FFFFFF", "#2F6E4F"] }
+  ];
+  const on = (k) => k === "dark" ? cur === "dark" : (cur === "light" && lv === k);
+  const box = document.createElement("div");
+  box.id = "thm-sec";
+  box.className = "card-x";
+  box.style.cssText = "padding:14px 16px;margin-bottom:14px";
+  const head = '<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px"><i class="bi bi-palette" style="color:var(--gold)"></i><b style="color:var(--title);font-size:13.5px">Theme</b><span style="font-size:11.5px;color:var(--mut)">الوضع الفاتح بيتغير من هنا، والداكن زي ما هو</span></div>';
+  const grid = '<div class="thm-grid">' + opts.map((o) => '<button type="button" class="thm-opt' + (on(o.k) ? " on" : "") + '" data-thm="' + o.k + '">' +
+    (on(o.k) ? '<i class="bi bi-check-circle-fill ck"></i>' : '') +
+    '<div class="thm-sw">' + o.sw.map((c) => '<i style="background:' + c + '"></i>').join("") + '</div>' +
+    '<div class="nm">' + o.n + '</div><div class="fn">' + o.f + '</div></button>').join("") + '</div>';
+  box.innerHTML = head + grid;
+  host.insertBefore(box, host.firstChild);
+  box.querySelectorAll("[data-thm]").forEach((b) => b.onclick = () => {
+    const k = b.getAttribute("data-thm");
+    if (k === "dark") setPref("dark"); else { __lightPrefSet(k); setPref("light"); }
+    const old = host.querySelector("#thm-sec");
+    if (old) old.remove();
+    __themesSection(host);
+  });
+}
+try {
+  if (typeof dash_page_settings_default !== "undefined" && dash_page_settings_default && dash_page_settings_default.render) {
+    const __sr = dash_page_settings_default.render.bind(dash_page_settings_default);
+    dash_page_settings_default.render = async function (host) {
+      const r = await __sr(host);
+      try {
+        host.classList.add("set-page");
+        if (!document.getElementById("set-css")) {
+          const st = document.createElement("style");
+          st.id = "set-css";
+          st.textContent = ".set-page .card-x{padding:14px 16px}" +
+            ".set-page .card-x p.small{display:none}" +
+            ".set-page .card-x small.text-secondary{display:none}" +
+            ".set-page .form-label{margin-bottom:3px;font-size:11.5px;font-weight:700}" +
+            ".set-page .form-control,.set-page .form-select{height:34px;font-size:12.5px;padding:4px 10px}" +
+            ".set-page .btn{padding:6px 14px;font-size:12px}" +
+            ".set-page .card-x h6{font-size:13px!important;margin-bottom:8px!important}" +
+            ".set-page .thm-opt{padding:8px 10px;gap:5px}" +
+            ".set-page .thm-sw i{width:17px;height:17px}" +
+            ".set-page #thm-sec{padding:10px 12px!important;margin-bottom:10px!important}" +
+            ".set-page #thm-sec>div:first-child span{display:none}" +
+            ".set-page .card-x{padding:11px 13px!important}" +
+            ".set-page .row.g-3{gap:10px!important}" +
+            ".set-page .card-x h6{font-size:13.5px;margin-bottom:10px}" +
+            ".set-page .row.g-3{--bs-gutter-y:12px}" +
+            ".set-page .card-x:has(#sections-save) .row.g-2{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}" +
+            ".set-page .card-x:has(#sections-save) .row.g-2>div{grid-column:auto}" +
+            ".set-page .card-x .form-check{margin-bottom:0}" +
+            ".set-page #br-prev img{max-height:40px}" +
+            ".set-page .card-x small.text-secondary{margin-top:6px!important}" +
+            ".set-page .row.g-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}" +
+            ".set-page .row.g-3>div{grid-column:auto!important;width:auto!important;max-width:none!important}" +
+            ".set-page .row.g-3>div:last-child{grid-column:1/-1}" +
+            "@media(max-width:1100px){.set-page .row.g-3{grid-template-columns:1fr 1fr}}" +
+            "@media(max-width:760px){.set-page .row.g-3{grid-template-columns:1fr}}";
+          document.head.appendChild(st);
+        }
+        __themesSection(host);
+      } catch (e) {}
+      return r;
+    };
+  }
+} catch (e) {}
