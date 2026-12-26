@@ -1,8 +1,8 @@
 // ===== Field Force: سجلات البيانات (موظفين / مديرين / فرق) على نفس قاعدة بيانات التطبيق =====
 // سجلات بيانات فقط: مفيش إنشاء حسابات دخول ولا تعديل على users أو profiles.
-import { db } from "./shared-firebase-config.js?v=6.343";
-import { collection, doc, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js?v=6.343";
-import { esc } from "./shared-utils.js?v=6.343";
+import { db } from "./shared-firebase-config.js?v=6.344";
+import { collection, doc, setDoc, updateDoc, deleteDoc, deleteField, onSnapshot, serverTimestamp, getDocs, query, where } from "./shared-fb.js?v=6.344";
+import { esc } from "./shared-utils.js?v=6.344";
 
 export const SPECIALTIES = [
   "Allergy & Immunology",

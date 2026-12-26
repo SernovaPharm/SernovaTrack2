@@ -710,7 +710,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.343";
+var APP_BUILD = "6.344";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3068,8 +3068,9 @@ function subscribe(fn) {
 var fast = (p) => p;
 var notify2 = () => subs2.forEach((f4) => f4());
 function errText(e) {
-  // 6.340: سبب فشل الريسيت الحقيقي بيطلع زي ما هو بدل الرسالة العامة
+  // 6.340/6.344: سبب فشل الريسيت الحقيقي بيطلع زي ما هو بدل الرسالة العامة
   if (e && e.reason) return "Reset failed: " + String(e.reason).slice(0, 60);
+  if (e && typeof e.message === "string" && e.message.indexOf("Reset failed:") === 0) return e.message.slice(0, 90);
   const c = e.code || "";
   if (c.includes("invalid-credential") || c.includes("wrong-password") || c.includes("user-not-found") || c.includes("invalid-email")) return "Incorrect email or password";
   if (c.includes("too-many-requests")) return "The sign-in service is throttling attempts from this network. Nothing was changed. Try again in about " + (e && e.retryMinutes ? e.retryMinutes : 15) + " minutes.";
@@ -3080,7 +3081,8 @@ function errText(e) {
   if (/no document to update|not-found|NOT_FOUND/i.test(raw)) return "This record was not found on the server - it was created instead of updated";
   if (/unavailable|deadline-exceeded|timeout/i.test(raw)) return "No connection to the server - try again";
   if (/already-exists/i.test(raw)) return "This record already exists";
-  return "Something went wrong - try again";
+  const short = String(e && (e.code || e.message) || "").replace(/^Error:\s*/, "").slice(0, 40);
+  return "Something went wrong - try again" + (short ? " (" + short + ")" : "");
 }
 var can2 = (g, k) => can(state.perms, g, k);
 var areaAllowed = (a) => areaOk(state.perms, a);
@@ -15771,15 +15773,21 @@ async function mgrCredsModal(r, refresh) {
         if (rb) rb.onclick = async () => {
           rb.disabled = true;
           if (sb) sb.disabled = true;
-          const out = await managerResetLogin(r, refresh);
-          if (!out) {
+          try {
+            const out = await managerResetLogin(r, refresh);
+            if (!out) {
+              rb.disabled = false;
+              if (sb) sb.disabled = false;
+              return;
+            }
+            api.close();
+            toast2(`New login for ${r.name}: ${out.loginCode}`, "ok", 9e3);
+            mgrCredsModal({ ...r, ...out }, refresh);
+          } catch (e) {
             rb.disabled = false;
             if (sb) sb.disabled = false;
-            return;
+            toast2(errText(e), "err", 9e3);
           }
-          api.close();
-          toast2(`New login for ${r.name}: ${out.loginCode}`, "ok", 9e3);
-          mgrCredsModal({ ...r, ...out }, refresh);
         };
         if (sb) sb.onclick = async () => {
           sb.disabled = true;
@@ -15892,11 +15900,25 @@ async function managerResetLogin(rec, refresh) {
   const name = String(rec.name || "").trim();
   const code = String(rec.code || "").trim();
   const pw = defaultPassword(name);
-  const res = await attachManagerLogin({ name, code, password: pw }).catch(() => ({ state: "error" }));
-  if (res.state !== "created" && res.state !== "reused") return null;
+  // 6.344: مفيش فشل صامت — السبب الحقيقي بيطلع للمستخدم
+  const failR = (reason) => {
+    const er = new Error("Reset failed: " + reason);
+    er.reason = reason;
+    return er;
+  };
+  let res;
+  try {
+    res = await attachManagerLogin({ name, code, password: pw });
+  } catch (e) {
+    const raw = String(e && (e.code || e.message) || e).replace(/^Error:\s*/, "").slice(0, 50);
+    const er = new Error("Reset failed: " + raw);
+    er.reason = raw;
+    throw er;
+  }
+  if (!res || res.state !== "created" && res.state !== "reused") throw failR("manager-login");
   const oldUid = String(rec.loginUid || "");
   const saved = await saveManagerLogin(rec.id, { email: res.email || "", loginCode: code, ...res }).then(() => true).catch(() => false);
-  if (!saved) return null;
+  if (!saved) throw failR("save-login");
   if (oldUid && oldUid !== res.uid) await retireManagerProfile(oldUid, res.uid);
   if (refresh) refresh();
   return { loginCode: code, loginEmail: res.email || "", loginState: res.state, loginUid: String(res.uid || ""), loginError: "", loginBlocked: false };
