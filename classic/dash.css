@@ -1511,6 +1511,10 @@ html[data-theme=dark] .btn-team:hover,html[data-theme=dark] .btn-team:focus-visi
 .dt-search{position:relative;margin-bottom:10px;max-width:340px}
 .dt-search .s-ic{position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-50%);display:flex;color:var(--mut);pointer-events:none}
 .dt-search input{padding-inline-start:32px}
+/* 6.338: النص يبدأ بعد أيقونة البحث */
+.dt-search input,.dt-search .dt-q{padding-left:38px!important;padding-inline-start:38px!important}
+.dt-search .s-ic{left:12px}
+input[type=search]::-webkit-search-decoration,input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
 .dev-os{font-size:.7rem;color:var(--mut);margin-top:1px}
 
 /* v6.67: ارتفاع ثابت للخريطتين في لوحة المدير (380–420px) وعرض كامل، والصفحة تفضل على شاشة واحدة */
@@ -2268,19 +2272,23 @@ html[data-theme=light] .text-secondary a,html[data-theme=light] small a{color:va
 /* 6.308: مركز التقارير */
 .pv-hub{padding:10px 12px}
 .pv-hub-h{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;color:var(--title);padding:2px 2px 6px}
-.pv-hub-h .n{background:var(--line2);border-radius:999px;padding:1px 8px;font-size:10.5px;color:var(--soft)}
+.pv-hub-h .n{background:var(--line2);border-radius:999px;padding:1px 8px;font-size:10.5px;color:var(--mut)}
 .pv-hub-g{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:7px}
 .pv-rb{display:flex;flex-direction:column;gap:2px;text-align:start;background:var(--card);border:1px solid var(--line);border-radius:11px;padding:8px 10px;cursor:pointer;font:inherit;color:var(--title)}
 .pv-rb:hover{border-color:var(--gold)}
 .pv-rb.on{border-color:var(--gold);box-shadow:0 0 0 2px rgba(193,138,58,.18)}
 .pv-rb b{font-size:11.5px;font-weight:800}
-.pv-rb small{font-size:10px;color:var(--soft)}
+.pv-rb small{font-size:10px;color:var(--mut)}
 .pv-hub-f{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 2px 2px}
-.pv-note{font-size:10.5px;color:var(--soft);padding:6px 10px;border-bottom:1px solid var(--line);background:rgba(193,138,58,.07)}
+.pv-note{font-size:10.5px;color:var(--mut);padding:6px 10px;border-bottom:1px solid var(--line);background:rgba(193,138,58,.07)}
 
 /* 6.321: فلاتر كل تقرير */
 .pv-fx{padding:10px 12px;margin-bottom:10px}
 .pv-fx-h{font-size:12px;font-weight:800;color:var(--title);margin-bottom:8px}
 .pv-fx-r{display:flex;flex-wrap:wrap;gap:10px}
 .pv-fx-f{display:flex;flex-direction:column;gap:4px;min-width:150px}
-.pv-fx-f label{font-size:10.5px;font-weight:700;color:var(--soft)}
+.pv-fx-f label{font-size:11px;font-weight:700;color:var(--mut);letter-spacing:.01em}
+/* 6.338: عناوين حقول الفلاتر — أبيض ناصع في الوضع الداكن، غامق واضح في الفاتح (كل التقارير) */
+.filters label,.pv-fx-f label,.ov2-filters .f label,.vd-f label,.lvfilters label{color:#1B1B1B!important}
+html[data-theme=dark] .filters label,html[data-theme=dark] .pv-fx-f label,html[data-theme=dark] .ov2-filters .f label,html[data-theme=dark] .vd-f label,html[data-theme=dark] .lvfilters label{color:#fff!important}
+@media print{.filters label,.pv-fx-f label,.ov2-filters .f label,.vd-f label,.lvfilters label{color:#000!important}}

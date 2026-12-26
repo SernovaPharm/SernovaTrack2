@@ -1,8 +1,8 @@
-import { state, saveDoctor, deleteDoctor, resetRefLocation, importDoctors, errText, findRepByName } from "./dash-data.js?v=6.336";
-import { $, $$, modal, toast, confirmBox, dataTable, skeleton, exportXlsx, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.336";
-import { stripDr, esc, normText, fmtShortDate, toDate, parseDoctorRows, DOCTOR_TEMPLATE_HEADERS, dayKeyOf, S } from "./shared-utils.js?v=6.336";
-import { L, repsList, areasList, isReady } from "./dash-common.js?v=6.336";
-import { printReport, exportParts } from "./shared-reportkit.js?v=6.336";
+import { state, saveDoctor, deleteDoctor, resetRefLocation, importDoctors, errText, findRepByName } from "./dash-data.js?v=6.338";
+import { $, $$, modal, toast, confirmBox, dataTable, skeleton, exportXlsx, picker, bindPicker, whoRep, whoDoc, whoRepT, whoDocT } from "./dash-ui.js?v=6.338";
+import { stripDr, esc, normText, fmtShortDate, toDate, parseDoctorRows, DOCTOR_TEMPLATE_HEADERS, dayKeyOf, S } from "./shared-utils.js?v=6.338";
+import { L, repsList, areasList, isReady } from "./dash-common.js?v=6.338";
+import { printReport, exportParts } from "./shared-reportkit.js?v=6.338";
 
 const q = { text: "", area: "", rep: "" };
 export default {

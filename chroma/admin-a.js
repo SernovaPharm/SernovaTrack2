@@ -55,7 +55,7 @@ var firebaseConfig = {
 var app = initializeApp(firebaseConfig);
 var auth = getAuth(app);
 var db = initializeFirestore(app, { localCache: memoryLocalCache() });
-var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
+var AUTH_ADMIN_URL = "https://sernova-auth-admin.mano-mano-vet200000.workers.dev";
 var MATCH_RADIUS_M = 150;
 var LOGIN_DOMAIN = "pharmatrack.local";
 var APP_ANDROID_OPEN = "intent:#Intent;package=com.sernova.track;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;S.browser_fallback_url=" + encodeURIComponent("https://github.com/SernovaPharm/SernovaTrack2/releases/latest") + ";end";

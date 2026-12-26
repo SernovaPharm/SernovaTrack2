@@ -669,7 +669,7 @@ function srvDoc(r) {
     }
   });
 }
-var AUTH_ADMIN_URL = "https://sernova-auth-admin.mama-vet2028.workers.dev";
+var AUTH_ADMIN_URL = "https://sernova-auth-admin.mano-mano-vet200000.workers.dev";
 
 // shared-sections.js
 init_shared_fb();
@@ -710,7 +710,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.336";
+var APP_BUILD = "6.338";
 
 // shared-updater.js
 var VURL = "version.json";
