@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.382";
+var APP_BUILD = "6.384";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -20154,7 +20154,18 @@ function pvAttachDrills(rows, key, from, to) {
         set("notVisited", vdDrillSpec(`Not visited \u2014 ${label} (${not.length})`, ["Customer", "Code", "Area"], docRows(not)));
       }
       if (isNum(r.totalList)) set("totalList", vdDrillSpec(`Total list \u2014 ${label} (${docs.length})`, ["Customer", "Code", "Area"], docRows(docs)));
-      if (isNum(r.customers)) set("customers", vdDrillSpec(`Customers \u2014 ${label} (${new Set(vs.map((v) => docIdOf(v.doctorId))).size})`, ["Customer", "Code", "Area"], docRows(docs.filter((d) => vs.some((v) => docIdOf(v.doctorId) === S5(d.id))))));
+      if (isNum(r.customers)) {
+        const seenIds = new Set(vs.map((v) => docIdOf(v.doctorId)));
+        const seenDocs = docs.filter((d) => seenIds.has(S5(d.id)));
+        const byType = /* @__PURE__ */ new Map();
+        seenDocs.forEach((d) => {
+          const ty = String(pvDocMeta(d).type || "Type not set").trim() || "Type not set";
+          if (!byType.has(ty)) byType.set(ty, []);
+          byType.get(ty).push({ name: S5(d.name), code: S5(d.code), area: S5(d.area) });
+        });
+        const rows = [...byType.entries()].sort((a, b) => b[1].length - a[1].length).map(([ty, list]) => [ty, { h: `<button type="button" class="vd-drill" data-vdt="${vdTypeDrill(ty, list)}">${list.length}</button>` }]);
+        set("customers", vdDrillSpec(`Customers \u2014 ${label} (${seenDocs.length})`, ["Customer type", "Count"], rows, "Every customer with at least one visit, broken down by type. Press a count to see its records."));
+      }
       const rep = collValues(state.reps).find((x) => S5(x.code) === S5(r.empCode) || S5(x.name) === S5(r.employee) || S5(x.id) === S5(r.repId));
       const repVs = rep ? allVisits.filter((v) => S5(v.repId) === S5(rep.id)) : [];
       const repDays = new Set(repVs.map((v) => visitDayOf(v)));
@@ -21151,7 +21162,6 @@ var vd_reports_page = {
   title: "Visits Details Report",
   async render(host) {
     const isCov = VD_MODE === "coverage";
-    VD_MODE = "visits";
     if (isCov) {
       PV_ST.key = "coverage";
       PV_ST.page = 0;
@@ -21191,7 +21201,8 @@ var vd_reports_page = {
       .vd-fi{width:100%;margin-top:4px;border-radius:5px;border:1px solid var(--line2);font-size:11px;padding:2px 6px;font-family:inherit}
       .vd-chip{font-size:11px;font-weight:800;padding:2px 9px;border-radius:4px;display:inline-block}
       .vd-ok{background:#E7F4EE;color:#1E8E5A}.vd-mid{background:#F8F1DF;color:#8a6a1c}.vd-bad{background:#FBECEE;color:#C62F3E}.vd-nn{background:#EEF1F7;color:#3A4A63}
-      .vd-drill{border:0;background:none;padding:0;font:inherit;color:var(--gold-ink);font-weight:800;cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+      .vd-drill{border:0;background:none;padding:0;font:inherit;color:var(--gold-ink);font-weight:800;cursor:pointer;text-decoration:none}
+      .vd-drill:hover,.vd-drill:focus-visible{text-decoration:none;filter:brightness(1.15)}
       .vd-drill:hover{color:var(--gold)}
       .vd-foot{display:flex;align-items:center;gap:14px;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut);flex-wrap:wrap}
       .vd-pg{min-width:28px;height:28px;border-radius:5px;border:1px solid var(--line2);background:var(--card);color:var(--title);font-weight:700;margin:0 2px;cursor:pointer}
@@ -21379,9 +21390,29 @@ body.dark .vdm,html.dark .vdm,[data-theme="dark"] .vdm,[data-bs-theme="dark"] .v
   }
 }
 function vdTableHtml(head, list) {
-  return `<div class="vdm-tbl"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.length ? list.map((r) => `<tr>${r.map((c) => `<td>${esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}"><div class="vdm-empty"><i class="bi bi-inbox"></i>لا توجد بيانات لهذا الرقم بعد</div></td></tr>`}</tbody></table></div>`;
+  return `<div class="vdm-tbl"><table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${list.length ? list.map((r) => `<tr>${r.map((c) => `<td>${c && typeof c === "object" && c.h ? c.h : esc(c == null ? "" : String(c))}</td>`).join("")}</tr>`).join("") : `<tr><td colspan="${head.length}"><div class="vdm-empty"><i class="bi bi-inbox"></i>لا توجد بيانات لهذا الرقم بعد</div></td></tr>`}</tbody></table></div>`;
+}
+var VD_TYPE_DRILL = {};
+var VD_TYPE_SEQ = 0;
+function vdTypeDrill(label, list) {
+  const token = "t" + ++VD_TYPE_SEQ;
+  VD_TYPE_DRILL[token] = { label, list };
+  return token;
+}
+function vdTypeDrillBind() {
+  if (window.__vdTypeBound) return;
+  window.__vdTypeBound = true;
+  document.addEventListener("click", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest("[data-vdt]") : null;
+    if (!b) return;
+    e.preventDefault();
+    const d = VD_TYPE_DRILL[b.getAttribute("data-vdt")];
+    if (!d) return;
+    vdDrillShow(vdDrillSpec(`${d.label} (${d.list.length})`, ["Customer", "Code", "Area"], d.list.map((x) => [x.name, x.code, x.area])));
+  });
 }
 function vdDrillShow(spec) {
+  vdTypeDrillBind();
   if (!spec) return;
   vdStyles();
   const head = spec.head || ["Record"];
@@ -21426,6 +21457,30 @@ function vdDrillOpen(row, kind) {
   });
   const list = [...byDay.values()].sort((a, b) => String(b.day).localeCompare(String(a.day)));
   return modal(`Working day \u2014 ${ty} (${String(row.workingDay || "0")})`, `<div class="small text-secondary mb-2">Each day with at least one visit counts as one working day, whatever the shift.</div>` + tbl(["Day", "Shifts", "Employee"], list.map((x) => [x.day, [...x.shifts].join(" + ") || "-", [...x.emps].join(", ")]), "No working days in this period."), closeBtn);
+}
+var PV_SYN = {
+  gynaecology: "Gyna", gynecology: "Gyna", gynae: "Gyna", gyn: "Gyna", obgyn: "Gyna", "ob/gyn": "Gyna",
+  pediatrics: "Ped", paediatrics: "Ped", pediatric: "Ped", paediatric: "Ped", ped: "Ped",
+  orthopedics: "Ortho", orthopaedics: "Ortho", orthopedic: "Ortho", ortho: "Ortho",
+  "internal medicine": "IM", internal: "IM", im: "IM",
+  dermatology: "Derma", derma: "Derma",
+  surgery: "Surgery", surgical: "Surgery",
+  "\u0646\u0633\u0627\u0621": "Gyna", "\u0646\u0633\u0627\u0621 \u0648\u062a\u0648\u0644\u064a\u062f": "Gyna", "\u062a\u0648\u0644\u064a\u062f": "Gyna",
+  "\u0623\u0637\u0641\u0627\u0644": "Ped", "\u0627\u0637\u0641\u0627\u0644": "Ped",
+  "\u0628\u0627\u0637\u0646\u0629": "IM", "\u0628\u0627\u0637\u0646\u0647": "IM",
+  "\u062c\u0631\u0627\u062d\u0629": "Surgery", "\u0639\u0638\u0627\u0645": "Ortho",
+  "\u062c\u0644\u062f\u064a\u0629": "Derma", "\u062c\u0644\u062f\u064a\u0647": "Derma",
+  "\u0645\u0633\u062a\u0634\u0641\u0649": "Hospital", "hospital": "Hospital",
+  "\u0635\u064a\u062f\u0644\u064a\u0629": "Pharmacy", "pharmacy": "Pharmacy",
+  "\u062f\u0643\u062a\u0648\u0631": "Doctor", "doctor": "Doctor"
+};
+function pvGroupKey(v) {
+  let t = String(v == null ? "" : v).replace(/[\u00a0\u200e\u200f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!t) return "";
+  const low = t.toLowerCase();
+  if (PV_SYN[low]) return PV_SYN[low];
+  if (PV_SYN[t]) return PV_SYN[t];
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 function vdPageHtml() {
   const rep = pvReport(PV_ST.key);
@@ -21486,11 +21541,12 @@ function vdPageHtml() {
     });
   } else if (groups.length) {
     let lastKey = null;
+    const keyOf = (x3) => groups.map((g) => pvGroupKey(x3[g])).join(" \u00b7 ");
     slice.forEach((r) => {
-      const gk = groups.map((g) => String(r[g] == null ? "" : r[g])).join(" \u00b7 ");
+      const gk = keyOf(r);
       if (gk !== lastKey) {
         lastKey = gk;
-        const cnt = rows.filter((x3) => groups.map((g) => String(x3[g] == null ? "" : x3[g])).join(" \u00b7 ") === gk).length;
+        const cnt = rows.filter((x3) => keyOf(x3) === gk).length;
         body += `<tr class="vd-grp"><td colspan="${rep.cols.length}">${esc(gk || "(empty)")} \u2014 ${cnt}</td></tr>`;
       }
       body += vdRow(r);
@@ -21642,7 +21698,13 @@ function pvWire(host) {
 }
 
 // 6.255: تسجيل شاشة تقارير PharmaVee + زر للوصول ليها من مركز التقارير
-PAGES["pv-reports"] = [vd_reports_page, "bi-table"];
+PAGES["pv-reports"] = [{
+  title: vd_reports_page.title,
+  async render(host) {
+    VD_MODE = "visits";
+    return vd_reports_page.render(host);
+  }
+}, "bi-table"];
 
 
 // 6.257: شاشة تقرير التغطية لوحدها — نفس الشكل والفلاتر، بمعادلات التغطية الثلاثة

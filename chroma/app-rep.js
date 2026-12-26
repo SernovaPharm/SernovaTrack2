@@ -293,6 +293,19 @@ function wqEnqueue(op, ref, data, opts) {
   try {
     const path = wqPathOf(ref);
     if (!path) return;
+    // one entry per document: a retry must never add a second row for the same write
+    wqAll().then((rows) => {
+      if ((rows || []).some((r) => r.path === path && r.op === op)) return;
+      wqPutRow(op, path, data, opts);
+    }).catch(() => {
+      wqPutRow(op, path, data, opts);
+    });
+    return;
+  } catch (e) {
+  }
+}
+function wqPutRow(op, path, data, opts) {
+  try {
     const row = { op, path, ts: Date.now(), tries: 0, nextAt: 0 };
     if (op !== "del") {
       row.data = JSON.stringify(data === void 0 ? null : data, wqReplacer);
@@ -338,6 +351,15 @@ async function wqFlush() {
         wqLast.ok++;
       } catch (e) {
         const code = String(e && (e.code || e.message) || "");
+        const isDoctorRef = String(r.path || "").indexOf("doctors/") === 0;
+        if (isDoctorRef && code.indexOf("permission-denied") >= 0) {
+          // the clinic reference point can only be set once by the owning rep; a later visit
+          // to the same clinic cannot change it, so this optional write is dropped quietly
+          await wqDel(r.id);
+          wqPending = Math.max(0, wqPending - 1);
+          wqPaint();
+          continue;
+        }
         wqLast.failed++;
         if (wqLast.reasons.length < 3) wqLast.reasons.push(code || "failed");
         if (code.indexOf("permission-denied") >= 0 || code.indexOf("invalid-argument") >= 0 || code.indexOf("not-found") >= 0) {
@@ -359,7 +381,7 @@ function syncPaint() {
     if (!b) return;
     const n = wqPending || 0;
     b.style.display = n > 0 ? "inline-flex" : "none";
-    b.innerHTML = '<i class="bi bi-arrow-repeat"></i><span class="ns-n">' + n + "</span>";
+    b.innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i>' + (n > 0 ? '<span class="ns-n" style="font-size:9px;font-weight:800;line-height:1">' + n + "</span>" : "");
     b.title = n + " item(s) waiting to upload - tap to upload now";
     b.setAttribute("aria-label", b.title);
   } catch (e) {
@@ -371,7 +393,9 @@ function syncBoot() {
     const b = document.createElement("button");
     b.id = "net-sync";
     b.type = "button";
-    b.style.cssText = "position:fixed;top:6px;left:30px;z-index:2147483000;display:none;align-items:center;gap:4px;border:0;border-radius:14px;background:#f39c12;color:#fff;font:700 11px/1 Arial,sans-serif;padding:5px 8px;box-shadow:0 1px 4px rgba(0,0,0,.25)";
+    b.className = "iconbtn netsync";
+    b.style.cssText = "display:none;align-items:center;gap:3px;position:relative;font-size:12px;padding:0 6px;height:30px;min-width:30px";
+    b.innerHTML = '<i class="bi bi-arrow-repeat" aria-hidden="true"></i>';
     b.onclick = async function() {
       try {
         if (wqOffline()) {
@@ -391,12 +415,15 @@ function syncBoot() {
         wqPaint();
       }
     };
-    document.body.appendChild(b);
+    const acts = document.querySelector(".tb-acts");
+    if (acts) acts.insertBefore(b, acts.firstChild);
+    else document.body.appendChild(b);
   } catch (e) {
   }
 }
 function wqPaint() {
   try {
+    if (!document.getElementById("net-sync")) syncBoot();
     const el = document.getElementById("net-dot");
     if (el) el.classList.toggle("q", wqPending > 0);
   } catch (e) {
@@ -436,7 +463,12 @@ function wqBatch(dbArg) {
     },
     commit() {
       const queueIt = () => {
-        ops.forEach((o) => wqEnqueue(o.op, { path: o.path }, o.data, o.opts));
+        // the visit itself is the one thing that must never be lost; the clinic reference
+        // point is an optional side write and is not queued, so one visit = one queue entry
+        ops.forEach((o) => {
+          if (String(o.path || "").indexOf("doctors/") === 0) return;
+          wqEnqueue(o.op, { path: o.path }, o.data, o.opts);
+        });
       };
       if (wqOffline()) {
         queueIt();
@@ -1664,7 +1696,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.382";
+var APP_BUILD = "6.384";
 
 // shared-updater.js
 var VURL = "version.json";

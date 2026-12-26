@@ -1,12 +1,12 @@
-import { state, visitsRange, plansRange } from "./dash-data.js?v=6.382";
-import { summarize, dailySeries, byRep, byArea, dateRange } from "./dash-analytics.js?v=6.382";
-import { $, pageHead, kpi, chart, filterBar, bindFilters, skeleton, empty, destroyCharts } from "./dash-ui.js?v=6.382";
-import { t as tr, isEn } from "./shared-i18n.js?v=6.382";
-import { L, repsList, areasList, newFilters, today, isReady, repOk, repMatches } from "./dash-common.js?v=6.382";
-import { addDays, weekStartOf, fmtShortDate, fmtTime, esc, S } from "./shared-utils.js?v=6.382";
-import { COLORS, VISIT_KIND, LOC_STATUS } from "./shared-constants.js?v=6.382";
-import { openKpi } from "./dash-kpidetail.js?v=6.382";
-import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.382";
+import { state, visitsRange, plansRange } from "./dash-data.js?v=6.384";
+import { summarize, dailySeries, byRep, byArea, dateRange } from "./dash-analytics.js?v=6.384";
+import { $, pageHead, kpi, chart, filterBar, bindFilters, skeleton, empty, destroyCharts } from "./dash-ui.js?v=6.384";
+import { t as tr, isEn } from "./shared-i18n.js?v=6.384";
+import { L, repsList, areasList, newFilters, today, isReady, repOk, repMatches } from "./dash-common.js?v=6.384";
+import { addDays, weekStartOf, fmtShortDate, fmtTime, esc, S } from "./shared-utils.js?v=6.384";
+import { COLORS, VISIT_KIND, LOC_STATUS } from "./shared-constants.js?v=6.384";
+import { openKpi } from "./dash-kpidetail.js?v=6.384";
+import { printReport, exportParts, periodLine } from "./shared-reportkit.js?v=6.384";
 
 const f = newFilters("today");
 // نافذة التحميل الافتراضية 62 يوم؛ أي فترة أقدم بتتجاب من السيرفر مرة واحدة وتتحفظ هنا
