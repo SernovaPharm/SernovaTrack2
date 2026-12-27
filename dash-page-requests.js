@@ -1,13 +1,13 @@
 // Planning — Leaves و Time Off Territory.
 // التخزين: مجموعة settings الموجودة والمسموحة في القواعد المنشورة (المدير العام يقرأ ويكتب).
 // كل طلب مستند مستقل بحقل kind = "leave" أو "timeoff"، فمفيش مجموعة جديدة ومفيش نشر قواعد.
-import { db } from "./shared-firebase-config.js?v=6.454";
-import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.454";
-import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.454";
-import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js?v=6.454";
-import { esc } from "./shared-utils.js?v=6.454";
-import { state, errText } from "./dash-data.js?v=6.454";
-import { managerRequestRows, watchRequests, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js?v=6.454";
+import { db } from "./shared-firebase-config.js?v=6.456";
+import { collection, doc, getDocs, query, where, setDoc, updateDoc, deleteDoc, serverTimestamp } from "./shared-fb.js?v=6.456";
+import { ff, onFF, ffReady, ffError } from "./shared-ff.js?v=6.456";
+import { $, $$, toast, modal, confirmBox, skeleton, empty, dataTable } from "./dash-ui.js?v=6.456";
+import { esc } from "./shared-utils.js?v=6.456";
+import { state, errText } from "./dash-data.js?v=6.456";
+import { managerRequestRows, watchRequests, LEAVE_TYPES, TIME_TYPES } from "./shared-work-requests.js?v=6.456";
 
 const COL = "settings";
 const ALLOWANCE = 21; // رصيد الإجازة السنوية في السنة

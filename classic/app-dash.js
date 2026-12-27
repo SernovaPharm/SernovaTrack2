@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.454";
+var APP_BUILD = "6.456";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -19963,6 +19963,16 @@ function go() {
   }
   const routeChanged = lastRaw !== raw;
   lastRaw = raw;
+  /* 6.455: موديول الدرِل مايفضلش مفتوح فوق شاشة تانية */
+  if (routeChanged) {
+    try {
+      document.querySelectorAll(".modal.show, .modal-backdrop").forEach((m) => m.remove());
+      document.body.classList.remove("modal-open");
+      document.body.style.removeProperty("overflow");
+      document.body.style.removeProperty("padding-right");
+    } catch (e) {
+    }
+  }
   if (routeChanged) {
     try {
       window.scrollTo(0, 0);
@@ -21069,7 +21079,8 @@ async function pvBuildInner(key, from, to) {
       return Object.assign(o, {
         total: o.visited + o.notVisited,
         planningCov: pvPct(o.plans, o.freq),
-        visitCov: pvPct(o.visits, o.freq),
+        /* 6.455: Visits Coverage = اللي اتزار ÷ إجمالي العملاء — كان بيدي 122% لأنه كان زيارات ÷ فريكونسي */
+        visitCov: pvPct(o.visited, o.visited + o.notVisited),
         actualCov: pvPct(o.plannedVisits, o.plans),
         _drill: {
           total: mkDrill(`All customers \u2014 ${who} (${rowsAll.length})`, rowsAll),
@@ -21240,6 +21251,134 @@ async function pvBuildInner(key, from, to) {
         _drill: detail.get(o.type) || { list: [], visited: [], notVisited: [], visits: [], shifts: [] }
       };
     }).sort((a, b) => String(a.type).localeCompare(String(b.type)));
+  }
+
+  if (key === "servedCustomers") {
+    /* 6.456: التقرير بيتبني من طلبات العملاء نفسها (نوع الخدمة، تاريخ التقديم، التاريخ المستهدف،
+       التكلفة، الحالة) + عدد زيارات المندوب وعدد الزيارات المشتركة مع المدير لنفس العميل. */
+    let reqs = [];
+    try {
+      reqs = await loadKind("crequest");
+    } catch (e) {
+      reqs = [];
+    }
+    if (__mgrK) reqs = reqs.filter((r) => mgrInScope(__mgrK, r, ["employeeId", "code", "employeeName", "repId", "uid"]));
+    const docByName = /* @__PURE__ */ new Map();
+    [...state.doctors.values()].forEach((d) => {
+      const k2 = mgrKeyOf(stripDr(S5(d.name)));
+      if (k2 && !docByName.has(k2)) docByName.set(k2, d);
+    });
+    const vBy = /* @__PURE__ */ new Map();
+    visits.forEach((v) => {
+      const k2 = mgrKeyOf(stripDr(doctorTextOf(v) || S5((pvDoctorOf(v) || {}).name)));
+      if (!k2) return;
+      if (!vBy.has(k2)) vBy.set(k2, []);
+      vBy.get(k2).push(v);
+    });
+    const isJoint = (v) => String(v.visitType || "") === "double" || !!S5(v.withManager);
+    const out = [];
+    reqs.forEach((r) => {
+      const day = S5(r.date);
+      if (day && (day < from || day > to)) return;
+      const ck = mgrKeyOf(stripDr(S5(r.customerName)));
+      const d = (ck && docByName.get(ck)) || {};
+      const list = (ck && vBy.get(ck)) || [];
+      const mine = list.filter((v) => !r.employeeId || pvRepKeysOfRecord(v.repId).some((k2) => String(k2) === String(r.employeeId)) || S5(v.repName) === S5(r.employeeName));
+      const joint = mine.filter(isJoint);
+      const emp = pvEmpOf(r.employeeId || "");
+      const vrows = (arr) => arr.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")))
+        .map((v) => [stripDr(doctorTextOf(v)) || S5(r.customerName), visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName), S5(v.withManager) || (isJoint(v) ? "Joint visit" : "Single")]);
+      const who = S5(r.customerName) || "";
+      out.push({
+        customer: who,
+        specialty: S5(d.specialty),
+        serviceType: S5(r.type),
+        submitDate: day ? fmtDay2(day) : "",
+        targetDate: S5(r.targetDate) ? fmtDay2(r.targetDate) : "",
+        serviceCost: r.amount != null && S5(r.amount) !== "" ? Number(r.amount) : "",
+        repVisits: mine.length,
+        mgrVisits: joint.length,
+        status: S5(r.status) ? String(r.status).charAt(0).toUpperCase() + String(r.status).slice(1) : "Pending",
+        employee: S5(r.employeeName) || emp.name,
+        manager: S5(emp.manager) || S5(r.manager),
+        team: S5(r.team) || S5(emp.team),
+        repId: S5(r.employeeId),
+        _sort: day,
+        _drill: {
+          serviceCost: vdDrillSpec(`Service cost \u2014 ${who}`, ["Customer", "Submit date", "Service type", "Cost", "Status"], [[who, day ? fmtDay2(day) : "", S5(r.type), r.amount != null ? String(r.amount) : "", S5(r.status) || "pending"]]),
+          repVisits: vdDrillSpec(`Rep visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Visit"], vrows(mine)),
+          mgrVisits: vdDrillSpec(`Manager visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Visit"], vrows(joint))
+        }
+      });
+    });
+    return out.sort((a, b) => String(b._sort || "").localeCompare(String(a._sort || "")));
+  }
+  if (key === "visitsSummaryDays") {
+    /* 6.455: ملخص الزيارات — صف لكل يوم × مندوب × نوع عميل، ومجموعة اليوم تفتح وتقفل */
+    const custOf = (v) => {
+      const d = pvDoctorOf(v) || {};
+      return { name: stripDr(doctorTextOf(v) || S5(d.name)), code: S5(d.code), area: S5(d.area) };
+    };
+    const custKeyOf = (v) => docIdOf(v.doctorId) || mgrKeyOf(stripDr(doctorTextOf(v) || S5(pvDoctorOf(v).name)));
+    const shiftOf2 = (v) => {
+      const sh = String(v.shift || "");
+      if (/^p/i.test(sh)) return "PM";
+      if (/^a/i.test(sh)) return "AM";
+      const dt = visitTime(v);
+      return dt && dt.getHours() >= 12 ? "PM" : "AM";
+    };
+    const map2 = new Map();
+    visits.forEach((v) => {
+      const day = visitDayOf(v);
+      const repId = S5(v.repId);
+      const emp = pvEmpOf(repId);
+      const ty = pvDocMeta(pvDoctorOf(v)).type || "Doctor";
+      const k = day + "|" + repId + "|" + ty;
+      let o = map2.get(k);
+      if (!o) {
+        o = { day, repId, employee: emp.name || S5(v.repName), empCode: emp.code, manager: emp.manager, type: ty, visits: 0, planned: 0, unplanned: 0, cust: new Map(), keys: new Set(), recs: [] };
+        map2.set(k, o);
+      }
+      const ck = custKeyOf(v);
+      const c = custOf(v);
+      const pl = pvIsPlanned(v, plannedSet);
+      o.visits += 1;
+      if (pl) o.planned += 1; else o.unplanned += 1;
+      if (ck && !o.cust.has(ck)) o.cust.set(ck, c);
+      o.keys.add(day + "|" + shiftOf2(v));
+      o.recs.push({ rec: [c.name, day, fmtTime(visitClockOf(v)), emp.name || S5(v.repName), pvKindText(v, pl)], pl });
+    });
+    const out2 = [...map2.values()].map((o) => {
+      const vis = o.recs.map((x) => x.rec);
+      const pl = o.recs.filter((x) => x.pl).map((x) => x.rec);
+      const un = o.recs.filter((x) => !x.pl).map((x) => x.rec);
+      const custRows = [...o.cust.values()].map((c) => [c.name, c.code, c.area]);
+      const who = (o.employee || "") + (o.type ? " \u00b7 " + o.type : "");
+      return {
+        day: o.day, repId: o.repId, employee: o.employee, empCode: o.empCode, manager: o.manager, type: o.type,
+        visits: o.visits, planned: o.planned, unplanned: o.unplanned,
+        custVisited: custRows.length,
+        custKeys: [...o.cust.keys()],
+        custRows,
+        keys: [...o.keys],
+        _drill: {
+          visits: vdDrillSpec(`Visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Status"], vis),
+          planned: vdDrillSpec(`Planned visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Status"], pl),
+          unplanned: vdDrillSpec(`Unplanned visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Status"], un),
+          custVisited: vdDrillSpec(`Customers visited \u2014 ${who}`, ["Customer", "Code", "Area"], custRows)
+        }
+      };
+    });
+    /* Total list = قايمة العملاء نفسها (نفس مصدر شاشة العملاء)، مش عدد الزيارات */
+    [...state.doctors.values()].forEach((d) => {
+      const rid = String(d.repId || "");
+      if (empKeys && (!rid || !pvRepKeysOfRecord(rid).some((k) => empKeys.has(String(k).toLowerCase())))) return;
+      if (__mgrK && !mgrInScope(__mgrK, d, ["repId", "repCode", "repName", "code", "uid"])) return;
+      const emp = pvEmpOf(rid);
+      const ty = pvDocMeta(d).type || "Doctor";
+      out2.push({ _listRow: true, type: ty, empCode: emp.code, employee: emp.name, manager: emp.manager, custRows: [[S5(d.name), S5(d.code), S5(d.area)]], custKeys: [], keys: [] });
+    });
+    return out2;
   }
 
   if (key === "visitDays") {
@@ -21596,7 +21735,8 @@ var PV_REPORTS = [
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
   { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
-    cols: [["customer", "Customer"], ["serviceType", "Service Type"], ["type", "Type"], ["id", "ID"], ["title", "Title"], ["employee", "Employee"], ["team", "Team"], ["manager", "Manager"], ["date", "Date"], ["status", "Status"], ["serviceCost", "Service Cost"], ["visits", "Visits"], ["totalCost", "Total Cost"], ["totalSales", "Total Sales"]] },
+    /* 6.456: الأعمدة بترتيبه هو — والزيارات اتقسمت زيارات المندوب وزيارات المدير */
+    cols: [["customer", "Customer Name"], ["specialty", "Speciality"], ["serviceType", "Service Type"], ["submitDate", "Submit Date"], ["targetDate", "Target Date"], ["serviceCost", "Service Cost"], ["repVisits", "Rep Visits"], ["mgrVisits", "Manager Visits"], ["status", "Status"], ["employee", "Employee"], ["manager", "Manager"]] },
 ];
 /* 6.421: كل تقرير في مركز التقارير له مفتاح في مصفوفة الصلاحيات */
 try {
@@ -22083,20 +22223,19 @@ var vd_reports_page = {
       .vd-tbl.vd-fit.co th:nth-child(10){width:6%}
       .vd-tbl.vd-fit.co th:nth-child(11){width:6%}
       .vd-tbl.vd-fit.co th:nth-child(12){width:8%}
-      /* 6.446: توزيع عرض الأعمدة على 12 عمود عشان الكلام مايتقطعش في نص الكلمة */
-      .vd-tbl.vd-fit.cs th:nth-child(1){width:6%}
-      .vd-tbl.vd-fit.cs th:nth-child(2){width:7%}
-      .vd-tbl.vd-fit.cs th:nth-child(3){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(4){width:6%}
-      .vd-tbl.vd-fit.cs th:nth-child(5){width:8%}
+      /* 6.455: 12 عمود × 100% — Title أوسع عشان Medical Representative ماتتقطعش */
+      .vd-tbl.vd-fit.cs th:nth-child(1){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(2){width:8%}
+      .vd-tbl.vd-fit.cs th:nth-child(3){width:9%}
+      .vd-tbl.vd-fit.cs th:nth-child(4){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(5){width:9%}
       .vd-tbl.vd-fit.cs th:nth-child(6){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(7){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(8){width:12%}
-      .vd-tbl.vd-fit.cs th:nth-child(9){width:10%}
-      .vd-tbl.vd-fit.cs th:nth-child(10){width:7%}
-      .vd-tbl.vd-fit.cs th:nth-child(11){width:7%}
-      .vd-tbl.vd-fit.cs th:nth-child(12){width:7%}
-      .vd-tbl.vd-fit.cs th:nth-child(13){width:6%}
+      .vd-tbl.vd-fit.cs th:nth-child(7){width:14%}
+      .vd-tbl.vd-fit.cs th:nth-child(8){width:10%}
+      .vd-tbl.vd-fit.cs th:nth-child(9){width:6%}
+      .vd-tbl.vd-fit.cs th:nth-child(10){width:6%}
+      .vd-tbl.vd-fit.cs th:nth-child(11){width:8%}
+      .vd-tbl.vd-fit.cs th:nth-child(12){width:8%}
       .vd-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
       .vd-tbl th{position:sticky;top:0;background:var(--soft);color:var(--title);text-align:start;padding:9px 10px;white-space:nowrap;font-weight:800;cursor:pointer;z-index:2;border-bottom:1px solid var(--line2)}
       .vd-tbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -22147,6 +22286,8 @@ var vd_reports_page = {
         const VB = {
           expensesReport: ["employee", "from", "to", "manager", "exptype"],
           events: ["from", "to", "team", "employee", "event"],
+          /* 6.456: فلاتر تقرير العملاء المخدومين */
+          servedCustomers: ["from", "to", "employee", "manager", "svctype", "status"],
           /* 6.454: تقرير توزيع المناطق من غير فلتر نوع العميل */
           geoArea: ["employee"]
         };
@@ -22168,6 +22309,13 @@ var vd_reports_page = {
               }
             })();
             return `<div class="vd-f" style="min-width:190px"><label>Team</label>${picker({ id: "vd-team", value: S5(FF.team), allLabel: "All teams", placeholder: "Search team", items: teamItems })}</div>`;
+          }
+          if (k3 === "svctype") {
+            const tyItems = [...new Set([...(typeof REQ_TYPES !== "undefined" ? REQ_TYPES : []), ...(PV_ST.rows || []).map((r) => S5(r.serviceType)).filter(Boolean)])].map((x4) => ({ v: x4, label: x4 }));
+            return `<div class="vd-f" style="min-width:190px"><label>Service type</label>${picker({ id: "vd-svctype", value: S5(FF.svctype), allLabel: "All types", placeholder: "Search service type", items: tyItems })}</div>`;
+          }
+          if (k3 === "status") {
+            return `<div class="vd-f" style="min-width:170px"><label>Status</label>${picker({ id: "vd-status", value: S5(FF.status), allLabel: "All", placeholder: "Search status", items: ["Pending", "Approved", "Rejected"].map((o) => ({ v: o, label: o })) })}</div>`;
           }
           if (k3 === "event") {
             const evItems = [...new Set((PV_ST.rows || []).map((r) => S5(r.event)).filter(Boolean))].map((x4) => ({ v: x4, label: x4 }));
@@ -22207,6 +22355,8 @@ var vd_reports_page = {
       if (host.querySelector("#vd-exptype")) FF2.exptype = qv("#vd-exptype");
       if (host.querySelector("#vd-team")) FF2.team = qv("#vd-team");
       if (host.querySelector("#vd-event")) FF2.event = qv("#vd-event");
+      if (host.querySelector("#vd-svctype")) FF2.svctype = qv("#vd-svctype");
+      if (host.querySelector("#vd-status")) FF2.status = qv("#vd-status");
       if (PV_ST.from && PV_ST.to && PV_ST.from > PV_ST.to) {
         const x9 = PV_ST.from;
         PV_ST.from = PV_ST.to;
@@ -22245,6 +22395,9 @@ var vd_reports_page = {
         const FF3 = PV_F[PV_ST.key] || {};
         if (FF3.team) rows = rows.filter((r) => String(r.team || "").toLowerCase().indexOf(String(FF3.team).toLowerCase()) >= 0);
         if (FF3.event) rows = rows.filter((r) => String(r.event || "").toLowerCase().indexOf(String(FF3.event).toLowerCase()) >= 0);
+        if (FF3.svctype) rows = rows.filter((r) => String(r.serviceType || "").toLowerCase() === String(FF3.svctype).toLowerCase());
+        if (FF3.status) rows = rows.filter((r) => String(r.status || "").toLowerCase() === String(FF3.status).toLowerCase());
+        if (FF3.manager) rows = rows.filter((r) => String(r.manager || "").toLowerCase().indexOf(String(FF3.manager).toLowerCase()) >= 0);
         PV_ST.rows = rows.map((r0, i0) => (r0 && typeof r0 === "object" ? Object.assign({ _id: i0 }, r0) : r0));
         PV_ST.loaded = true;
         PV_ST.page = 0;
@@ -22314,6 +22467,13 @@ var vd_reports_page = {
       FF.exptype = v || "";
       vdReload();
     });
+    ["vd-svctype", "vd-status"].forEach((id) => {
+      bindPicker(host, id, (v) => {
+        const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+        FF[id === "vd-svctype" ? "svctype" : "status"] = v || "";
+        vdReload();
+      });
+    });
     ["vd-team", "vd-event"].forEach((id) => {
       bindPicker(host, id, (v) => {
         const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
@@ -22350,7 +22510,7 @@ var vd_reports_page = {
     VD_EXPORT = async () => {
       const rows = pvFiltered();
       if (!rows.length) return toast2("Nothing to export yet.", "inf");
-      const cols = pvReport(PV_ST.key).cols;
+      const cols = pvReport(PV_ST.key).cols.filter((c) => !(PV_ST.key === "geoArea" && c[0] === "areaCode" && !rows.some((r) => S5(r.areaCode))));
       await exportParts({ filename: `${(VD_TABS.find((t3) => t3.k === PV_ST.key) || {}).t || "Report"}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
       toast2("Excel exported \u2014 every row, not only this page.", "ok");
     };
@@ -22554,9 +22714,11 @@ function vdPageHtml() {
   vdTypeDrillBind();
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
+  /* 6.455: عمود فاضي بالكامل مبيتعرضش — توزيع المناطق: Area Code */
+  const cols2 = PV_ST.key === "geoArea" && !rows.some((r) => S5(r.areaCode)) ? cols2.filter((c) => c[0] !== "areaCode") : cols2;
   const size = PV_ST.size;
   const dayLog = PV_ST.key === "visitsDetailed";
-  const isPct = (k2) => (rep.cols.find((c) => c[0] === k2) || [])[2] === "pct";
+  const isPct = (k2) => (cols2.find((c) => c[0] === k2) || [])[2] === "pct";
   const groups = PV_ST.groups || [];
   const dayOf = (r) => String(r.date || r.visitDate || r.day || "").slice(0, 10);
   const byDay = /* @__PURE__ */ new Map();
@@ -22604,7 +22766,7 @@ function vdPageHtml() {
   const slice = dayLog ? [] : rows.slice(from, from + size);
   let body = "";
   function vdRow(r, sub) {
-    return `<tr${sub ? ' class="vd-sub"' : ""}>${rep.cols.map((c) => {
+    return `<tr${sub ? ' class="vd-sub"' : ""}>${cols2.map((c) => {
       const v = r[c[0]];
       const dk = PV_ST.key === "visitsSummary" && r._drill ? VD_DRILL_KEY[c[0]] : "";
       if (dk) return `<td>${isPct(c[0]) ? `<button type="button" class="vd-drill" data-drill="${dk}" data-type="${esc(r.type || "")}">${vdChip(v)}</button>` : `<button type="button" class="vd-drill vd-n" data-drill="${dk}" data-type="${esc(r.type || "")}">${esc(v == null ? "" : v)}</button>`}</td>`;
@@ -22629,7 +22791,7 @@ function vdPageHtml() {
         const v = String(r.status || "").toLowerCase();
         if (v.indexOf("unplanned") < 0 && v.indexOf("planned") >= 0) pl++;
       });
-      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${rep.cols.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned \u00b7 ${ovTypeChips(dr)}</span></td></tr>`;
+      body += `<tr class="vd-day" data-vdday="${esc(d)}"><td colspan="${cols2.length}"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(d || "(no date)")}</b><span class="vd-dsum">${dr.length} ${dr.length === 1 ? "visit" : "visits"} \u00b7 ${cust} ${cust === 1 ? "customer" : "customers"} \u00b7 ${pl} planned \u00b7 ${dr.length - pl} unplanned \u00b7 ${ovTypeChips(dr)}</span></td></tr>`;
       if (isOpen) dr.forEach((r) => {
         body += vdRow(r, true);
       });
@@ -22650,7 +22812,7 @@ function vdPageHtml() {
       const gk = keyOf(r);
       if (gk !== lastKey) {
         lastKey = gk;
-        body += `<tr class="vd-grp"><td colspan="${rep.cols.length}">${esc(gk || "(empty)")} \u2014 ${gCount.get(gk) || 0}</td></tr>`;
+        body += `<tr class="vd-grp"><td colspan="${cols2.length}">${esc(gk || "(empty)")} \u2014 ${gCount.get(gk) || 0}</td></tr>`;
       }
       body += vdRow(r);
     });
@@ -22660,7 +22822,7 @@ function vdPageHtml() {
   if (!rows.length) {
     return `<div class="vd-card" style="padding:0;overflow:hidden"><div class="vd-nodata"><i class="bi bi-inbox"></i><b>No data for this period</b><span>There is nothing to show for the selected employee, type and dates. Widen the date range or clear the filters and try again.</span></div></div>`;
   }
-  const head = rep.cols.map((c) => {
+  const head = cols2.map((c) => {
     const [k2, label] = c;
     const arrow = PV_ST.sort === k2 ? (PV_ST.dir > 0 ? " \u25b2" : " \u25bc") : "";
     const on = PV_ST.filters[k2] ? " on" : "";
@@ -22695,8 +22857,8 @@ function vdPageHtml() {
   }
   return `<div class="vd-card" style="padding:0;overflow:hidden">
     ${PV_ST.key === "coverage" ? `<div class="vd-tgt"><span>Target</span><select id="pv-target" class="form-select form-select-sm"><option value="in"${(PV_ST.target || "in") !== "all" ? " selected" : ""}>In (frequency above 0)</option><option value="all"${(PV_ST.target || "in") === "all" ? " selected" : ""}>All customers</option></select></div>` : ""}
-    ${dayLog ? "" : `<div class="vd-gz" id="pv-gz" style="margin:10px 12px">${groups.length ? groups.map((g) => `<span class="vd-gtag">${esc((rep.cols.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>`}
-    <div class="vd-scroll${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}"><table class="vd-tbl${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}${fitClassOf(PV_ST.key)}"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${rep.cols.length}" class="vd-empty">It seems like no records were found.</td></tr>`}</tbody>${vdTotalsFoot(rep, rows)}</table></div>
+    ${dayLog ? "" : `<div class="vd-gz" id="pv-gz" style="margin:10px 12px">${groups.length ? groups.map((g) => `<span class="vd-gtag">${esc((cols2.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>`}
+    <div class="vd-scroll${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}"><table class="vd-tbl${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}${fitClassOf(PV_ST.key)}"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${cols2.length}" class="vd-empty">It seems like no records were found.</td></tr>`}</tbody>${vdTotalsFoot(rep, rows)}</table></div>
     <div class="vd-foot"><span>Show <select id="pv-size" class="form-select form-select-sm" style="width:auto;display:inline-block">${PV_PAGES.map((n) => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}</select> ${unitWord}</span>
       <span><button type="button" class="vd-pg" data-pvpg="${Math.max(0, PV_ST.page - 1)}">\u2039</button>${pager}<button type="button" class="vd-pg" data-pvpg="${Math.min(pages - 1, PV_ST.page + 1)}">\u203a</button></span>
       <span>${units ? from + 1 : 0}\u2013${Math.min(units, from + size)} of ${units} ${unitWord}</span><div style="flex:1"></div>
@@ -22923,6 +23085,348 @@ PV_LIST.forEach((x3) => {
   if (PAGES[x3.k]) return;
   PAGES[x3.k] = [pv_card_page(x3.k, x3.t, x3.d), x3.i];
 });
+
+/* ===== 6.455: Visits Summary Report — شاشة لوحدها، مجمعة باليوم ===== */
+var VD_SPEC_REG = {};
+var VD_SPEC_SEQ = 0;
+function vdSpecReg(spec) {
+  const t2 = "s" + ++VD_SPEC_SEQ;
+  VD_SPEC_REG[t2] = spec;
+  return t2;
+}
+function vdSpecBind() {
+  if (window.__vdSpecBound) return;
+  window.__vdSpecBound = true;
+  document.addEventListener("click", (e) => {
+    const b = e.target && e.target.closest ? e.target.closest("[data-vds]") : null;
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const s2 = VD_SPEC_REG[b.getAttribute("data-vds")];
+    if (s2) vdDrillShow(s2);
+  });
+}
+var VD_S2 = { init: false, from: "", to: "", emp: "", type: "", rows: null, loaded: false, open: {} };
+var VD_S2_COLS = ["Employee", "Type", "Visits", "Planned", "Unplanned", "Customers visited", "Visited unique"];
+function vdSum2PickSet(pick) {
+  const want = String(pick || "").trim().toLowerCase();
+  if (!want) return null;
+  const mgr = pvManagerItems().find((m) => String(m.v || "").trim().toLowerCase() === want);
+  const set = new Set([want]);
+  if (mgr) {
+    const nm = String(mgr.label || "").trim().toLowerCase();
+    [...state.reps.values()].forEach((r) => {
+      const rm = String(S5(r.manager) || "").trim().toLowerCase();
+      if (nm && rm && (rm === nm || rm.indexOf(nm) === 0)) {
+        [S5(r.code), S5(r.name)].filter(Boolean).forEach((x) => set.add(x.toLowerCase()));
+      }
+    });
+  }
+  return set;
+}
+function vdSum2Filtered() {
+  const all = VD_S2.rows || [];
+  const set = vdSum2PickSet(VD_S2.emp);
+  const ty = String(VD_S2.type || "").trim().toLowerCase();
+  const keep = (r) => {
+    if (ty && String(r.type || "").toLowerCase() !== ty) return false;
+    if (set) {
+      const vals = [r.empCode, r.employee].map((v) => String(v || "").trim().toLowerCase()).filter(Boolean);
+      if (!vals.some((v) => set.has(v))) return false;
+    }
+    return true;
+  };
+  return all.filter(keep);
+}
+function vdSum2Days() {
+  const rows = vdSum2Filtered().filter((r) => !r._listRow);
+  const by = new Map();
+  rows.forEach((r) => {
+    if (!by.has(r.day)) by.set(r.day, []);
+    by.get(r.day).push(r);
+  });
+  return [...by.entries()].sort((a, b) => String(b[0]).localeCompare(String(a[0])));
+}
+function vdSum2Cell(spec, val) {
+  const v = String(val == null ? "" : val);
+  if (!spec || !spec.rows || !spec.rows.length) return `<td class="vd-n">${esc(v)}</td>`;
+  return `<td><button type="button" class="vd-drill vd-n" data-vds="${vdSpecReg(spec)}">${esc(v)}</button></td>`;
+}
+function vdSum2Grand() {
+  const rows = vdSum2Filtered();
+  const days = rows.filter((r) => !r._listRow);
+  const lists = rows.filter((r) => r._listRow);
+  const listRows = [];
+  lists.forEach((l) => (l.custRows || []).forEach((c) => listRows.push(c)));
+  const seen = new Map();
+  days.forEach((r) => (r.custKeys || []).forEach((k, i) => {
+    if (!seen.has(k)) seen.set(k, (r.custRows || [])[i] || [k, "", ""]);
+  }));
+  const visited = [...seen.values()];
+  const vNames = new Set(visited.map((c) => String(c[0] || "").trim().toLowerCase()));
+  const notVisited = listRows.filter((c) => !vNames.has(String(c[0] || "").trim().toLowerCase()));
+  const workKeys = new Set();
+  const workRows = [];
+  days.forEach((r) => (r.keys || []).forEach((k) => {
+    const kk = String(r.repId || "") + "|" + k;
+    if (workKeys.has(kk)) return;
+    workKeys.add(kk);
+    workRows.push([String(k).slice(0, 10), String(k).slice(11), r.employee || ""]);
+  }));
+  const visits = days.reduce((n, r) => n + (Number(r.visits) || 0), 0);
+  const totalList = listRows.length;
+  const wd = workKeys.size;
+  const callRate = wd ? String(Math.round(visits / wd * 100) / 100) : "0";
+  const coverage = pvPct(visited.length, totalList);
+  const vrecs = [];
+  days.forEach((r) => (r._drill && r._drill.visits && r._drill.visits.rows || []).forEach((x) => vrecs.push(x)));
+  const specCust = (t3, list) => vdDrillSpec(t3, ["Customer", "Code", "Area"], list);
+  return {
+    cells: [
+      { v: totalList, spec: specCust("Total list", listRows) },
+      { v: visited.length, spec: specCust("Visited customers", visited) },
+      { v: notVisited.length, spec: specCust("Not visited customers", notVisited) },
+      { v: visits, spec: vdDrillSpec("Visits", ["Customer", "Date", "Time", "Employee", "Status"], vrecs) },
+      { v: wd, spec: vdDrillSpec("Working days", ["Day", "Shift", "Employee"], workRows) },
+      { v: callRate, spec: vdDrillSpec("Visits behind the call rate", ["Customer", "Date", "Time", "Employee", "Status"], vrecs) },
+      { v: coverage, spec: specCust("Visited customers", visited), pct: true }
+    ]
+  };
+}
+function vdSum2RowHtml(r, uniqueSpec, uniqueVal) {
+  return `<tr><td>${esc(r.employee || "")}</td><td>${esc(r.type || "")}</td>${vdSum2Cell(r._drill.visits, r.visits)}${vdSum2Cell(r._drill.planned, r.planned)}${vdSum2Cell(r._drill.unplanned, r.unplanned)}${vdSum2Cell(r._drill.custVisited, r.custVisited)}${vdSum2Cell(uniqueSpec, uniqueVal)}</tr>`;
+}
+function vdSum2Html() {
+  VD_SPEC_REG = {};
+  VD_SPEC_SEQ = 0;
+  const dayList = vdSum2Days();
+  const grand = vdSum2Grand();
+  const open = VD_S2.open || (VD_S2.open = {});
+  if (!dayList.length) {
+    return `<div class="vd-card" style="padding:0;overflow:hidden"><div class="vd-nodata"><i class="bi bi-inbox"></i><b>No visits in this period</b><span>There are no visits for the selected employee, customer type and dates. Widen the date range or clear the filters and try again.</span></div></div>`;
+  }
+  let body = "";
+  let rowCount = 0;
+  dayList.forEach(([day, rowsOfDay]) => {
+    const isOpen = !!open[day];
+    const uniq = new Map();
+    rowsOfDay.forEach((r) => (r.custKeys || []).forEach((k, i) => {
+      if (!uniq.has(k)) uniq.set(k, (r.custRows || [])[i] || [k, "", ""]);
+    }));
+    const vSum = rowsOfDay.reduce((n, r) => n + (Number(r.visits) || 0), 0);
+    const pSum = rowsOfDay.reduce((n, r) => n + (Number(r.planned) || 0), 0);
+    const uSum = rowsOfDay.reduce((n, r) => n + (Number(r.unplanned) || 0), 0);
+    const cSum = rowsOfDay.reduce((n, r) => n + (Number(r.custVisited) || 0), 0);
+    const drecs = [];
+    rowsOfDay.forEach((r) => (r._drill.visits.rows || []).forEach((x) => drecs.push(x)));
+    const dCust = [];
+    const dSeen = new Set();
+    rowsOfDay.forEach((r) => (r.custRows || []).forEach((c, i) => {
+      const k = (r.custKeys || [])[i];
+      if (k && !dSeen.has(k)) {
+        dSeen.add(k);
+        dCust.push(c);
+      }
+    }));
+    rowCount += rowsOfDay.length;
+    body += `<tr class="vd-day" data-s2day="${esc(day)}"><td colspan="7"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(fmtShortDate(day))}</b><span class="vd-dsum">${vSum} visits \\u00b7 ${pSum} planned \\u00b7 ${uSum} unplanned \\u00b7 ${uniq.size} customers</span></td></tr>`;
+    if (isOpen) rowsOfDay.forEach((r) => {
+      const u = new Map();
+      rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k, i) => {
+        if (!u.has(k)) u.set(k, (x.custRows || [])[i] || [k, "", ""]);
+      }));
+      const uRows = [...u.values()];
+      const uSpec = vdDrillSpec(`Customers visited \\u2014 ${r.employee || ""}`, ["Customer", "Code", "Area"], uRows);
+      body += vdSum2RowHtml(r, uSpec, uRows.length);
+    });
+    body += `<tr class="vd-dtot"><td>Total \\u2014 ${esc(fmtShortDate(day))}</td><td></td>${vdSum2Cell(vdDrillSpec(`Visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs), vSum)}${vdSum2Cell(vdDrillSpec(`Planned visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") < 0)), pSum)}${vdSum2Cell(vdDrillSpec(`Unplanned visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") >= 0)), uSum)}${vdSum2Cell(vdDrillSpec(`Customers visited \\u2014 ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], dCust), cSum)}${vdSum2Cell(vdDrillSpec(`Visited unique \\u2014 ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], [...uniq.values()]), uniq.size)}</tr>`;
+  });
+  const gtCells = grand.cells.map((c) => vdSum2Cell(c.spec, c.pct ? c.v : c.v)).join("");
+  const allOpen = dayList.every(([d]) => !!open[d]);
+  return `<div class="vd-card" style="padding:0;overflow:hidden">
+    <div class="vd-scroll"><table class="vd-tbl vd-s2"><thead><tr><th>Employee</th><th>Type</th><th>Visits</th><th>Planned</th><th>Unplanned</th><th title="Distinct customers visited that day for this employee and type">Customers visited</th><th title="Distinct customers visited that day by this employee, whatever the type">Visited unique</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div class="vd-gth"><i class="bi bi-calculator"></i> Grand total \\u2014 the whole period</div>
+    <div class="vd-scroll" style="border-top:0"><table class="vd-tbl vd-s2 vd-gt"><thead><tr><th>Total list</th><th>Visited</th><th>Not visited</th><th>Visits</th><th>Working day</th><th>Call rate</th><th>Coverage</th></tr></thead><tbody><tr class="vd-gtr">${gtCells}</tr></tbody></table></div>
+    <div class="vd-foot"><span>${dayList.length} ${dayList.length === 1 ? "day" : "days"} \\u00b7 ${rowCount} ${rowCount === 1 ? "row" : "rows"}</span><span><button type="button" class="vd-pg2" id="s2-all">${allOpen ? "Collapse all" : "Expand all"}</button></span><div style="flex:1"></div>
+      <button type="button" class="vd-b" id="s2-xls" title="Export To Excel"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42"></i> Export To Excel</button>
+      <button type="button" class="vd-b" id="s2-print" title="Print"><i class="bi bi-printer"></i> Print</button>
+      <button type="button" class="vd-b" id="s2-refresh" title="Refresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button></div></div>`;
+}
+function vdSum2Sheet() {
+  const dayList = vdSum2Days();
+  const rows = [];
+  dayList.forEach(([day, rowsOfDay]) => {
+    const vSum = rowsOfDay.reduce((n, r) => n + (Number(r.visits) || 0), 0);
+    const pSum = rowsOfDay.reduce((n, r) => n + (Number(r.planned) || 0), 0);
+    const uSum = rowsOfDay.reduce((n, r) => n + (Number(r.unplanned) || 0), 0);
+    const cSum = rowsOfDay.reduce((n, r) => n + (Number(r.custVisited) || 0), 0);
+    const uniq = new Set();
+    rowsOfDay.forEach((r) => (r.custKeys || []).forEach((k) => uniq.add(k)));
+    rows.push([fmtShortDate(day) + " " + day.slice(0, 4), "", "", "", "", "", ""]);
+    rowsOfDay.forEach((r) => {
+      const u = new Set();
+      rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k) => u.add(k)));
+      rows.push([r.employee || "", r.type || "", r.visits, r.planned, r.unplanned, r.custVisited, u.size]);
+    });
+    rows.push(["Total \\u2014 " + fmtShortDate(day), "", vSum, pSum, uSum, cSum, uniq.size]);
+    rows.push(["", "", "", "", "", "", ""]);
+  });
+  const g = vdSum2Grand().cells.map((c) => c.v);
+  rows.push(["Grand total \\u2014 the whole period", "", "", "", "", "", ""]);
+  rows.push(["Total list", "Visited", "Not visited", "Visits", "Working day", "Call rate", "Coverage"]);
+  rows.push(g);
+  return rows;
+}
+function vdSum2PrintHtml() {
+  const dayList = vdSum2Days();
+  const esc2 = (v) => esc(String(v == null ? "" : v));
+  let html = `<table class="pr-tbl pr-fixed"><thead><tr>${VD_S2_COLS.map((h) => `<th>${esc2(h)}</th>`).join("")}</tr></thead><tbody>`;
+  dayList.forEach(([day, rowsOfDay]) => {
+    const vSum = rowsOfDay.reduce((n, r) => n + (Number(r.visits) || 0), 0);
+    const pSum = rowsOfDay.reduce((n, r) => n + (Number(r.planned) || 0), 0);
+    const uSum = rowsOfDay.reduce((n, r) => n + (Number(r.unplanned) || 0), 0);
+    const cSum = rowsOfDay.reduce((n, r) => n + (Number(r.custVisited) || 0), 0);
+    const uniq = new Set();
+    rowsOfDay.forEach((r) => (r.custKeys || []).forEach((k) => uniq.add(k)));
+    html += `<tr><td colspan="7"><b>${esc2(fmtShortDate(day) + " " + day.slice(0, 4))}</b> \\u2014 ${vSum} visits \\u00b7 ${pSum} planned \\u00b7 ${uSum} unplanned \\u00b7 ${uniq.size} customers</td></tr>`;
+    rowsOfDay.forEach((r) => {
+      const u = new Set();
+      rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k) => u.add(k)));
+      html += `<tr><td>${esc2(r.employee)}</td><td>${esc2(r.type)}</td><td class="n">${esc2(r.visits)}</td><td class="n">${esc2(r.planned)}</td><td class="n">${esc2(r.unplanned)}</td><td class="n">${esc2(r.custVisited)}</td><td class="n">${esc2(u.size)}</td></tr>`;
+    });
+    html += `<tr><td colspan="2"><b>Total \\u2014 ${esc2(fmtShortDate(day))}</b></td><td class="n"><b>${vSum}</b></td><td class="n"><b>${pSum}</b></td><td class="n"><b>${uSum}</b></td><td class="n"><b>${cSum}</b></td><td class="n"><b>${uniq.size}</b></td></tr>`;
+  });
+  html += `</tbody></table>`;
+  const g = vdSum2Grand().cells.map((c) => c.v);
+  html += `<h3>Grand total \\u2014 the whole period</h3><table class="pr-tbl pr-fixed"><thead><tr><th>Total list</th><th>Visited</th><th>Not visited</th><th>Visits</th><th>Working day</th><th>Call rate</th><th>Coverage</th></tr></thead><tbody><tr>${g.map((v) => `<td class="n"><b>${esc2(v)}</b></td>`).join("")}</tr></tbody></table>`;
+  return html;
+}
+var vd_sum2_page = {
+  title: "Visits Summary Report",
+  async render(host) {
+    if (!VD_S2.init) {
+      const t3 = today();
+      VD_S2.from = pvMonthStart(t3);
+      VD_S2.to = pvMonthEnd(t3);
+      VD_S2.init = true;
+    }
+    const draw = () => {
+      const out = host.querySelector("#s2-out");
+      if (!out) return;
+      out.innerHTML = VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading\\u2026</div></div>`;
+      wireOut(out);
+    };
+    const wireOut = (out) => {
+      vdSpecBind();
+      out.querySelectorAll("[data-s2day]").forEach((tr) => tr.onclick = () => {
+        const d = tr.getAttribute("data-s2day");
+        VD_S2.open[d] = !VD_S2.open[d];
+        draw();
+      });
+      const all = out.querySelector("#s2-all");
+      if (all) all.onclick = () => {
+        const list = vdSum2Days();
+        const every = list.every(([d]) => !!VD_S2.open[d]);
+        list.forEach(([d]) => (VD_S2.open[d] = !every));
+        draw();
+      };
+      const xls = out.querySelector("#s2-xls");
+      if (xls) xls.onclick = async () => {
+        if (!VD_S2.loaded) return;
+        try {
+          await exportParts({ filename: "Visits Summary Report.xlsx", parts: [{ name: "Visits Summary", headers: VD_S2_COLS, rows: vdSum2Sheet() }] });
+          toast2("Excel exported \\u2014 every day, every row, with the totals.", "ok");
+        } catch (e) {
+          toast2(errText(e), "err");
+        }
+      };
+      const pr = out.querySelector("#s2-print");
+      if (pr) pr.onclick = () => {
+        try {
+          printReport({ title: "Visits Summary Report", sub: VD_S2.from + " \\u2192 " + VD_S2.to, parts: [{ name: "Visits Summary", html: vdSum2PrintHtml() }] });
+        } catch (e) {
+          try { window.print(); } catch (e2) {}
+        }
+      };
+      const rf = out.querySelector("#s2-refresh");
+      if (rf) rf.onclick = () => load();
+    };
+    host.innerHTML = `<style>
+      .vd-s2{font-size:12px}
+      .vd-s2 td,.vd-s2 th{padding:7px 9px;white-space:nowrap}
+      .vd-s2 tr.vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2)}
+      .vd-s2 tr.vd-day i{color:var(--gold);font-size:11px;margin-inline-end:5px}
+      .vd-s2 .vd-dsum{font-weight:600;color:var(--mut);font-size:11.5px;margin-inline-start:8px}
+      .vd-s2 tr.vd-dtot td{background:rgba(201,162,75,.10);font-weight:800;color:var(--title);border-top:1px solid var(--line2);border-bottom:2px solid var(--line2)}
+      .vd-s2 tr.vd-gtr td{font-weight:800;color:var(--title);background:rgba(201,162,75,.14)}
+      .vd-gth{display:flex;align-items:center;gap:8px;padding:11px 12px;background:var(--soft);border-top:2px solid var(--line2);font-weight:800;color:var(--title);font-size:12.5px}
+      .vd-gth i{color:var(--gold)}
+      .vd-pg2{border:1px solid var(--line2);background:var(--card);color:var(--title);border-radius:6px;padding:5px 11px;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer}
+    </style>
+    <div class="vd-tb">${pvBackBtnHtml()}<h4>Visits Summary Report</h4><div style="flex:1"></div></div>
+    <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
+      <div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="s2-from" value="${esc(VD_S2.from)}"></div>
+      <div class="vd-f"><label>To date</label><input type="date" class="form-control form-control-sm" id="s2-to" value="${esc(VD_S2.to)}"></div>
+      <div class="vd-f" style="min-width:240px"><label>Employee</label>${picker({ id: "s2-emp", value: VD_S2.emp, allLabel: "All employees", placeholder: "Search employee or team manager", items: [...pvEmpPickItems(), ...pvManagerItems().map((m) => ({ v: m.v, label: m.label, sub: "Team manager" }))] })}</div>
+      <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "s2-type", value: VD_S2.type, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>
+      <div style="flex:1"></div>
+    </div></div>
+    <div id="s2-out">${VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading\\u2026</div></div>`}</div>`;
+    const load = async () => {
+      const out = host.querySelector("#s2-out");
+      if (!out) return;
+      out.innerHTML = skeleton(3);
+      PV_ST.emp = "";
+      PV_ST.type = "";
+      PV_ST.from = VD_S2.from;
+      PV_ST.to = VD_S2.to;
+      let rows = [];
+      try {
+        rows = await pvBuild("visitsSummaryDays", VD_S2.from, VD_S2.to);
+      } catch (e) {
+        rows = [];
+      }
+      VD_S2.rows = Array.isArray(rows) ? rows : [];
+      VD_S2.loaded = true;
+      draw();
+    };
+    ["s2-from", "s2-to"].forEach((id) => {
+      const el = host.querySelector("#" + id);
+      if (!el) return;
+      el.onchange = () => {
+        const f = host.querySelector("#s2-from"), t4 = host.querySelector("#s2-to");
+        VD_S2.from = f && validDayKey(f.value) ? f.value : "";
+        VD_S2.to = t4 && validDayKey(t4.value) ? t4.value : "";
+        if (VD_S2.from && VD_S2.to && VD_S2.from > VD_S2.to) {
+          const x = VD_S2.from;
+          VD_S2.from = VD_S2.to;
+          VD_S2.to = x;
+        }
+        VD_S2.loaded = false;
+        VD_S2.open = {};
+        load();
+      };
+    });
+    bindPicker(host, "s2-emp", (v) => {
+      VD_S2.emp = v || "";
+      VD_S2.open = {};
+      if (VD_S2.loaded) draw(); else load();
+    });
+    bindPicker(host, "s2-type", (v) => {
+      VD_S2.type = v || "";
+      VD_S2.open = {};
+      if (VD_S2.loaded) draw(); else load();
+    });
+    pvBackWire(host);
+    if (VD_S2.loaded) {
+      wireOut(host.querySelector("#s2-out"));
+    } else {
+      await load();
+    }
+  }
+};
+PAGES["pv-summary2"] = [vd_sum2_page, "bi-list-check"];
+
 
 
 // ---- Permissions (design B): role cards + per-person overrides ----
