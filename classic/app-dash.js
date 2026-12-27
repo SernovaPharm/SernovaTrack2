@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.405";
+var APP_BUILD = "6.409";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -9302,6 +9302,12 @@ function openMapVisitDetails(visit, number, origin) {
 init_shared_fb();
 var REQUEST_COLLECTION = "employeeRequests";
 var LEAVE_TYPES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
+// 6.406: مطابقة متسامحة لنوع الأجازة اللي مش بيخصم — أي تسمية قريبة (إنجليزي/عربي) بتتعامل نفس المعاملة
+var PV_NONDEDUCT = (v) => {
+  const t = String(v == null ? "" : v).replace(/[\u0623\u0625\u0622]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a").replace(/[\u0640\u200e\u200f\u00a0]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return t.indexOf("public") === 0 || t.indexOf("official holiday") === 0 || t.indexOf("\u0639\u0637\u0644\u0647") === 0 || t.indexOf("\u0627\u062c\u0627\u0632\u0647 \u0631\u0633\u0645\u064a\u0647") === 0 || t.indexOf("instead of") === 0 || t.indexOf("\u0628\u062f\u0644") === 0;
+};
+
 var LEAVE_TYPE_CHOICES = ["Annual", "Emergency", "Sick", "Public", "Unpaid", "Instead of\u2026"];
 var TIME_TYPES = ["AV action", "RTD", "Meeting", "Training", "Conference", "Travel", "Office work", "Health Day", "SAM", "Field work", "Other"];
 var MAX_REQUEST_FILE = 225 * 1024;
@@ -13280,10 +13286,7 @@ function makePage(kind) {
     return Math.max(0.5, n);
   }
   const daysOfRequest = (x3) => shiftDaysOf(x3);
-  const nonDeduct = (x3) => {
-    const t2 = S5(x3.leaveType || x3.type).toLowerCase();
-    return t2 === "public" || t2.startsWith("instead of");
-  };
+  const nonDeduct = (x3) => PV_NONDEDUCT(S5(x3.leaveType || x3.type));
   function takenFor(r) {
     const mine = rows2.filter((x3) => S5(x3.status) === "approved" && !S5(x3.type).toLowerCase().startsWith("instead of") && nc2(x3.code) === nc2(r.code) && yearOf(x3.from) === yearOf(r.from));
     if (isLeave) return mine.filter((x3) => S5(x3.kind) === "leave" && !nonDeduct(x3)).reduce((t2, x3) => t2 + shiftDaysOf(x3), 0);
@@ -13337,7 +13340,7 @@ function makePage(kind) {
     host.innerHTML = `
       ${empErr ? `<div class="alert alert-danger py-2 small">The employee list did not load (${esc(errText(empErr))}). Requests are hidden until it loads, so this is a server permission or connection problem, not missing requests.</div>` : ""}
       ${err ? `<div class="alert alert-warning py-2 small">The requests did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
-      ${lvHeader(title, "Employee / code / type", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> Add ${isLeave ? "leave" : "time off"}</button>`)}
+      ${lvHeader(title, "Employee / code / type", (canAct(isLeave ? "b-leaves" : "b-timeoff", "add") ? `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> Add ${isLeave ? "leave" : "time off"}</button>` : ""))}
       <div id="lv-bal"></div>
       <div id="lv-pills"></div>
       <div class="lvcard">
@@ -13448,7 +13451,7 @@ function makePage(kind) {
       { t: "To", cell: (r) => `${esc(fmtDay(r.to || r.from))}${r.endShift ? ` · ${esc(r.endShift)}` : r.endTime ? ` · ${esc(fmtClock(r.endTime))}` : ""}` },
       { t: "Days", cls: "g", cell: (r) => `<span class="num">${shiftDaysOf(r)}</span>` },
       { t: "Status", cls: "g", cell: (r) => lvPill(r) },
-      { t: "", cls: "g", cell: (r) => `<div class="lvact">${state.me?.role !== "supervisor" ? `<button type="button" class="del" data-lvdel="${esc(r.rowKey || r.id)}" title="Delete request" aria-label="Delete request"><i class="bi bi-trash"></i></button>` : ""}</div>` }
+      { t: "", cls: "g", cell: (r) => `<div class="lvact">${canAct(isLeave ? "b-leaves" : "b-timeoff", "delete") ? `<button type="button" class="del" data-lvdel="${esc(r.rowKey || r.id)}" title="Delete request" aria-label="Delete request"><i class="bi bi-trash"></i></button>` : ""}</div>` }
     ];
     list3.forEach((r) => {
       r.__key = r.rowKey || r.id;
@@ -13870,9 +13873,10 @@ var canAct = (screen, act) => {
     if (role === "admin") return true;
     const a = roleActsOf(role)[screen];
     if (a && typeof a[act] === "boolean") return a[act];
-    return isAdmin2();
+    // 6.408: الافتراضي = سلوك ما قبل المصفوفة: الإضافة كانت ظاهرة للكل، والتعديل/الحذف للأدمن بس
+    return act === "add";
   } catch (e) {
-    return isAdmin2();
+    return act === "add";
   }
 };
 var friendlyErr = (e, fallback) => {
@@ -14891,7 +14895,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
       ${err && !rows2.length ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
-      ${lvHeader(title, isCarKind ? "Employee / code / place" : "Employee / code / type", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
+      ${lvHeader(title, isCarKind ? "Employee / code / place" : "Employee / code / type", (canAct(permScreenOfKind(kind), "add") ? `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>` : ""))}
       <div id="lv-pills"></div>
       <div class="lvcard">
         <div class="lvfilters">
@@ -15080,7 +15084,7 @@ var decisionCol = {
 var toolsCol = {
   t: "",
   cls: "text-end",
-  render: (r) => `<div class="rq-act">${isAdmin2() && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`
+  render: (r) => `<div class="rq-act">${canAct("b-requests", "edit") && r.source === COL4 ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.rowKey || r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${isAdmin2() ? `<button class="btn btn-soft btn-sm rq-rej" data-del="${esc(r.rowKey || r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`
 };
 function expenseForm(kind, onDone, row2) {
   const isCar = kind === "carexpense";
@@ -15291,7 +15295,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     if (!host || !host.isConnected) return;
     host.innerHTML = `
       ${err && !rows2.length ? `<div class="alert alert-warning py-2 small">The records did not load (${esc(errText(err))}). Use the reload icon, and check that firestore.rules from this build is published.</div>` : ""}
-      ${lvHeader(title, isEvent ? "Title / employee / venue" : "Customer / employee", `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>`)}
+      ${lvHeader(title, isEvent ? "Title / employee / venue" : "Customer / employee", (canAct(isEvent ? "b-events" : "b-requests", "add") ? `<button class="btn btn-gold btn-sm text-nowrap" id="lv-add"><i class="bi bi-plus-lg ms-1"></i> ${esc(addLabel)}</button>` : ""))}
       <div id="lv-pills"></div>
       <div class="lvcard">
         <div class="lvfilters">
@@ -15332,7 +15336,10 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
       paint2();
     };
     const add = $("#lv-add", host);
-    if (add) add.onclick = () => form4(() => reload2(), null);
+    if (add) {
+      if (!canAct(isEvent ? "b-events" : "b-requests", "add")) add.style.display = "none";
+      else add.onclick = () => form4(() => reload2(), null);
+    }
     paint2();
   }
   function paint2() {
@@ -15370,7 +15377,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     const acts = (r) => {
       const key = esc(r.rowKey || r.id);
       const pending2 = !r.status || S5(r.status) === "pending";
-      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${isAdmin2() ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
+      return `<div class="lvact">${pending2 ? `<button type="button" class="ok" data-ok="${key}" title="Approve" aria-label="Approve"><i class="bi bi-check2"></i></button><button type="button" class="del" data-no="${key}" title="Reject" aria-label="Reject"><i class="bi bi-x"></i></button>` : ""}${canAct(permScreenOfKind(kind), "delete") ? `<button type="button" class="del" data-del="${key}" title="Delete" aria-label="Delete"><i class="bi bi-trash"></i></button>` : ""}</div>`;
     };
     let cols;
     if (isEvent) {
@@ -16040,7 +16047,7 @@ var dash_page_managers_default = {
       })
     });
     startFF();
-    host.innerHTML = pageHead("Managers", "A manager is a Field Force record; saving it creates his sign-in account and he sees only his team", `${lvClearBtn()}${reportButtons("mgr")}<a class="btn btn-gold px-3" href="#/ff-managers"><i class="bi bi-person-plus ms-1"></i> Add manager</a>`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
+    host.innerHTML = pageHead("Managers", "A manager is a Field Force record; saving it creates his sign-in account and he sees only his team", `${lvClearBtn()}${reportButtons("mgr")}${canAct("ff-managers", "add") ? `<a class="btn btn-gold px-3" href="#/ff-managers"><i class="bi bi-person-plus ms-1"></i> Add manager</a>` : ""}`) + `<div class="card-x" id="m-body"><div class="text-secondary small">Loading...</div></div>`;
     if (this._off) this._off();
     this._off = onFF(() => {
       const b = $("#m-body", host);
@@ -16101,7 +16108,7 @@ async function draw2(host, refresh) {
       <div class="d-flex gap-2">
         <button class="btn btn-gold btn-sm" data-team="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-people ms-1"></i> Team</button>
         <button class="btn btn-soft btn-sm" data-ren="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-pencil"></i></button>
-        <button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>
+        ${canAct("ff-managers", "delete") ? `<button class="btn btn-soft btn-sm text-danger me-auto" data-del="${s.uid}" data-n="${esc(s.name)}"><i class="bi bi-trash"></i></button>` : ""}
       </div></div></div>`;
   }).join("")}</div>`;
   wireMgrReport();
@@ -16268,7 +16275,7 @@ var dash_page_ffproducts_default = {
       host.innerHTML = pageHead(
         "Products",
         "",
-        `${lvClearBtn()}${reportButtons("ffp")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>`
+        `${lvClearBtn()}${reportButtons("ffp")}${canAct("ff-products", "add") ? `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add product</button>` : ""}`
       ) + `<div class="card-x">
             <div class="lvfilters">
               <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
@@ -16418,7 +16425,7 @@ var dash_page_ffteams_default = {
       host.innerHTML = pageHead(
         "Team",
         "",
-        `${lvClearBtn()}${reportButtons("fft")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>`
+        `${lvClearBtn()}${reportButtons("fft")}${canAct("ff-teams", "add") ? `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add team</button>` : ""}`
       ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "") + `<div class="card-x">
             <div class="lvfilters">
               <input class="form-control lvsearch ff-q" type="search" placeholder="Search name, code or anything\u2026">
@@ -16434,7 +16441,7 @@ var dash_page_ffteams_default = {
               <td>${(r.products || []).length ? (r.products || []).map((p) => `<span class="ff-tag">${esc(p)}</span>`).join(" ") : '<span class="text-secondary">\u2014</span>'}</td>
               <td>${(r.specialties && r.specialties.length ? r.specialties : r.specialty ? [r.specialty] : []).map((x3) => `<span class="ff-tag">${esc(x3)}</span>`).join(" ") || '<span class="text-secondary">\u2014</span>'}</td>
               <td class="text-nowrap text-end">${canAct("ff-teams", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}
-                <button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button></td>
+                ${canAct("ff-teams", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
             </tr>`).join("") : `<tr><td colspan="6"><div class="empty"><i class="bi bi-people-fill"></i>No teams yet.</div></td></tr>`}</tbody></table></div>
           </div>`;
       wireReport(host, "fft", { title: "Team", name: "Teams", filename: `teams-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.xlsx`, meta: () => [`${rows2.length} teams`] });
@@ -16945,7 +16952,7 @@ function ffPeoplePage(kind) {
         host.innerHTML = pageHead(
           label,
           isMgr ? "Saving a manager record creates his sign-in account automatically; his team is set from the Team button on his row." : "",
-          `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>`
+          `${lvClearBtn()}${isAdmin3 ? `<button class="btn btn-soft" id="ff-export" title="Export the logins list to Excel" aria-label="Export the logins list to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>` : ""}${reportButtons("ffl")}${canAct(isMgr ? "ff-managers" : "ff-employees", "add") ? `<button class="btn btn-gold px-3" id="ff-add"><i class="bi bi-plus-lg ms-1"></i> Add ${one}</button>` : ""}`
         ) + (err ? `<div class="alert alert-danger">${esc(errText(err))}</div>` : "")
           + (!isMgr ? (() => {
             const mgrList7 = currentManagerProfiles((asArray(ff.managers)).map((m) => ({ ...m, uid: m.id, role: "manager" })));
@@ -18776,10 +18783,7 @@ var approvalsPageObj = (() => {
       if (es === "AM") out -= 0.5;
       return Math.max(0, out);
     };
-    const nonDeductType = (x3) => {
-      const t4 = S5(x3.leaveType || x3.type).toLowerCase();
-      return t4 === "public" || t4.startsWith("instead of");
-    };
+    const nonDeductType = (x3) => PV_NONDEDUCT(S5(x3.leaveType || x3.type));
     const leaveTakenFor = (r) => (all || []).filter((x3) => S5(x3.kind) === "leave" && lvStKey(x3) === "approved" && !nonDeductType(x3) && S5(x3.code) === S5(r.code) && S5(x3.from).slice(0, 4) === S5(r.from).slice(0, 4)).reduce((t3, x3) => t3 + leaveDaysOf(x3), 0);
     const colsFor = (k) => {
       if (k === "leave" || k === "timeoff") {
@@ -20744,9 +20748,9 @@ async function pvBuildInner(key, from, to) {
     const leaveRaw = await loadKind("leave").catch(() => []);
     const pubRaw = [], othRaw = [];
     asArray(leaveRaw).filter((r) => String(r.status || "") === "approved").forEach((r) => {
-      const t = S5(r.leaveType || r.type || r.category || "").toLowerCase();
-      if (t.startsWith("instead of")) return;
-      (t === "public" ? pubRaw : othRaw).push(r);
+      const t = S5(r.leaveType || r.type || r.category || "");
+      if (PV_NONDEDUCT(t) && t.toLowerCase().indexOf("instead of") === 0 || t.indexOf("\u0628\u062f\u0644") === 0) return;
+      (PV_NONDEDUCT(t) ? pubRaw : othRaw).push(r);
     });
     const leaveShifts = reqShifts(othRaw);
     const pubShifts = reqShifts(pubRaw);
@@ -20921,9 +20925,9 @@ async function pvBuildInner(key, from, to) {
     const leaveRaw = await loadKind("leave").catch(() => []);
     const pubRaw = [], othRaw = [];
     asArray(leaveRaw).filter((r) => String(r.status || "") === "approved").forEach((r) => {
-      const t = S5(r.leaveType || r.type || r.category || "").toLowerCase();
-      if (t.startsWith("instead of")) return;
-      (t === "public" ? pubRaw : othRaw).push(r);
+      const t = S5(r.leaveType || r.type || r.category || "");
+      if (PV_NONDEDUCT(t) && t.toLowerCase().indexOf("instead of") === 0 || t.indexOf("\u0628\u062f\u0644") === 0) return;
+      (PV_NONDEDUCT(t) ? pubRaw : othRaw).push(r);
     });
     const leaveShifts = reqShifts(othRaw);
     const pubShifts = reqShifts(pubRaw);
@@ -22176,13 +22180,14 @@ var pmbOverride = (g, k) => {
 };
 var pmbRoleRange = (key, g, k) => rangeOf(pmbRoleDoc(key), g, k);
 var PMB_ACTS = [["add", "Add"], ["edit", "Edit"], ["del", "Delete"]];
+var PMB_ACTS_HINT = "Add / Edit / Delete per screen: lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.";
 var pmbActVal = (key, screen, act) => {
   if (key === "admin") return true;
   const d = pmb.draftRole && pmb.draftRole.acts && pmb.draftRole.acts[screen];
   if (d && typeof d[act] === "boolean") return d[act];
   const base = (pmbRoleDoc(key) || {}).acts && (pmbRoleDoc(key) || {}).acts[screen];
   if (base && typeof base[act] === "boolean") return base[act];
-  return false;
+  return act === "add";
 };
 var pmbDraftRoleRange = (key, g, k) => {
   const d = pmb.draftRole;
@@ -22223,7 +22228,8 @@ function pmbCss() {
   s.id = "pmb-css";
   s.textContent = `
 .pmb-acts{display:inline-flex;gap:4px;margin-inline-start:6px}
-.pmb-act{width:22px;height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0;cursor:pointer}
+.pmb-act{height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0 7px;cursor:pointer;white-space:nowrap}
+.pmb-legend-line{display:flex;align-items:center;gap:7px;margin:0 0 10px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--mut);font-size:11.5px;font-weight:700}
 .pmb-act.on{background:var(--gold);border-color:var(--gold);color:#fff}
 .pmb-act:disabled{opacity:.5;cursor:default}
 .pmb{--pmb-gap:12px}
@@ -22351,7 +22357,7 @@ function pmbRoleCards() {
       const v = locked ? true : pmbDraftVal(role, g.g, it.k);
       return `<div class="pmb-it"><span class="pmb-lb" title="${esc(it.l)}">${esc(it.l)}</span>
           <button type="button" class="pmb-cal${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button>
-          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button>${PERM_ACT_SCREENS.indexOf(it.k) >= 0 ? `<span class="pmb-acts">${PMB_ACTS.map(([ak, al]) => `<button type="button" class="pmb-act${pmbActVal(role, it.k, ak) ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} title="${al} on this screen" aria-pressed="${pmbActVal(role, it.k, ak)}">${al.charAt(0)}</button>`).join("")}</span>` : ""}</div>`;
+          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button>${PERM_ACT_SCREENS.indexOf(it.k) >= 0 ? `<span class="pmb-acts">${PMB_ACTS.map(([ak, al]) => `<button type="button" class="pmb-act${pmbActVal(role, it.k, ak) ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} title="${al}: ${pmbActVal(role, it.k, ak) ? "allowed" : "not allowed"} for this role" aria-pressed="${pmbActVal(role, it.k, ak)}">${al}</button>`).join("")}</span>` : ""}</div>`;
     }).join("")}</div></section>`;
   }).join("");
 }
@@ -22398,6 +22404,7 @@ function pmbPaint(host) {
       <button type="button" class="pmb-btn" id="pmb-reset">Reset role</button>
       <button type="button" class="pmb-btn gold" id="pmb-save-role" ${pmb.role === "admin" ? "disabled" : ""}>Save ${esc((PMB_ROLES.find((r) => r.k === pmb.role) || {}).l || "")}</button>
     </div>
+    <div class="pmb-legend-line"><i class="bi bi-info-circle"></i> ${esc(PMB_ACTS_HINT)}</div>
     <div class="pmb-grid">${pmbRoleCards()}</div>
     <section class="pmb-person">
       <div class="pmb-ph"><b>Extra permissions for one person</b>

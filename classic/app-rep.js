@@ -1578,8 +1578,10 @@ function isSubstituteLeave(rec) {
   return t2.indexOf("instead of") === 0 || t2.indexOf("\u0628\u062F\u0644") === 0;
 }
 function isNonDeductLeave(rec) {
-  const t2 = String(rec && (rec.leaveType || rec.type) || "").trim().toLowerCase();
-  return t2 === "public" || t2.startsWith("instead of") || t2.startsWith("\u0628\u062f\u0644");
+  // 6.406: مطابقة متسامحة (إنجليزي/عربي) — نفس القاعدة بتاعة الداشبورد
+  const v = String(rec && (rec.leaveType || rec.type) || "");
+  const t2 = v.replace(/[\u0623\u0625\u0622]/g, "\u0627").replace(/\u0629/g, "\u0647").replace(/\u0649/g, "\u064a").replace(/[\u0640\u200e\u200f\u00a0]/g, " ").replace(/\s+/g, " ").trim().toLowerCase();
+  return t2.indexOf("public") === 0 || t2.indexOf("official holiday") === 0 || t2.indexOf("\u0639\u0637\u0644\u0647") === 0 || t2.indexOf("\u0627\u062c\u0627\u0632\u0647 \u0631\u0633\u0645\u064a\u0647") === 0 || t2.indexOf("instead of") === 0 || t2.indexOf("\u0628\u062f\u0644") === 0;
 }
 function leaveUsed(requests, year) {
   return (requests || []).filter((r) => r.kind === "leave" && String(r.status) === "approved" && String(r.from || "").slice(0, 4) === String(year) && !isSubstituteLeave(r) && !isNonDeductLeave(r)).reduce((s, r) => s + leaveDays(r), 0);
@@ -1692,7 +1694,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.405";
+var APP_BUILD = "6.409";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3069,6 +3071,9 @@ function startListeners() {
   verifyAccess();
   watchAccess();
   const session = ++dataSession;
+  REP_PAGE.v.extra = []; REP_PAGE.v.cursor = null; REP_PAGE.v.more = false;
+  REP_PAGE.q.extra = []; REP_PAGE.q.cursor = null; REP_PAGE.q.more = false;
+  REP_PAGE.n.extra = []; REP_PAGE.n.cursor = null; REP_PAGE.n.more = false;
   for (const key of Object.keys(DATA_COLLECTIONS)) {
     state.listeners.push((0, shared_fb_exports.onSnapshot)(
       repQuery(key, rid),
@@ -3105,19 +3110,29 @@ function startListeners() {
     state.branding = b;
     notify();
   }));
-  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("repId", "==", rid)), (s) => {
-    state.requests = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+  const reqSub = (capped) => state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("repId", "==", rid), ...capped ? [(0, shared_fb_exports.orderBy)("createdAt", "desc"), (0, shared_fb_exports.limit)(50)] : []), (s) => {
+    REP_PAGE.q.cursor = s.docs.length ? s.docs[s.docs.length - 1] : REP_PAGE.q.cursor;
+    REP_PAGE.q.more = s.docs.length >= REP_PAGE.q.n;
+    state.requests = mergeReqs(s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0)), REP_PAGE.q.extra);
     state.requestsError = null;
     notify();
   }, (e) => {
+    if (capped && String(e && e.code || "").includes("failed-precondition")) {
+      REP_CAPPED.requests = false;
+      reqSub(false);
+      return;
+    }
     state.requests = [];
     state.requestsError = e;
     console.error("requests", e);
     notify();
   }));
-  state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "notifs"), (0, shared_fb_exports.where)("repId", "==", rid)), (s) => {
+  reqSub(REP_CAPPED.requests);
+  const notifSub = (capped) => state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "notifs"), (0, shared_fb_exports.where)("repId", "==", rid), ...capped ? [(0, shared_fb_exports.orderBy)("serverTime", "desc"), (0, shared_fb_exports.limit)(50)] : []), (s) => {
     const prev = new Set((state.notifs || []).map((n) => n.id));
-    state.notifs = s.docs.map((d) => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) })).sort((a, b) => (b.serverTime?.seconds || 0) - (a.serverTime?.seconds || 0)).slice(0, 50);
+    REP_PAGE.n.cursor = s.docs.length ? s.docs[s.docs.length - 1] : REP_PAGE.n.cursor;
+    REP_PAGE.n.more = s.docs.length >= REP_PAGE.n.n;
+    state.notifs = mergeNotifs(s.docs.map((d) => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) })).sort((a, b) => (b.serverTime?.seconds || 0) - (a.serverTime?.seconds || 0)).slice(0, 50), REP_PAGE.n.extra).slice(0, 200);
     try {
       if (window.AndroidNative && window.AndroidNative.showNotification) {
         state.notifs.filter((n) => !prev.has(n.id) && !n.read).slice(0, 3).forEach((n) => {
@@ -3127,7 +3142,15 @@ function startListeners() {
     } catch (e) {
     }
     notify();
-  }, (e) => console.error("notifs", e)));
+  }, (e) => {
+    if (capped && String(e && e.code || "").includes("failed-precondition")) {
+      REP_CAPPED.notifs = false;
+      notifSub(false);
+      return;
+    }
+    console.error("notifs", e);
+  }));
+  notifSub(REP_CAPPED.notifs);
   state.listeners.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, MANAGER_DIRECTORY), { includeMetadataChanges: true }, (s) => {
     const directory = readManagerDirectory(s);
     state.managers = directory || [];
@@ -3153,14 +3176,154 @@ var dataSession = 0;
 // 6.251: كل فتحة كانت بتقرا تاريخ المندوب كله (زيارات وخطط بلا حد). بقى ليه سقف:
 // آخر 300 زيارة وآخر 26 خطة. لو الـindex المركّب لسه مش منشور، Firestore بيرفض الاستعلام
 // (failed-precondition) والتطبيق بيرجع للاستعلام القديم بدل ما الشاشة تفضل فاضية.
-var REP_LIMITS = { v: { f: "dayKey", n: 300 }, p: { f: "weekStart", n: 26 } };
+var REP_LIMITS = { v: { f: "dayKey", n: 60 }, p: { f: "weekStart", n: 26 } };
 var REP_FALLBACK = {};
+// 6.409: أول فتحة بتحمّل أحدث 60 زيارة وأحدث 50 طلب/إشعار بس. الأقدم بيتحمّل لما يحتاجه
+// (سجل الزيارات بمدى قديم، أو زرار "أقدم" في الإشعارات) — مفيش حاجة بتختفي.
+var REP_PAGE = {
+  v: { n: 60, more: false, busy: false, cursor: null, extra: [] },
+  q: { n: 50, more: false, busy: false, cursor: null, extra: [] },
+  n: { n: 50, more: false, busy: false, cursor: null, extra: [] }
+};
+var REP_CAPPED = { notifs: true, requests: true };
+var mergeVisits = (live, extra) => {
+  const seen = /* @__PURE__ */ new Set(), out = [];
+  [...live || [], ...extra || []].forEach((v) => {
+    if (!v || seen.has(v.id)) return;
+    seen.add(v.id);
+    out.push(v);
+  });
+  return out.sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")));
+};
+var mergeReqs = (live, extra) => {
+  const seen = /* @__PURE__ */ new Set(), out = [];
+  [...live || [], ...extra || []].forEach((r) => {
+    if (!r || seen.has(r.id)) return;
+    seen.add(r.id);
+    out.push(r);
+  });
+  return out.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+};
+var mergeNotifs = (live, extra) => {
+  const seen = /* @__PURE__ */ new Set(), out = [];
+  [...live || [], ...extra || []].forEach((n) => {
+    if (!n || seen.has(n.id)) return;
+    seen.add(n.id);
+    out.push(n);
+  });
+  return out.sort((a, b) => (b.serverTime?.seconds || 0) - (a.serverTime?.seconds || 0));
+};
+var oldestDay = (list) => (list || []).reduce((m, v) => {
+  const k = String(v && v.dayKey || "");
+  return !m || k && k < m ? k : m;
+}, "");
+async function loadMoreVisits(untilDayKey) {
+  const P = REP_PAGE.v;
+  if (!state.repId || P.busy || !P.more || REP_FALLBACK.v || !P.cursor) return false;
+  P.busy = true;
+  try {
+    let guard = 0;
+    while (P.more && guard < 12) {
+      guard += 1;
+      const oldest = oldestDay(state.visits);
+      if (untilDayKey && oldest && oldest <= String(untilDayKey)) break;
+      const snap = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "visits"), (0, shared_fb_exports.where)("repId", "==", state.repId), (0, shared_fb_exports.orderBy)("dayKey", "desc"), (0, shared_fb_exports.startAfter)(P.cursor), (0, shared_fb_exports.limit)(P.n)));
+      const rows = snap.docs.map(mapVisitDoc);
+      const before = (state.visits || []).length;
+      P.extra = mergeVisits(P.extra, rows);
+      P.cursor = snap.docs.length ? snap.docs[snap.docs.length - 1] : P.cursor;
+      P.more = snap.docs.length >= P.n;
+      state.visits = mergeVisits(state.visits, P.extra);
+      notify();
+      if ((state.visits || []).length === before) break;
+    }
+    if (guard >= 12) P.more = false;
+  } catch (e) {
+    P.more = false;
+    console.warn("visits page", e && (e.code || e.message));
+  } finally {
+    P.busy = false;
+  }
+  return true;
+}
+var ensureVisitsFrom = (fromDayKey) => {
+  const P = REP_PAGE.v;
+  if (!P.more || P.busy || REP_FALLBACK.v || !P.cursor) return;
+  const oldest = oldestDay(state.visits);
+  if (!fromDayKey || oldest && oldest <= String(fromDayKey)) return;
+  loadMoreVisits(fromDayKey);
+};
+async function loadMoreReqs(untilDayKey) {
+  const P = REP_PAGE.q;
+  if (!state.repId || P.busy || !P.more || !REP_CAPPED.requests || !P.cursor) return false;
+  P.busy = true;
+  try {
+    let guard = 0;
+    while (P.more && guard < 12) {
+      guard += 1;
+      const oldest = (state.requests || []).reduce((m, r) => {
+        const k = String(reqDay(r) || "");
+        return !m || k && k < m ? k : m;
+      }, "");
+      if (untilDayKey && oldest && oldest <= String(untilDayKey)) break;
+      const snap = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, REQUEST_COLLECTION), (0, shared_fb_exports.where)("repId", "==", state.repId), (0, shared_fb_exports.orderBy)("createdAt", "desc"), (0, shared_fb_exports.startAfter)(P.cursor), (0, shared_fb_exports.limit)(P.n)));
+      const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const before = (state.requests || []).length;
+      P.extra = mergeReqs(P.extra, rows);
+      P.cursor = snap.docs.length ? snap.docs[snap.docs.length - 1] : P.cursor;
+      P.more = snap.docs.length >= P.n;
+      state.requests = mergeReqs(state.requests, P.extra);
+      notify();
+      if ((state.requests || []).length === before) break;
+    }
+    if (guard >= 12) P.more = false;
+  } catch (e) {
+    P.more = false;
+    console.warn("requests page", e && (e.code || e.message));
+  } finally {
+    P.busy = false;
+  }
+  return true;
+}
+var ensureReqsFrom = (fromDayKey) => {
+  const P = REP_PAGE.q;
+  if (!P.more || P.busy || !REP_CAPPED.requests || !P.cursor) return;
+  const oldest = (state.requests || []).reduce((m, r) => {
+    const k = String(reqDay(r) || "");
+    return !m || k && k < m ? k : m;
+  }, "");
+  if (!fromDayKey || oldest && oldest <= String(fromDayKey)) return;
+  loadMoreReqs(fromDayKey);
+};
+async function loadMoreNotifs() {
+  const P = REP_PAGE.n;
+  if (!state.repId || P.busy || !P.more || !REP_CAPPED.notifs || !P.cursor) return false;
+  P.busy = true;
+  try {
+    const snap = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "notifs"), (0, shared_fb_exports.where)("repId", "==", state.repId), (0, shared_fb_exports.orderBy)("serverTime", "desc"), (0, shared_fb_exports.startAfter)(P.cursor), (0, shared_fb_exports.limit)(P.n)));
+    P.extra = mergeNotifs(P.extra, snap.docs.map((d) => ({ id: d.id, ...d.data(), text: S(d.data().text), kind: S(d.data().kind) })));
+    P.cursor = snap.docs.length ? snap.docs[snap.docs.length - 1] : P.cursor;
+    P.more = snap.docs.length >= P.n;
+    state.notifs = mergeNotifs(state.notifs, P.extra).slice(0, 200);
+    notify();
+  } catch (e) {
+    P.more = false;
+    console.warn("notifs page", e && (e.code || e.message));
+  } finally {
+    P.busy = false;
+  }
+  return true;
+}
 var repQuery = (key, rid) => {
   const lim = REP_LIMITS[key];
   if (lim && !REP_FALLBACK[key]) {
     return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid), (0, shared_fb_exports.orderBy)(lim.f, "desc"), (0, shared_fb_exports.limit)(lim.n));
   }
   return (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, DATA_COLLECTIONS[key]), (0, shared_fb_exports.where)("repId", "==", rid));
+};
+var mapVisitDoc = (d) => {
+  const x = d.data();
+  return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: serverIso(x) || S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites };
 };
 function repVisit(x) {
   const o = { ...x };
@@ -3201,10 +3364,11 @@ function acceptData(key, snap) {
     const x = d.data();
     return [d.id, { ...x, id: d.id, repId: S(x.repId), status: S(x.status), weekStart: validDayKey(x.weekStart) ? x.weekStart : "", days: drDays(x.days), _pending: d.metadata.hasPendingWrites }];
   }));
-  if (key === "v") state.visits = docs.map((d) => {
-    const x = d.data();
-    return { ...repVisit(x), id: d.id, doctorName: drName(S(x.doctorName)), doctorId: S(x.doctorId), dayKey: serverDayKey(x) || S(x.dayKey), deviceTime: serverIso(x) || S(x.deviceTime), planDate: S(x.planDate), locationStatus: S(x.locationStatus), kind: S(x.kind), notes: S(x.notes), visitType: S(x.visitType) || "single", withManager: S(x.withManager), _pending: d.metadata.hasPendingWrites };
-  }).sort((a, b) => b.deviceTime.localeCompare(a.deviceTime));
+  if (key === "v") {
+    state.visits = mergeVisits(docs.map(mapVisitDoc), REP_PAGE.v.extra);
+    REP_PAGE.v.cursor = snap.docs.length ? snap.docs[snap.docs.length - 1] : REP_PAGE.v.cursor;
+    REP_PAGE.v.more = snap.docs.length >= REP_PAGE.v.n;
+  }
   if (state.errors) delete state.errors[key];
   state.sources[key] = snap.metadata.fromCache ? "cache" : snap.metadata.hasPendingWrites ? "pending" : "server";
   state.ready[key] = true;
@@ -3591,8 +3755,8 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       batch.update((0, shared_fb_exports.doc)(db, "doctors", doctor.id), { refLocation: { lat: pos.lat, lng: pos.lng, accuracy: Math.round(pos.accuracy) }, refSetAt: (0, shared_fb_exports.serverTimestamp)(), refVisitId: vref.id });
     }
     if (saveAttempt.written && !wqOffline()) {
-      const already = await (0, shared_fb_exports.getDocFromServer)(vref);
-      if (already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
+      const already = await (0, shared_fb_exports.getDoc)(vref).catch(() => null);
+      if (already && already.exists() && !already.metadata.hasPendingWrites) return saveAttempt.result;
     } else {
       let commitRes = "sent";
       try {
@@ -3612,7 +3776,7 @@ async function saveVisit({ doctor, kind, planDate, products, samples, notes, pos
       saveAttempt.queued = commitRes === "queued";
     }
     if (!saveAttempt.queued && !wqOffline()) {
-      const saved = await (0, shared_fb_exports.getDocFromServer)(vref);
+      const saved = await (0, shared_fb_exports.getDoc)(vref);
       if (!saved.exists() || saved.metadata.hasPendingWrites) throw new Error("The server has not confirmed this visit. Keep the form open and check your connection.");
     }
     addLog("visit", { visitId: vref.id, doctorId: doctor.id, locationStatus: ev.status });
@@ -6466,6 +6630,8 @@ function viewHistory(el) {
   })();
   const WINDOWS = { today: [today2, today2], week: [weekFrom, weekTo], month: [today2.slice(0, 8) + "01", monthTo], all: ["0000", "9999"] };
   const [from, to] = WINDOWS[hv.range] || WINDOWS.all;
+  ensureVisitsFrom(from);
+  ensureReqsFrom(from);
   const inWin = (d) => {
     const k = String(d || "");
     return !!k && k >= from && k <= to;
@@ -7563,6 +7729,7 @@ function openNotifs() {
     <div class="mt-3 pt-3" style="border-top:1px solid var(--line)">
       ${pushBlockHtml()}
     </div>
+    ${REP_PAGE.n.more && REP_CAPPED.notifs ? `<button class="btn btn-soft w-100 mt-2" data-nmore><i class="bi bi-arrow-down-circle ms-1"></i> Load older notifications</button>` : ""}
     <button class="btn btn-soft w-100 mt-3" data-close>Close</button>`);
   markNotifsRead();
 }
@@ -7896,6 +8063,12 @@ watchAuth(
   }
 );
 document.addEventListener("click", (e) => {
+  const nm = e.target.closest("[data-nmore]");
+  if (nm) {
+    nm.disabled = true;
+    loadMoreNotifs().then(() => openNotifs());
+    return;
+  }
   const ps = e.target.closest("[data-pushsync]");
   if (ps) {
     ps.disabled = true;
