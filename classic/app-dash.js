@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.420";
+var APP_BUILD = "6.423";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -1470,10 +1470,11 @@ function initUpdate() {
 // shared-theme.js
 var KEY = "pt-theme";
 function getPref() {
+  /* 6.422: الفاتح هو الافتراضي — والداكن متاح من الزرار جوه التطبيق */
   try {
-    return localStorage.getItem(KEY) || "dark";
+    return localStorage.getItem(KEY) || "light";
   } catch (e) {
-    return "dark";
+    return "light";
   }
 }
 function effective() {
@@ -3146,21 +3147,34 @@ var GROUPS = [
     who: "mgr",
     items: [
       { k: "overview", l: "Overview" },
-      { k: "ff-employees", l: "Employees (Field Force)" },
-      { k: "ff-managers", l: "Field Force managers" },
-      { k: "ff-teams", l: "Teams" },
-      { k: "ff-products", l: "Products" },
-      { k: "customers", l: "Customers" },
+      { k: "doctors", l: "Customers" },
       { k: "reps", l: "Reps" },
       { k: "managers", l: "Managers" },
-      { k: "doctors", l: "Doctors" },
       { k: "plans", l: "Weekly plans" },
       { k: "visits", l: "Visits log" },
       { k: "reports", l: "Reports center" },
       { k: "settings", l: "Settings" },
       { k: "perms", l: "Permissions (company)" },
+      { k: "app-log", l: "App log (phones)" },
+      { k: "calendar", l: "Calendar" },
+      { k: "ff-employees", l: "Employees (Field Force)" },
+      { k: "ff-managers", l: "Field Force managers" },
+      { k: "ff-teams", l: "Teams" },
+      { k: "ff-products", l: "Products" },
+      { k: "b-plans", l: "Business plans" },
+      { k: "b-leaves", l: "Leaves" },
+      { k: "b-timeoff", l: "Time off territory" },
+      { k: "b-visits", l: "Visits (field)" },
+      { k: "b-movement", l: "Movement log" },
+      { k: "b-expenses", l: "Expenses" },
+      { k: "b-car", l: "Car expenses" },
+      { k: "b-reports", l: "Reports (field)" },
       { k: "b-requests", l: "Marketing \u00b7 Customer requests" },
-      { k: "b-events", l: "Marketing \u00b7 Events" }
+      { k: "b-events", l: "Marketing \u00b7 Events" },
+      { k: "b-approvals", l: "Approvals" },
+      { k: "rep", l: "Rep screen (old)" },
+      { k: "rep-new", l: "New rep screen (old)" },
+      { k: "doctor", l: "Doctor impact screen" }
     ]
   },
   {
@@ -11110,7 +11124,7 @@ var allowedTypes = () => Object.keys(TYPES).filter((k) => can2("reports", k));
 var typesNow = () => {
   const L2 = allowedTypes();
   const base = L2.length ? L2 : Object.keys(TYPES);
-  return base.concat(PV_REPORTS.map((r) => "pv_" + r.k));
+  return base.concat(PV_REPORTS.filter((r) => can2("reports", "pv_" + r.k)).map((r) => "pv_" + r.k));
 };
 var typeLabel = (k) => String(k).indexOf("pv_") === 0 ? pvReport(String(k).slice(3)).t : TYPES[k] || k;
 function range() {
@@ -11168,11 +11182,14 @@ async function buildRange(from, to) {
   const t3 = today(), f4 = { rep: st.rep, area: st.area };
   const mgr = state.managers.find((m) => managerValue(m) === st.manager);
   const base = await visitsRange(from, to);
-  const vsAll = base;
+  /* 6.422: تقارير الصفحة الكلاسيكية للمدير بفريقه هو بس */
+  const __mk = mgrScopeKeys();
+  const vsAll = __mk ? base.filter((v) => mgrInScope(__mk, v, ["repId", "repCode", "repName", "authUid", "uid", "code"])) : base;
   const vs = vsAll.filter((v) => repOk(f4, v) && (!f4.area || v.area === f4.area) && (!mgr || managerOfVisit(mgr, v)));
   if (mgr) return { from, to, parts: [{ name: "Visits", headers: VH, rows: vs.filter((v) => st.type !== "mismatch" || v.locationStatus === "mismatch").map(vrow) }] };
-  const plans2 = await plansRange(from, to);
-  const reps = repsList();
+  const plansAll = await plansRange(from, to);
+  const plans2 = __mk ? plansAll.filter((x) => mgrInScope(__mk, x, ["repId", "repCode", "repName", "authUid", "uid", "code"])) : plansAll;
+  const reps = __mk ? repsList().filter((r) => mgrInScope(__mk, r, ["id", "code", "name", "uid", "authUid"])) : repsList();
   const repSummary = () => byRep(reps, plans2, vsAll, from, to, t3, f4).map((x3) => [x3.rep.name, x3.planned, x3.executed, x3.rate + "%", x3.visits, x3.overdue, x3.mismatch]);
   const RSH = ["Rep", "Planned", "Done", "Completion rate", "Total visits", "Late", "Mismatch"];
   switch (st.type) {
@@ -17571,12 +17588,12 @@ var q = { text: "", type: "", area: "", rep: "", mgr: "" };
 var rowVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, r.repName || ""];
 var exportVals = (r) => [r.name, r.type, r.specialty, r.area, r.governorate, r.brick, r.address, r.frequency, (r.repName || "") + (r.repCode ? ` (${r.repCode})` : "")];
 var dash_page_customers_default = {
-  title: "Doctors",
+  title: "Customers",
   render(host) {
     let shown = [];
     const draw3 = () => {
       if (!state.ready.doctors && !state.doctors.size) {
-        host.innerHTML = pageHead("Doctors", "") + skeleton(2);
+        host.innerHTML = pageHead("Customers", "") + skeleton(2);
         return;
       }
       const all = list2();
@@ -17807,11 +17824,11 @@ var dash_page_customers_default = {
       if (cuImg) cuImg.onclick = () => {
         const rows2 = dataRows();
         if (!rows2.length) return toast2("Nothing to export on this screen yet.", "inf");
-        openReportImage({ title: "Doctors", sub: `${rows2.length} records`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, filename: `doctors-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.png` });
+        openReportImage({ title: "Customers", sub: `${rows2.length} records`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, filename: `doctors-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.png` });
       };
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
-        printReport({ title: "Doctors", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
+        printReport({ title: "Customers", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
       };
     };
     draw3();
@@ -19322,6 +19339,7 @@ watchSections(() => {
 });
 var LANDING = ["overview", "ff-employees", "ff-managers", "ff-teams", "ff-products", "doctors"];
 var firstAllowed = () => LANDING.find((k) => PAGES[k] && canPage(k)) || Object.keys(PAGES).find((k) => canPage(k)) || "overview";
+var AUR_CSS = '<style id="aur-css">\n.aur{position:fixed;inset:0;overflow:hidden;display:grid;place-items:center;background:#06070A;color:#F3F3F1}\n.aur.aur-light{background:#EEF1F6;color:#1B2430}\n.aur-orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.85;will-change:transform;pointer-events:none}\n.aur .o1{width:620px;height:620px;left:6%;top:-18%;background:radial-gradient(circle,rgba(120,90,220,.85),rgba(120,90,220,0) 66%);animation:aurD1 26s ease-in-out infinite alternate}\n.aur .o2{width:700px;height:700px;right:-10%;top:6%;background:radial-gradient(circle,rgba(216,150,60,.62),rgba(216,150,60,0) 66%);animation:aurD2 32s ease-in-out infinite alternate}\n.aur .o3{width:560px;height:560px;left:32%;bottom:-28%;background:radial-gradient(circle,rgba(40,170,190,.55),rgba(40,170,190,0) 66%);animation:aurD3 29s ease-in-out infinite alternate}\n@keyframes aurD1{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(90px,60px,0) scale(1.08)}}\n@keyframes aurD2{from{transform:translate3d(0,0,0) scale(1.05)}to{transform:translate3d(-80px,50px,0) scale(1)}}\n@keyframes aurD3{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-60px,-40px,0) scale(1.1)}}\n.aur-grid{position:absolute;inset:0;opacity:.18;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:48px 48px;-webkit-mask-image:radial-gradient(circle at 50% 45%,#000 0%,transparent 78%);mask-image:radial-gradient(circle at 50% 45%,#000 0%,transparent 78%)}\n.aur-light .aur-grid{opacity:.55;background-image:linear-gradient(rgba(20,30,50,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(20,30,50,.07) 1px,transparent 1px)}\n.aur-stage{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:16px;width:100%;padding:24px}\n.aur-brand{display:flex;align-items:center;gap:12px;min-height:42px}\n.aur-brand .aur-word{font-size:14px;letter-spacing:5px;text-transform:uppercase;font-weight:700}\n.aur-wrap{position:relative;width:min(428px,92vw);border-radius:22px;overflow:hidden;padding:1.5px;box-shadow:0 30px 80px rgba(0,0,0,.45)}\n.aur-bord{position:absolute;inset:-60%;background:conic-gradient(from 0deg,rgba(255,255,255,0) 0deg,rgba(216,178,94,1) 40deg,rgba(150,180,255,.95) 78deg,rgba(255,255,255,0) 120deg,rgba(255,255,255,0) 360deg);animation:aurSpin 9s linear infinite;will-change:transform}\n@keyframes aurSpin{to{transform:rotate(360deg)}}\n.aur-card{position:relative;border-radius:21px;padding:28px 32px 24px;background:rgba(10,12,17,.9);-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);text-align:start;margin:0}\n.aur-light .aur-card{background:#fff;box-shadow:inset 0 0 0 1px rgba(15,25,45,.06)}\n.aur-card .aur-h{font-size:22px;margin:0 0 4px;letter-spacing:-.4px;font-weight:700}\n.aur-card .aur-sub{color:#98A0AF;font-size:13px;margin:0 0 18px}\n.aur-light .aur-card .aur-sub{color:#5C6878}\n.aur-card .form-label{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#8A90A0;font-weight:700;margin-bottom:6px}\n.aur-light .aur-card .form-label{color:#5C6878}\n.aur-card .form-control{height:44px;border-radius:11px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.13);color:inherit;font-size:14.5px}\n.aur-light .aur-card .form-control{background:#fff;border-color:#D8DFE8;color:#1B2430}\n.aur-card .form-control:focus{background:rgba(255,255,255,.08);border-color:rgba(216,178,94,.8);box-shadow:0 0 0 3px rgba(216,178,94,.14);color:inherit}\n.aur-light .aur-card .form-control:focus{background:#fff;color:#1B2430}\n.aur-card .btn-gold{background:linear-gradient(180deg,#E7C77F,#C9962B);border:0;color:#0A0B0E;font-weight:800;box-shadow:0 10px 28px rgba(201,150,43,.28)}\n.aur-card .btn-gold:hover,.aur-card .btn-gold:focus{background:linear-gradient(180deg,#EFD392,#D2A038);color:#0A0B0E}\n.aur-card .btn-link{color:#E4C479}\n.aur-light .aur-card .btn-link{color:#A8791C}\n.aur-theme{position:absolute;top:16px;inset-inline-end:16px;z-index:4}\n@media (prefers-reduced-motion: reduce){.aur-orb,.aur-bord{animation:none!important}}\n</style>';
 function renderLogin(err = "", notice = "") {
   applyDir();
   if (!notice) notice = peekNotice();
@@ -19332,16 +19350,24 @@ function renderLogin(err = "", notice = "") {
     <path d="M70 40 L170 40 L196 140 L44 140 Z" fill="url(#lpS)" class="lp-shade"/>
     <g class="lp-ribs" stroke="rgba(60,30,0,.35)" stroke-width="2"><path d="M95 40 L82 140"/><path d="M120 40 L120 140"/><path d="M145 40 L158 140"/></g>
     <rect x="116" y="140" width="8" height="14" fill="#b98d55"/><circle cx="170" cy="150" r="5" fill="#d9a85f" class="lp-pull"/></svg>`;
-  $("#app").innerHTML = `<div class="login-wrap lp-wrap" id="lpw"><div class="lp-bokeh"></div><div class="lp-cone"></div>
-    <button type="button" class="lp-lamp" id="lp-lamp" title="\u{1F4A1}">${lamp}</button>
-    <form class="login-card lp-card" id="lf"><span id="brand-mark">${mark}</span>
-    <h4 class="fw-bold lp-h" id="brand-name">${esc(state.branding.name)}</h4><p class="lp-sub mb-4 app-name">Sernova Dashboard</p>
-    <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
-    <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
-    <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
-    <button class="btn btn-gold w-100 py-2 lp-btn" id="l-b">Sign in</button>
-    <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
-  $("#lp-lamp").onclick = () => $("#lpw").classList.toggle("lp-on");
+    $("#app").innerHTML = `${AUR_CSS}<div class="aur" id="lpw">
+    <div class="aur-orb o1"></div><div class="aur-orb o2"></div><div class="aur-orb o3"></div><div class="aur-grid"></div>
+    <div class="aur-stage">
+      <div class="aur-brand"><span id="brand-mark">${mark}</span><span class="aur-word" id="brand-name">${esc(state.branding.name)}</span></div>
+      <div class="aur-wrap"><div class="aur-bord"></div>
+        <form class="aur-card" id="lf" autocomplete="off">
+          <h4 class="aur-h">Welcome back</h4><p class="aur-sub app-name">Sign in to the dashboard</p>
+          <label class="form-label fw-bold" id="l-e-lb">Code or email</label><input id="l-e" type="text" class="form-control mb-3" autocomplete="username" autocapitalize="off" spellcheck="false" required>
+          <label class="form-label fw-bold">Password</label><input id="l-p" type="password" class="form-control mb-3" autocomplete="current-password" required>
+          <div id="l-err">${err ? `<div class="alert alert-danger py-2">${esc(err)}</div>` : ""}${notice ? `<div class="login-note py-2 small">${esc(notice)}</div>` : ""}</div>
+          <button class="btn btn-gold w-100 py-2 aur-btn" id="l-b">Sign in</button>
+          <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button>
+        </form>
+      </div>
+    </div>
+  </div>`;
+  /* 6.421: lamp login replaced by the Aurora glass screen — no intro, the form is usable at once */
+  try { const __lpw = $("#lpw"); if (__lpw) { const __t = (typeof effective === "function" ? effective() : "") || document.documentElement.getAttribute("data-bs-theme") || "dark"; __lpw.classList.add(__t === "light" ? "aur-light" : "aur-dark"); } } catch (e) {}
   const fg = $("#l-forgot");
   if (fg) fg.onclick = async () => {
     // 6.332: ضغطة واحدة = طلب واحد
@@ -19789,7 +19815,7 @@ var SR_SECTIONS = [
   { k: "managers", t: "Managers", i: "bi-diagram-3", g: "Field force" },
   { k: "teams", t: "Teams", i: "bi-people-fill", g: "Field force" },
   { k: "products", t: "Products", i: "bi-box-seam", g: "Field force" },
-  { k: "doctors", t: "Doctors", i: "bi-person-vcard", g: "Customers" },
+  { k: "doctors", t: "Customers", i: "bi-person-vcard", g: "Customers" },
   { k: "plans", t: "Visits plans", i: "bi-calendar-week", g: "Planning" },
   { k: "visits", t: "Visits", i: "bi-clipboard2-check", g: "Visits" },
   { k: "leaves", t: "Leaves", i: "bi-suitcase2", g: "Planning" },
@@ -19802,6 +19828,17 @@ var SR_SECTIONS = [
   { k: "applog", t: "App sign-ins", i: "bi-phone", g: "Administration" }
 ];
 var srState = { from: "", to: "", mgr: "", rep: "", busy: false };
+/* 6.422: المدير مقفول على نفسه في تقارير الأقسام — مفيش اختيار مدير تاني */
+function srSelfMgr() {
+  try {
+    if (!(typeof isSup === "function" && isSup())) return "";
+    const uid = String(state.uid || "");
+    const m = (state.managers || []).find((x) => String(x.uid || x.authUid || x.loginUid || x.id || "") === uid);
+    return m ? String(managerValue(m)) : "";
+  } catch (e) {
+    return "";
+  }
+}
 var SR_DAY = (v) => {
   try {
     return dayText(v) || "";
@@ -19880,6 +19917,7 @@ var SR_AMT = (r) => {
 
 // ---- بيانات كل قسم ----
 async function srLoad(key, from, to) {
+  { const __self = srSelfMgr(); if (__self) srState.mgr = __self; }
   const empCodes = SR_CODES(srState.mgr);
   const repSet = SR_REPS(srState.mgr);
   const repFilter = srState.rep || "";
@@ -19938,9 +19976,9 @@ async function srLoad(key, from, to) {
       let rows = [...state.doctors.values()];
       if (repSet) rows = rows.filter((d) => SR_IN(d, repSet, ["repCode", "code2", "rep"]) || !SR_PICK(d, ["repCode", "rep"]));
       return {
-        title: "Doctors", headers: ["Code", "Name", "Specialty", "Area", "Class", "Rep", "Phone"],
+        title: "Customers", headers: ["Code", "Name", "Specialty", "Area", "Class", "Rep", "Phone"],
         rows: rows.map((d) => [d.code || "", d.name || "", SR_PICK(d, ["specialty", "speciality"]), d.area || "", SR_PICK(d, ["class", "grade", "category"]), SR_PICK(d, ["repName", "rep"]), SR_PICK(d, ["phone", "mobile"])]),
-        kpis: [["Doctors", rows.length], ["Areas", new Set(rows.map((d) => String(d.area || ""))).size], ["Specialties", new Set(rows.map((d) => String(SR_PICK(d, ["specialty", "speciality"]) || ""))).size]]
+        kpis: [["Customers", rows.length], ["Areas", new Set(rows.map((d) => String(d.area || ""))).size], ["Specialties", new Set(rows.map((d) => String(SR_PICK(d, ["specialty", "speciality"]) || ""))).size]]
       };
     }
     case "visits": {
@@ -20035,7 +20073,7 @@ function srCard(host) {
   wrap.innerHTML = `<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
       <div><h6 class="mb-0">Section reports</h6><div class="small text-secondary">One report for every part of the app: numbers, table, Excel and A4 print.</div><button type="button" class="btn btn-soft btn-sm mt-2" id="sr-pv"><i class="bi bi-table ms-1"></i> Visits Details Report</button></div>
       <div class="d-flex gap-2 align-items-end flex-wrap">
-        <div style="min-width:190px"><label class="small text-secondary d-block">Manager</label>${picker({ id: "sr-mgr", value: srState.mgr || "", allLabel: "All managers", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
+        <div style="min-width:190px"><label class="small text-secondary d-block">Manager</label>${isSup() ? `<input class="form-control form-control-sm" value="${esc(((state.managers || []).find((m) => String(m.uid || m.authUid || m.loginUid || m.id || "") === String(state.uid)) || {}).name || "My team")}" readonly title="Your reports show your own team only">` : picker({ id: "sr-mgr", value: srState.mgr || "", allLabel: "All managers", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
         <div><label class="small text-secondary d-block">From</label><input type="date" class="form-control form-control-sm" id="sr-from" value="${esc(srState.from)}"></div>
         <div><label class="small text-secondary d-block">To</label><input type="date" class="form-control form-control-sm" id="sr-to" value="${esc(srState.to)}"></div>
       </div></div>
@@ -20235,6 +20273,35 @@ var pvRepKeysOfRecord = (rid) => {
   return [rid, r.id, r.authUid, r.uid, r.loginUid, r.code, r.name, e.id, e.code, e.name].map((v) => String(v == null ? "" : v).trim()).filter(Boolean);
 };
 var pvRepKeysOfVisit = (v) => [v && v.repId, v && v.authUid, v && v.uid, v && v.repCode, v && v.code, v && v.repName].map((x) => String(x == null ? "" : x).trim()).filter(Boolean);
+/* 6.422: كل تقرير بيشوفه المدير محدود بفريقه هو — مجموعة مفاتيح مناديبه */
+function mgrScopeKeys() {
+  try {
+    if (!(typeof isSup === "function" && isSup())) return null;
+    const uid = String(state.uid || "");
+    const out = /* @__PURE__ */ new Set();
+    /* 6.423: state.reps للمدير متحمّلة أصلاً بفلتر managerId == uid من فايرستور،
+       فكل اللي فيها فريقه — بناخدهم كلهم بدل ما نعيد فلترة الربط */
+    [...state.reps.values()].forEach((r) => {
+      if (!r) return;
+      [r.id, r.code, r.name, r.authUid, r.uid, r.loginUid].forEach((x) => {
+        const v = String(x == null ? "" : x).trim();
+        if (v) { out.add(v); out.add(v.toUpperCase()); }
+      });
+    });
+    return out.size ? out : null;
+  } catch (e) {
+    return null;
+  }
+}
+var mgrInScope = (keys, rec, fields) => {
+  if (!keys) return true;
+  const list = fields || ["repId", "repCode", "repName", "employeeId", "employeeName", "employee", "code", "uid", "authUid"];
+  for (let i = 0; i < list.length; i++) {
+    const v = String((rec && rec[list[i]]) == null ? "" : rec[list[i]]).trim();
+    if (v && (keys.has(v) || keys.has(v.toUpperCase()))) return true;
+  }
+  return false;
+};
 var pvVisitShifts = (v) => {
   const s = String((v && v.shift) || "");
   if (/^p/i.test(s)) return ["PM"];
@@ -20449,16 +20516,26 @@ async function pvBuildInner(key, from, to) {
     return set;
   })();
   const inEmpScope = (v) => !empKeys || pvRepKeysOfVisit(v).some((k) => empKeys.has(String(k).toLowerCase()));
-  const planned = empKeys ? plannedAll.filter(inEmpScope) : plannedAll;
-  const visits = empKeys ? visitsAll.filter(inEmpScope) : visitsAll;
+  /* 6.422: المدير يشوف بيانات فريقه بس — الفلتر على الداتا نفسها قبل أي تقرير */
+  const __mgrK = mgrScopeKeys();
+  const inMgrScope = (v) => mgrInScope(__mgrK, v, ["repId", "repCode", "repName", "authUid", "uid", "code"]);
+  const plannedSrc = __mgrK ? plannedAll.filter(inMgrScope) : plannedAll;
+  const visitsSrc = __mgrK ? visitsAll.filter(inMgrScope) : visitsAll;
+  const planned = empKeys ? plannedSrc.filter(inEmpScope) : plannedSrc;
+  const visits = empKeys ? visitsSrc.filter(inEmpScope) : visitsSrc;
   const plannedSet = new Set(planned.map((p) => p.repId + "|" + p.doctorId));
   const rows = [];
 
   if (key === "expensesReport") {
-    const [exRows, carRows] = await Promise.all([
+    let [exRows, carRows] = await Promise.all([
       loadKind("expense").catch(() => []),
       loadKind("carexpense").catch(() => [])
     ]);
+    /* 6.422: مصروفات فريقه هو بس */
+    if (__mgrK) {
+      exRows = exRows.filter((r) => mgrInScope(__mgrK, r, ["repId", "employeeId", "employeeName", "employee", "repCode", "code", "uid"]));
+      carRows = carRows.filter((r) => mgrInScope(__mgrK, r, ["repId", "employeeId", "employeeName", "employee", "repCode", "code", "uid"]));
+    }
     /* 6.410: ملخص لكل موظف: إجمالي المصروفات + إجمالي مصروفات السيارة في الفترة */
     const EF = PV_F.expensesReport || {};
     const wantType = S5(EF.exptype).trim().toLowerCase();
@@ -21102,6 +21179,14 @@ var PV_REPORTS = [
     filters: ["team", "employee", "area"],
     cols: [["customer", "Customer"], ["serviceType", "Service Type"], ["type", "Type"], ["id", "ID"], ["title", "Title"], ["employee", "Employee"], ["team", "Team"], ["manager", "Manager"], ["date", "Date"], ["status", "Status"], ["serviceCost", "Service Cost"], ["visits", "Visits"], ["totalCost", "Total Cost"], ["totalSales", "Total Sales"]] },
 ];
+/* 6.421: كل تقرير في مركز التقارير له مفتاح في مصفوفة الصلاحيات */
+try {
+  const __rg = GROUPS.find((g) => g.g === "reports");
+  if (__rg) PV_REPORTS.forEach((r) => {
+    if (!__rg.items.some((it) => it.k === "pv_" + r.k)) __rg.items.push({ k: "pv_" + r.k, l: r.t });
+  });
+} catch (e) {
+}
 var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 
 // ---- 6.308: مركز التقارير — كل تقارير PharmaVee في مكان واحد ----
@@ -21345,7 +21430,7 @@ function pvHubHtml() {
     PV_ST.from = today().slice(0, 8) + "01";
     PV_ST.datesInit = true;
   }
-  const ready = PV_REPORTS.filter((r) => !r.gap);
+  const ready = PV_REPORTS.filter((r) => !r.gap && can2("reports", "pv_" + r.k));
   const gap = PV_REPORTS.filter((r) => r.gap);
   const btn = (r) => `<button type="button" class="pv-rb${PV_ST.key === r.k ? " on" : ""}" data-pvreport="${esc(r.k)}"><b>${esc(r.t)}</b><small>${r.period === "month" ? "Monthly" : "Daily"}${r.gap ? " \u00b7 some fields are missing" : ""}</small></button>`;
   return `<div class="card-x pv-hub"><div class="pv-hub-h"><b>PharmaVee reports</b><span class="n">${PV_REPORTS.length}</span></div>
@@ -22317,7 +22402,7 @@ var pmbOverride = (g, k) => {
 };
 var pmbRoleRange = (key, g, k) => rangeOf(pmbRoleDoc(key), g, k);
 var PMB_ACTS = [["add", "Add"], ["edit", "Edit"], ["del", "Delete"], ["import", "Import"]];
-var PMB_ACTS_HINT = "Add / Edit / Delete / Import per screen: lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.";
+var PMB_ACTS_HINT = "Add / Edit / Delete / Import per screen: green switch with Allowed = permitted, grey switch with Not allowed = the control is hidden.";
 var pmbActVal = (key, screen, act) => {
   if (key === "admin") return true;
   const d = pmb.draftRole && pmb.draftRole.acts && pmb.draftRole.acts[screen];
@@ -22444,10 +22529,17 @@ function pmbCss() {
 .pmb-pop-f button{border:1px solid var(--line2);background:var(--card);color:var(--title);border-radius:7px;padding:5px 11px;font-family:inherit;font-size:11.5px;font-weight:800;cursor:pointer}
 .pmb-pop-f button.gold{background:var(--gold);border-color:var(--gold);color:#1b1505}
 .pmb-pop small{display:block;font-size:10px;color:var(--mut);font-weight:700;margin-top:2px}
-.pmb-sw{width:31px;height:17px;border-radius:20px;background:var(--line2);position:relative;flex:none;cursor:pointer;border:0;padding:0;transition:background .15s}
-.pmb-sw:after{content:"";position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
-.pmb-sw.on{background:var(--gold)!important}
-.pmb-sw.on:after{left:15px}
+.pmb-sw{width:36px;height:20px;border-radius:20px;background:#c3cad4;position:relative;flex:none;cursor:pointer;border:0;padding:0;transition:background .15s}
+.pmb-sw:after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:left .15s}
+.pmb-sw.on{background:#22a06b!important}
+.pmb-sw.on:after{left:18px}
+.pmb-wd{font-size:11.5px;font-weight:800;letter-spacing:.2px;min-width:74px;text-align:end}
+.pmb-wd.y{color:#1a7f4b}
+.pmb-wd.n{color:#8a96a6}
+body.dark .pmb-wd.y,html.dark .pmb-wd.y,[data-bs-theme="dark"] .pmb-wd.y,[data-theme="dark"] .pmb-wd.y{color:#3ecf8e}
+body.dark .pmb-wd.n,html.dark .pmb-wd.n,[data-bs-theme="dark"] .pmb-wd.n,[data-theme="dark"] .pmb-wd.n{color:#98a2b3}
+.pmb-tg{display:inline-flex;align-items:center;gap:9px;flex:none}
+.pmb-rl{font-weight:700}
 .pmb-sw:disabled{opacity:.75;cursor:default}
 .pmb-person{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:0;overflow:visible;position:relative;z-index:6}
 .pmb-person .pmb-ph{border-radius:13px 13px 0 0}
@@ -22467,7 +22559,8 @@ function pmbCss() {
 .pmb-chip.inh-on{color:var(--ink)}
 .pmb-chip.inh-on .d{background:var(--gold);border-color:var(--gold)}
 .pmb-chip.inh-off{opacity:.55}
-.pmb-chip.ov-on{border-color:var(--ok);color:var(--title)}
+.pmb-chip.ov-on{border-color:#22a06b;color:#1a7f4b;background:rgba(34,160,107,.10)}
+.pmb-chip.ov-off{border-color:#c3cad4;color:#8a96a6;background:rgba(120,130,145,.10)}
 .pmb-chip.ov-on .d{background:var(--ok);border-color:var(--ok)}
 .pmb-chip.ov-off{border-color:var(--bad);color:var(--bad)}
 .pmb-chip.ov-off .d{background:var(--bad);border-color:var(--bad)}
@@ -22538,7 +22631,7 @@ function pmbScreenDetail(role) {
   const acts = PERM_ACT_SCREENS.indexOf(row.k) >= 0;
   const v = locked ? true : pmbDraftVal(role, row.g, row.k);
   const rng = pmbHasRange(pmbDraftRoleRange(role, row.g, row.k));
-  const sw = (id, on, label, dis) => `<label class="pmb-row"><span>${label}</span><button type="button" class="pmb-sw${on ? " on" : ""}" ${id} ${dis ? "disabled" : ""} aria-pressed="${on}" aria-label="${esc(label)}"></button></label>`;
+  const sw = (id, on, label, dis) => `<label class="pmb-row"><span class="pmb-rl">${label}</span><span class="pmb-tg"><span class="pmb-wd ${on ? "y" : "n"}">${on ? "Allowed" : "Not allowed"}</span><button type="button" class="pmb-sw${on ? " on" : ""}" ${id} ${dis ? "disabled" : ""} aria-pressed="${on}" aria-label="${esc(label)}: ${on ? "allowed" : "not allowed"}"></button></span></label>`;
   return `<div class="pmb-det">
       <div class="pmb-det-h"><b>${esc(row.l)}</b><span class="pmb-det-g">${esc(row.gl)}</span>
         <button type="button" class="pmb-cal${rng ? " on" : ""}" data-pmb-dates="${esc(row.g)}|${esc(row.k)}" data-scope="role" title="${rng ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button></div>
@@ -22549,7 +22642,7 @@ function pmbScreenDetail(role) {
         ${acts ? sw(`data-pmb-act="${esc(row.k)}|del"`, locked ? true : pmbActVal(role, row.k, "del"), "Delete", locked) : ""}
         ${acts ? sw(`data-pmb-act="${esc(row.k)}|import"`, locked ? true : pmbActVal(role, row.k, "import"), "Import", locked) : ""}
       </div>
-      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.</div>
+      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Green switch with <b>Allowed</b> = this role can use it. Grey switch with <b>Not allowed</b> = it is hidden for this role. Press Save to apply.</div>
     </div>`;
 }
 /* نفس الشكل للشخص: الشاشة على اليمين بمفاتيح ثلاثية (نفس الدور / مسموح / ممنوع) */
@@ -22571,7 +22664,7 @@ function pmbPersonDetail() {
       <div class="pmb-rows">
         <span class="pmb-chip ${cls}" data-pmb-chip="${esc(row.g)}|${esc(row.k)}" role="button" tabindex="0" title="${state3}"><span class="d"></span>${esc(state3)}</span>
       </div>
-      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Press it to switch between: follows the role, allowed, blocked. Press again to go back to following the role.</div>
+      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Green = allowed for this person, grey = blocked for this person, plain = follows the role. Press it to switch; press again to go back to following the role.</div>
     </div>`;
 }
 function pmbRoleCards() {
@@ -22589,7 +22682,7 @@ function pmbRoleCards() {
       const v = locked ? true : pmbDraftVal(role, g.g, it.k);
       return `<div class="pmb-it"><span class="pmb-lb" title="${esc(it.l)}">${esc(it.l)}</span>
           <button type="button" class="pmb-cal${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${pmbHasRange(pmbDraftRoleRange(role, g.g, it.k)) ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button>
-          <button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button>${PERM_ACT_SCREENS.indexOf(it.k) >= 0 ? `<span class="pmb-acts">${PMB_ACTS.map(([ak, al]) => `<button type="button" class="pmb-act${pmbActVal(role, it.k, ak) ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} title="${al}: ${pmbActVal(role, it.k, ak) ? "allowed" : "not allowed"} for this role" aria-pressed="${pmbActVal(role, it.k, ak)}">${al}</button>`).join("")}</span>` : ""}</div>`;
+          <span class="pmb-tg"><span class="pmb-wd ${v ? "y" : "n"}">${v ? "Allowed" : "Not allowed"}</span><button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button></span>${PERM_ACT_SCREENS.indexOf(it.k) >= 0 ? `<span class="pmb-acts">${PMB_ACTS.map(([ak, al]) => `<button type="button" class="pmb-act${pmbActVal(role, it.k, ak) ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} title="${al}: ${pmbActVal(role, it.k, ak) ? "allowed" : "not allowed"} for this role" aria-pressed="${pmbActVal(role, it.k, ak)}">${al}</button>`).join("")}</span>` : ""}</div>`;
     }).join("")}</div></section>`;
   }).join("");
 }
@@ -22628,6 +22721,11 @@ function pmbPaint(host) {
     });
     return n;
   })();
+  const __lv = host.querySelector(".pmb-list");
+  const __lvs = __lv ? __lv.scrollTop : 0;
+  const __pg = document.getElementById("page");
+  const __pgs = __pg ? __pg.scrollTop : 0;
+  const __wy = window.scrollY || document.documentElement.scrollTop || 0;
   host.innerHTML = `<div class="pmb">
     <div class="pmb-top">
       <h4>Permissions</h4>
@@ -22656,6 +22754,7 @@ function pmbPaint(host) {
       <div class="pmb-side">${pmb.tab === "person" ? pmbPersonDetail() : pmbScreenDetail(pmb.role)}</div>
     </div>
   </div>`;
+  { const __lv2 = host.querySelector(".pmb-list"); if (__lv2) __lv2.scrollTop = __lvs; if (__pg) __pg.scrollTop = __pgs; if (__wy) window.scrollTo(0, __wy); }
   host.querySelectorAll("[data-pmb-sel]").forEach((b) => b.onclick = () => {
     pmb.sel = b.dataset.pmbSel;
     pmbPaint(host);

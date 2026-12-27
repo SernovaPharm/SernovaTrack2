@@ -1698,7 +1698,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.420";
+var APP_BUILD = "6.423";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6774,7 +6774,7 @@ function viewPlan(el) {
     return `<div class="plan-shift ps-${shift.toLowerCase()}">
       <div class="ps-head"><i class="bi ${isAM ? "bi-sunrise" : "bi-sunset"}"></i><b>${shift} shift</b><span class="ps-win">${isAM ? "08:00 \u2013 14:00" : "14:00 \u2013 20:00"}</span><span class="badge-soft ${isAM ? "b-secondary" : "b-gold"}">${isAM ? "Optional" : "Required"}</span><span class="ps-count">${rows.length}</span></div>
       <div class="ps-list">${rows.length ? rows.map(planRowHtml).join("") : `<div class="ps-empty">No doctors in the ${shift} shift yet</div>`}</div>
-      ${locked ? "" : `<button class="btn btn-soft w-100 ps-add" data-add-shift="${shift}"><i class="bi bi-plus-lg ms-1"></i> Add doctor to ${shift}</button>`}
+      ${locked || !can2("actions", "addDoctor") ? "" : `<button class="btn btn-soft w-100 ps-add" data-add-shift="${shift}"><i class="bi bi-plus-lg ms-1"></i> Add doctor to ${shift}</button>`}
       <div class="ps-start">
         <div class="ps-f"><label class="pc-lab" for="${timeId}">Start time${isAM ? "" : " *"}</label><input class="form-control form-control-sm" id="${timeId}" type="time" value="${esc(tval)}" ${locked ? "readonly" : ""}></div>
         <div class="ps-f"><label class="pc-lab" for="${btnId}">Start point${isAM ? "" : " *"}</label><button type="button" class="form-control form-control-sm text-start plan-pick-btn" id="${btnId}" ${locked ? "disabled" : ""} title="${dname ? esc(dname) : "Choose the start point"}"><i class="bi bi-pin-map"></i> ${dname ? esc(dname) : "Choose point"}</button></div>
@@ -7678,7 +7678,189 @@ function mgrViewMore(el) {
   $("#m-pw", el).onclick = () => openPasswordSheet();
   $("#m-out", el).onclick = () => logout();
 }
-var MGR_TABS = [["m-team", "Team", "bi-people", mgrViewTeam], ["m-visits", "Visits", "bi-geo-alt", mgrViewVisits], ["more", "More", "bi-three-dots", mgrViewMore]];
+/* ===== 6.423: شاشات المدير في التطبيق — النهارده / فريقي / الموافقات / التقارير / المزيد ===== */
+var MGR_APP = { items: [], ready: false, error: "", busy: "", tab: "all" };
+var MGR_APP_KINDS = [["all", "All"], ["leave", "Leaves"], ["timeoff", "Time off"], ["expense", "Expenses"], ["carexpense", "Car"], ["crequest", "Requests"], ["event", "Events"]];
+function mgrKindLabel(k) {
+  const f = MGR_APP_KINDS.find((x) => x[0] === k);
+  return f ? f[1] : k;
+}
+function mgrReqTitle(r) {
+  const kind = S(r.kind) || "request";
+  if (kind === "leave") return `${S(r.type) || "Leave"} · ${S(r.from) || ""}${r.to && S(r.to) !== S(r.from) ? " → " + S(r.to) : ""}`;
+  if (kind === "timeoff") return `${S(r.type) || "Time off"} · ${S(r.from) || ""}`;
+  if (kind === "expense") return `${S(r.type) || "Expense"} · ${S(r.amount) ? "EGP " + S(r.amount) : ""}`;
+  if (kind === "carexpense") return `Car · ${S(r.km) || 0} km · EGP ${S(r.amount) || 0}`;
+  if (kind === "crequest") return `${S(r.type) || "Customer request"} · ${S(r.customerName) || ""}`;
+  if (kind === "event") return `${S(r.title) || "Event"} · ${S(r.eventDate) || S(r.date) || ""}`;
+  return kind;
+}
+async function mgrLoadApprovals() {
+  try {
+    MGR_APP.ready = false;
+    const q = shared_fb_exports.query(shared_fb_exports.collection(db, "employeeRequests"), shared_fb_exports.where("managerId", "==", state.uid));
+    const snap = await shared_fb_exports.getDocs(q);
+    const rows = [];
+    snap.forEach((d) => {
+      const v = d.data() || {};
+      if (String(v.status || "pending").toLowerCase() !== "pending") return;
+      rows.push(Object.assign({ id: d.id }, v));
+    });
+    rows.sort((a, b) => String((b.createdAt && b.createdAt.seconds) || 0).localeCompare(String((a.createdAt && a.createdAt.seconds) || 0)));
+    MGR_APP.items = rows;
+    MGR_APP.ready = true;
+    MGR_APP.error = "";
+  } catch (e) {
+    MGR_APP.error = String(e && (e.code || e.message) || e);
+    MGR_APP.ready = true;
+  }
+}
+async function mgrDecide(r, approve) {
+  if (!r || !r.id) return;
+  let reason = "";
+  if (!approve) {
+    try {
+      reason = String(window.prompt("Reason for rejecting (optional)", "") || "").slice(0, 300);
+    } catch (e) {
+      reason = "";
+    }
+  }
+  try {
+    MGR_APP.busy = r.id;
+    renderView();
+    await shared_fb_exports.updateDoc(shared_fb_exports.doc(db, "employeeRequests", r.id), {
+      status: approve ? "approved" : "rejected",
+      decidedAt: shared_fb_exports.serverTimestamp(),
+      decidedBy: state.uid,
+      decidedByName: (state.me && state.me.name) || (state.rep && state.rep.name) || "",
+      rejectReason: reason
+    });
+    try {
+      toast2(approve ? "Approved" : "Rejected", "ok");
+    } catch (e) {
+    }
+    await mgrLoadApprovals();
+  } catch (e) {
+    try {
+      toast2(String(e && (e.message || e.code) || e), "err", 12e3);
+    } catch (e2) {
+    }
+  }
+  MGR_APP.busy = "";
+  renderView();
+}
+function mgrViewToday(el) {
+  const m = mgr();
+  if (!m.ready && !m.error) {
+    el.innerHTML = `<div class="pcard"><div class="spinner-border spinner-border-sm text-warning"></div> Loading your team…</div>`;
+    return;
+  }
+  if (m.error) {
+    el.innerHTML = `<div class="pcard"><h6 class="text-danger">Could not load the team</h6><div class="small text-secondary">${esc(m.error)}</div><button class="btn btn-soft btn-sm mt-2" id="mgr-retry">Try again</button></div>`;
+    const b = $("#mgr-retry", el);
+    if (b) b.onclick = () => startManager();
+    return;
+  }
+  if (!MGR_APP.ready && !MGR_APP.error) mgrLoadApprovals().then(() => renderView());
+  const vs = m.visits || [], reps = m.reps || [];
+  const started = new Set(vs.map((v) => S(v.repId)));
+  const notStarted = reps.filter((r) => !started.has(S(r.id)));
+  const mism = vs.filter((v) => S(v.locationStatus) === "mismatch");
+  const pend = MGR_APP.items || [];
+  el.innerHTML = `<div class="pcard">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <div><div class="fw-bold">Today</div><small class="text-secondary">${esc((state.me && state.me.name) || (state.rep && state.rep.name) || "")} · my team</small></div>
+        <span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${reps.length} reps</span>
+      </div>
+      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${started.size}</b><span>active</span></div><div><b>${notStarted.length}</b><span>not started</span></div></div>
+      <div class="small text-secondary mt-2">${mism.length} visit${mism.length === 1 ? "" : "s"} outside the clinic · ${pend.length} waiting for you</div>
+    </div>
+    <div class="pcard"><h6>Needs you now</h6>
+      ${pend.length ? pend.slice(0, 3).map((r) => `<button class="witem w-100 text-start" data-appgo="${esc(r.id)}">
+        <div class="d-flex justify-content-between align-items-center"><b>${esc(S(r.employeeName) || S(r.code) || "Rep")}</b><span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${esc(mgrKindLabel(S(r.kind)))}</span></div>
+        <small class="text-secondary">${esc(mgrReqTitle(r))}</small></button>`).join("") : `<div class="text-secondary small">Nothing waiting for you.</div>`}
+      ${mism.length ? `<button class="witem w-100 text-start" data-mgrvisits="1"><div class="d-flex justify-content-between align-items-center"><b>Visits outside the clinic</b><span class="badge-soft b-danger">${mism.length}</span></div><small class="text-secondary">Tap to see them with the distance</small></button>` : ""}
+    </div>
+    <div class="pcard"><h6>Team right now</h6>
+      ${(reps.length ? reps : []).map((r) => {
+    const n = visitsOf(r.id).length;
+    const cls = n ? "background:rgba(34,160,107,.16);color:#1a7f4b" : "background:rgba(176,58,58,.14);color:#b03a3a";
+    return `<button class="witem w-100 text-start" data-rep="${esc(r.id)}">
+          <div class="d-flex justify-content-between align-items-center"><b>${esc(r.name || "")}</b><span class="badge-soft" style="${cls}">${n ? n + " today" : "not started"}</span></div>
+          <small class="text-secondary">${esc([r.code, r.area].filter(Boolean).join(" · "))}</small></button>`;
+  }).join("") || `<div class="text-secondary small">No reps in your team.</div>`}
+    </div>`;
+  $$("[data-rep]", el).forEach((b) => b.onclick = () => { mgr().repId = b.dataset.rep; openRepSheet(); });
+  $$("[data-appgo]", el).forEach((b) => b.onclick = () => { state.tab = "m-appr"; renderView({ navigate: true }); });
+  $$("[data-mgrvisits]", el).forEach((b) => b.onclick = () => mgrViewVisits(el));
+}
+function mgrViewApprovals(el) {
+  if (!MGR_APP.ready && !MGR_APP.error) mgrLoadApprovals().then(() => renderView());
+  if (MGR_APP.error) {
+    el.innerHTML = `<div class="pcard"><h6 class="text-danger">Could not load the requests</h6><div class="small text-secondary">${esc(MGR_APP.error)}</div><button class="btn btn-soft btn-sm mt-2" id="appr-retry">Try again</button></div>`;
+    const b = $("#appr-retry", el);
+    if (b) b.onclick = () => { MGR_APP.error = ""; MGR_APP.ready = false; renderView(); };
+    return;
+  }
+  if (!MGR_APP.ready) {
+    el.innerHTML = `<div class="pcard"><div class="spinner-border spinner-border-sm text-warning"></div> Loading the requests…</div>`;
+    return;
+  }
+  const all = MGR_APP.items || [];
+  const counts = {};
+  all.forEach((r) => { const k = S(r.kind) || "other"; counts[k] = (counts[k] || 0) + 1; });
+  const tab = MGR_APP.tab || "all";
+  const list = tab === "all" ? all : all.filter((r) => S(r.kind) === tab);
+  el.innerHTML = `<div class="pcard">
+      <div class="d-flex justify-content-between align-items-center"><div><div class="fw-bold">Approvals</div><small class="text-secondary">Your team only · ${all.length} waiting</small></div><button class="iconbtn" id="appr-refresh" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button></div>
+    </div>
+    <div class="pcard" style="display:flex;gap:6px;overflow:auto;padding:8px">${MGR_APP_KINDS.filter(([k]) => k === "all" || counts[k]).map(([k, l]) => `<button class="btn btn-soft btn-sm" data-apptab="${esc(k)}" style="${tab === k ? "background:#0B1F3A;color:#fff" : ""}">${esc(l)}${k === "all" ? " " + all.length : " " + (counts[k] || 0)}</button>`).join("")}</div>
+    ${list.length ? list.map((r) => {
+    const busy = MGR_APP.busy === r.id;
+    return `<div class="pcard">
+        <div class="d-flex justify-content-between align-items-center"><b>${esc(S(r.employeeName) || S(r.code) || "Rep")}</b><span class="badge-soft" style="background:rgba(201,162,75,.2);color:#9a7420">${esc(mgrKindLabel(S(r.kind)))}</span></div>
+        <div class="small text-secondary mt-1">${esc(mgrReqTitle(r))}</div>
+        ${S(r.description) ? `<div class="small mt-1">${esc(String(r.description).slice(0, 220))}</div>` : ""}
+        <div class="d-flex gap-2 mt-2">
+          <button class="btn btn-gold btn-sm flex-fill" data-ok="${esc(r.id)}" ${busy ? "disabled" : ""}>Approve</button>
+          <button class="btn btn-soft btn-sm flex-fill" data-no="${esc(r.id)}" ${busy ? "disabled" : ""}>Reject</button>
+        </div>
+      </div>`;
+  }).join("") : `<div class="pcard"><div class="text-secondary small">Nothing waiting in this tab.</div></div>`}`;
+  $$("[data-apptab]", el).forEach((b) => b.onclick = () => { MGR_APP.tab = b.dataset.apptab; renderView(); });
+  const rf = $("#appr-refresh", el);
+  if (rf) rf.onclick = () => { MGR_APP.ready = false; renderView(); };
+  $$("[data-ok]", el).forEach((b) => b.onclick = () => mgrDecide(all.find((x) => x.id === b.dataset.ok), true));
+  $$("[data-no]", el).forEach((b) => b.onclick = () => mgrDecide(all.find((x) => x.id === b.dataset.no), false));
+}
+function mgrViewReports(el) {
+  const m = mgr();
+  const vs = m.visits || [], reps = m.reps || [];
+  const planned = (m.plans || []).reduce((n, p) => n + (Array.isArray(p.days) ? p.days.length : 0), 0);
+  const mism = vs.filter((v) => S(v.locationStatus) === "mismatch").length;
+  const cov = planned ? Math.round(vs.length / planned * 100) : 0;
+  el.innerHTML = `<div class="pcard">
+      <div class="d-flex justify-content-between align-items-center mb-2"><div><div class="fw-bold">Reports</div><small class="text-secondary">Your team only · today</small></div><span class="badge-soft" style="background:rgba(120,130,150,.16);color:inherit">${reps.length} reps</span></div>
+      <div class="stat"><div><b>${vs.length}</b><span>visits</span></div><div><b>${planned}</b><span>planned</span></div><div><b>${cov}%</b><span>coverage</span></div></div>
+      <div class="small text-secondary mt-2">${mism} mismatched visit${mism === 1 ? "" : "s"} today</div>
+    </div>
+    <div class="pcard"><h6>Open</h6>
+      <button class="witem w-100 text-start" data-mgrrep="visits"><div class="d-flex justify-content-between align-items-center"><b>Visits detailed</b><span class="badge-soft" style="background:rgba(120,130,150,.16);color:inherit">${vs.length}</span></div><small class="text-secondary">Every visit today with its location status</small></button>
+      <button class="witem w-100 text-start" data-mgrrep="coverage"><div class="d-flex justify-content-between align-items-center"><b>Coverage by rep</b><span class="badge-soft" style="background:rgba(120,130,150,.16);color:inherit">${reps.length}</span></div><small class="text-secondary">Visits against the plan, per rep</small></button>
+      <button class="witem w-100 text-start" data-mgrrep="requests"><div class="d-flex justify-content-between align-items-center"><b>Requests and leaves</b><span class="badge-soft" style="background:rgba(120,130,150,.16);color:inherit">${(MGR_APP.items || []).length}</span></div><small class="text-secondary">What your team asked for</small></button>
+    </div>`;
+  $$("[data-mgrrep]", el).forEach((b) => b.onclick = () => {
+    const k = b.dataset.mgrrep;
+    if (k === "visits") {
+      openSheet(`<h5 class="fw-bold mb-2">Visits today</h5>` + (vs.length ? vs.map((v) => `<div class="pcard mb-2"><div class="d-flex justify-content-between"><b>${esc(v.doctorName || "")}</b>${riskBadge(v)}</div><small class="text-secondary">${esc(v.repName || "")} · ${esc(v.area || "")} · ${fmtTime(v.deviceTime)}</small></div>`).join("") : `<div class="text-secondary small">No visits today.</div>`));
+    } else if (k === "coverage") {
+      openSheet(`<h5 class="fw-bold mb-2">Coverage by rep</h5>` + (reps.length ? reps.map((r) => `<div class="pcard mb-2"><div class="d-flex justify-content-between"><b>${esc(r.name || "")}</b><span>${visitsOf(r.id).length} visits</span></div><small class="text-secondary">${esc(r.code || "")}</small></div>`).join("") : `<div class="text-secondary small">No reps.</div>`));
+    } else {
+      openSheet(`<h5 class="fw-bold mb-2">Requests and leaves</h5>` + ((MGR_APP.items || []).length ? MGR_APP.items.map((r) => `<div class="pcard mb-2"><b>${esc(S(r.employeeName) || "")}</b><div class="small text-secondary">${esc(mgrKindLabel(S(r.kind)))} · ${esc(mgrReqTitle(r))}</div></div>`).join("") : `<div class="text-secondary small">Nothing pending.</div>`));
+    }
+  });
+}
+var MGR_TABS = [["m-today", "Today", "bi-speedometer2", mgrViewToday], ["m-team", "Team", "bi-people", mgrViewTeam], ["m-appr", "Approvals", "bi-check2-square", mgrViewApprovals], ["m-rep", "Reports", "bi-bar-chart", mgrViewReports], ["more", "More", "bi-three-dots", mgrViewMore]];
 
 // shared-title.js
 var APP_TITLE = "Sernova Dashboard";
@@ -7932,16 +8114,27 @@ async function forgotPassword(code) {
   }
 }
 
+var AUR_CSS = '<style id="aur-css">\n.aur{position:fixed;inset:0;overflow:hidden;display:grid;place-items:center;background:#06070A;color:#F3F3F1}\n.aur.aur-light{background:#EEF1F6;color:#1B2430}\n.aur-orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.85;will-change:transform;pointer-events:none}\n.aur .o1{width:620px;height:620px;left:6%;top:-18%;background:radial-gradient(circle,rgba(120,90,220,.85),rgba(120,90,220,0) 66%);animation:aurD1 26s ease-in-out infinite alternate}\n.aur .o2{width:700px;height:700px;right:-10%;top:6%;background:radial-gradient(circle,rgba(216,150,60,.62),rgba(216,150,60,0) 66%);animation:aurD2 32s ease-in-out infinite alternate}\n.aur .o3{width:560px;height:560px;left:32%;bottom:-28%;background:radial-gradient(circle,rgba(40,170,190,.55),rgba(40,170,190,0) 66%);animation:aurD3 29s ease-in-out infinite alternate}\n@keyframes aurD1{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(90px,60px,0) scale(1.08)}}\n@keyframes aurD2{from{transform:translate3d(0,0,0) scale(1.05)}to{transform:translate3d(-80px,50px,0) scale(1)}}\n@keyframes aurD3{from{transform:translate3d(0,0,0) scale(1)}to{transform:translate3d(-60px,-40px,0) scale(1.1)}}\n.aur-grid{position:absolute;inset:0;opacity:.18;pointer-events:none;background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);background-size:48px 48px;-webkit-mask-image:radial-gradient(circle at 50% 45%,#000 0%,transparent 78%);mask-image:radial-gradient(circle at 50% 45%,#000 0%,transparent 78%)}\n.aur-light .aur-grid{opacity:.55;background-image:linear-gradient(rgba(20,30,50,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(20,30,50,.07) 1px,transparent 1px)}\n.aur-stage{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:16px;width:100%;padding:24px}\n.aur-brand{display:flex;align-items:center;gap:12px;min-height:42px}\n.aur-brand .aur-word{font-size:14px;letter-spacing:5px;text-transform:uppercase;font-weight:700}\n.aur-wrap{position:relative;width:min(428px,92vw);border-radius:22px;overflow:hidden;padding:1.5px;box-shadow:0 30px 80px rgba(0,0,0,.45)}\n.aur-bord{position:absolute;inset:-60%;background:conic-gradient(from 0deg,rgba(255,255,255,0) 0deg,rgba(216,178,94,1) 40deg,rgba(150,180,255,.95) 78deg,rgba(255,255,255,0) 120deg,rgba(255,255,255,0) 360deg);animation:aurSpin 9s linear infinite;will-change:transform}\n@keyframes aurSpin{to{transform:rotate(360deg)}}\n.aur-card{position:relative;border-radius:21px;padding:28px 32px 24px;background:rgba(10,12,17,.9);-webkit-backdrop-filter:blur(24px) saturate(150%);backdrop-filter:blur(24px) saturate(150%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06);text-align:start;margin:0}\n.aur-light .aur-card{background:#fff;box-shadow:inset 0 0 0 1px rgba(15,25,45,.06)}\n.aur-card .aur-h{font-size:22px;margin:0 0 4px;letter-spacing:-.4px;font-weight:700}\n.aur-card .aur-sub{color:#98A0AF;font-size:13px;margin:0 0 18px}\n.aur-light .aur-card .aur-sub{color:#5C6878}\n.aur-card .form-label{font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#8A90A0;font-weight:700;margin-bottom:6px}\n.aur-light .aur-card .form-label{color:#5C6878}\n.aur-card .form-control{height:44px;border-radius:11px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.13);color:inherit;font-size:14.5px}\n.aur-light .aur-card .form-control{background:#fff;border-color:#D8DFE8;color:#1B2430}\n.aur-card .form-control:focus{background:rgba(255,255,255,.08);border-color:rgba(216,178,94,.8);box-shadow:0 0 0 3px rgba(216,178,94,.14);color:inherit}\n.aur-light .aur-card .form-control:focus{background:#fff;color:#1B2430}\n.aur-card .btn-gold{background:linear-gradient(180deg,#E7C77F,#C9962B);border:0;color:#0A0B0E;font-weight:800;box-shadow:0 10px 28px rgba(201,150,43,.28)}\n.aur-card .btn-gold:hover,.aur-card .btn-gold:focus{background:linear-gradient(180deg,#EFD392,#D2A038);color:#0A0B0E}\n.aur-card .btn-link{color:#E4C479}\n.aur-light .aur-card .btn-link{color:#A8791C}\n.aur-theme{position:absolute;top:16px;inset-inline-end:16px;z-index:4}\n@media (prefers-reduced-motion: reduce){.aur-orb,.aur-bord{animation:none!important}}\n</style>';
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
-  $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
-    <form class="box" id="lf" autocomplete="off">
-      <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
-      <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
-      <div id="l-err"></div>
-      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button>
-      <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
+    $("#app").innerHTML = `${AUR_CSS}<div class="aur" id="lpw"><button class="iconbtn themebtn login-theme aur-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
+    <div class="aur-orb o1"></div><div class="aur-orb o2"></div><div class="aur-orb o3"></div><div class="aur-grid"></div>
+    <div class="aur-stage">
+      <div class="aur-brand"><span id="brand-mark">${mark}</span><span class="aur-word" id="brand-name">${esc(state.branding.name)}</span></div>
+      <div class="aur-wrap"><div class="aur-bord"></div>
+        <form class="aur-card" id="lf" autocomplete="off">
+          <h4 class="aur-h">Welcome back</h4><p class="aur-sub">Rep app</p>
+          <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
+          <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
+          <div id="l-err"></div>
+          <button class="btn btn-gold w-100 py-2 aur-btn" id="l-btn">Sign in</button>
+          <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button>
+        </form>
+      </div>
+    </div>
+  </div>`;
+  try { const __lpw = $("#lpw"); if (__lpw) { const __t = (typeof effective === "function" ? effective() : "") || document.documentElement.getAttribute("data-bs-theme") || "dark"; __lpw.classList.add(__t === "light" ? "aur-light" : "aur-dark"); } } catch (e) {}
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
