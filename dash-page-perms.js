@@ -1,9 +1,9 @@
 // شاشة الصلاحيات (المدير العام فقط): مصفوفة صلاحيات لكل مستخدم — تابات، صفحات، تقارير، أزرار، ومناطق.
 // تُحفظ في Firestore في مجموعة perms/{uid}، وتوصل للمستخدم لحظيًا بدون إعادة تسجيل دخول.
-import { state, listPerms, savePerms, clearPerms, listSupervisors } from "./dash-data.js?v=6.450";
-import { $, toast, skeleton } from "./dash-ui.js?v=6.450";
-import { esc, S } from "./shared-utils.js?v=6.450";
-import { GROUPS, can, areaList, restrictedCount, rangeOf, rangeState } from "./shared-perms.js?v=6.450";
+import { state, listPerms, savePerms, clearPerms, listSupervisors } from "./dash-data.js?v=6.454";
+import { $, toast, skeleton } from "./dash-ui.js?v=6.454";
+import { esc, S } from "./shared-utils.js?v=6.454";
+import { GROUPS, can, areaList, restrictedCount, rangeOf, rangeState } from "./shared-perms.js?v=6.454";
 
 const st = { uid: "", users: [], all: new Map(), ready: false, areas: [], q: "" };
 

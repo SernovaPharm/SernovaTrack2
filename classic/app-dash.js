@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.450";
+var APP_BUILD = "6.454";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21039,8 +21039,10 @@ async function pvBuildInner(key, from, to) {
       let o = by.get(k);
       if (!o) {
         o = { period: r.period, type: r.type || "Doctor", team: r.team, profile: r.profile, empCode: r.empCode, employee: r.employee, hiring: r.hiring, title: r.title, manager: r.manager, repId: r.repId, visited: 0, notVisited: 0, plans: 0, visits: 0, plannedVisits: 0, freq: 0 };
+        o._rows = [];
         by.set(k, o);
       }
+      o._rows.push(r);
       if (r.visits > 0) o.visited += 1; else o.notVisited += 1;
       o.plans += r.plans;
       o.visits += r.visits;
@@ -21048,30 +21050,21 @@ async function pvBuildInner(key, from, to) {
       o.freq += pvNum(r.freq);
     });
     /* 6.441: تقرير تغطية الملخص بالترتيب اللي كتبه البشمهندس — Total Customers = اللي اتزار + اللي ماتزارش */
-    /* 6.450: أرقام العملاء بقت تفتح قايمة العملاء نفسها (اتزار / ماتزارش / الكل) */
-    const vdVisitedIds = /* @__PURE__ */ new Set();
-    const vdLastOf = /* @__PURE__ */ new Map();
-    (visits || []).forEach((v) => {
-      const did = String(v.doctorId || "");
-      if (!did) return;
-      vdVisitedIds.add(did);
-      const t3 = String(v.deviceTime || v.dayKey || "");
-      if (!vdLastOf.has(did) || String(vdLastOf.get(did)) < t3) vdLastOf.set(did, t3);
-    });
-    const vdCustRows = (repId, type) => [...state.doctors.values()].filter((d) => {
-      if (S5(d.repId) !== S5(repId)) return false;
-      const meta = pvDocMeta(d);
-      return String(meta.type || "Doctor") === String(type || "Doctor");
-    }).map((d) => ({
-      name: S5(d.name), code: S5(d.code), area: S5(d.area) || S5(pvDocMeta(d).area),
-      last: vdLastOf.has(String(d.id)) ? pvDay(String(vdLastOf.get(String(d.id))).slice(0, 10)) : "",
-      visited: vdVisitedIds.has(String(d.id))
-    }));
+    /* 6.450/6.452: أرقام العملاء بتفتح نفس الصفوف اللي اتعدّت — نفس المصدر بالظبط،
+       فعدد اللي في الموديول بيساوي الرقم اللي في الجدول. الأعمدة الفاضية بتتشال. */
+    const mkDrill = (title, list) => {
+      const hasCode = list.some((c) => S5(c.code));
+      const hasLast = list.some((c) => S5(c.last));
+      const cols = [{ k: "name", h: "Customer" }];
+      if (hasCode) cols.push({ k: "code", h: "Code" });
+      cols.push({ k: "area", h: "Area" });
+      if (hasLast) cols.push({ k: "last", h: "Last visit" });
+      return vdDrillSpec(title, cols.map((c) => c.h), list.map((c) => cols.map((c2) => S5(c[c2.k]) || "-")));
+    };
     return [...by.values()].map((o) => {
-      const rowsAll = vdCustRows(o.repId, o.type);
-      const rowsVis = rowsAll.filter((c) => c.visited);
-      const rowsNot = rowsAll.filter((c) => !c.visited);
-      const mk = (title, list) => vdDrillSpec(title, ["Customer", "Code", "Area", "Last visit"], list.map((c) => [c.name, c.code, c.area, c.last || "-"]));
+      const rowsAll = (o._rows || []).map((r) => ({ name: r.docName, code: r.docCode, area: r.area, last: r.last, v: r.visits > 0 }));
+      const rowsVis = rowsAll.filter((c) => c.v);
+      const rowsNot = rowsAll.filter((c) => !c.v);
       const who = `${o.employee || ""}${o.type ? " \u00b7 " + o.type : ""}`;
       return Object.assign(o, {
         total: o.visited + o.notVisited,
@@ -21079,9 +21072,9 @@ async function pvBuildInner(key, from, to) {
         visitCov: pvPct(o.visits, o.freq),
         actualCov: pvPct(o.plannedVisits, o.plans),
         _drill: {
-          total: mk(`All customers \u2014 ${who} (${rowsAll.length})`, rowsAll),
-          visited: mk(`Visited customers \u2014 ${who} (${rowsVis.length})`, rowsVis),
-          notVisited: mk(`Not visited customers \u2014 ${who} (${rowsNot.length})`, rowsNot)
+          total: mkDrill(`All customers \u2014 ${who} (${rowsAll.length})`, rowsAll),
+          visited: mkDrill(`Visited customers \u2014 ${who} (${rowsVis.length})`, rowsVis),
+          notVisited: mkDrill(`Not visited customers \u2014 ${who} (${rowsNot.length})`, rowsNot)
         }
       });
     });
@@ -21561,7 +21554,7 @@ var PV_REPORTS = [
        Actual Plan Coverage · Total Customers (بالعربي) · Total Manager · Visited Customers */
     /* 6.445: التعديل الأخير — شيل Plans Count / Planning Coverage / Visits Count / Actual Plan Coverage،
        و Total Customer بين Manager و Visited Customers */
-    cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["total", "Total Customer"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"]] },
+    cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["total", "Total Customer"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"], ["visitCov", "Visits Coverage", "pct"]] },
   { k: "visitsSummary", t: "Visits Summary Report", period: "day", need: 1,
     filters: ["employee"],
     /* 6.351: the columns he specified, in his order */
@@ -21592,7 +21585,8 @@ var PV_REPORTS = [
     cols: [["code", "Code"], ["name", "Name"], ["profile", "Profile"], ["hiring", "Hiring Date"], ["manager", "Manager"], ["team", "Team"], ["booked", "Booked Leave Balance"], ["current", "Current Leave Balance"], ["clinic", "Clinic Visits"], ["org", "Organization Visits"], ["pharmacy", "Pharmacies Visits Count"], ["sales", "Total Sales"]] },
   { k: "geoArea", t: "Geo Area Assignment Report", period: "month", need: 1,
     filters: ["team"],
-    cols: [["areaCode", "Area Code"], ["area", "Area Name"], ["empCode", "Employee Code"], ["employee", "Employee Name"], ["profileCode", "Profile Code"], ["profile", "Profile Name"]] },
+    /* 6.454: شيل Profile Code و Profile Name */
+    cols: [["areaCode", "Area Code"], ["area", "Area Name"], ["empCode", "Employee Code"], ["employee", "Employee Name"]] },
   { k: "events", t: "Events Report", period: "day", need: 1,
     filters: ["team"],
     /* 6.411: الأعمدة اللي طلبها بالظبط: Day بدل Invitation date، وInvites جنب Total Cost */
@@ -22090,18 +22084,19 @@ var vd_reports_page = {
       .vd-tbl.vd-fit.co th:nth-child(11){width:6%}
       .vd-tbl.vd-fit.co th:nth-child(12){width:8%}
       /* 6.446: توزيع عرض الأعمدة على 12 عمود عشان الكلام مايتقطعش في نص الكلمة */
-      .vd-tbl.vd-fit.cs th:nth-child(1){width:7%}
-      .vd-tbl.vd-fit.cs th:nth-child(2){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(3){width:9%}
+      .vd-tbl.vd-fit.cs th:nth-child(1){width:6%}
+      .vd-tbl.vd-fit.cs th:nth-child(2){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(3){width:8%}
       .vd-tbl.vd-fit.cs th:nth-child(4){width:6%}
       .vd-tbl.vd-fit.cs th:nth-child(5){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(6){width:9%}
+      .vd-tbl.vd-fit.cs th:nth-child(6){width:8%}
       .vd-tbl.vd-fit.cs th:nth-child(7){width:8%}
-      .vd-tbl.vd-fit.cs th:nth-child(8){width:13%}
-      .vd-tbl.vd-fit.cs th:nth-child(9){width:11%}
+      .vd-tbl.vd-fit.cs th:nth-child(8){width:12%}
+      .vd-tbl.vd-fit.cs th:nth-child(9){width:10%}
       .vd-tbl.vd-fit.cs th:nth-child(10){width:7%}
       .vd-tbl.vd-fit.cs th:nth-child(11){width:7%}
       .vd-tbl.vd-fit.cs th:nth-child(12){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(13){width:6%}
       .vd-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
       .vd-tbl th{position:sticky;top:0;background:var(--soft);color:var(--title);text-align:start;padding:9px 10px;white-space:nowrap;font-weight:800;cursor:pointer;z-index:2;border-bottom:1px solid var(--line2)}
       .vd-tbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -22151,7 +22146,9 @@ var vd_reports_page = {
         /* 6.413: الفلاتر بقت من تعريف التقرير نفسه بدل الشريط الثابت */
         const VB = {
           expensesReport: ["employee", "from", "to", "manager", "exptype"],
-          events: ["from", "to", "team", "employee", "event"]
+          events: ["from", "to", "team", "employee", "event"],
+          /* 6.454: تقرير توزيع المناطق من غير فلتر نوع العميل */
+          geoArea: ["employee"]
         };
         const keys2 = VB[PV_ST.key] || ["employee", "from", "to", "type"];
         const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
@@ -22390,7 +22387,11 @@ body.dark .vdm,html.dark .vdm,[data-theme="dark"] .vdm,[data-bs-theme="dark"] .v
 .vdm-tbl tbody tr:hover{background:var(--vdm-soft)}
 .vdm-empty{padding:34px 18px;text-align:center;color:var(--vdm-mut);font-size:13px}
 .vdm-empty i{display:block;font-size:26px;opacity:.5;margin-bottom:8px}
-.vdm-foot{display:flex;justify-content:flex-end;gap:8px}
+.vdm-foot{display:flex;justify-content:flex-end;align-items:center;gap:10px;flex-wrap:wrap;width:100%;row-gap:8px}
+.vdm-foot .btn{white-space:nowrap!important;flex:0 0 auto;min-width:0;display:inline-flex;align-items:center;gap:6px}
+.vdm-tbl{max-height:min(62vh,620px);overflow:auto;border:1px solid var(--vdm-line);border-radius:12px}
+.vdm-tbl table{min-width:520px}
+.vdm .mb-2 input[type="search"]{max-width:420px}
 `;
     document.head.appendChild(st);
   } catch (e) {
@@ -22436,7 +22437,7 @@ function vdDrillShow(spec) {
   </div>`;
   modal(spec.title, html, {
     size: "modal-lg",
-    footer: `<div class="vdm-foot"><button type="button" class="btn btn-soft px-3" id="vdm-xls"><i class="bi bi-file-earmark-excel ms-1"></i> Export to Excel</button><button type="button" class="btn btn-soft px-3" id="vdm-prn"><i class="bi bi-printer ms-1"></i> Print</button><button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button></div>`,
+    footer: `<div class="vdm-foot"><button type="button" class="btn btn-soft px-3" id="vdmExportBtn"><i class="bi bi-file-earmark-excel ms-1"></i> Export to Excel</button><button type="button" class="btn btn-soft px-3" id="vdmPrintBtn"><i class="bi bi-printer ms-1"></i> Print</button><button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button></div>`,
     onMount: (w) => {
       const q = w.querySelector("#vdm-q");
       if (q) q.oninput = () => {
@@ -22445,7 +22446,7 @@ function vdDrillShow(spec) {
           tr.style.display = !s2 || String(tr.innerText || "").toLowerCase().indexOf(s2) >= 0 ? "" : "none";
         });
       };
-      const xl = w.querySelector("#vdm-xls");
+      const xl = w.querySelector("#vdmExportBtn");
       if (xl) xl.onclick = async () => {
         try {
           await exportParts({ filename: `${String(spec.title || "records").replace(/[^\w\u0600-\u06FF -]/g, "").slice(0, 40) || "records"}.xlsx`, parts: [{ name: String(spec.title || "Records").slice(0, 28), headers: head, rows: list }] });
@@ -22454,7 +22455,7 @@ function vdDrillShow(spec) {
           toast2(errText(e), "err");
         }
       };
-      const pr = w.querySelector("#vdm-prn");
+      const pr = w.querySelector("#vdmPrintBtn");
       if (pr) pr.onclick = () => {
         try {
           printReport({ title: spec.title || "Records", parts: [{ name: String(spec.title || "Records").slice(0, 28), headers: head, rows: list }] });
