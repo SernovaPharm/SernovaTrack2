@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.456";
+var APP_BUILD = "6.458";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -22715,7 +22715,7 @@ function vdPageHtml() {
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
   /* 6.455: عمود فاضي بالكامل مبيتعرضش — توزيع المناطق: Area Code */
-  const cols2 = PV_ST.key === "geoArea" && !rows.some((r) => S5(r.areaCode)) ? cols2.filter((c) => c[0] !== "areaCode") : cols2;
+  const cols2 = PV_ST.key === "geoArea" && !rows.some((r) => S5(r.areaCode)) ? rep.cols.filter((c) => c[0] !== "areaCode") : rep.cols;
   const size = PV_ST.size;
   const dayLog = PV_ST.key === "visitsDetailed";
   const isPct = (k2) => (cols2.find((c) => c[0] === k2) || [])[2] === "pct";
@@ -23229,25 +23229,25 @@ function vdSum2Html() {
       }
     }));
     rowCount += rowsOfDay.length;
-    body += `<tr class="vd-day" data-s2day="${esc(day)}"><td colspan="7"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(fmtShortDate(day))}</b><span class="vd-dsum">${vSum} visits \\u00b7 ${pSum} planned \\u00b7 ${uSum} unplanned \\u00b7 ${uniq.size} customers</span></td></tr>`;
+    body += `<tr class="vd-day" data-s2day="${esc(day)}"><td colspan="7"><i class="bi bi-chevron-${isOpen ? "down" : "right"}"></i><b>${esc(fmtShortDate(day))}</b><span class="vd-dsum">${vSum} visits · ${pSum} planned · ${uSum} unplanned · ${uniq.size} customers</span></td></tr>`;
     if (isOpen) rowsOfDay.forEach((r) => {
       const u = new Map();
       rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k, i) => {
         if (!u.has(k)) u.set(k, (x.custRows || [])[i] || [k, "", ""]);
       }));
       const uRows = [...u.values()];
-      const uSpec = vdDrillSpec(`Customers visited \\u2014 ${r.employee || ""}`, ["Customer", "Code", "Area"], uRows);
+      const uSpec = vdDrillSpec(`Customers visited — ${r.employee || ""}`, ["Customer", "Code", "Area"], uRows);
       body += vdSum2RowHtml(r, uSpec, uRows.length);
     });
-    body += `<tr class="vd-dtot"><td>Total \\u2014 ${esc(fmtShortDate(day))}</td><td></td>${vdSum2Cell(vdDrillSpec(`Visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs), vSum)}${vdSum2Cell(vdDrillSpec(`Planned visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") < 0)), pSum)}${vdSum2Cell(vdDrillSpec(`Unplanned visits \\u2014 ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") >= 0)), uSum)}${vdSum2Cell(vdDrillSpec(`Customers visited \\u2014 ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], dCust), cSum)}${vdSum2Cell(vdDrillSpec(`Visited unique \\u2014 ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], [...uniq.values()]), uniq.size)}</tr>`;
+    body += `<tr class="vd-dtot"><td>Total — ${esc(fmtShortDate(day))}</td><td></td>${vdSum2Cell(vdDrillSpec(`Visits — ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs), vSum)}${vdSum2Cell(vdDrillSpec(`Planned visits — ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") < 0)), pSum)}${vdSum2Cell(vdDrillSpec(`Unplanned visits — ${fmtShortDate(day)}`, ["Customer", "Date", "Time", "Employee", "Status"], drecs.filter((x) => String(x[4] || "").toLowerCase().indexOf("unplanned") >= 0)), uSum)}${vdSum2Cell(vdDrillSpec(`Customers visited — ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], dCust), cSum)}${vdSum2Cell(vdDrillSpec(`Visited unique — ${fmtShortDate(day)}`, ["Customer", "Code", "Area"], [...uniq.values()]), uniq.size)}</tr>`;
   });
   const gtCells = grand.cells.map((c) => vdSum2Cell(c.spec, c.pct ? c.v : c.v)).join("");
   const allOpen = dayList.every(([d]) => !!open[d]);
   return `<div class="vd-card" style="padding:0;overflow:hidden">
     <div class="vd-scroll"><table class="vd-tbl vd-s2"><thead><tr><th>Employee</th><th>Type</th><th>Visits</th><th>Planned</th><th>Unplanned</th><th title="Distinct customers visited that day for this employee and type">Customers visited</th><th title="Distinct customers visited that day by this employee, whatever the type">Visited unique</th></tr></thead><tbody>${body}</tbody></table></div>
-    <div class="vd-gth"><i class="bi bi-calculator"></i> Grand total \\u2014 the whole period</div>
+    <div class="vd-gth"><i class="bi bi-calculator"></i> Grand total — the whole period</div>
     <div class="vd-scroll" style="border-top:0"><table class="vd-tbl vd-s2 vd-gt"><thead><tr><th>Total list</th><th>Visited</th><th>Not visited</th><th>Visits</th><th>Working day</th><th>Call rate</th><th>Coverage</th></tr></thead><tbody><tr class="vd-gtr">${gtCells}</tr></tbody></table></div>
-    <div class="vd-foot"><span>${dayList.length} ${dayList.length === 1 ? "day" : "days"} \\u00b7 ${rowCount} ${rowCount === 1 ? "row" : "rows"}</span><span><button type="button" class="vd-pg2" id="s2-all">${allOpen ? "Collapse all" : "Expand all"}</button></span><div style="flex:1"></div>
+    <div class="vd-foot"><span>${dayList.length} ${dayList.length === 1 ? "day" : "days"} · ${rowCount} ${rowCount === 1 ? "row" : "rows"}</span><span><button type="button" class="vd-pg2" id="s2-all">${allOpen ? "Collapse all" : "Expand all"}</button></span><div style="flex:1"></div>
       <button type="button" class="vd-b" id="s2-xls" title="Export To Excel"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42"></i> Export To Excel</button>
       <button type="button" class="vd-b" id="s2-print" title="Print"><i class="bi bi-printer"></i> Print</button>
       <button type="button" class="vd-b" id="s2-refresh" title="Refresh"><i class="bi bi-arrow-clockwise"></i> Refresh</button></div></div>`;
@@ -23268,11 +23268,11 @@ function vdSum2Sheet() {
       rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k) => u.add(k)));
       rows.push([r.employee || "", r.type || "", r.visits, r.planned, r.unplanned, r.custVisited, u.size]);
     });
-    rows.push(["Total \\u2014 " + fmtShortDate(day), "", vSum, pSum, uSum, cSum, uniq.size]);
+    rows.push(["Total — " + fmtShortDate(day), "", vSum, pSum, uSum, cSum, uniq.size]);
     rows.push(["", "", "", "", "", "", ""]);
   });
   const g = vdSum2Grand().cells.map((c) => c.v);
-  rows.push(["Grand total \\u2014 the whole period", "", "", "", "", "", ""]);
+  rows.push(["Grand total — the whole period", "", "", "", "", "", ""]);
   rows.push(["Total list", "Visited", "Not visited", "Visits", "Working day", "Call rate", "Coverage"]);
   rows.push(g);
   return rows;
@@ -23288,17 +23288,17 @@ function vdSum2PrintHtml() {
     const cSum = rowsOfDay.reduce((n, r) => n + (Number(r.custVisited) || 0), 0);
     const uniq = new Set();
     rowsOfDay.forEach((r) => (r.custKeys || []).forEach((k) => uniq.add(k)));
-    html += `<tr><td colspan="7"><b>${esc2(fmtShortDate(day) + " " + day.slice(0, 4))}</b> \\u2014 ${vSum} visits \\u00b7 ${pSum} planned \\u00b7 ${uSum} unplanned \\u00b7 ${uniq.size} customers</td></tr>`;
+    html += `<tr><td colspan="7"><b>${esc2(fmtShortDate(day) + " " + day.slice(0, 4))}</b> — ${vSum} visits · ${pSum} planned · ${uSum} unplanned · ${uniq.size} customers</td></tr>`;
     rowsOfDay.forEach((r) => {
       const u = new Set();
       rowsOfDay.filter((x) => String(x.repId || "") === String(r.repId || "")).forEach((x) => (x.custKeys || []).forEach((k) => u.add(k)));
       html += `<tr><td>${esc2(r.employee)}</td><td>${esc2(r.type)}</td><td class="n">${esc2(r.visits)}</td><td class="n">${esc2(r.planned)}</td><td class="n">${esc2(r.unplanned)}</td><td class="n">${esc2(r.custVisited)}</td><td class="n">${esc2(u.size)}</td></tr>`;
     });
-    html += `<tr><td colspan="2"><b>Total \\u2014 ${esc2(fmtShortDate(day))}</b></td><td class="n"><b>${vSum}</b></td><td class="n"><b>${pSum}</b></td><td class="n"><b>${uSum}</b></td><td class="n"><b>${cSum}</b></td><td class="n"><b>${uniq.size}</b></td></tr>`;
+    html += `<tr><td colspan="2"><b>Total — ${esc2(fmtShortDate(day))}</b></td><td class="n"><b>${vSum}</b></td><td class="n"><b>${pSum}</b></td><td class="n"><b>${uSum}</b></td><td class="n"><b>${cSum}</b></td><td class="n"><b>${uniq.size}</b></td></tr>`;
   });
   html += `</tbody></table>`;
   const g = vdSum2Grand().cells.map((c) => c.v);
-  html += `<h3>Grand total \\u2014 the whole period</h3><table class="pr-tbl pr-fixed"><thead><tr><th>Total list</th><th>Visited</th><th>Not visited</th><th>Visits</th><th>Working day</th><th>Call rate</th><th>Coverage</th></tr></thead><tbody><tr>${g.map((v) => `<td class="n"><b>${esc2(v)}</b></td>`).join("")}</tr></tbody></table>`;
+  html += `<h3>Grand total — the whole period</h3><table class="pr-tbl pr-fixed"><thead><tr><th>Total list</th><th>Visited</th><th>Not visited</th><th>Visits</th><th>Working day</th><th>Call rate</th><th>Coverage</th></tr></thead><tbody><tr>${g.map((v) => `<td class="n"><b>${esc2(v)}</b></td>`).join("")}</tr></tbody></table>`;
   return html;
 }
 var vd_sum2_page = {
@@ -23313,7 +23313,7 @@ var vd_sum2_page = {
     const draw = () => {
       const out = host.querySelector("#s2-out");
       if (!out) return;
-      out.innerHTML = VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading\\u2026</div></div>`;
+      out.innerHTML = VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading…</div></div>`;
       wireOut(out);
     };
     const wireOut = (out) => {
@@ -23335,7 +23335,7 @@ var vd_sum2_page = {
         if (!VD_S2.loaded) return;
         try {
           await exportParts({ filename: "Visits Summary Report.xlsx", parts: [{ name: "Visits Summary", headers: VD_S2_COLS, rows: vdSum2Sheet() }] });
-          toast2("Excel exported \\u2014 every day, every row, with the totals.", "ok");
+          toast2("Excel exported — every day, every row, with the totals.", "ok");
         } catch (e) {
           toast2(errText(e), "err");
         }
@@ -23352,6 +23352,18 @@ var vd_sum2_page = {
       if (rf) rf.onclick = () => load();
     };
     host.innerHTML = `<style>
+      /* 6.457: الشاشة دي مش بتستخدم ستايل صفحة التقارير، فلازم ستايلها معاها */
+      .vd-scroll{overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:6px}
+      .vd-tbl{width:100%;border-collapse:collapse;font-size:12px}
+      .vd-tbl th{position:sticky;top:0;background:var(--soft);color:var(--title);text-align:start;padding:9px 10px;white-space:nowrap;font-weight:800;border-bottom:1px solid var(--line2)}
+      .vd-tbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+      .vd-drill{border:0;background:none;padding:0;font:inherit;color:var(--gold-ink);font-weight:800;cursor:pointer}
+      .vd-drill:hover{color:var(--gold)}
+      .vd-n{font-variant-numeric:tabular-nums;font-weight:700}
+      .vd-foot{display:flex;align-items:center;gap:14px;padding:10px 14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--mut);flex-wrap:wrap}
+      .vd-foot > *{flex:0 0 auto}
+      .vd-b{display:inline-flex !important;align-items:center;gap:6px;white-space:nowrap;flex:0 0 auto !important;border:1px solid var(--line2);background:var(--soft);color:var(--title);border-radius:6px;padding:6px 12px !important;font-family:inherit;font-size:12px;font-weight:800;cursor:pointer;height:32px !important;width:auto !important;min-width:0}
+      .vd-b i{font-size:13px}
       .vd-s2{font-size:12px}
       .vd-s2 td,.vd-s2 th{padding:7px 9px;white-space:nowrap}
       .vd-s2 tr.vd-day td{background:var(--soft);font-weight:800;color:var(--title);cursor:pointer;border-top:1px solid var(--line2)}
@@ -23371,7 +23383,7 @@ var vd_sum2_page = {
       <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "s2-type", value: VD_S2.type, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>
       <div style="flex:1"></div>
     </div></div>
-    <div id="s2-out">${VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading\\u2026</div></div>`}</div>`;
+    <div id="s2-out">${VD_S2.loaded ? vdSum2Html() : `<div class="vd-card"><div class="vd-gz">Loading…</div></div>`}</div>`;
     const load = async () => {
       const out = host.querySelector("#s2-out");
       if (!out) return;
