@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.435";
+var APP_BUILD = "6.436";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -7169,6 +7169,9 @@ function bindPicker(root, id, onChange) {
   if (!box) return null;
   const hid = box.querySelector(`#${id}`), btn = box.querySelector(".pk-btn"), curEl = box.querySelector(".pk-cur"), pop = box.querySelector(".pk-pop"), q2 = box.querySelector(".pk-q"), list3 = box.querySelector(".pk-list");
   let items = [...list3.querySelectorAll(".pk-i")];
+  /* 6.436: بنحتفظ بعنصر "الكل" وبنقارن القايمة بمحتواها مش بعددها */
+  const allNode = list3.querySelector('.pk-i[data-v=""]');
+  let pkSig = items.map((x3) => String(x3.dataset.v)).join("|");
   const rebuild = () => {
     const fn = box.__pkItems;
     if (typeof fn !== "function") return;
@@ -7178,8 +7181,11 @@ function bindPicker(root, id, onChange) {
     } catch (e) {
       list = [];
     }
-    if (!list.length || list.length === items.length) return;
-    list3.innerHTML = list.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("");
+    if (!list.length) return;
+    const sig = list.map((x3) => String(x3.v)).join("|");
+    if (sig === pkSig) return;
+    pkSig = sig;
+    list3.innerHTML = (allNode ? allNode.outerHTML : "") + list.map((x3) => `<button type="button" class="pk-i" data-v="${esc(x3.v)}" role="option"><span class="kd-av kd-av-rep" data-nt>${esc(ini(x3.label))}</span><span class="pk-t"><span class="pk-nm">${esc(x3.label)}</span>${x3.sub ? `<small>${esc(x3.sub)}</small>` : ""}</span></button>`).join("");
     items = [...list3.querySelectorAll(".pk-i")];
   };
   const norm8 = (s) => String(s || "").toLowerCase().replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآٱ]/g, "\u0627").replace(/ى/g, "\u064A").replace(/ة/g, "\u0647").replace(/\s+/g, " ").trim();
@@ -7187,7 +7193,8 @@ function bindPicker(root, id, onChange) {
   let idx = -1;
   const labelOf = (v) => {
     const it = items.find((x3) => x3.dataset.v === String(v));
-    return it ? it.querySelector(".pk-nm").textContent : "";
+    /* 6.436: لو القيمة مش لاقية عنصرها في القايمة بنعرض القيمة نفسها — مش بنرجع لـ placeholder */
+    return it ? it.querySelector(".pk-nm").textContent : String(v == null ? "" : v);
   };
   const xEl = box.querySelector(".pk-x");
   const paint2 = () => {
@@ -7366,10 +7373,14 @@ function bindPicker(root, id, onChange) {
       if (pick) choose(pick);
     }
   });
-  items.forEach((it) => it.addEventListener("click", (e) => {
+  /* 6.436: الاختيار بالتفويض على القايمة نفسها. القايمة بتتبني من جديد كل مرة تتفتح
+     (rebuild)، فالهاندلرز اللي كانت متحطة على العناصر القديمة كانت بتضيع والاختيار مابيمسكش */
+  list3.addEventListener("click", (e) => {
+    const it = e.target && e.target.closest ? e.target.closest(".pk-i") : null;
+    if (!it || !list3.contains(it)) return;
     e.preventDefault();
     choose(it);
-  }));
+  });
   const onDoc = (e) => {
     if (!box.isConnected) {
       document.removeEventListener("mousedown", onDoc);

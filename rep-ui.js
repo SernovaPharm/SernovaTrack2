@@ -1,7 +1,7 @@
-import { esc, normText } from "./shared-utils.js?v=6.435";
-import { toast as slimToast } from "./shared-toast.js?v=6.435";
-import { translateTree } from "./shared-i18n.js?v=6.435";
-import { LOC_STATUS } from "./shared-constants.js?v=6.435";
+import { esc, normText } from "./shared-utils.js?v=6.436";
+import { toast as slimToast } from "./shared-toast.js?v=6.436";
+import { translateTree } from "./shared-i18n.js?v=6.436";
+import { LOC_STATUS } from "./shared-constants.js?v=6.436";
 
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
