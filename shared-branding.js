@@ -1,7 +1,7 @@
 // هوية الشركة: الاسم والشعار، تُقرأ للجميع ويكتبها المدير (settings/branding)
 // v2.76: نفس المستند فيه خريطة الدخول (logins) اللي شاشات الدخول بتقراها قبل تسجيل الدخول.
-import { db } from "./shared-firebase-config.js?v=6.423";
-import { doc, getDoc, setDoc } from "./shared-fb.js?v=6.423";
+import { db } from "./shared-firebase-config.js?v=6.424";
+import { doc, getDoc, setDoc } from "./shared-fb.js?v=6.424";
 
 export const DEFAULT_BRAND = { name: "PharmaTrack", logo: "" };
 

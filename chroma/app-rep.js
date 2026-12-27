@@ -1698,7 +1698,7 @@ async function readRequestFiles(input) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.423";
+var APP_BUILD = "6.424";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -8118,23 +8118,13 @@ var AUR_CSS = '<style id="aur-css">\n.aur{position:fixed;inset:0;overflow:hidden
 function renderLogin(err = "", notice = "") {
   if (!notice) notice = peekNotice();
   const mark = brandMark(state.branding, "logo brand-img") || `<div class="logo">PT</div>`;
-    $("#app").innerHTML = `${AUR_CSS}<div class="aur" id="lpw"><button class="iconbtn themebtn login-theme aur-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button>
-    <div class="aur-orb o1"></div><div class="aur-orb o2"></div><div class="aur-orb o3"></div><div class="aur-grid"></div>
-    <div class="aur-stage">
-      <div class="aur-brand"><span id="brand-mark">${mark}</span><span class="aur-word" id="brand-name">${esc(state.branding.name)}</span></div>
-      <div class="aur-wrap"><div class="aur-bord"></div>
-        <form class="aur-card" id="lf" autocomplete="off">
-          <h4 class="aur-h">Welcome back</h4><p class="aur-sub">Rep app</p>
-          <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
-          <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
-          <div id="l-err"></div>
-          <button class="btn btn-gold w-100 py-2 aur-btn" id="l-btn">Sign in</button>
-          <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button>
-        </form>
-      </div>
-    </div>
-  </div>`;
-  try { const __lpw = $("#lpw"); if (__lpw) { const __t = (typeof effective === "function" ? effective() : "") || document.documentElement.getAttribute("data-bs-theme") || "dark"; __lpw.classList.add(__t === "light" ? "aur-light" : "aur-dark"); } } catch (e) {}
+    $("#app").innerHTML = `<div class="login"><button class="iconbtn themebtn login-theme" data-themebtn title="Theme"><i class="bi bi-circle-half"></i></button><span id="brand-mark">${mark}</span><h1 id="brand-name">${esc(state.branding.name)}</h1><p>Rep app</p>
+    <form class="box" id="lf" autocomplete="off">
+      <label class="form-label fw-bold">Code</label><input id="l-code" class="form-control mb-3" autocapitalize="off" autocomplete="username" placeholder="Rep code R-0001 or manager code M-0001">
+      <label class="form-label fw-bold">Password</label><input id="l-pin" type="password" maxlength="128" class="form-control pin mb-3" autocomplete="current-password" autocapitalize="off" spellcheck="false" placeholder="Your password">
+      <div id="l-err"></div>
+      <button class="btn btn-gold w-100 py-2" id="l-btn">Sign in</button>
+      <button type="button" class="btn btn-link w-100 mt-1" id="l-forgot" style="font-size:.85rem">Forgot password?</button></form></div>`;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#l-btn");
