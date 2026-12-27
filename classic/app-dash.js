@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.428";
+var APP_BUILD = "6.430";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2478,44 +2478,127 @@ var norm = (list3, k) => list3.sort((a, b) => sortBy(a, b, k));
 var started3 = false;
 function startFF() {
   if (started3) return;
+  /* 6.429: ممنوع نفتح المستمعين قبل ما الجلسة تتعرف — القواعد بترفض القراءة لو البروفايل
+     لسه ما وصلش، والمستمع المرفوض بيقفل للأبد فالشاشة تفضل تقول "No permission". */
+  if (!signedIn || !state.uid) return;
   started3 = true;
-  const w = (name, key, field) => (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, name), (s) => {
-    const rawRows = s.docs.map((d) => {
-      const v = { id: d.id, ...d.data() };
-      if (v.code) v.code = String(v.code).toUpperCase();
-      return v;
-    });
-    // 6.252: نفس سكوب المدير اللي على المناديب والأطباء والزيارات، بيتطبق على الموظفين والفرق
-    ff.raw = ff.raw || {};
-    ff.raw[key] = rawRows;
-    ff[key] = scopeFFRows(key, rawRows);
+  /* 6.429: لو مدير الفريق مش مسموح له يقرا كل الموظفين (قواعد قديمة منشورة)، بنبني
+     قايمة الموظفين من فريقه هو من users — الإجازات والوقت الإداري بيفضلوا شغالين. */
+  const supEmployeesFallback = () => {
     try {
-      window.__ptFF = ff;
+      if (typeof isSup !== "function" || !isSup()) return false;
+      const rows = (state.reps ? [...state.reps.values()] : []).map((r) => ({
+        id: r.id,
+        name: r.name || "",
+        code: r.code || "",
+        team: r.team || r.teamName || "",
+        manager: r.managerName || "",
+        managerId: r.managerId || state.uid,
+        area: r.area || "",
+        phone: r.phone || "",
+        status: r.status || "active",
+        _fromUsers: true
+      })).filter((r) => r.name || r.code);
+      if (!rows.length) return false;
+      ff.raw = ff.raw || {};
+      ff.raw.employees = rows;
+      ff.employees = rows;
+      ff.ready.employees = true;
+      delete ff.err.employees;
+      notify();
+      return true;
     } catch (e) {
+      return false;
     }
-    norm(ff[key], field);
-    ff.ready[key] = true;
-    // 6.364: القراءة نجحت — بنمسح أي رفض قديم اتسجل قبل ما الجلسة تتجهز، عشان شريط
-    // "No permission" ما يفضلش ظاهر فوق بيانات موجودة فعلاً.
-    try {
-      delete ff.err[key];
-    } catch (e) {
-    }
-    if (!s.metadata.fromCache) ff.live[key] = true;
-    notify();
-    try {
-      maybeRepairLinks();
-    } catch (e) {
-    }
-  }, (e) => {
-    ff.err[key] = e;
-    ff.ready[key] = true;
-    notify();
-  });
+  };
+  try {
+    window.__ffSupFallback = supEmployeesFallback;
+  } catch (e) {
+  }
+  const w = (name, key, field) => {
+    let tries = 0;
+    let stop = null;
+    const attach = () => {
+      stop = (0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, name), (s) => {
+        const rawRows = s.docs.map((d) => {
+          const v = { id: d.id, ...d.data() };
+          if (v.code) v.code = String(v.code).toUpperCase();
+          return v;
+        });
+        ff.raw = ff.raw || {};
+        ff.raw[key] = rawRows;
+        ff[key] = scopeFFRows(key, rawRows);
+        try {
+          window.__ptFF = ff;
+        } catch (e) {
+        }
+        norm(ff[key], field);
+        ff.ready[key] = true;
+        tries = 0;
+        try {
+          delete ff.err[key];
+        } catch (e) {
+        }
+        if (!s.metadata.fromCache) ff.live[key] = true;
+        if (key === "employees" && isSup() && !rawRows.length) supEmployeesFallback();
+        notify();
+        try {
+          maybeRepairLinks();
+        } catch (e) {
+        }
+      }, (e) => {
+        const code = String(e && e.code || "");
+        /* 6.429: الرفض وقت الإقلاع مش نهائي — بنعيد المحاولة بتأخير متزايد بدون شريط أحمر */
+        const willRetry = code.indexOf("permission-denied") >= 0 && tries < 5;
+        if (key === "employees" && supEmployeesFallback()) {
+          if (willRetry) {
+            tries++;
+            setTimeout(() => {
+              try {
+                if (stop) stop();
+              } catch (x) {
+              }
+              try {
+                attach();
+              } catch (x) {
+              }
+            }, Math.min(2e4, 1500 * tries * tries));
+          }
+          notify();
+          return;
+        }
+        if (willRetry) {
+          tries++;
+          setTimeout(() => {
+            try {
+              if (stop) stop();
+            } catch (x) {
+            }
+            try {
+              attach();
+            } catch (x) {
+            }
+          }, Math.min(2e4, 1500 * tries * tries));
+          notify();
+          return;
+        }
+        ff.err[key] = e;
+        ff.ready[key] = true;
+        if (key !== "employees" && isSup()) {
+          /* بيانات إدارية مش من حق مدير الفريق: قايمة فاضية بدون شريط أحمر */
+          ff[key] = [];
+          delete ff.err[key];
+        }
+        notify();
+      });
+    };
+    attach();
+  };
   w("employees", "employees", "name");
   w("managers", "managers", "name");
   w("teams", "teams", "name");
 }
+
 var ffReady = (k) => !!ff.ready[k];
 var ffError = (k) => ff.err[k] || null;
 var teamUsers = (name) => (asArray(ff.employees)).filter((e) => String(e.team || "").trim() === String(name || "").trim());
@@ -3780,6 +3863,11 @@ function start() {
   state.unsubs.push((0, shared_fb_exports.onSnapshot)(sup ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, "users"), (0, shared_fb_exports.where)("managerId", "==", myUid)) : (0, shared_fb_exports.collection)(db, "users"), (s) => {
     state.reps = new Map(s.docs.map((d) => [d.id, normRep(d.id, d.data())]));
     mark("reps");
+    /* 6.429: قايمة الموظفين الاحتياطية لمدير الفريق بتتبني من فريقه — بنعيد بناءها لما الفريق يوصل */
+    try {
+      if (typeof isSup === "function" && isSup() && ff && ff.ready && ff.ready.employees && ff.err && ff.err.employees && window.__ffSupFallback) window.__ffSupFallback();
+    } catch (e) {
+    }
     try {
       maybeRepairLinks();
     } catch (e) {
@@ -17624,10 +17712,10 @@ var dash_page_customers_default = {
       const repItems = empsInMgr.filter((e) => e.empId && counts.get(String(e.empId))).map((e) => ({
         v: "emp:" + e.empId,
         label: e.name || "",
-        sub: [e.code, `${counts.get(String(e.empId))} doctor${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
+        sub: [e.code, `${counts.get(String(e.empId))} customer${counts.get(String(e.empId)) === 1 ? "" : "s"}`].filter(Boolean).join(" · ")
       }));
-      if (oldCount) repItems.push({ v: "__old", label: "Not linked to an employee", sub: `${oldCount} doctor${oldCount === 1 ? "" : "s"}` });
-      if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} doctor${noneCount === 1 ? "" : "s"}` });
+      if (oldCount) repItems.push({ v: "__old", label: "Not linked to an employee", sub: `${oldCount} customer${oldCount === 1 ? "" : "s"}` });
+      if (noneCount) repItems.push({ v: "__none", label: "Unassigned", sub: `${noneCount} customer${noneCount === 1 ? "" : "s"}` });
       if (q.rep && !repItems.some((i) => i.v === q.rep)) q.rep = "";
       const repLabel = q.rep ? (repItems.find((i) => i.v === q.rep) || {}).label || "" : "All reps";
       const matchRep = (r) => {
@@ -17673,7 +17761,7 @@ var dash_page_customers_default = {
               <td class="text-nowrap text-end"><button class="btn btn-soft btn-sm" data-viewdoc="${esc(r.id)}" title="Details" aria-label="Details"><i class="bi bi-eye"></i></button>${canAct("doctors", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("doctors", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
             </tr>`;
       host.innerHTML = pageHead(
-        "Doctors",
+        "Customers",
         "",
         `${lvClearBtn()}${canAct("doctors", "import") ? `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>` : ""}
          <button class="btn btn-soft" id="cu-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
@@ -17752,7 +17840,7 @@ var dash_page_customers_default = {
           ["Visits recorded", String(visits.length)],
           ["Last visit", last ? `${fmtDay2(last.dayKey)} · ${fmtTime(visitTime(last))}` : ""]
         ];
-        modal(esc(r.name || "Doctor"), `<div class="rq-head"><b>${esc(r.name || "")}</b></div><dl class="row rq-dl">${pairs.filter(([, v]) => v != null && v !== "" && v !== "\u2014").map(([k, v]) => `<dt class="col-5">${esc(k)}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl><div class="lvtrial rq-history"><div class="lvsec">History</div><div class="rq-nohist">No history yet.</div></div>`, { size: "modal-lg", footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
+        modal(esc(r.name || "Customer"), `<div class="rq-head"><b>${esc(r.name || "")}</b></div><dl class="row rq-dl">${pairs.filter(([, v]) => v != null && v !== "" && v !== "\u2014").map(([k, v]) => `<dt class="col-5">${esc(k)}</dt><dd class="col-7 text-break">${esc(v)}</dd>`).join("")}</dl><div class="lvtrial rq-history"><div class="lvsec">History</div><div class="rq-nohist">No history yet.</div></div>`, { size: "modal-lg", footer: '<button class="btn btn-soft" data-bs-dismiss="modal">Close</button>' });
       };
       function wireRows() {
         host.querySelectorAll("[data-viewdoc]").forEach((b) => {
@@ -17779,15 +17867,15 @@ var dash_page_customers_default = {
       }
       const impBtn = $("#cu-imp", host);
       if (impBtn) impBtn.onclick = importModal;
-      $("#cu-tpl", host).onclick = () => exportXlsx("Doctors-template.xlsx", [{ name: "Doctors", headers: COLS, rows: [
-        ["Ahmed Ali", "Doctor", "IM", "Hurghada", "Red Sea", "Hurghada 1", "El Nasr St.", "2 per month"],
+      $("#cu-tpl", host).onclick = () => exportXlsx("Customers-template.xlsx", [{ name: "Customers", headers: COLS, rows: [
+        ["Ahmed Ali", "Customer", "IM", "Hurghada", "Red Sea", "Hurghada 1", "El Nasr St.", "2 per month"],
         ["Nour Pharmacy", "Pharmacy", "", "Hurghada", "Red Sea", "Hurghada 2", "Sheraton Rd.", "4 per month"]
       ] }]);
       const dataRows = () => {
         const v = norm8(q.text);
         return shown.filter((r) => v === "" || norm8(rowVals(r).join(" ")).indexOf(v) >= 0).map(exportVals);
       };
-      $("#cu-exp", host).onclick = () => exportParts({ dir: "ltr", filename: `Doctors-${dayKeyOf()}.xlsx`, parts: [{ name: "Doctors", headers: COLS, rows: dataRows() }] });
+      $("#cu-exp", host).onclick = () => exportParts({ dir: "ltr", filename: `Customers-${dayKeyOf()}.xlsx`, parts: [{ name: "Customers", headers: COLS, rows: dataRows() }] });
       async function doBulkDelete(ids) {
         const ok = await confirmBox(`Delete ${ids.length} selected record${ids.length === 1 ? "" : "s"}?<br><span class="small">Only records with no visits or plans are removed; the rest are skipped.</span>`, "Delete", true);
         if (!ok) {
@@ -17822,11 +17910,11 @@ var dash_page_customers_default = {
       if (cuImg) cuImg.onclick = () => {
         const rows2 = dataRows();
         if (!rows2.length) return toast2("Nothing to export on this screen yet.", "inf");
-        openReportImage({ title: "Customers", sub: `${rows2.length} records`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, filename: `doctors-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.png` });
+        openReportImage({ title: "Customers", sub: `${rows2.length} records`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Customers", headers: COLS, rows: rows2 }], brand: state.branding, filename: `customers-${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}.png` });
       };
       $("#cu-print", host).onclick = () => {
         const rows2 = dataRows();
-        printReport({ title: "Customers", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Doctors", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
+        printReport({ title: "Customers", sub: `${rows2.length} record${rows2.length === 1 ? "" : "s"}`, meta: [q.type || "All types", q.area || "All areas", repLabel], parts: [{ name: "Customers", headers: COLS, rows: rows2 }], brand: state.branding, page: "portrait", dir: "ltr", widths: [14, 7, 12, 10, 10, 7, 20, 8, 12] });
       };
     };
     draw3();
@@ -17840,7 +17928,7 @@ function form3(refresh, row2) {
   const body = `<div class="ff-gap"></div>
     <div class="row g-3">
       <div class="col-md-6"><label class="form-label">Name *</label><input class="form-control" id="cu-name" value="${esc(row2 ? row2.name : "")}"></div>
-      <div class="col-md-6"><label class="form-label">Type</label><input class="form-control" id="cu-ftype" placeholder="Doctor, Pharmacy, Hospital" value="${esc(row2 ? row2.type : "")}"></div>
+      <div class="col-md-6"><label class="form-label">Type</label><input class="form-control" id="cu-ftype" placeholder="Customer, Pharmacy, Hospital" value="${esc(row2 ? row2.type : "")}"></div>
       <div class="col-md-6"><label class="form-label">Specialty</label>${multiHtml(SPECS, "Pick specialties")}</div>
       <div class="col-md-6"><label class="form-label">Area *</label><input class="form-control" id="cu-area2" value="${esc(row2 ? row2.area : "")}"></div>
       <div class="col-md-6"><label class="form-label">Governorate</label><input class="form-control" id="cu-gov" value="${esc(row2 ? row2.governorate : "")}"></div>
@@ -17852,7 +17940,7 @@ function form3(refresh, row2) {
       <div class="col-md-4"><label class="form-label">Target</label><select class="form-select" id="cu-target"><option value="In"${row2 && String(row2.target || "").toLowerCase() === "out" ? "" : " selected"}>In target</option><option value="Out"${row2 && String(row2.target || "").toLowerCase() === "out" ? " selected" : ""}>Out of target</option></select></div>
       <div class="col-md-6"><label class="form-label">Assigned to</label>${picker({ id: "cu-rep", allLabel: "Unassigned", placeholder: "Search employee name or code", items: repsList().map((e) => ({ v: "emp:" + e.id, label: e.name || "", sub: [e.code, e.area].filter(Boolean).join(" · ") })), value: row2 && row2.empId ? "emp:" + row2.empId : "" })}</div>
     </div>`;
-  modal(row2 ? "Edit doctor" : "Add doctor", body, {
+  modal(row2 ? "Edit customer" : "Add customer", body, {
     footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-4" id="cu-save">Save</button>`,
     onMount: (w, api) => {
       wireFF(w);
@@ -22469,7 +22557,17 @@ function pmbCss() {
 .pmb-act{height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0 7px;cursor:pointer;white-space:nowrap}
 .pmb-md{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
 .pmb-list{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px;max-height:calc(100vh - 260px);overflow:auto}
-.pmb-gl{position:sticky;top:-8px;z-index:2;margin:10px -8px 5px;padding:8px 12px;background:var(--soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:800;color:var(--title);text-transform:uppercase;letter-spacing:1.1px}
+.pmb-gl{position:sticky;top:-8px;z-index:2;margin:10px -8px 5px;padding:8px 12px;background:var(--soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:800;color:var(--title);text-transform:uppercase;letter-spacing:1.1px;display:flex;align-items:center;gap:7px}
+.pmb-gl .bi{font-size:12px;opacity:.75}
+.pmb-gn{margin-inline-start:auto;font-size:10px;font-weight:800;letter-spacing:.3px;opacity:.7}
+.pmb-sid{width:7px;height:7px;border-radius:50%;flex:0 0 auto;background:#C9A24B}
+.pmb-sid.n{background:transparent;border:1.5px solid var(--line2)}
+.pmb-si{justify-content:flex-start!important;gap:9px}
+.pmb-si .pmb-sid{order:0}
+.pmb-si.off{opacity:.62}
+.pmb-si+.pmb-si{border-top:1px solid rgba(128,140,160,.10);border-radius:0}
+.pmb-det .pmb-hint{margin-top:12px}
+.pmb-det .pmb-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--soft)}
 .pmb-gl:first-child{margin-top:0;border-top:0}
 .pmb-si{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;border:0;background:none;color:var(--title);font-size:12.5px;font-weight:700;padding:7px 10px;border-radius:7px;cursor:pointer}
 .pmb-si:hover{background:rgba(255,255,255,.06)}
@@ -22625,19 +22723,58 @@ function pmbGroupsForRole(role) {
   const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
   return PMB_GROUPS_FOR(meta.who);
 }
+/* 6.430: شاشة الصلاحيات بقت بنفس منيو الأدمن — كل قسم وتحته شاشاته.
+   المفاتيح المخزنة زي ما هي (pages / reports / tabs / actions) فمفيش صلاحية بتضيع. */
+var PMB_NAV = [
+  { l: "Overview", i: "bi-speedometer2", items: [["pages", "overview", "Overview"]] },
+  { l: "Field Force", i: "bi-people", items: [["pages", "ff-employees", "Employees"], ["pages", "ff-managers", "Managers"], ["pages", "ff-teams", "Teams"], ["pages", "ff-products", "Products"], ["pages", "reps", "Reps"], ["pages", "managers", "Manager accounts"]] },
+  { l: "Customers", i: "bi-person-vcard", items: [["pages", "doctors", "Customers"], ["pages", "customers", "Customers (old screen)"], ["pages", "doctor", "Customer impact"]] },
+  { l: "Planning", i: "bi-calendar-week", items: [["pages", "b-plans", "Visits Plans"], ["pages", "plans", "Weekly plans (old)"], ["pages", "calendar", "Calendar"], ["pages", "b-leaves", "Leaves"], ["pages", "b-timeoff", "Time Off Territory"]] },
+  { l: "Visits", i: "bi-geo-alt", items: [["pages", "visits", "Visits Log"], ["pages", "b-visits", "Visits (field)"], ["pages", "b-movement", "Movement Log"]] },
+  { l: "Expenses", i: "bi-receipt", items: [["pages", "b-expenses", "Expenses"], ["pages", "b-car", "Car Expenses"]] },
+  { l: "Marketing", i: "bi-megaphone", items: [["pages", "b-requests", "Customer Requests"], ["pages", "b-events", "Events"]] },
+  { l: "Approvals", i: "bi-check2-square", items: [["pages", "b-approvals", "Approvals"]] },
+  { l: "Reports", i: "bi-bar-chart", items: [["pages", "reports", "Reports center"], ["pages", "b-reports", "Reports (field)"], ["reports", "daily", "Daily report"], ["reports", "weekly", "Weekly report"], ["reports", "monthly", "Monthly report"], ["reports", "rep", "Rep performance"], ["reports", "area", "Area performance"], ["reports", "mismatch", "Mismatched visits"], ["reports", "late", "Late visits"], ["reports", "doctors", "Customers who were visited"], ["reports", "plan", "Planned vs done"]] },
+  { l: "Administration", i: "bi-gear", items: [["pages", "settings", "Settings"], ["pages", "perms", "Permissions (company)"], ["pages", "app-log", "App log (phones)"]] },
+  { l: "Old screens", i: "bi-archive", items: [["pages", "rep", "Rep screen (old)"], ["pages", "rep-new", "New rep screen (old)"]] },
+  { l: "Rep app", i: "bi-phone", items: [["tabs", "today", "Today tab"], ["tabs", "plan", "Plan tab"], ["tabs", "doctors", "Doctors tab"], ["tabs", "history", "History tab"]] },
+  { l: "Buttons and actions", i: "bi-hand-index", items: [["actions", "print", "Print / PDF"], ["actions", "export", "Export Excel"], ["actions", "addDoctor", "Add a customer (in the rep app)"], ["actions", "unplanned", "Log an unplanned visit"]] }
+];
+function pmbNavFor(role) {
+  const allowed = new Set(pmbGroupsForRole(role).map((g) => g.g));
+  return PMB_NAV.map((sec) => ({
+    l: sec.l,
+    i: sec.i,
+    items: sec.items.filter(([g, k]) => {
+      if (!allowed.has(g)) return false;
+      const grp = GROUPS.find((x3) => x3.g === g);
+      return !!grp && grp.items.some((it) => it.k === k);
+    })
+  })).filter((sec) => sec.items.length);
+}
 function pmbFlatScreens(role) {
   const out = [];
-  pmbGroupsForRole(role).forEach((g) => g.items.forEach((it) => out.push({ g: g.g, gl: g.l, k: it.k, l: it.l })));
+  pmbNavFor(role).forEach((sec) => sec.items.forEach(([g, k, l]) => out.push({ g, gl: sec.l, k, l: l || k })));
   return out;
 }
 /* 6.420: قائمة الشاشات على الشمال — سطر واحد لكل شاشة تحت اسم مجموعتها */
 function pmbScreenList(role) {
   const q3 = String(pmb.q || "").trim().toLowerCase();
-  const sel = pmb.sel || (pmbFlatScreens(role)[0] || {}).k || "";
-  return pmbGroupsForRole(role).map((g) => {
-    const items = g.items.filter((it) => !q3 || String(it.l).toLowerCase().indexOf(q3) >= 0);
+  const flat = pmbFlatScreens(role);
+  const sel = pmb.sel || (flat[0] || {}).k || "";
+  return pmbNavFor(role).map((sec) => {
+    const items = sec.items.filter(([, , l]) => !q3 || String(l).toLowerCase().indexOf(q3) >= 0);
     if (!items.length) return "";
-    return `<div class="pmb-gl">${esc(g.l)}</div>` + items.map((it) => `<button type="button" class="pmb-si${it.k === sel ? " on" : ""}" data-pmb-sel="${esc(it.k)}" data-pmb-sg="${esc(g.g)}">${esc(it.l)}</button>`).join("");
+    const on = items.filter(([, k]) => {
+      const row = flat.find((x3) => x3.k === k);
+      return row && pmbDraftVal(role, row.g, k);
+    }).length;
+    return `<div class="pmb-gl"><i class="bi ${esc(sec.i)}" aria-hidden="true"></i> ${esc(sec.l)}<span class="pmb-gn">${on}/${items.length}</span></div>` +
+      items.map(([g, k, l]) => {
+        const row = flat.find((x3) => x3.k === k && x3.g === g) || { g, k, l };
+        const v = role === "admin" ? true : pmbDraftVal(role, row.g, k);
+        return `<button type="button" class="pmb-si${k === sel ? " on" : ""}${v ? "" : " off"}" data-pmb-sel="${esc(k)}" data-pmb-sg="${esc(g)}"><span class="pmb-sid${v ? " y" : " n"}" aria-hidden="true"></span>${esc(l)}</button>`;
+      }).join("");
   }).join("");
 }
 /* الشاشة المختارة على اليمين — بس المفاتيح اللي الشاشة بتملكها */
@@ -22654,7 +22791,7 @@ function pmbScreenDetail(role) {
       <div class="pmb-det-h"><b>${esc(row.l)}</b><span class="pmb-det-g">${esc(row.gl)}</span>
         <button type="button" class="pmb-cal${rng ? " on" : ""}" data-pmb-dates="${esc(row.g)}|${esc(row.k)}" data-scope="role" title="${rng ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button></div>
       <div class="pmb-rows">
-        ${sw(`data-pmb-sw="${esc(row.g)}|${esc(row.k)}"`, v, "Shown", locked)}
+        ${sw(`data-pmb-sw="${esc(row.g)}|${esc(row.k)}"`, v, "Shown in the menu", locked)}
         ${acts ? sw(`data-pmb-act="${esc(row.k)}|add"`, locked ? true : pmbActVal(role, row.k, "add"), "Add", locked) : ""}
         ${acts ? sw(`data-pmb-act="${esc(row.k)}|edit"`, locked ? true : pmbActVal(role, row.k, "edit"), "Edit", locked) : ""}
         ${acts ? sw(`data-pmb-act="${esc(row.k)}|del"`, locked ? true : pmbActVal(role, row.k, "del"), "Delete", locked) : ""}
