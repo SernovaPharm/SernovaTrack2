@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.415";
+var APP_BUILD = "6.419";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -6403,7 +6403,27 @@ function modal(title, body, { size = "", footer = "", onMount } = {}) {
   });
   const api = { el: wrap, close: () => m.hide() };
   translateTree(wrap);
+  /* 6.419: أي قائمة اختيار جوه أي نافذة بتتظبط لوحدها — بحث واختيار وإغلاق */
+  wrap.querySelectorAll("[data-pk]").forEach((box) => {
+    const pid = box.dataset.pk;
+    if (!pid) return;
+    bindPicker(wrap, pid, () => {
+      const h = wrap.querySelector("#" + pid);
+      if (h) h.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  });
   onMount && onMount(wrap, api);
+  /* القيمة اللي بتتحط بعد الرسم بتتكتب في العنوان الظاهر كمان */
+  wrap.querySelectorAll("[data-pk]").forEach((box) => {
+    const h = box.querySelector("input[type=hidden]");
+    const curEl = box.querySelector(".pk-cur");
+    if (!h || !curEl) return;
+    const it = [...box.querySelectorAll(".pk-i")].find((x3) => x3.dataset.v === String(h.value));
+    if (it) {
+      curEl.textContent = it.querySelector(".pk-nm").textContent;
+      curEl.classList.remove("ph");
+    }
+  });
   m.show();
   return api;
 }
@@ -13123,7 +13143,7 @@ function makePage(kind) {
     const body = `
       <div class="form-sec">Employee</div>
       <div class="row g-2 mb-2">
-        <div class="col-12"><label class="form-label small">Employee *</label><select class="form-select" id="rq-emp">${empOptions("")}</select></div>
+        <div class="col-12"><label class="form-label small">Employee *</label>${empSelect("rq-emp", "")}</div>
       </div>
       <div class="form-sec">Request</div>
       <div class="row g-2">
@@ -14129,7 +14149,9 @@ function attsModal(rows2, id) {
     { footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Close</button>` }
   );
 }
-var empSelect = (id = "rq-emp", sel = "") => `<select class="form-select" id="${id}"><option value="">Pick an employee\u2026</option>${(asArray(ff.employees)).map((e) => `<option value="${esc(e.id)}" ${e.id === sel ? "selected" : ""}>${esc(e.name)} \u2014 ${esc(e.code || "")}</option>`).join("")}</select>`;
+/* 6.419: قائمة الموظفين بقت قائمة بحث موحّدة زي باقي التطبيق */
+var empPickerItems = () => (asArray(ff.employees)).map((e) => ({ v: e.id, label: e.name || "", sub: e.code || "" }));
+var empSelect = (id = "rq-emp", sel = "") => picker({ id, items: empPickerItems(), value: sel, placeholder: "Search employee name or code", allLabel: "Pick an employee\u2026" });
 var empOf = (id) => (asArray(ff.employees)).find((e) => e.id === id) || null;
 var empBlock = (sel = "") => `<div class="form-sec">Employee</div><div class="row g-2 mb-2"><div class="col-12">${empSelect("rq-emp", sel)}</div></div>`;
 var gpsPoint = (v) => Number.isFinite(v.lat) && Number.isFinite(v.lng) && Math.abs(v.lat) <= 90 && Math.abs(v.lng) <= 180;
@@ -19561,9 +19583,11 @@ function go() {
   $$(".nl").forEach((a) => a.classList.toggle("active", a.dataset.k === current));
   $$(".ng").forEach((g) => {
     const has = !!g.querySelector(`.nl.kid[data-k="${current}"]`);
+    /* 6.418: مدير الفريق بيفتح على كل المجموعات مقفولة — هو اللي يفتح اللي يحتاجه،
+       والمجموعة اللي فتحها تفضل مفتوحة وهو بيتنقل. الأدمن زي ما هو. */
     if (!NAV_G_INIT) {
-      g.classList.toggle("open", isSup() ? true : has);
-    } else if (!NAV_G_USER && has && !g.classList.contains("open")) {
+      g.classList.toggle("open", isSup() ? false : has);
+    } else if (!isSup() && !NAV_G_USER && has && !g.classList.contains("open")) {
       g.classList.add("open");
     }
     const h = g.querySelector(".ng-h");
@@ -20011,7 +20035,7 @@ function srCard(host) {
   wrap.innerHTML = `<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
       <div><h6 class="mb-0">Section reports</h6><div class="small text-secondary">One report for every part of the app: numbers, table, Excel and A4 print.</div><button type="button" class="btn btn-soft btn-sm mt-2" id="sr-pv"><i class="bi bi-table ms-1"></i> Visits Details Report</button></div>
       <div class="d-flex gap-2 align-items-end flex-wrap">
-        <div><label class="small text-secondary d-block">Manager</label><select class="form-select form-select-sm" id="sr-mgr" style="min-width:170px"><option value="">All managers</option>${(state.managers || []).map((m) => `<option value="${esc(managerValue(m))}">${esc(m.name || "")}</option>`).join("")}</select></div>
+        <div style="min-width:190px"><label class="small text-secondary d-block">Manager</label>${picker({ id: "sr-mgr", value: srState.mgr || "", allLabel: "All managers", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" })) })}</div>
         <div><label class="small text-secondary d-block">From</label><input type="date" class="form-control form-control-sm" id="sr-from" value="${esc(srState.from)}"></div>
         <div><label class="small text-secondary d-block">To</label><input type="date" class="form-control form-control-sm" id="sr-to" value="${esc(srState.to)}"></div>
       </div></div>
@@ -20023,7 +20047,9 @@ function srCard(host) {
       srState[key] = el.value;
     };
   };
-  bind("#sr-mgr", "mgr");
+  bindPicker(wrap, "sr-mgr", (v) => {
+    srState.mgr = v || "";
+  });
   bind("#sr-from", "from");
   bind("#sr-to", "to");
   wrap.querySelectorAll("[data-sr]").forEach((b) => {
@@ -21541,8 +21567,20 @@ var vd_reports_page = {
           if (k3 === "type") return `<div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "vd-type", value: fType, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>`;
           if (k3 === "manager") return `<div class="vd-f" style="min-width:210px"><label>Manager</label>${picker({ id: "vd-mgr", value: S5(FF.manager), allLabel: "All", placeholder: "Search manager", items: mgrItems })}</div>`;
           if (k3 === "exptype") return `<div class="vd-f" style="min-width:190px"><label>Type</label>${picker({ id: "vd-exptype", value: S5(FF.exptype), allLabel: "All", placeholder: "Search type", items: ["Expense", "Car expense"].map((o) => ({ v: o, label: o })) })}</div>`;
-          if (k3 === "team") return `<div class="vd-f" style="min-width:170px"><label>Team</label><input type="text" class="form-control form-control-sm" id="vd-team" value="${esc(S5(FF.team))}" placeholder="All"></div>`;
-          if (k3 === "event") return `<div class="vd-f" style="min-width:170px"><label>Event</label><input type="text" class="form-control form-control-sm" id="vd-event" value="${esc(S5(FF.event))}" placeholder="All"></div>`;
+          if (k3 === "team") {
+            const teamItems = (() => {
+              try {
+                return (typeof collValues === "function" ? collValues(state.teams) : []).map((x4) => ({ v: S5(x4.name), label: S5(x4.name), sub: S5(x4.code) })).filter((x4) => x4.label);
+              } catch (e) {
+                return [];
+              }
+            })();
+            return `<div class="vd-f" style="min-width:190px"><label>Team</label>${picker({ id: "vd-team", value: S5(FF.team), allLabel: "All teams", placeholder: "Search team", items: teamItems })}</div>`;
+          }
+          if (k3 === "event") {
+            const evItems = [...new Set((PV_ST.rows || []).map((r) => S5(r.event)).filter(Boolean))].map((x4) => ({ v: x4, label: x4 }));
+            return `<div class="vd-f" style="min-width:190px"><label>Event</label>${picker({ id: "vd-event", value: S5(FF.event), allLabel: "All events", placeholder: "Search event", items: evItems })}</div>`;
+          }
           return `<div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>`;
         }).join("");
       })()}
@@ -21676,13 +21714,11 @@ var vd_reports_page = {
       vdReload();
     });
     ["vd-team", "vd-event"].forEach((id) => {
-      const el = host.querySelector("#" + id);
-      if (!el) return;
-      el.onchange = () => {
+      bindPicker(host, id, (v) => {
         const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
-        FF[id === "vd-team" ? "team" : "event"] = el.value || "";
+        FF[id === "vd-team" ? "team" : "event"] = v || "";
         vdReload();
-      };
+      });
     });
     setTimeout(() => {
       go().catch(() => {
@@ -22309,6 +22345,21 @@ function pmbCss() {
   s.textContent = `
 .pmb-acts{display:inline-flex;gap:4px;margin-inline-start:6px}
 .pmb-act{height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0 7px;cursor:pointer;white-space:nowrap}
+.pmb-tblwrap{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
+.pmb-tbl{width:100%;border-collapse:collapse}
+.pmb-tbl th{font-size:11px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;text-align:center;background:var(--soft);border-bottom:1px solid var(--line)}
+.pmb-tbl th.pmb-th-s{text-align:start;width:44%}
+.pmb-tbl td{padding:6px 10px;border-top:1px solid var(--line);text-align:center;vertical-align:middle}
+.pmb-tbl tr.pmb-grp td{background:var(--soft);text-align:start;font-size:11.5px;color:var(--title);padding:7px 10px}
+.pmb-tbl tr.pmb-grp .mini{margin-inline-start:8px}
+.pmb-tbl tr.pmb-grp .pmb-tag.role{margin-inline-start:8px}
+.pmb-tbl td.pmb-name{text-align:start;font-size:12.5px;font-weight:700;color:var(--title);display:flex;align-items:center;gap:8px}
+.pmb-tbl td.pmb-dash{background:repeating-linear-gradient(135deg,transparent,transparent 5px,rgba(255,255,255,.03) 5px,rgba(255,255,255,.03) 10px)}
+.pmb-tbl tbody tr:hover td{background:rgba(255,255,255,.02)}
+.pmb-views{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.pmb-view{height:28px;padding:0 12px;border:0;background:var(--card);color:var(--mut);font-size:12px;font-weight:800;cursor:pointer}
+.pmb-view.on{background:var(--gold);color:#fff}
+.pmb-top2{align-items:center;gap:12px;padding:0 0 10px}
 .pmb-legend-line{display:flex;align-items:center;gap:7px;margin:0 0 10px;padding:7px 11px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--mut);font-size:11.5px;font-weight:700}
 .pmb-act.on{background:var(--gold);border-color:var(--gold);color:#fff}
 .pmb-act:disabled{opacity:.5;cursor:default}
@@ -22422,6 +22473,28 @@ function pmbPeopleRefresh() {
   pmb.people = all;
   if (pmb.uid && !all.some((p) => p.uid === pmb.uid)) pmb.uid = "";
 }
+function pmbRoleTable() {
+  /* 6.416: جدول واحد واضح: الشاشة في الأول، وبعدها أربع أعمدة Add / Edit / Delete / Import */
+  const role = pmb.role;
+  const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
+  const groups = PMB_GROUPS_FOR(meta.who);
+  const locked = role === "admin";
+  const actCell = (it, ak, al) => {
+    if (PERM_ACT_SCREENS.indexOf(it.k) < 0) return `<td class="pmb-dash"></td>`;
+    const on = pmbActVal(role, it.k, ak);
+    return `<td><button type="button" class="pmb-sw${on ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} aria-pressed="${on}" aria-label="${esc(it.l)} ${al}" title="${esc(it.l)} \u2014 ${al}"></button></td>`;
+  };
+  return `<table class="pmb-tbl">
+      <thead><tr><th class="pmb-th-s">Screen</th><th>Shown</th><th>Add</th><th>Edit</th><th>Delete</th><th>Import</th></tr></thead>
+      <tbody>${groups.map((g) => `<tr class="pmb-grp"><td colspan="6"><b>${esc(g.l)}</b>${locked ? `<span class="pmb-tag role">Always allowed</span>` : `<span class="mini"><button type="button" data-pmb-all="${esc(g.g)}">All</button><button type="button" data-pmb-none="${esc(g.g)}">None</button></span>`}</td></tr>` + g.items.map((it) => {
+    const v = locked ? true : pmbDraftVal(role, g.g, it.k);
+    const rng = pmbHasRange(pmbDraftRoleRange(role, g.g, it.k));
+    return `<tr><td class="pmb-name"><span>${esc(it.l)}</span><button type="button" class="pmb-cal${rng ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${rng ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button></td>
+        <td><button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button></td>
+        ${actCell(it, "add", "Add")}${actCell(it, "edit", "Edit")}${actCell(it, "del", "Delete")}${actCell(it, "import", "Import")}</tr>`;
+  }).join("")).join("")}</tbody>
+    </table>`;
+}
 function pmbRoleCards() {
   const role = pmb.role;
   const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
@@ -22479,26 +22552,36 @@ function pmbPaint(host) {
   host.innerHTML = `<div class="pmb">
     <div class="pmb-top">
       <h4>Permissions</h4>
-      <div class="pmb-roles">${PMB_ROLES.map((r) => `<button type="button" class="pmb-role${r.k === pmb.role ? " on" : ""}" data-rk="${r.k}">${esc(r.l)}</button>`).join("")}</div>
+      <div class="pmb-views">
+        <button type="button" class="pmb-view${pmb.tab === "person" ? "" : " on"}" data-pmb-tab="role">Role permissions</button>
+        <button type="button" class="pmb-view${pmb.tab === "person" ? " on" : ""}" data-pmb-tab="person">One person</button>
+      </div>
       <div style="flex:1"></div>
-      <button type="button" class="pmb-btn" id="pmb-reset">Reset role</button>
-      <button type="button" class="pmb-btn gold" id="pmb-save-role" ${pmb.role === "admin" ? "disabled" : ""}>Save ${esc((PMB_ROLES.find((r) => r.k === pmb.role) || {}).l || "")}</button>
+      ${pmb.tab === "person"
+    ? `<button type="button" class="pmb-btn" id="pmb-clear-person" ${ovCount ? "" : "disabled"}>Clear changes</button>
+         <button type="button" class="pmb-btn gold" id="pmb-save-person" ${ovCount ? "" : "disabled"}>Save person</button>`
+    : `<button type="button" class="pmb-btn" id="pmb-reset">Reset role</button>
+         <button type="button" class="pmb-btn gold" id="pmb-save-role" ${pmb.role === "admin" ? "disabled" : ""}>Save ${esc((PMB_ROLES.find((r) => r.k === pmb.role) || {}).l || "")}</button>`}
+    </div>
+    <div class="pmb-top pmb-top2">
+      ${pmb.tab === "person"
+    ? `<b>Choose a person</b>
+         <span id="pmb-pick">${picker({ id: "pmb-who", value: pmb.uid, placeholder: "Search name or code", items: pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub })) })}</span>
+         <span class="pmb-tag role">Inherits: ${esc((PMB_ROLES.find((r) => r.k === key) || {}).l || key)}</span>
+         <span class="pmb-tag" id="pmb-ovcount">${ovCount} change${ovCount === 1 ? "" : "s"}</span>`
+    : `<b>Choose a role</b>
+         <div class="pmb-roles">${PMB_ROLES.map((r) => `<button type="button" class="pmb-role${r.k === pmb.role ? " on" : ""}" data-rk="${r.k}">${esc(r.l)}</button>`).join("")}</div>`}
     </div>
     <div class="pmb-legend-line"><i class="bi bi-info-circle"></i> ${esc(PMB_ACTS_HINT)}</div>
-    <div class="pmb-grid">${pmbRoleCards()}</div>
-    <section class="pmb-person">
-      <div class="pmb-ph"><b>Extra permissions for one person</b>
-        <span id="pmb-pick">${picker({ id: "pmb-who", value: pmb.uid, placeholder: "Search name or code", items: pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub })) })}</span>
-        <span class="pmb-tag role">Inherits: ${esc((PMB_ROLES.find((r) => r.k === key) || {}).l || key)}</span>
-        <span class="pmb-tag" id="pmb-ovcount">${ovCount} change${ovCount === 1 ? "" : "s"}</span>
-        <div style="flex:1"></div>
-        <button type="button" class="pmb-btn" id="pmb-clear-person" ${ovCount ? "" : "disabled"}>Clear changes</button>
-        <button type="button" class="pmb-btn gold" id="pmb-save-person" ${ovCount ? "" : "disabled"}>Save person</button>
-      </div>
+    ${pmb.tab === "person" ? `<section class="pmb-person">
       <div class="pmb-legend"><span><i style="background:var(--gold)"></i>Allowed by the role</span><span><i style="background:var(--line2)"></i>Blocked by the role</span><span><i style="background:var(--ok)"></i>Added for this person</span><span><i style="background:var(--bad)"></i>Removed for this person</span><span style="color:var(--gold-ink)">Click a permission to override it, click again to inherit it back.</span></div>
       ${pmbPersonChips()}
-    </section>
+    </section>` : `<div class="pmb-tblwrap">${pmbRoleTable()}</div>`}
   </div>`;
+  host.querySelectorAll("[data-pmb-tab]").forEach((b) => b.onclick = () => {
+    pmb.tab = b.dataset.pmbTab === "person" ? "person" : "role";
+    pmbPaint(host);
+  });
   host.querySelectorAll("[data-rk]").forEach((b) => b.onclick = () => {
     pmb.role = b.dataset.rk;
     pmb.draftRole = null;
