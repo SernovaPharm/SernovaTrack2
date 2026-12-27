@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.409";
+var APP_BUILD = "6.411";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3723,7 +3723,14 @@ async function loadRolePerms(role) {
   const key = permRoleKey(role);
   if (!key) return null;
   try {
-    const s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "perms", "role-" + key));
+    // 6.410: الصلاحيات بتتقرأ من السيرفر الأول — الكاش كان بيرجّع نسخة قديمة،
+    // فالمدير ما كانش يشوف التغيير غير بعد ما الكاش يتجدد لوحده.
+    let s = null;
+    try {
+      s = await (0, shared_fb_exports.getDocFromServer)((0, shared_fb_exports.doc)(db, "perms", "role-" + key));
+    } catch (e) {
+      s = await (0, shared_fb_exports.getDoc)((0, shared_fb_exports.doc)(db, "perms", "role-" + key)).catch(() => null);
+    }
     const data = s && s.exists() ? s.data() : null;
     rolePermsCache.set(key, data);
     return data;
@@ -20437,48 +20444,50 @@ async function pvBuildInner(key, from, to) {
       loadKind("expense").catch(() => []),
       loadKind("carexpense").catch(() => [])
     ]);
-    const placeOf = (r, w) => {
-      const nm = S5(r[w + "Name"]);
-      if (nm) return nm;
-      const v = S5(r[w]);
-      return /^-?\d{1,3}\.\d{3,}\s*,\s*-?\d{1,3}\.\d{3,}$/.test(v) ? "" : v;
-    };
-    const stLbl = (v) => {
-      const t = S5(v).toLowerCase();
-      return t === "approved" ? "Approved" : t === "rejected" ? "Rejected" : "Pending";
-    };
-    const mk = (r, kind) => {
+    /* 6.410: ملخص لكل موظف: إجمالي المصروفات + إجمالي مصروفات السيارة في الفترة */
+    const EF = PV_F.expensesReport || {};
+    const wantType = S5(EF.exptype).trim().toLowerCase();
+    const wantEmp = S5(EF.employee).trim().toLowerCase();
+    const wantMgr = S5(EF.manager).trim().toLowerCase();
+    const inPeriod = (r) => {
       const d = pvDay(r.date || r.from);
+      if (from && d && d < from) return false;
+      if (to && d && d > to) return false;
+      return true;
+    };
+    const empMap = /* @__PURE__ */ new Map();
+    const put2 = (r, isCar) => {
       const repId = S5(r.repId || r.employeeId);
       const emp = pvEmpOf(repId);
-      return {
-        employee: S5(r.employeeName) || emp.name || "",
-        code: S5(r.code) || emp.code || "",
-        manager: S5(r.managerName) || emp.manager || "",
-        kind,
-        date: d,
-        fromPlace: kind === "Car expense" ? placeOf(r, "from") : "",
-        toPlace: kind === "Car expense" ? placeOf(r, "to") : "",
-        km: kind === "Car expense" && r.km != null && r.km !== "" ? Number(r.km) : "",
-        amount: r.amount != null && r.amount !== "" ? Number(r.amount) : "",
-        status: stLbl(r.status),
-        reason: S5(r.rejectReason),
-        notes: S5(r.description || r.notes)
-      };
+      const name = S5(r.employeeName) || emp.name || "";
+      const code = S5(r.code) || emp.code || "";
+      const mgr = S5(r.managerName) || emp.manager || "";
+      const k = repId || name + "|" + code;
+      let o = empMap.get(k);
+      if (!o) {
+        o = { employee: name, code, manager: mgr, expenses: 0, carExpenses: 0 };
+        empMap.set(k, o);
+      }
+      const amt = Number(r.amount) || 0;
+      if (isCar) o.carExpenses += amt;
+      else o.expenses += amt;
     };
-    const all = [...exRows.map((r) => mk(r, "Expense")), ...carRows.map((r) => mk(r, "Car expense"))]
-      .filter((r) => (!from || !r.date || r.date >= from) && (!to || !r.date || r.date <= to))
-      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    const sum = (f) => all.reduce((n, r) => n + (Number(r[f]) || 0), 0);
-    const total = {
-      employee: "Total", code: "", manager: "", kind: `${all.length} record${all.length === 1 ? "" : "s"}`,
-      date: "", fromPlace: "", toPlace: "", km: Math.round(sum("km") * 100) / 100, amount: Math.round(sum("amount") * 100) / 100,
-      status: `Approved ${Math.round(all.filter((r) => r.status === "Approved").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100} \u00b7 Pending ${Math.round(all.filter((r) => r.status === "Pending").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100} \u00b7 Rejected ${Math.round(all.filter((r) => r.status === "Rejected").reduce((n, r) => n + (Number(r.amount) || 0), 0) * 100) / 100}`,
-      reason: "", notes: ""
-    };
-    return all.length ? [...all, total] : [];
+    if (wantType !== "car expense") exRows.filter(inPeriod).forEach((r) => put2(r, false));
+    if (wantType !== "expense") carRows.filter(inPeriod).forEach((r) => put2(r, true));
+    const round2 = (n) => Math.round(n * 100) / 100;
+    let empRows = [...empMap.values()].map((o) => ({ ...o, expenses: round2(o.expenses), carExpenses: round2(o.carExpenses) }));
+    if (wantEmp) empRows = empRows.filter((o) => String(o.employee + " " + o.code).toLowerCase().indexOf(wantEmp) >= 0);
+    if (wantMgr) empRows = empRows.filter((o) => String(o.manager || "").toLowerCase().indexOf(wantMgr) >= 0);
+    empRows.sort((a, b) => String(a.employee || "").localeCompare(String(b.employee || "")));
+    if (empRows.length) {
+      empRows.push({
+        employee: "Total", code: "", manager: "",
+        expenses: round2(empRows.reduce((n, r) => n + r.expenses, 0)),
+        carExpenses: round2(empRows.reduce((n, r) => n + r.carExpenses, 0))
+      });
+    }
+    return empRows;
   }
-
   const coverageRows = () => {
     const map = new Map();
     const slot = (repId, doctorId) => {
@@ -21001,7 +21010,8 @@ async function pvBuildInner(key, from, to) {
         addedBy: S5(e.createdByName || e.employeeName), team: S5(e.team || emp.team), area: S5(e.area || emp.area),
         cls: "", docVisits: "", clinicVisits: "", orgVisits: "", planned: e.planned ? "Yes" : "No",
         custAddedBy: "", invitedBy: "", inviteDate: pvDay(e.eventDate || e.date), regBy: "", regDate: "",
-        cost: pvNum(e.amount), products: (e.products || []).join(", "), employees: S5(e.employeeName || emp.name)
+        cost: pvNum(e.amount), products: (e.products || []).join(", "), employees: S5(e.employeeName || emp.name),
+        invites: Number(e.inviteeCount) || (Array.isArray(e.invitees) ? e.invitees.length : 0)
       };
     });
   }
@@ -21030,7 +21040,8 @@ var PV_REPORTS = [
     cols: [["type", "Type"], ["docCode", "Organization Code"], ["docName", "Organization Name"], ["cls", "Class"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
   { k: "expensesReport", t: "Expenses Report", period: "day", need: 0,
     filters: ["team", "employee"],
-    cols: [["employee", "Employee"], ["code", "Code"], ["manager", "Manager"], ["kind", "Type"], ["date", "Date"], ["fromPlace", "From"], ["toPlace", "To"], ["km", "Distance km"], ["amount", "Amount"], ["status", "Status"], ["reason", "Reject reason"], ["notes", "Notes"]] },
+    /* 6.410: صف واحد لكل موظف — إجمالي المصروفات وإجمالي مصروفات السيارة في الفترة */
+    cols: [["employee", "Emp"], ["code", "Code"], ["manager", "Manager"], ["expenses", "Expenses"], ["carExpenses", "Car expenses"]] },
   { k: "visitDays", t: "Visit Days Analysis", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["empCode", "Employee Code"], ["employee", "Employee Name"], ["team", "Team"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["totalDays", "Total Days"], ["visitDays", "Visit Days"], ["supposed", "Supposed Working Days"], ["leave", "Leave Days"], ["timeOff", "Activity Days"], ["holiday", "Holiday Days"], ["weekend", "Weekend Days"], ["missing", "Missing Days"], ["overtime", "OverTime"]] },
@@ -21045,7 +21056,8 @@ var PV_REPORTS = [
     cols: [["areaCode", "Area Code"], ["area", "Area Name"], ["empCode", "Employee Code"], ["employee", "Employee Name"], ["profileCode", "Profile Code"], ["profile", "Profile Name"]] },
   { k: "events", t: "Events Report", period: "day", need: 1,
     filters: ["team"],
-    cols: [["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["planned", "Planned"], ["invitedBy", "Invited By"], ["inviteDate", "Invitation Date"], ["cost", "Total Cost"], ["products", "Products"], ["employees", "Employees"]] },
+    /* 6.411: الأعمدة اللي طلبها بالظبط: Day بدل Invitation date، وInvites جنب Total Cost */
+    cols: [["event", "Event"], ["type", "Type"], ["addedBy", "Event Added By"], ["team", "Team"], ["inviteDate", "Day"], ["cost", "Total Cost"], ["invites", "Invites"], ["employees", "Employees"]] },
   { k: "daysDetails", t: "Days Details", period: "day", need: 1,
     filters: ["team", "employee"],
     cols: [["day", "Day"], ["shift", "Shift"], ["visit", "Visit"], ["leave", "Leave"], ["activity", "Activity"], ["holiday", "Holiday"], ["weekend", "Weekend"], ["missing", "Missing"], ["overtime", "Overtime"]] },
@@ -21060,6 +21072,7 @@ var pvReport = (k) => PV_REPORTS.find((r) => r.k === k) || PV_REPORTS[0];
 // ---- 6.321: فلاتر كل تقرير زي PharmaVee (كل فلتر بيشتغل فعلاً على الصفوف) ----
 var PV_F = {};
 var PV_FILTERS = {
+  expensesReport: ["from", "to", "employee", "manager", "exptype"],
   coverage: ["from", "to", "team", "employee", "profile", "area", "type"],
   coverageSummary: ["from", "to", "team", "profile", "employee", "target", "area"],
   visitsSummary: ["from", "to", "employee"],
@@ -21081,6 +21094,8 @@ var PV_FILTERS = {
 var PV_FMETA = {
   from: { l: "From date", t: "date" },
   to: { l: "To date", t: "date" },
+  manager: { l: "Manager", t: "select", o: [] },
+  exptype: { l: "Type", t: "select", o: ["Expense", "Car expense"] },
   team: { l: "Team", t: "text" },
   employee: { l: "Employee", t: "text" },
   profile: { l: "Profile", t: "text" },
@@ -21114,7 +21129,7 @@ function pvFilterState(key) {
 }
 // 6.327: التقارير الشغالة زي ما هي بفلاترها — الفلاتر بتظهر للتقارير اللي كانت واقفة بس
 // 6.335: كل تقرير ليه فلاتره زي PharmaVee — مفيش مجموعة واحدة ثابتة للكل
-var PV_NEW_REPORTS = ["coverageSummary", "visitsSummary", "doctor", "organization", "visitDays", "dailyStart",
+var PV_NEW_REPORTS = ["coverageSummary", "visitsSummary", "doctor", "organization", "visitDays", "dailyStart", "expensesReport",
   "servedCustomers", "employee", "employeeLog", "geoArea", "events", "topSales", "salesAchievement", "surveys", "daysDetails"];
 function pvFiltersRefresh(host) {
   try {
@@ -21150,7 +21165,10 @@ function pvFilterHtml(key) {
     const m = PV_FMETA[k2] || { l: k2, t: "text" };
     const id = "pvf-" + k2;
     if (m.t === "date") return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="date" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}"></div>`;
-    if (m.t === "select") return `<div class="pv-fx-f"><label>${esc(m.l)}</label>${picker({ id, value: String(f[k2] || ""), allLabel: "All", placeholder: "Search", items: (m.o || []).map((o) => ({ v: o, label: o })) })}</div>`;
+    if (m.t === "select") {
+      const opts = k2 === "manager" ? pvManagerItems().map((x3) => x3.label).filter(Boolean) : m.o || [];
+      return `<div class="pv-fx-f"><label>${esc(m.l)}</label>${picker({ id, value: String(f[k2] || ""), allLabel: "All", placeholder: "Search", items: opts.map((o) => ({ v: o, label: o })) })}</div>`;
+    }
     return `<div class="pv-fx-f"><label>${esc(m.l)}</label><input type="text" class="form-control form-control-sm" id="${id}" value="${esc(f[k2] || "")}" placeholder="All"></div>`;
   }).join("") + `</div></div>`;
 }
