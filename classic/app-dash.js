@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.411";
+var APP_BUILD = "6.415";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -11504,12 +11504,6 @@ var dash_page_settings_default = {
     };
     host.dataset.built = "1";
     host.innerHTML = pageHead("Settings", "", "") + `<div class="row g-3">
-      <div class="col-12"><div class="card-x">
-        <h6 class="mb-1">Full backup</h6>
-        <p class="small text-secondary mb-2">One file with every record this account can read: employees, managers, teams, products, customers, plans, visits, leaves, time off, expenses, car expenses, customer requests, events and the settings. It downloads to this device, named with today's date.</p>
-        <button class="btn btn-gold" type="button" id="bk-full"><i class="bi bi-hdd ms-1"></i> Download full backup</button>
-        <div class="small text-secondary mt-2" id="bk-out"></div>
-      </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
         <h6 class="mb-1">Company identity</h6>
         <p class="small text-secondary mb-3">Shown on the login screens, the top of the app and printed reports.</p>
@@ -11524,19 +11518,6 @@ var dash_page_settings_default = {
         <small class="text-secondary d-block mt-2">An empty file field keeps the current logo. <a href="#" id="br-clear">Remove logo</a></small>
       </div></div>
       <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Enabled sections</h6>
-        <p class="small text-secondary mb-2">Applies to the dashboard and the matching sections in the rep app. Turning one off does not delete records.</p>
-        <div class="row g-2">${SECTION_FLAGS.map(([key, label]) => `<div class="col-12"><label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-section-key="${key}" ${sectionEnabled(key) ? "checked" : ""}> <span class="form-check-label">${label}</span></label></div>`).join("")}</div>
-        <button class="btn btn-gold mt-3" type="button" id="sections-save">Save enabled sections</button>
-      </div></div>
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Car expense rate</h6>
-        <p class="small text-secondary mb-3">The rep app uses it: the car expense cost is the distance on the map times this rate per km.</p>
-        <label class="form-label" for="km-rate">Rate per km (EGP)</label>
-        <input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
-        <button class="btn btn-gold mt-3" type="button" id="km-save">Save rate</button>
-      </div></div>
-      <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
           <div><h6 class="mb-1">Leave balance and daily visits target</h6>
             <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it. The leave balance is stored in a separate settings document that only signed-in users can read.</p></div>
@@ -11550,6 +11531,19 @@ var dash_page_settings_default = {
             <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("manager")}"></td>
             <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
         </tbody></table></div>
+      </div></div>
+      <div class="col-12 col-lg-6"><div class="card-x h-100">
+        <h6 class="mb-1">Full backup</h6>
+        <p class="small text-secondary mb-2">One file with every record this account can read: employees, managers, teams, products, customers, plans, visits, leaves, time off, expenses, car expenses, customer requests, events and the settings. It downloads to this device, named with today's date.</p>
+        <button class="btn btn-gold" type="button" id="bk-full"><i class="bi bi-hdd ms-1"></i> Download full backup</button>
+        <div class="small text-secondary mt-2" id="bk-out"></div>
+      </div></div>
+      <div class="col-12 col-lg-6"><div class="card-x h-100">
+        <h6 class="mb-1">Car expense rate</h6>
+        <p class="small text-secondary mb-3">The rep app uses it: the car expense cost is the distance on the map times this rate per km.</p>
+        <label class="form-label" for="km-rate">Rate per km (EGP)</label>
+        <input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
+        <button class="btn btn-gold mt-3" type="button" id="km-save">Save rate</button>
       </div></div>
       <div class="col-12"><div class="card-x">
         <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
@@ -11734,18 +11728,6 @@ var dash_page_settings_default = {
         toast2(errText(err) || err.message, "err");
       } finally {
         kmBtn.disabled = false;
-      }
-    };
-    $("#sections-save", host).onclick = async (e) => {
-      const button = e.currentTarget;
-      button.disabled = true;
-      try {
-        await saveSections(Object.fromEntries($$("[data-section-key]", host).map((input) => [input.dataset.sectionKey, input.checked])));
-        toast2("Section settings saved", "ok");
-      } catch (err) {
-        toast2(errText(err), "err");
-      } finally {
-        button.disabled = false;
       }
     };
     let brLogo = state.branding.logo;
@@ -12059,7 +12041,14 @@ var loaded = false;
 var loadErr = null;
 var busy2 = false;
 async function loadWeek(week) {
-  const s = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, COL2), (0, shared_fb_exports.where)("weekStart", "==", week)));
+  /* 6.414: المدير (supervisor) ممنوع يقرا خطط من غير فلتر managerId — القواعد بتسمح له
+     بخطط فريقه بس، فأي استعلام مفيهوش managerId بيترفض كله (permission-denied)
+     والنتيجة كانت "This week's plans could not be loaded". */
+  const sup = state.me && state.me.role === "supervisor";
+  const q2 = sup
+    ? (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, COL2), (0, shared_fb_exports.where)("managerId", "==", state.uid), (0, shared_fb_exports.where)("weekStart", "==", week))
+    : (0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, COL2), (0, shared_fb_exports.where)("weekStart", "==", week));
+  const s = await (0, shared_fb_exports.getDocs)(q2);
   const m = /* @__PURE__ */ new Map();
   s.docs.forEach((d) => {
     const v = { id: d.id, ...d.data() };
@@ -12126,7 +12115,7 @@ function drawList(host, arg) {
   const waiting = list3.filter((x3) => S4(x3.plan?.status) === "submitted").length;
   const missing = list3.length - withPlan.length;
   host.innerHTML = pageHead("Visits Plans", "", `${lvClearBtn()}${reportButtons("bp")}`) + `
-  ${loadErr ? `<div class="alert alert-warning py-2 small d-flex align-items-center justify-content-between gap-2"><span>This week's plans could not be loaded. Check the connection and try again.</span><button class="btn btn-soft btn-sm" id="bp-retry">Try again</button></div>` : ""}
+  ${loadErr ? `<div class="alert alert-warning py-2 small d-flex align-items-center justify-content-between gap-2"><span>This week's plans could not be loaded${loadErr && (loadErr.code || loadErr.message) ? ` (${esc(String(loadErr.code || loadErr.message))})` : ""}. Check the connection and try again.</span><button class="btn btn-soft btn-sm" id="bp-retry">Try again</button></div>` : ""}
   <div class="lvkpis">
       <div class="lvkpi"><span class="ic"><i class="bi bi-calendar-week"></i></span><div><b>${withPlan.length}</b><span>Plans this week</span></div></div>
       <div class="lvkpi ok"><span class="ic"><i class="bi bi-check2-circle"></i></span><div><b>${approved}</b><span>Approved</span></div></div>
@@ -13881,9 +13870,10 @@ var canAct = (screen, act) => {
     const a = roleActsOf(role)[screen];
     if (a && typeof a[act] === "boolean") return a[act];
     // 6.408: الافتراضي = سلوك ما قبل المصفوفة: الإضافة كانت ظاهرة للكل، والتعديل/الحذف للأدمن بس
-    return act === "add";
+    // 6.415: الاستيراد برضه مسموح افتراضيًا لحد ما يتقفل
+    return act === "add" || act === "import";
   } catch (e) {
-    return act === "add";
+    return act === "add" || act === "import";
   }
 };
 var friendlyErr = (e, fallback) => {
@@ -17648,7 +17638,7 @@ var dash_page_customers_default = {
       host.innerHTML = pageHead(
         "Doctors",
         "",
-        `${lvClearBtn()}<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>
+        `${lvClearBtn()}${canAct("doctors", "import") ? `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>` : ""}
          <button class="btn btn-soft" id="cu-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-tpl" title="Ready Excel template" aria-label="Ready Excel template" style="padding-inline:10px"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>
@@ -17750,7 +17740,8 @@ var dash_page_customers_default = {
           };
         });
       }
-      $("#cu-imp", host).onclick = importModal;
+      const impBtn = $("#cu-imp", host);
+      if (impBtn) impBtn.onclick = importModal;
       $("#cu-tpl", host).onclick = () => exportXlsx("Doctors-template.xlsx", [{ name: "Doctors", headers: COLS, rows: [
         ["Ahmed Ali", "Doctor", "IM", "Hurghada", "Red Sea", "Hurghada 1", "El Nasr St.", "2 per month"],
         ["Nour Pharmacy", "Pharmacy", "", "Hurghada", "Red Sea", "Hurghada 2", "Sheraton Rd.", "4 per month"]
@@ -20391,11 +20382,9 @@ function pvAttachDrills(rows, key, from, to) {
         else if (c === "callRate" || c === "coverage") set(c, vdDrillSpec(`Visits \u2014 ${label} (${repVs.length})`, head, vrows(repVs)));
         else set(c, EMPTY);
       });
-      const cols = (pvReport(key).cols || []).map((c) => c[0]);
-      cols.forEach((c) => {
-        if (!isNum(r[c])) return;
-        if (!r._drill[c]) r._drill[c] = EMPTY;
-      });
+      /* 6.412: ممنوع نعمل درِل فاضي لأي عمود رقمي — ده اللي كان بيفتح موديول فاضي.
+         العمود بيبقى قابل للضغط بس لو التقرير نفسه بنى له درِل من نفس مصدر الرقم. */
+      void EMPTY;
     });
   } catch (e) {
   }
@@ -20465,17 +20454,35 @@ async function pvBuildInner(key, from, to) {
       const k = repId || name + "|" + code;
       let o = empMap.get(k);
       if (!o) {
-        o = { employee: name, code, manager: mgr, expenses: 0, carExpenses: 0 };
+        o = { employee: name, code, manager: mgr, expenses: 0, carExpenses: 0, _ex: [], _car: [] };
         empMap.set(k, o);
       }
       const amt = Number(r.amount) || 0;
-      if (isCar) o.carExpenses += amt;
-      else o.expenses += amt;
+      if (isCar) {
+        o.carExpenses += amt;
+        o._car.push(r);
+      } else {
+        o.expenses += amt;
+        o._ex.push(r);
+      }
     };
     if (wantType !== "car expense") exRows.filter(inPeriod).forEach((r) => put2(r, false));
     if (wantType !== "expense") carRows.filter(inPeriod).forEach((r) => put2(r, true));
     const round2 = (n) => Math.round(n * 100) / 100;
-    let empRows = [...empMap.values()].map((o) => ({ ...o, expenses: round2(o.expenses), carExpenses: round2(o.carExpenses) }));
+    const stWord = (v) => {
+      const x3 = S5(v).toLowerCase();
+      return x3 === "approved" ? "Approved" : x3 === "rejected" ? "Rejected" : "Pending";
+    };
+    const drillOf = (recs) => ({
+      head: ["Date", "Type", "Amount (EGP)", "Status"],
+      rows: recs.slice().sort((a, b) => String(pvDay(b.date || b.from)).localeCompare(String(pvDay(a.date || a.from))))
+        .map((r) => [pvDay(r.date || r.from), S5(r.type) || S5(r.kind) || "", String(round2(Number(r.amount) || 0)), stWord(r.status)])
+    });
+    let empRows = [...empMap.values()].map((o) => ({
+      employee: o.employee, code: o.code, manager: o.manager,
+      expenses: round2(o.expenses), carExpenses: round2(o.carExpenses),
+      _drill: { expenses: drillOf(o._ex), carExpenses: drillOf(o._car) }
+    }));
     if (wantEmp) empRows = empRows.filter((o) => String(o.employee + " " + o.code).toLowerCase().indexOf(wantEmp) >= 0);
     if (wantMgr) empRows = empRows.filter((o) => String(o.manager || "").toLowerCase().indexOf(wantMgr) >= 0);
     empRows.sort((a, b) => String(a.employee || "").localeCompare(String(b.employee || "")));
@@ -21011,7 +21018,11 @@ async function pvBuildInner(key, from, to) {
         cls: "", docVisits: "", clinicVisits: "", orgVisits: "", planned: e.planned ? "Yes" : "No",
         custAddedBy: "", invitedBy: "", inviteDate: pvDay(e.eventDate || e.date), regBy: "", regDate: "",
         cost: pvNum(e.amount), products: (e.products || []).join(", "), employees: S5(e.employeeName || emp.name),
-        invites: Number(e.inviteeCount) || (Array.isArray(e.invitees) ? e.invitees.length : 0)
+        invites: Number(e.inviteeCount) || (Array.isArray(e.invitees) ? e.invitees.length : 0),
+        _drill: {
+          cost: { head: ["Event", "Day", "Total cost (EGP)"], rows: [[S5(e.title || e.name), pvDay(e.eventDate || e.date), String(pvNum(e.amount))]] },
+          invites: { head: ["Doctor"], rows: (Array.isArray(e.invitees) ? e.invitees : []).map((d) => [S5(d && (d.name || d.doctorName) || d)]) }
+        }
       };
     });
   }
@@ -21515,10 +21526,26 @@ var vd_reports_page = {
     </style>
     <div class="vd-tb">${pvBackBtnHtml()}<h4>${esc(vdTitle)}</h4><div style="flex:1"></div></div>
     <div class="vd-card"><div style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
-      <div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>
-      <div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="vd-from" value="${esc(PV_ST.from)}"></div>
-      <div class="vd-f"><label>To date</label><input type="date" class="form-control form-control-sm" id="vd-to" value="${esc(PV_ST.to)}"></div>
-      <div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "vd-type", value: fType, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>
+      ${(() => {
+        /* 6.413: الفلاتر بقت من تعريف التقرير نفسه بدل الشريط الثابت */
+        const VB = {
+          expensesReport: ["employee", "from", "to", "manager", "exptype"],
+          events: ["from", "to", "team", "event"]
+        };
+        const keys2 = VB[PV_ST.key] || ["employee", "from", "to", "type"];
+        const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+        const mgrItems = pvManagerItems().map((x3) => ({ v: x3.label, label: x3.label }));
+        return keys2.map((k3) => {
+          if (k3 === "from") return `<div class="vd-f"><label>From date</label><input type="date" class="form-control form-control-sm" id="vd-from" value="${esc(PV_ST.from)}"></div>`;
+          if (k3 === "to") return `<div class="vd-f"><label>To date</label><input type="date" class="form-control form-control-sm" id="vd-to" value="${esc(PV_ST.to)}"></div>`;
+          if (k3 === "type") return `<div class="vd-f" style="min-width:210px"><label>Doctor / Customer type</label>${picker({ id: "vd-type", value: fType, allLabel: "All", placeholder: "Search type", items: ["Doctor", "Clinic", "Hospital", "Pharmacy"].map((o) => ({ v: o, label: o })) })}</div>`;
+          if (k3 === "manager") return `<div class="vd-f" style="min-width:210px"><label>Manager</label>${picker({ id: "vd-mgr", value: S5(FF.manager), allLabel: "All", placeholder: "Search manager", items: mgrItems })}</div>`;
+          if (k3 === "exptype") return `<div class="vd-f" style="min-width:190px"><label>Type</label>${picker({ id: "vd-exptype", value: S5(FF.exptype), allLabel: "All", placeholder: "Search type", items: ["Expense", "Car expense"].map((o) => ({ v: o, label: o })) })}</div>`;
+          if (k3 === "team") return `<div class="vd-f" style="min-width:170px"><label>Team</label><input type="text" class="form-control form-control-sm" id="vd-team" value="${esc(S5(FF.team))}" placeholder="All"></div>`;
+          if (k3 === "event") return `<div class="vd-f" style="min-width:170px"><label>Event</label><input type="text" class="form-control form-control-sm" id="vd-event" value="${esc(S5(FF.event))}" placeholder="All"></div>`;
+          return `<div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>`;
+        }).join("");
+      })()}
       <div style="flex:1"></div>
     </div></div>
     ${vdShowTabs ? `<div class="vd-tabs">${VD_TABS.map((t3) => `<button type="button" class="vd-tab${t3.k === PV_ST.key ? " on" : ""}" data-vdtab="${t3.k}">${esc(t3.t)}</button>`).join("")}</div>` : ""}
@@ -21544,6 +21571,12 @@ var vd_reports_page = {
       PV_ST.to = validDayKey(tv) ? tv : "";
       PV_ST.emp = qv("#vd-emp");
       PV_ST.type = qv("#vd-type");
+      /* 6.413: فلاتر التقرير الخاصة بيه */
+      const FF2 = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+      if (host.querySelector("#vd-mgr")) FF2.manager = qv("#vd-mgr");
+      if (host.querySelector("#vd-exptype")) FF2.exptype = qv("#vd-exptype");
+      if (host.querySelector("#vd-team")) FF2.team = qv("#vd-team");
+      if (host.querySelector("#vd-event")) FF2.event = qv("#vd-event");
       if (PV_ST.from && PV_ST.to && PV_ST.from > PV_ST.to) {
         const x9 = PV_ST.from;
         PV_ST.from = PV_ST.to;
@@ -21570,6 +21603,9 @@ var vd_reports_page = {
           });
         }
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
+        const FF3 = PV_F[PV_ST.key] || {};
+        if (FF3.team) rows = rows.filter((r) => String(r.team || "").toLowerCase().indexOf(String(FF3.team).toLowerCase()) >= 0);
+        if (FF3.event) rows = rows.filter((r) => String(r.event || "").toLowerCase().indexOf(String(FF3.event).toLowerCase()) >= 0);
         PV_ST.rows = rows.map((r0, i0) => (r0 && typeof r0 === "object" ? Object.assign({ _id: i0 }, r0) : r0));
         PV_ST.loaded = true;
         PV_ST.page = 0;
@@ -21602,10 +21638,14 @@ var vd_reports_page = {
     const vdReload = () => {
       // 6.332: تغيير أي فلتر بيعيد تحميل الشاشة كلها — نفس مسار الفتح الأول
       try {
-        PV_ST.from = host.querySelector("#vd-from").value || "";
-        PV_ST.to = host.querySelector("#vd-to").value || "";
-        PV_ST.emp = host.querySelector("#vd-emp").value || "";
-        PV_ST.type = host.querySelector("#vd-type").value || "";
+        const rv = (sel) => {
+          const el = host.querySelector(sel);
+          return el ? String(el.value || "") : "";
+        };
+        if (host.querySelector("#vd-from")) PV_ST.from = rv("#vd-from");
+        if (host.querySelector("#vd-to")) PV_ST.to = rv("#vd-to");
+        if (host.querySelector("#vd-emp")) PV_ST.emp = rv("#vd-emp");
+        if (host.querySelector("#vd-type")) PV_ST.type = rv("#vd-type");
       } catch (e) {
       }
       PV_ST.loaded = false;
@@ -21623,6 +21663,26 @@ var vd_reports_page = {
     bindPicker(host, "vd-type", (v) => {
       PV_ST.type = v || "";
       vdReload();
+    });
+    /* 6.413: المدير والنوع والإيفنت */
+    bindPicker(host, "vd-mgr", (v) => {
+      const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+      FF.manager = v || "";
+      vdReload();
+    });
+    bindPicker(host, "vd-exptype", (v) => {
+      const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+      FF.exptype = v || "";
+      vdReload();
+    });
+    ["vd-team", "vd-event"].forEach((id) => {
+      const el = host.querySelector("#" + id);
+      if (!el) return;
+      el.onchange = () => {
+        const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
+        FF[id === "vd-team" ? "team" : "event"] = el.value || "";
+        vdReload();
+      };
     });
     setTimeout(() => {
       go().catch(() => {
@@ -21855,7 +21915,8 @@ function vdPageHtml() {
       const dk = PV_ST.key === "visitsSummary" && r._drill ? VD_DRILL_KEY[c[0]] : "";
       if (dk) return `<td>${isPct(c[0]) ? `<button type="button" class="vd-drill" data-drill="${dk}" data-type="${esc(r.type || "")}">${vdChip(v)}</button>` : `<button type="button" class="vd-drill vd-n" data-drill="${dk}" data-type="${esc(r.type || "")}">${esc(v == null ? "" : v)}</button>`}</td>`;
       const spec = r._drill && r._drill[c[0]];
-      if (spec) return `<td><button type="button" class="vd-drill vd-n" data-ri="${esc(String(r._id == null ? "" : r._id))}" data-col="${esc(c[0])}">${isPct(c[0]) ? vdChip(v) : esc(v == null ? "" : v)}</button></td>`;
+      /* 6.412: الرقم بيتفتح بس لو الدرِل فيه صفوف فعلاً — مفيش موديول فاضي */
+      if (spec && Array.isArray(spec.rows) && spec.rows.length) return `<td><button type="button" class="vd-drill vd-n" data-ri="${esc(String(r._id == null ? "" : r._id))}" data-col="${esc(c[0])}">${isPct(c[0]) ? vdChip(v) : esc(v == null ? "" : v)}</button></td>`;
       if (isPct(c[0])) return `<td>${vdChip(v)}</td>`;
       return `<td class="${typeof v === "number" ? "vd-n" : ""}">${esc(v == null ? "" : v)}</td>`;
     }).join("")}</tr>`;
@@ -22197,15 +22258,16 @@ var pmbOverride = (g, k) => {
   return d[g][k] !== false;
 };
 var pmbRoleRange = (key, g, k) => rangeOf(pmbRoleDoc(key), g, k);
-var PMB_ACTS = [["add", "Add"], ["edit", "Edit"], ["del", "Delete"]];
-var PMB_ACTS_HINT = "Add / Edit / Delete per screen: lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.";
+var PMB_ACTS = [["add", "Add"], ["edit", "Edit"], ["del", "Delete"], ["import", "Import"]];
+var PMB_ACTS_HINT = "Add / Edit / Delete / Import per screen: lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.";
 var pmbActVal = (key, screen, act) => {
   if (key === "admin") return true;
   const d = pmb.draftRole && pmb.draftRole.acts && pmb.draftRole.acts[screen];
   if (d && typeof d[act] === "boolean") return d[act];
   const base = (pmbRoleDoc(key) || {}).acts && (pmbRoleDoc(key) || {}).acts[screen];
   if (base && typeof base[act] === "boolean") return base[act];
-  return act === "add";
+  /* 6.415: الاستيراد زي الإضافة — مسموح لحد ما يتقفل من شاشة الصلاحيات */
+  return act === "add" || act === "import";
 };
 var pmbDraftRoleRange = (key, g, k) => {
   const d = pmb.draftRole;
@@ -22705,16 +22767,14 @@ try {
             ".set-page .row.g-3{gap:10px!important}" +
             ".set-page .card-x h6{font-size:13.5px;margin-bottom:10px}" +
             ".set-page .row.g-3{--bs-gutter-y:12px}" +
-            ".set-page .card-x:has(#sections-save) .row.g-2{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}" +
-            ".set-page .card-x:has(#sections-save) .row.g-2>div{grid-column:auto}" +
+
             ".set-page .card-x .form-check{margin-bottom:0}" +
             ".set-page #br-prev img{max-height:40px}" +
             ".set-page .card-x small.text-secondary{margin-top:6px!important}" +
-            ".set-page .row.g-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}" +
-            ".set-page .row.g-3>div{grid-column:auto!important;width:auto!important;max-width:none!important}" +
-            ".set-page .row.g-3>div:last-child{grid-column:1/-1}" +
-            "@media(max-width:1100px){.set-page .row.g-3{grid-template-columns:1fr 1fr}}" +
-            "@media(max-width:760px){.set-page .row.g-3{grid-template-columns:1fr}}";
+            /* 6.412: الشبكة القديمة كانت 3 أعمدة بمقاسات مختلفة فالكروت كانت متزحلقة —
+               رجعنا لصفوف عادية: كرتين في الصف بارتفاع متساوي، والمسافة متساوية. */
+            ".set-page .row.g-3>div>.card-x{height:100%}" +
+            ".set-page .row.g-3{--bs-gutter-y:14px}";
           document.head.appendChild(st);
         }
         __themesSection(host);
