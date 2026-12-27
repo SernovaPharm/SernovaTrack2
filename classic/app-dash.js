@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.440";
+var APP_BUILD = "6.449";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -2671,7 +2671,12 @@ var nextCode = (kind) => {
 };
 var clean2 = (o) => {
   const out = {};
-  for (const k in o) out[k] = typeof o[k] === "string" ? o[k].trim() : o[k];
+  for (const k in o) {
+    const v = typeof o[k] === "string" ? o[k].trim() : o[k];
+    /* 6.442: undefined أو null بيرجعوا invalid-argument من Firestore عند الحفظ */
+    if (v === void 0 || v === null) continue;
+    out[k] = v;
+  }
   return out;
 };
 async function saveEmployee(kind, f4, id, opts = {}) {
@@ -4629,6 +4634,12 @@ var mgrAll = () => {
       role: S5(m.role)
     });
   };
+  /* 6.443: مجموعة managers نفسها (اللي شاشة Managers بتقراها) هي اللي شايلة كود المدير،
+     فبتتقرا الأول عشان الكود ميتوهش في الدمج */
+  try {
+    asArray(ff.managers).forEach((m) => add({ id: m.id, uid: S5(m.loginUid) || S5(m.uid) || S5(m.id), loginUid: m.loginUid, name: S5(m.name), code: m.code, team: m.team, role: m.role || "manager" }));
+  } catch (e) {
+  }
   (state.managers || []).forEach(add);
   (state.managerAccounts || []).forEach(add);
   if (!raw.length) {
@@ -17609,6 +17620,9 @@ function ffPeoplePage(kind) {
             title: combos[0] ? combos[0].dataset.value || combos[0].querySelector(".ff-in").value : "",
             team: combos[1] ? combos[1].dataset.value || combos[1].querySelector(".ff-in").value : "",
             manager: !isMgr && combos[2] ? combos[2].dataset.value || combos[2].querySelector(".ff-in").value : "",
+            managerName: "",
+            managerId: "",
+            managerCode: "",
             area: val(w, "#ff-area"),
             hiredAt: w.querySelector(".ff-date").dataset.value || val(w, ".ff-din")
           };
@@ -21033,7 +21047,8 @@ async function pvBuildInner(key, from, to) {
       o.plannedVisits += r.plannedVisits;
       o.freq += pvNum(r.freq);
     });
-    return [...by.values()].map((o) => Object.assign(o, { planningCov: pvPct(o.plans, o.freq), visitCov: pvPct(o.visits, o.freq), actualCov: pvPct(o.plannedVisits, o.plans) }));
+    /* 6.441: تقرير تغطية الملخص بالترتيب اللي كتبه البشمهندس — Total Customers = اللي اتزار + اللي ماتزارش */
+    return [...by.values()].map((o) => Object.assign(o, { total: o.visited + o.notVisited, planningCov: pvPct(o.plans, o.freq), visitCov: pvPct(o.visits, o.freq), actualCov: pvPct(o.plannedVisits, o.plans) }));
   }
 
   if (key === "doctor" || key === "organization") {
@@ -21506,7 +21521,11 @@ var PV_REPORTS = [
     cols: [["employee", "Employee"], ["hiring", "Hiring date"], ["manager", "Manager"], ["type", "Type"], ["docName", "Customer"], ["specialty", "Speciality"], ["brick", "Brick"], ["freq", "Frequency"], ["visits", "Visits count"], ["last", "Last visit date"]] },
   { k: "coverageSummary", t: "Coverage Summary Report", period: "month", need: 1,
     filters: ["team", "profile", "employee", "target", "area"],
-    cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"], ["plans", "Plans Count"], ["planningCov", "Planning Coverage", "pct"], ["visits", "Visits Count"], ["visitCov", "Visit Coverage", "pct"], ["actualCov", "Actual Plan Coverage", "pct"]] },
+    /* 6.441: الأعمدة بالترتيب اللي كتبه بخط إيده: Plans Count · Planning Coverage · Visits Count ·
+       Actual Plan Coverage · Total Customers (بالعربي) · Total Manager · Visited Customers */
+    /* 6.445: التعديل الأخير — شيل Plans Count / Planning Coverage / Visits Count / Actual Plan Coverage،
+       و Total Customer بين Manager و Visited Customers */
+    cols: [["period", "Period"], ["type", "Customer Type"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["total", "Total Customer"], ["visited", "Visited Customers"], ["notVisited", "Non Visited Customers"]] },
   { k: "visitsSummary", t: "Visits Summary Report", period: "day", need: 1,
     filters: ["employee"],
     /* 6.351: the columns he specified, in his order */
@@ -21516,10 +21535,12 @@ var PV_REPORTS = [
     cols: [["doctor", "Doctor"], ["specialty", "Specialty"], ["date", "Date"], ["start", "Time"], ["area", "Area"], ["brick", "Brick"], ["employee", "Employee"], ["status", "Status"], ["vtype", "Type"], ["risk", "Risk"]] },
   { k: "doctor", t: "Doctor Report", period: "month", need: 1,
     filters: ["team", "profile", "employee", "target", "area"],
-    cols: [["type", "Type"], ["docCode", "Doctor Code"], ["docName", "Doctor Name"], ["specialty", "Specialty"], ["cls", "Class"], ["area", "Area"], ["address", "Address"], ["clinicGroup", "Clinic Group"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
+    /* 6.448: شيل Doctor Code و Class و Clinic Group و Profile و Employee Code */
+    cols: [["type", "Type"], ["docName", "Doctor Name"], ["specialty", "Specialty"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
   { k: "organization", t: "Organization Report", period: "month", need: 1,
     filters: ["team", "profile", "employee", "target", "area"],
-    cols: [["type", "Type"], ["docCode", "Organization Code"], ["docName", "Organization Name"], ["cls", "Class"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["profile", "Profile"], ["empCode", "Employee Code"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
+    /* 6.448: شيل Organization Code و Class و Profile و Employee Code */
+    cols: [["type", "Type"], ["docName", "Organization Name"], ["area", "Area"], ["address", "Address"], ["team", "Team"], ["employee", "Employee"], ["hiring", "Hiring Date"], ["title", "Title"], ["manager", "Manager"], ["freq", "Frequency"], ["visits", "Calls Count"], ["last", "Last Visit Date"]] },
   { k: "expensesReport", t: "Expenses Report", period: "day", need: 0,
     filters: ["team", "employee"],
     /* 6.410: صف واحد لكل موظف — إجمالي المصروفات وإجمالي مصروفات السيارة في الفترة */
@@ -21898,6 +21919,32 @@ function pvFiltered() {
   }
   return rows;
 }
+/* 6.448: تقارير بعرض الشاشة من غير سكرول أفقي */
+var FITKEYS = /* @__PURE__ */ new Set(["coverageSummary", "doctor", "organization"]);
+var FITCLS = { coverageSummary: " cs", doctor: " cd", organization: " co" };
+var fitClassOf = (k) => FITCLS[k] || "";
+/* 6.449: صف الإجمالي في تقرير الإيفنتات — بيجمع الأعمدة الرقمية للصفوف المفلترة */
+var TOTKEYS = /* @__PURE__ */ new Set(["events"]);
+function vdTotalsFoot(rep, rows) {
+  if (!TOTKEYS.has(PV_ST.key)) return "";
+  const list = Array.isArray(rows) ? rows : [];
+  const sums = {}, numeric = {};
+  rep.cols.forEach(([k2]) => {
+    const vals = list.map((r) => String(r[k2] == null ? "" : r[k2]).trim()).filter((v) => v !== "");
+    if (!vals.length) return;
+    if (!vals.every((v) => /^-?\d+(\.\d+)?$/.test(v.replace(/,/g, "")))) return;
+    numeric[k2] = true;
+    sums[k2] = vals.reduce((n, v) => n + Number(v.replace(/,/g, "")), 0);
+  });
+  if (!rep.cols.some(([k2]) => numeric[k2])) return "";
+  const cells = rep.cols.map(([k2], i) => {
+    if (i === 0) return `<td>Total</td>`;
+    if (!numeric[k2]) return `<td></td>`;
+    const n = sums[k2];
+    return `<td class="vd-n">${Number.isInteger(n) ? n : n.toFixed(2)}</td>`;
+  }).join("");
+  return `<tfoot><tr class="vd-total">${cells}</tr></tfoot>`;
+}
 function pvPageHtml() {
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
@@ -21972,6 +22019,51 @@ var vd_reports_page = {
       .vd-gtag{background:#F8F1DF;color:#8a6a1c;border-radius:999px;padding:3px 10px;font-weight:700;display:inline-flex;gap:6px;align-items:center}
       .vd-gtag button{border:0;background:none;color:inherit;font-size:14px;line-height:1;cursor:pointer}
       .vd-scroll{overflow:auto;max-height:62vh;border:1px solid var(--line);border-radius:6px}
+      /* 6.444: تقرير تغطية الملخص 9 أعمدة — لازم يدخل في الشاشة من غير سكرول أفقي */
+      .vd-scroll.vd-fit{overflow-x:hidden}
+      .vd-tbl.vd-fit{font-size:11px;width:100%}
+      .vd-tbl.vd-fit th,.vd-tbl.vd-fit td{padding:6px 5px;white-space:normal;overflow-wrap:break-word;word-break:normal}
+      .vd-tbl.vd-fit th span{white-space:normal;line-height:1.25}
+      .vd-tbl tfoot tr.vd-total td{background:var(--soft);font-weight:800;color:var(--title);border-top:2px solid var(--line2)}
+      .vd-tbl.vd-fit{table-layout:fixed}
+      .vd-tbl.vd-fit.cd th:nth-child(1){width:5%}
+      .vd-tbl.vd-fit.cd th:nth-child(2){width:9%}
+      .vd-tbl.vd-fit.cd th:nth-child(3){width:7%}
+      .vd-tbl.vd-fit.cd th:nth-child(4){width:6%}
+      .vd-tbl.vd-fit.cd th:nth-child(5){width:11%}
+      .vd-tbl.vd-fit.cd th:nth-child(6){width:8%}
+      .vd-tbl.vd-fit.cd th:nth-child(7){width:9%}
+      .vd-tbl.vd-fit.cd th:nth-child(8){width:8%}
+      .vd-tbl.vd-fit.cd th:nth-child(9){width:8%}
+      .vd-tbl.vd-fit.cd th:nth-child(10){width:8%}
+      .vd-tbl.vd-fit.cd th:nth-child(11){width:7%}
+      .vd-tbl.vd-fit.cd th:nth-child(12){width:6%}
+      .vd-tbl.vd-fit.cd th:nth-child(13){width:8%}
+      .vd-tbl.vd-fit.co th:nth-child(1){width:5%}
+      .vd-tbl.vd-fit.co th:nth-child(2){width:13%}
+      .vd-tbl.vd-fit.co th:nth-child(3){width:6%}
+      .vd-tbl.vd-fit.co th:nth-child(4){width:13%}
+      .vd-tbl.vd-fit.co th:nth-child(5){width:8%}
+      .vd-tbl.vd-fit.co th:nth-child(6){width:9%}
+      .vd-tbl.vd-fit.co th:nth-child(7){width:8%}
+      .vd-tbl.vd-fit.co th:nth-child(8){width:9%}
+      .vd-tbl.vd-fit.co th:nth-child(9){width:9%}
+      .vd-tbl.vd-fit.co th:nth-child(10){width:6%}
+      .vd-tbl.vd-fit.co th:nth-child(11){width:6%}
+      .vd-tbl.vd-fit.co th:nth-child(12){width:8%}
+      /* 6.446: توزيع عرض الأعمدة على 12 عمود عشان الكلام مايتقطعش في نص الكلمة */
+      .vd-tbl.vd-fit.cs th:nth-child(1){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(2){width:8%}
+      .vd-tbl.vd-fit.cs th:nth-child(3){width:9%}
+      .vd-tbl.vd-fit.cs th:nth-child(4){width:6%}
+      .vd-tbl.vd-fit.cs th:nth-child(5){width:8%}
+      .vd-tbl.vd-fit.cs th:nth-child(6){width:9%}
+      .vd-tbl.vd-fit.cs th:nth-child(7){width:8%}
+      .vd-tbl.vd-fit.cs th:nth-child(8){width:13%}
+      .vd-tbl.vd-fit.cs th:nth-child(9){width:11%}
+      .vd-tbl.vd-fit.cs th:nth-child(10){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(11){width:7%}
+      .vd-tbl.vd-fit.cs th:nth-child(12){width:7%}
       .vd-tbl{width:100%;border-collapse:collapse;font-size:12.5px}
       .vd-tbl th{position:sticky;top:0;background:var(--soft);color:var(--title);text-align:start;padding:9px 10px;white-space:nowrap;font-weight:800;cursor:pointer;z-index:2;border-bottom:1px solid var(--line2)}
       .vd-tbl td{padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -22021,7 +22113,7 @@ var vd_reports_page = {
         /* 6.413: الفلاتر بقت من تعريف التقرير نفسه بدل الشريط الثابت */
         const VB = {
           expensesReport: ["employee", "from", "to", "manager", "exptype"],
-          events: ["from", "to", "team", "event"]
+          events: ["from", "to", "team", "employee", "event"]
         };
         const keys2 = VB[PV_ST.key] || ["employee", "from", "to", "type"];
         const FF = PV_F[PV_ST.key] || (PV_F[PV_ST.key] = {});
@@ -22098,11 +22190,20 @@ var vd_reports_page = {
         if (!Array.isArray(rows)) rows = [];
         if (PV_ST.emp) {
           const want = String(PV_ST.emp).trim().toLowerCase();
+          /* 6.449: بنوسّع المطلوب لكل مفاتيح المندوب (كود/اسم/uid) عشان فلتر المندوب
+             يشتغل في تقرير الإيفنتات اللي فيه اسم الموظف مش الكود */
+          const wantKeys = /* @__PURE__ */ new Set([want]);
+          try {
+            const repPick = [...state.reps.values()].find((r) => S5(r.code).trim().toLowerCase() === want || S5(r.name).trim().toLowerCase() === want);
+            if (repPick) pvRepKeysOfRecord(repPick.id || repPick.uid).forEach((k0) => wantKeys.add(String(k0).trim().toLowerCase()));
+          } catch (e) {
+          }
           const keysOf = (rid) => pvRepKeysOfRecord(rid).map((x0) => x0.toLowerCase());
           rows = rows.filter((r) => {
-            const fields = [r.empCode, r.code, r.repId, r.employee, r.empId].map((v0) => String(v0 == null ? "" : v0).trim().toLowerCase()).filter(Boolean);
+            const fields = [r.empCode, r.code, r.repId, r.employee, r.empId, r.employees, r.addedBy].map((v0) => String(v0 == null ? "" : v0).trim().toLowerCase()).filter(Boolean);
             if (!fields.length) return true;
-            return fields.indexOf(want) >= 0 || (r.repId && keysOf(r.repId).indexOf(want) >= 0);
+            if (fields.some((f0) => wantKeys.has(f0))) return true;
+            return !!(r.repId && keysOf(r.repId).some((k0) => wantKeys.has(k0)));
           });
         }
         if (PV_ST.type) rows = rows.filter((r) => !r.type || String(r.type).toLowerCase() === PV_ST.type.toLowerCase());
@@ -22525,7 +22626,7 @@ function vdPageHtml() {
   return `<div class="vd-card" style="padding:0;overflow:hidden">
     ${PV_ST.key === "coverage" ? `<div class="vd-tgt"><span>Target</span><select id="pv-target" class="form-select form-select-sm"><option value="in"${(PV_ST.target || "in") !== "all" ? " selected" : ""}>In (frequency above 0)</option><option value="all"${(PV_ST.target || "in") === "all" ? " selected" : ""}>All customers</option></select></div>` : ""}
     ${dayLog ? "" : `<div class="vd-gz" id="pv-gz" style="margin:10px 12px">${groups.length ? groups.map((g) => `<span class="vd-gtag">${esc((rep.cols.find((c) => c[0] === g) || [g, g])[1])}<button type="button" data-pvung="${esc(g)}">\u00d7</button></span>`).join("") : "Drag a column header and drop it here to group by that column"}</div>`}
-    <div class="vd-scroll"><table class="vd-tbl"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${rep.cols.length}" class="vd-empty">It seems like no records were found.</td></tr>`}</tbody></table></div>
+    <div class="vd-scroll${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}"><table class="vd-tbl${FITKEYS.has(PV_ST.key) ? " vd-fit" : ""}${fitClassOf(PV_ST.key)}"><thead><tr>${head}</tr></thead><tbody>${body || `<tr><td colspan="${rep.cols.length}" class="vd-empty">It seems like no records were found.</td></tr>`}</tbody>${vdTotalsFoot(rep, rows)}</table></div>
     <div class="vd-foot"><span>Show <select id="pv-size" class="form-select form-select-sm" style="width:auto;display:inline-block">${PV_PAGES.map((n) => `<option value="${n}"${n === size ? " selected" : ""}>${n}</option>`).join("")}</select> ${unitWord}</span>
       <span><button type="button" class="vd-pg" data-pvpg="${Math.max(0, PV_ST.page - 1)}">\u2039</button>${pager}<button type="button" class="vd-pg" data-pvpg="${Math.min(pages - 1, PV_ST.page + 1)}">\u203a</button></span>
       <span>${units ? from + 1 : 0}\u2013${Math.min(units, from + size)} of ${units} ${unitWord}</span><div style="flex:1"></div>
