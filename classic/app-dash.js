@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.419";
+var APP_BUILD = "6.420";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21720,6 +21720,28 @@ var vd_reports_page = {
         vdReload();
       });
     });
+    /* 6.420: كل قائمة في شريط التقرير بتتغذى من القيم اللي في صفوف التقرير نفسه */
+    const feed = (id, field) => {
+      const bx = host.querySelector(`[data-pk="${id}"]`);
+      if (!bx) return;
+      bx.__pkItems = () => [...new Set((PV_ST.rows || []).map((r) => S5(r[field])).filter(Boolean))].sort().map((v) => ({ v, label: v }));
+    };
+    const empBox = host.querySelector('[data-pk="vd-emp"]');
+    if (empBox) empBox.__pkItems = () => {
+      const seen = new Set(), out = [];
+      (PV_ST.rows || []).forEach((r) => {
+        const nm = S5(r.employee) || S5(r.name) || "";
+        const cd = S5(r.code) || S5(r.empCode) || "";
+        const v = cd || nm;
+        if (!v || seen.has(v)) return;
+        seen.add(v);
+        out.push({ v, label: nm || cd, sub: cd && nm ? cd : "" });
+      });
+      return out.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+    };
+    feed("vd-mgr", "manager");
+    feed("vd-team", "team");
+    feed("vd-event", "event");
     setTimeout(() => {
       go().catch(() => {
       });
@@ -22273,7 +22295,7 @@ var PMB_ROLES = [
   { k: "rep", l: "Rep", who: "rep" },
   { k: "marketing", l: "Marketing", who: "all" }
 ];
-var pmb = { ready: false, role: "rep", roleMap: /* @__PURE__ */ new Map(), userMap: /* @__PURE__ */ new Map(), people: [], uid: "", draftRole: null, draftUser: null, dirtyRole: false, dirtyUser: false };
+var pmb = { ready: false, tab: "role", sel: "", q: "", role: "rep", roleMap: /* @__PURE__ */ new Map(), userMap: /* @__PURE__ */ new Map(), people: [], uid: "", draftRole: null, draftUser: null, dirtyRole: false, dirtyUser: false };
 var PMB_GROUPS_FOR = (who) => GROUPS.filter((g) => who === "all" || g.who === "any" || g.who === who);
 var pmbRoleDoc = (key) => pmb.roleMap.get("role-" + key) || null;
 var pmbRoleVal = (key, g, k) => {
@@ -22345,6 +22367,21 @@ function pmbCss() {
   s.textContent = `
 .pmb-acts{display:inline-flex;gap:4px;margin-inline-start:6px}
 .pmb-act{height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0 7px;cursor:pointer;white-space:nowrap}
+.pmb-md{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+.pmb-list{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px;max-height:calc(100vh - 260px);overflow:auto}
+.pmb-gl{font-size:10.5px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;padding:8px 8px 4px}
+.pmb-si{display:block;width:100%;text-align:start;border:0;background:none;color:var(--title);font-size:12.5px;font-weight:700;padding:6px 9px;border-radius:7px;cursor:pointer}
+.pmb-si:hover{background:rgba(255,255,255,.05)}
+.pmb-si.on{background:var(--gold);color:#0F2440}
+.pmb-side{min-height:220px}
+.pmb-det{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:14px 16px}
+.pmb-det-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.pmb-det-h b{font-size:15px;color:var(--title)}
+.pmb-det-g{font-size:11px;font-weight:800;color:var(--mut);background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:2px 8px}
+.pmb-det .pmb-rows{display:flex;flex-direction:column;gap:8px}
+.pmb-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--soft);font-size:13px;font-weight:700;color:var(--title)}
+.pmb-hint{margin-top:12px;font-size:11.5px;font-weight:700;color:var(--mut)}
+.pmb-q{max-width:220px}
 .pmb-tblwrap{border:1px solid var(--line);border-radius:10px;background:var(--card);overflow:hidden}
 .pmb-tbl{width:100%;border-collapse:collapse}
 .pmb-tbl th{font-size:11px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.3px;padding:9px 10px;text-align:center;background:var(--soft);border-bottom:1px solid var(--line)}
@@ -22473,27 +22510,69 @@ function pmbPeopleRefresh() {
   pmb.people = all;
   if (pmb.uid && !all.some((p) => p.uid === pmb.uid)) pmb.uid = "";
 }
-function pmbRoleTable() {
-  /* 6.416: جدول واحد واضح: الشاشة في الأول، وبعدها أربع أعمدة Add / Edit / Delete / Import */
-  const role = pmb.role;
+function pmbGroupsForRole(role) {
   const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
-  const groups = PMB_GROUPS_FOR(meta.who);
+  return PMB_GROUPS_FOR(meta.who);
+}
+function pmbFlatScreens(role) {
+  const out = [];
+  pmbGroupsForRole(role).forEach((g) => g.items.forEach((it) => out.push({ g: g.g, gl: g.l, k: it.k, l: it.l })));
+  return out;
+}
+/* 6.420: قائمة الشاشات على الشمال — سطر واحد لكل شاشة تحت اسم مجموعتها */
+function pmbScreenList(role) {
+  const q3 = String(pmb.q || "").trim().toLowerCase();
+  const sel = pmb.sel || (pmbFlatScreens(role)[0] || {}).k || "";
+  return pmbGroupsForRole(role).map((g) => {
+    const items = g.items.filter((it) => !q3 || String(it.l).toLowerCase().indexOf(q3) >= 0);
+    if (!items.length) return "";
+    return `<div class="pmb-gl">${esc(g.l)}</div>` + items.map((it) => `<button type="button" class="pmb-si${it.k === sel ? " on" : ""}" data-pmb-sel="${esc(it.k)}" data-pmb-sg="${esc(g.g)}">${esc(it.l)}</button>`).join("");
+  }).join("");
+}
+/* الشاشة المختارة على اليمين — بس المفاتيح اللي الشاشة بتملكها */
+function pmbScreenDetail(role) {
+  const sel = pmb.sel || (pmbFlatScreens(role)[0] || {}).k || "";
+  const row = pmbFlatScreens(role).find((x3) => x3.k === sel) || pmbFlatScreens(role)[0];
+  if (!row) return `<div class="pmb-det"><div class="pmb-det-h">No screens</div></div>`;
   const locked = role === "admin";
-  const actCell = (it, ak, al) => {
-    if (PERM_ACT_SCREENS.indexOf(it.k) < 0) return `<td class="pmb-dash"></td>`;
-    const on = pmbActVal(role, it.k, ak);
-    return `<td><button type="button" class="pmb-sw${on ? " on" : ""}" data-pmb-act="${esc(it.k)}|${ak}" ${locked ? "disabled" : ""} aria-pressed="${on}" aria-label="${esc(it.l)} ${al}" title="${esc(it.l)} \u2014 ${al}"></button></td>`;
-  };
-  return `<table class="pmb-tbl">
-      <thead><tr><th class="pmb-th-s">Screen</th><th>Shown</th><th>Add</th><th>Edit</th><th>Delete</th><th>Import</th></tr></thead>
-      <tbody>${groups.map((g) => `<tr class="pmb-grp"><td colspan="6"><b>${esc(g.l)}</b>${locked ? `<span class="pmb-tag role">Always allowed</span>` : `<span class="mini"><button type="button" data-pmb-all="${esc(g.g)}">All</button><button type="button" data-pmb-none="${esc(g.g)}">None</button></span>`}</td></tr>` + g.items.map((it) => {
-    const v = locked ? true : pmbDraftVal(role, g.g, it.k);
-    const rng = pmbHasRange(pmbDraftRoleRange(role, g.g, it.k));
-    return `<tr><td class="pmb-name"><span>${esc(it.l)}</span><button type="button" class="pmb-cal${rng ? " on" : ""}" data-pmb-dates="${esc(g.g)}|${esc(it.k)}" data-scope="role" title="${rng ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button></td>
-        <td><button type="button" class="pmb-sw${v ? " on" : ""}" data-pmb-sw="${esc(g.g)}|${esc(it.k)}" ${locked ? "disabled" : ""} aria-pressed="${v}" aria-label="${esc(it.l)}"></button></td>
-        ${actCell(it, "add", "Add")}${actCell(it, "edit", "Edit")}${actCell(it, "del", "Delete")}${actCell(it, "import", "Import")}</tr>`;
-  }).join("")).join("")}</tbody>
-    </table>`;
+  const acts = PERM_ACT_SCREENS.indexOf(row.k) >= 0;
+  const v = locked ? true : pmbDraftVal(role, row.g, row.k);
+  const rng = pmbHasRange(pmbDraftRoleRange(role, row.g, row.k));
+  const sw = (id, on, label, dis) => `<label class="pmb-row"><span>${label}</span><button type="button" class="pmb-sw${on ? " on" : ""}" ${id} ${dis ? "disabled" : ""} aria-pressed="${on}" aria-label="${esc(label)}"></button></label>`;
+  return `<div class="pmb-det">
+      <div class="pmb-det-h"><b>${esc(row.l)}</b><span class="pmb-det-g">${esc(row.gl)}</span>
+        <button type="button" class="pmb-cal${rng ? " on" : ""}" data-pmb-dates="${esc(row.g)}|${esc(row.k)}" data-scope="role" title="${rng ? "Date limit set" : "Limit dates"}">${PMB_CAL}</button></div>
+      <div class="pmb-rows">
+        ${sw(`data-pmb-sw="${esc(row.g)}|${esc(row.k)}"`, v, "Shown", locked)}
+        ${acts ? sw(`data-pmb-act="${esc(row.k)}|add"`, locked ? true : pmbActVal(role, row.k, "add"), "Add", locked) : ""}
+        ${acts ? sw(`data-pmb-act="${esc(row.k)}|edit"`, locked ? true : pmbActVal(role, row.k, "edit"), "Edit", locked) : ""}
+        ${acts ? sw(`data-pmb-act="${esc(row.k)}|del"`, locked ? true : pmbActVal(role, row.k, "del"), "Delete", locked) : ""}
+        ${acts ? sw(`data-pmb-act="${esc(row.k)}|import"`, locked ? true : pmbActVal(role, row.k, "import"), "Import", locked) : ""}
+      </div>
+      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Lit = allowed for this role, grey = not allowed. The app hides any control that is not allowed.</div>
+    </div>`;
+}
+/* نفس الشكل للشخص: الشاشة على اليمين بمفاتيح ثلاثية (نفس الدور / مسموح / ممنوع) */
+function pmbPersonDetail() {
+  const u = pmb.people.find((x3) => x3.uid === pmb.uid) || null;
+  const key = u ? permRoleKey(u.role) : "rep";
+  const row = pmbFlatScreens(key).find((x3) => x3.k === (pmb.sel || "")) || pmbFlatScreens(key)[0];
+  if (!row) return `<div class="pmb-det"><div class="pmb-det-h">No screens</div></div>`;
+  const inh = pmbInherited(row.g, row.k), ov = pmbOverride(row.g, row.k);
+  const cls = ov === void 0 ? inh ? "inh-on" : "inh-off" : ov ? "ov-on" : "ov-off";
+  const rng = pmbDraftUserRange(row.g, row.k);
+  const hasOwn = pmbHasRange(rng);
+  const inhRng = pmbRoleRange(key, row.g, row.k);
+  const hasInh = !hasOwn && pmbHasRange(inhRng);
+  const state3 = ov === void 0 ? "Follows the role" : ov ? "Allowed for this person" : "Blocked for this person";
+  return `<div class="pmb-det">
+      <div class="pmb-det-h"><b>${esc(row.l)}</b><span class="pmb-det-g">${esc(row.gl)}</span>
+        <button type="button" class="pmb-cal${hasOwn ? " on" : hasInh ? " inh" : ""}" data-pmb-dates="${esc(row.g)}|${esc(row.k)}" data-scope="person" title="${hasOwn ? "Date limit for this person" : hasInh ? "Date limit inherited from the role" : "Limit dates"}">${PMB_CAL}</button></div>
+      <div class="pmb-rows">
+        <span class="pmb-chip ${cls}" data-pmb-chip="${esc(row.g)}|${esc(row.k)}" role="button" tabindex="0" title="${state3}"><span class="d"></span>${esc(state3)}</span>
+      </div>
+      <div class="pmb-hint"><i class="bi bi-info-circle"></i> Press it to switch between: follows the role, allowed, blocked. Press again to go back to following the role.</div>
+    </div>`;
 }
 function pmbRoleCards() {
   const role = pmb.role;
@@ -22565,19 +22644,32 @@ function pmbPaint(host) {
     </div>
     <div class="pmb-top pmb-top2">
       ${pmb.tab === "person"
-    ? `<b>Choose a person</b>
-         <span id="pmb-pick">${picker({ id: "pmb-who", value: pmb.uid, placeholder: "Search name or code", items: pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub })) })}</span>
+    ? `<b>Person</b><span id="pmb-pick">${picker({ id: "pmb-who", value: pmb.uid, placeholder: "Search name or code", items: pmb.people.map((p) => ({ v: p.uid, label: p.name, sub: p.sub })) })}</span>
          <span class="pmb-tag role">Inherits: ${esc((PMB_ROLES.find((r) => r.k === key) || {}).l || key)}</span>
          <span class="pmb-tag" id="pmb-ovcount">${ovCount} change${ovCount === 1 ? "" : "s"}</span>`
-    : `<b>Choose a role</b>
-         <div class="pmb-roles">${PMB_ROLES.map((r) => `<button type="button" class="pmb-role${r.k === pmb.role ? " on" : ""}" data-rk="${r.k}">${esc(r.l)}</button>`).join("")}</div>`}
+    : `<b>Role</b><div class="pmb-roles">${PMB_ROLES.map((r) => `<button type="button" class="pmb-role${r.k === pmb.role ? " on" : ""}" data-rk="${r.k}">${esc(r.l)}</button>`).join("")}</div>`}
+      <div style="flex:1"></div>
+      <input type="search" class="form-control form-control-sm pmb-q" id="pmb-q" placeholder="Search a screen" value="${esc(pmb.q || "")}">
     </div>
-    <div class="pmb-legend-line"><i class="bi bi-info-circle"></i> ${esc(PMB_ACTS_HINT)}</div>
-    ${pmb.tab === "person" ? `<section class="pmb-person">
-      <div class="pmb-legend"><span><i style="background:var(--gold)"></i>Allowed by the role</span><span><i style="background:var(--line2)"></i>Blocked by the role</span><span><i style="background:var(--ok)"></i>Added for this person</span><span><i style="background:var(--bad)"></i>Removed for this person</span><span style="color:var(--gold-ink)">Click a permission to override it, click again to inherit it back.</span></div>
-      ${pmbPersonChips()}
-    </section>` : `<div class="pmb-tblwrap">${pmbRoleTable()}</div>`}
+    <div class="pmb-md">
+      <div class="pmb-list">${pmbScreenList(pmb.tab === "person" ? (pmb.people.find((x3) => x3.uid === pmb.uid) ? permRoleKey((pmb.people.find((x3) => x3.uid === pmb.uid) || {}).role) : "rep") : pmb.role)}</div>
+      <div class="pmb-side">${pmb.tab === "person" ? pmbPersonDetail() : pmbScreenDetail(pmb.role)}</div>
+    </div>
   </div>`;
+  host.querySelectorAll("[data-pmb-sel]").forEach((b) => b.onclick = () => {
+    pmb.sel = b.dataset.pmbSel;
+    pmbPaint(host);
+  });
+  const qEl = host.querySelector("#pmb-q");
+  if (qEl) qEl.oninput = () => {
+    pmb.q = qEl.value;
+    const list = host.querySelector(".pmb-list");
+    if (list) list.innerHTML = pmbScreenList(pmb.tab === "person" ? (pmb.people.find((x3) => x3.uid === pmb.uid) ? permRoleKey((pmb.people.find((x3) => x3.uid === pmb.uid) || {}).role) : "rep") : pmb.role);
+    host.querySelectorAll("[data-pmb-sel]").forEach((b) => b.onclick = () => {
+      pmb.sel = b.dataset.pmbSel;
+      pmbPaint(host);
+    });
+  };
   host.querySelectorAll("[data-pmb-tab]").forEach((b) => b.onclick = () => {
     pmb.tab = b.dataset.pmbTab === "person" ? "person" : "role";
     pmbPaint(host);
