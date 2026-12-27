@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.462";
+var APP_BUILD = "6.463";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -5736,6 +5736,134 @@ async function dbJunkRun(plan, onStep) {
   }
   log("cleanup_junk", out);
   return out;
+}
+/* ===== 6.463: Full reset — تفريغ كل البيانات وحذف كل حسابات الدخول ما عدا حساب الأدمن ===== */
+var RESET_CODE = "8520";
+var RESET_COLLECTIONS = ["doctors", "visits", "plans", "employees", "managers", "teams", "products", "notifs", "outbox", "logs", "devices", "loginIndex", "appSessions", "passwordRequests", "accounts", "perms"];
+var RESET_REQUEST_KINDS = ["leave", "timeoff", "expense", "carexpense", "crequest", "event"];
+function resetBackupAgeMs() {
+  try {
+    return Date.now() - Number(localStorage.getItem("pt-full-backup-at") || 0);
+  } catch (e) {
+    return 1e12;
+  }
+}
+async function resetWipeCollection(name, onStep) {
+  let total = 0;
+  for (let guard = 0; guard < 5000; guard++) {
+    const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.query)((0, shared_fb_exports.collection)(db, name), (0, shared_fb_exports.limit)(400)));
+    if (!sn.docs.length) break;
+    const b = wqBatch(db);
+    sn.docs.forEach((d) => b.delete(d.ref || (0, shared_fb_exports.doc)(db, name, d.id)));
+    await b.commit();
+    total += sn.docs.length;
+    if (onStep) onStep(total);
+    if (sn.docs.length < 400) break;
+  }
+  return total;
+}
+async function resetWipeSettingsRequests() {
+  const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "settings"));
+  const kill = sn.docs.filter((d) => {
+    const v = d.data() || {};
+    const k = String(v.kind || "").toLowerCase();
+    return !!k && RESET_REQUEST_KINDS.indexOf(k) >= 0;
+  });
+  if (kill.length) await commitDeletes(kill.map((d) => d.ref));
+  return kill.length;
+}
+async function resetWipeProfiles() {
+  const keep = String(state.uid || "");
+  const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "profiles"));
+  const kill = sn.docs.filter((d) => {
+    const v = d.data() || {};
+    return String(d.id) !== keep && String(v.repId || "") !== keep && String(v.uid || "") !== keep;
+  });
+  if (kill.length) await commitDeletes(kill.map((d) => d.ref));
+  return kill.length;
+}
+async function resetWipeUsers(onStep) {
+  const keep = String(state.uid || "");
+  const sn = await (0, shared_fb_exports.getDocs)((0, shared_fb_exports.collection)(db, "users"));
+  let gone = 0;
+  const failed = [];
+  for (const d of sn.docs) {
+    if (String(d.id) === keep) continue;
+    const v = d.data() || {};
+    const uid = S(v.authUid) || d.id;
+    const email = S(v.loginEmail) || "";
+    let ok = true;
+    try {
+      const r = await removeAuthLogin({ uid, email });
+      ok = r !== "failed";
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) {
+      failed.push(S(v.code) || S(v.name) || d.id);
+      continue;
+    }
+    try {
+      await commitDeletes([d.ref]);
+    } catch (e) {
+      failed.push(S(v.code) || d.id);
+      continue;
+    }
+    gone++;
+    if (onStep) onStep(gone);
+  }
+  return { gone, failed };
+}
+async function runFullReset(onStep) {
+  const out = { deleted: {}, failed: [], stopped: "" };
+  try {
+    for (const c of RESET_COLLECTIONS) {
+      out.deleted[c] = await resetWipeCollection(c, (n) => onStep && onStep(c, n));
+    }
+    out.deleted.settingsRequests = await resetWipeSettingsRequests();
+    const u = await resetWipeUsers((n) => onStep && onStep("logins", n));
+    out.deleted.users = u.gone;
+    out.failed = u.failed;
+    out.deleted.profiles = await resetWipeProfiles();
+  } catch (e) {
+    out.stopped = String(e && (e.code || e.message) || e).slice(0, 140);
+  }
+  log("full_reset", { deleted: out.deleted, failed: out.failed.length, stopped: out.stopped });
+  return out;
+}
+function askResetCode() {
+  return new Promise((res) => {
+    let done = false;
+    const body = `<div class="small text-secondary mb-2">This empties every record and deletes every sign-in account except yours. Type the reset code to continue.</div>
+      <label class="form-label small" for="rsc-txt">Reset code</label>
+      <input class="form-control" id="rsc-txt" type="password" inputmode="numeric" autocomplete="off" placeholder="Reset code">`;
+    const api = modal("Full reset", body, {
+      footer: `<button class="btn btn-soft px-3" data-bs-dismiss="modal">Cancel</button><button class="btn btn-gold px-3" id="rsc-ok"><i class="bi bi-exclamation-triangle ms-1"></i> Run the reset</button>`,
+      onMount: (w, m) => {
+        const el = $("#rsc-txt", w);
+        const end = (v) => {
+          if (done) return;
+          done = true;
+          try { m.close(); } catch (e) {}
+          res(v);
+        };
+        w.addEventListener("hidden.bs.modal", () => {
+          if (!done) {
+            done = true;
+            res(null);
+          }
+        });
+        $("#rsc-ok", w).onclick = () => end(String(el.value || "").trim());
+        if (el) {
+          el.focus();
+          el.onkeydown = (e) => {
+            if (e.key === "Enter") end(String(el.value || "").trim());
+          };
+        }
+      }
+    });
+    void api;
+  });
 }
 var sweepDone = false;
 var sweepBusy = false;
@@ -11775,6 +11903,10 @@ async function fullBackupDownload(outEl) {
     a.download = "SernovaTrack-backup-" + today() + ".json";
     document.body.appendChild(a);
     a.click();
+    try {
+      localStorage.setItem("pt-full-backup-at", String(Date.now()));
+    } catch (e) {
+    }
     setTimeout(() => {
       URL.revokeObjectURL(a.href);
       a.remove();
@@ -11869,6 +12001,7 @@ var dash_page_settings_default = {
       </div>
       <div id="acct-leftovers" class="set-wide"></div>
       <div id="db-junk" class="set-wide"></div>
+      <div id="rs-host" class="set-wide"></div>
     </div>`;
     /* 6.434: كارت Admins */
     const drawAdmins = () => {
@@ -12214,6 +12347,67 @@ var dash_page_settings_default = {
         };
       };
       paintJunk();
+    }
+    const rsHost = $("#rs-host", host);
+    if (rsHost && (typeof myPermRole === "function" ? myPermRole() : "admin") === "admin") {
+      const paintReset = () => {
+        const age = resetBackupAgeMs();
+        const fresh = age < 30 * 60 * 1e3;
+        const mins = Math.round(age / 6e4);
+        rsHost.innerHTML = `<div class="card-x"><h6>Full reset</h6>
+          <p class="small text-secondary mb-2">Empties every data record and deletes every sign-in account except yours. It keeps your admin sign-in and record, and it keeps the branding, the leave policy, the permission matrix and the enabled sections. <b>This cannot be undone.</b></p>
+          <p class="small mb-2 ${fresh ? "text-secondary" : "text-danger"}">${fresh ? `A full backup was downloaded ${mins} minute${mins === 1 ? "" : "s"} ago.` : "Download a full backup first. The file is the only copy of this data - the free plan keeps no server-side backup, and nothing can be restored after the reset."}</p>
+          <div class="set-row"><button class="btn btn-soft" type="button" id="rs-bk"><i class="bi bi-download ms-1"></i> Download a fresh backup</button><button class="btn btn-soft text-danger" type="button" id="rs-run"><i class="bi bi-exclamation-triangle ms-1"></i> Full reset</button></div>
+          <div class="small mt-2" id="rs-msg"></div></div>`;
+        const msg = $("#rs-msg", rsHost);
+        const bk = $("#rs-bk", rsHost);
+        if (bk) bk.onclick = async () => {
+          bk.disabled = true;
+          try {
+            await fullBackupDownload(msg);
+          } finally {
+            bk.disabled = false;
+            paintReset();
+          }
+        };
+        const run = $("#rs-run", rsHost);
+        if (run) run.onclick = async () => {
+          if (resetBackupAgeMs() > 30 * 60 * 1e3) {
+            if (msg) msg.innerHTML = `<span class="text-danger">Download a fresh backup first. The reset did not run.</span>`;
+            return;
+          }
+          const code = await askResetCode();
+          if (code == null) return;
+          if (code !== RESET_CODE) {
+            if (msg) msg.innerHTML = `<span class="text-danger">Wrong reset code. Nothing was deleted.</span>`;
+            return;
+          }
+          const ok = await confirmBox("Delete every record and every sign-in account except yours?<br><span class=\"small\">This cannot be undone.</span>", "Run the reset", true);
+          if (!ok) return;
+          run.disabled = true;
+          if (bk) bk.disabled = true;
+          if (msg) msg.textContent = "Working...";
+          let out = null;
+          try {
+            out = await runFullReset((name, n) => {
+              if (msg) msg.textContent = `Deleting ${name}... ${n}`;
+            });
+          } catch (e) {
+            if (msg) msg.innerHTML = `<span class="text-danger">Reset failed: ${esc(String(e && (e.code || e.message) || e))}</span>`;
+            run.disabled = false;
+            return;
+          }
+          const parts = Object.keys(out.deleted).filter((k) => out.deleted[k]).map((k) => `${k} ${out.deleted[k]}`);
+          if (msg) msg.innerHTML = out.stopped
+            ? `<span class="text-danger">Stopped: ${esc(out.stopped)}</span><br><span class="small">Removed so far: ${esc(parts.join(" \u00b7 ") || "nothing")}. Press Full reset again to continue - the daily write quota may be what stopped it.</span>`
+            : `<span class="text-success">Done. Removed: ${esc(parts.join(" \u00b7 ") || "nothing")}.</span>`;
+          if (out.failed.length && msg) msg.innerHTML += `<br><span class="text-danger">Could not remove the login for: ${esc(out.failed.join(", "))}. Their records were kept - delete them again or remove the accounts from the admin console.</span>`;
+          run.disabled = false;
+          if (bk) bk.disabled = false;
+          toast2(out.stopped ? "Reset stopped part way" : "Full reset finished", out.stopped ? "err" : "ok", 9e3);
+        };
+      };
+      paintReset();
     }
     const bkBtn = $("#bk-full", host);
     if (bkBtn) bkBtn.onclick = async () => {
