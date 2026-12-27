@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.424";
+var APP_BUILD = "6.428";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -11540,56 +11540,54 @@ var dash_page_settings_default = {
       return rv(role, "leaveBalance");
     };
     host.dataset.built = "1";
-    host.innerHTML = pageHead("Settings", "", "") + `<div class="row g-3">
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Company identity</h6>
-        <p class="small text-secondary mb-3">Shown on the login screens, the top of the app and printed reports.</p>
-        <label class="form-label" for="br-name">Company / app name</label>
-        <input id="br-name" class="form-control" maxlength="60" value="${esc(state.branding.name)}" placeholder="Example: Sernova Pharma">
-        <label class="form-label mt-2" for="br-file">Logo (PNG or JPG, compressed automatically)</label>
-        <input type="file" id="br-file" accept="image/*" class="form-control">
-        <div class="d-flex align-items-center justify-content-between gap-3 mt-3">
-          <span id="br-prev">${state.branding.logo ? `<img src="${state.branding.logo}" alt="" style="max-height:52px;max-width:104px;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:4px">` : '<span class="text-secondary small">No saved logo</span>'}</span>
+    host.innerHTML = pageHead("Settings", "", "") + `<div class="set-grid">
+      <div class="card-x set-wide">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-building"></i></span><div><b>Company identity</b><small class="set-sub">Shown on the login screens, the top of the app and printed reports.</small></div></div>
+        <div class="set-two">
+          <div>
+            <label class="form-label" for="br-name">Company / app name</label>
+            <input id="br-name" class="form-control" maxlength="60" value="${esc(state.branding.name)}" placeholder="Example: Sernova Pharma">
+          </div>
+          <div>
+            <label class="form-label" for="br-file">Logo (PNG or JPG, compressed automatically)</label>
+            <input type="file" id="br-file" accept="image/*" class="form-control">
+          </div>
+        </div>
+        <div class="set-foot">
+          <span id="br-prev">${state.branding.logo ? `<img src="${state.branding.logo}" alt="" style="max-height:46px;max-width:104px;object-fit:contain;border:1px solid var(--line);border-radius:8px;padding:4px">` : '<span class="set-note">No saved logo</span>'}</span>
+          <span class="set-note">An empty file field keeps the current logo. <a href="#" id="br-clear">Remove logo</a></span>
           <button class="btn btn-gold" id="br-save"><i class="bi bi-check2 ms-1"></i> Save identity</button>
         </div>
-        <small class="text-secondary d-block mt-2">An empty file field keeps the current logo. <a href="#" id="br-clear">Remove logo</a></small>
-      </div></div>
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-2">
-          <div><h6 class="mb-1">Leave balance and daily visits target</h6>
-            <p class="small text-secondary mb-0">Two settings only: one for the reps, one for the managers. The visits target is <b>per day</b> (for example 10 visits a day) and the Today screen measures the day against it. The leave balance is stored in a separate settings document that only signed-in users can read.</p></div>
-          <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button>
-        </div>
-        <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Role</th><th style="width:190px">Leave balance (days / year)</th><th style="width:190px">Daily visits target</th></tr></thead><tbody>
-          <tr><td><b>Reps</b> <span class="text-secondary small">(all field employees)</span></td>
+      </div>
+      <div class="card-x set-wide">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-calendar-check"></i></span><div><b>Leave balance and daily visits target</b><small class="set-sub">One row for the reps and one for the managers. The visits target is per day, and the Today screen measures the day against it.</small></div>
+          <button class="btn btn-gold text-nowrap" id="role-save"><i class="bi bi-check2 ms-1"></i> Save</button></div>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0 set-tbl"><thead><tr><th>Role</th><th style="width:210px">Leave balance (days / year)</th><th style="width:210px">Daily visits target</th></tr></thead><tbody>
+          <tr><td><b>Reps</b> <span class="set-sub d-block">all field employees</span></td>
             <td><input class="form-control form-control-sm" id="role-rep-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("rep")}"></td>
             <td><input class="form-control form-control-sm" id="role-rep-vt" type="number" min="0" max="9999" step="1" placeholder="e.g. 10" value="${rv("rep", "visitsTarget")}"></td></tr>
-          <tr><td><b>Managers</b> <span class="text-secondary small">(all managers)</span></td>
+          <tr><td><b>Managers</b> <span class="set-sub d-block">all managers</span></td>
             <td><input class="form-control form-control-sm" id="role-mgr-lb" type="number" min="0" max="365" step="0.5" placeholder="e.g. 21" value="${lbv("manager")}"></td>
             <td><input class="form-control form-control-sm" id="role-mgr-vt" type="number" min="0" max="9999" step="1" placeholder="not used for managers" value="${rv("manager", "visitsTarget")}"></td></tr>
         </tbody></table></div>
-      </div></div>
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Full backup</h6>
-        <p class="small text-secondary mb-2">One file with every record this account can read: employees, managers, teams, products, customers, plans, visits, leaves, time off, expenses, car expenses, customer requests, events and the settings. It downloads to this device, named with today's date.</p>
-        <button class="btn btn-gold" type="button" id="bk-full"><i class="bi bi-hdd ms-1"></i> Download full backup</button>
-        <div class="small text-secondary mt-2" id="bk-out"></div>
-      </div></div>
-      <div class="col-12 col-lg-6"><div class="card-x h-100">
-        <h6 class="mb-1">Car expense rate</h6>
-        <p class="small text-secondary mb-3">The rep app uses it: the car expense cost is the distance on the map times this rate per km.</p>
+      </div>
+      <div class="card-x">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-car-front"></i></span><div><b>Car expense rate</b><small class="set-sub">The rep app uses it: the car expense cost is the distance on the map times this rate per km.</small></div></div>
         <label class="form-label" for="km-rate">Rate per km (EGP)</label>
-        <input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
-        <button class="btn btn-gold mt-3" type="button" id="km-save">Save rate</button>
-      </div></div>
-      <div class="col-12"><div class="card-x">
-        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
-          <div><h6 class="mb-1">My password</h6><p class="small text-secondary mb-0">Change the password you sign in with. It is never mandatory, and nothing else depends on it.</p></div>
-          <button class="btn btn-soft" id="my-pw"><i class="bi bi-key ms-1"></i> Change my password</button>
-        </div>
-      </div></div>
-      <div id="acct-leftovers"></div>
-      <div id="db-junk"></div>
+        <div class="set-row"><input id="km-rate" type="number" min="0" max="1000" step="0.01" class="form-control" value="${Number(state.branding.kmRate || 0)}">
+          <button class="btn btn-gold text-nowrap" type="button" id="km-save"><i class="bi bi-check2 ms-1"></i> Save rate</button></div>
+      </div>
+      <div class="card-x">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-hdd"></i></span><div><b>Full backup</b><small class="set-sub">One file with every record this account can read: employees, managers, teams, products, customers, plans, visits, leaves, time off, expenses, car expenses, customer requests, events and the settings.</small></div></div>
+        <div class="set-row"><button class="btn btn-gold" type="button" id="bk-full"><i class="bi bi-download ms-1"></i> Download full backup</button></div>
+        <div class="set-note mt-2" id="bk-out"></div>
+      </div>
+      <div class="card-x set-wide">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-key"></i></span><div><b>My password</b><small class="set-sub">Change the password you sign in with. It is never mandatory, and nothing else depends on it.</small></div>
+          <button class="btn btn-soft text-nowrap" id="my-pw"><i class="bi bi-key ms-1"></i> Change my password</button></div>
+      </div>
+      <div id="acct-leftovers" class="set-wide"></div>
+      <div id="db-junk" class="set-wide"></div>
     </div>`;
     const pwBtn = $("#my-pw", host);
     if (pwBtn) pwBtn.onclick = () => modal(
@@ -19627,6 +19625,11 @@ function go() {
       $("#page").innerHTML = `<div class="card-x"><div class="empty"><i class="bi bi-people"></i>No team assigned<br><small class="text-secondary">Your account is not linked to any reps yet. Ask the admin to link your team from the Team button on your row in Managers.</small></div></div>`;
       return;
     }
+    /* 6.427: الحفظ ما بيعملش قفزة — بنحفظ مكان التمرير والتركيز ونرجّعهم بعد إعادة الرسم */
+    const __sameRoute = !routeChanged;
+    const __sy = (() => { try { return window.scrollY || document.documentElement.scrollTop || 0; } catch (e) { return 0; } })();
+    const __ae0 = document.activeElement;
+    const __fk = __sameRoute && __ae0 && __ae0.id && /^(INPUT|TEXTAREA|SELECT)$/.test(__ae0.tagName) ? { id: __ae0.id, s: __ae0.selectionStart, e: __ae0.selectionEnd } : null;
     const paintPage = () => page.render($("#page"), arg ? decodeURIComponent(arg) : void 0);
     if (typeof document.startViewTransition === "function" && !document.body.classList.contains("side-min")) {
       try {
@@ -19636,6 +19639,18 @@ function go() {
       }
     } else paintPage();
     translateTree($("#page"));
+    if (__sameRoute) {
+      try {
+        if (__fk) {
+          const fe = document.getElementById(__fk.id);
+          if (fe && document.activeElement !== fe) {
+            fe.focus();
+            try { fe.setSelectionRange(__fk.s, __fk.e); } catch (e) {}
+          }
+        }
+        if (__sy) window.scrollTo(0, __sy);
+      } catch (e) {}
+    }
     try {
       autoReport($("#page"), k);
     } catch (e) {
@@ -19740,8 +19755,8 @@ window.addEventListener("pt-theme", () => {
   }
 });
 window.addEventListener("hashchange", () => {
+  /* 6.427: go() بيعمل التمرير لأول الصفحة لما المسار يتغير بس — مفيش قفزة زيادة */
   go();
-  window.scrollTo(0, 0);
 });
 window.addEventListener("popstate", () => {
   try {
@@ -22454,10 +22469,13 @@ function pmbCss() {
 .pmb-act{height:22px;border-radius:6px;border:1px solid var(--line2);background:var(--card);color:var(--mut);font-size:10.5px;font-weight:800;line-height:1;padding:0 7px;cursor:pointer;white-space:nowrap}
 .pmb-md{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
 .pmb-list{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:6px;max-height:calc(100vh - 260px);overflow:auto}
-.pmb-gl{font-size:10.5px;font-weight:800;color:var(--mut);text-transform:uppercase;letter-spacing:.4px;padding:8px 8px 4px}
-.pmb-si{display:block;width:100%;text-align:start;border:0;background:none;color:var(--title);font-size:12.5px;font-weight:700;padding:6px 9px;border-radius:7px;cursor:pointer}
-.pmb-si:hover{background:rgba(255,255,255,.05)}
-.pmb-si.on{background:var(--gold);color:#0F2440}
+.pmb-gl{position:sticky;top:-8px;z-index:2;margin:10px -8px 5px;padding:8px 12px;background:var(--soft);border-top:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11px;font-weight:800;color:var(--title);text-transform:uppercase;letter-spacing:1.1px}
+.pmb-gl:first-child{margin-top:0;border-top:0}
+.pmb-si{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;text-align:start;border:0;background:none;color:var(--title);font-size:12.5px;font-weight:700;padding:7px 10px;border-radius:7px;cursor:pointer}
+.pmb-si:hover{background:rgba(255,255,255,.06)}
+.pmb-si.on,.pmb-si.on:hover{background:linear-gradient(180deg,#EFD392,#C9962B)!important;color:#1A1405!important;font-weight:900;box-shadow:inset 3px 0 0 #8A5B00,0 2px 8px rgba(201,150,43,.30)}
+.pmb-si.on::after{content:"✓";font-weight:900;font-size:12px;color:#1A1405}
+.pmb-si:focus-visible{outline:2px solid #C9962B;outline-offset:1px}
 .pmb-side{min-height:220px}
 .pmb-det{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:14px 16px}
 .pmb-det-h{display:flex;align-items:center;gap:10px;margin-bottom:12px}
@@ -23051,6 +23069,37 @@ try {
             ".set-page .row.g-3{--bs-gutter-y:14px}";
           document.head.appendChild(st);
         }
+        if (!document.getElementById("set-css2")) {
+          const st2 = document.createElement("style");
+          st2.id = "set-css2";
+          st2.textContent =
+            "#page.set-page{display:block!important}" +
+            ".set-page .set-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}" +
+            ".set-page .set-grid>.set-wide{grid-column:1/-1}" +
+            "@media(max-width:1100px){.set-page .set-grid{grid-template-columns:1fr}}" +
+            ".set-page .set-grid>.card-x{padding:15px 17px;margin:0;height:auto}" +
+            ".set-page .set-h{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}" +
+            ".set-page .set-h>b{font-size:13.5px}" +
+            ".set-page .set-h>div{flex:1;min-width:0}" +
+            ".set-page .set-ic{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:rgba(201,162,75,.14);color:#9a7420;flex:0 0 auto}" +
+            ".set-page .set-sub{display:block;font-size:11.5px;font-weight:500;opacity:.72;margin-top:2px;line-height:1.45}" +
+            ".set-page .set-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}" +
+            "@media(max-width:900px){.set-page .set-two{grid-template-columns:1fr}}" +
+            ".set-page .set-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}" +
+            ".set-page .set-foot #br-prev{flex:0 0 auto}" +
+            ".set-page .set-foot .set-note{flex:1;min-width:180px}" +
+            ".set-page .set-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}" +
+            ".set-page .set-row .form-control{flex:1;min-width:150px}" +
+            ".set-page .set-note{font-size:11.5px;opacity:.72;line-height:1.45}" +
+            ".set-page .set-tbl td,.set-page .set-tbl th{vertical-align:middle}" +
+            ".set-page .set-tbl .form-control{max-width:210px}" +
+            ".set-page .ph{margin-bottom:16px}";
+          document.head.appendChild(st2);
+        }
+        try {
+          const __ph = host.querySelector(":scope > .ph");
+          if (__ph && host.firstElementChild !== __ph) host.insertBefore(__ph, host.firstElementChild);
+        } catch (e) {}
         __themesSection(host);
       } catch (e) {}
       return r;

@@ -97,6 +97,15 @@ html[data-theme=light] .btn-soft{background:linear-gradient(160deg,#fff,#EDF0FD)
 @media(prefers-reduced-motion:reduce){.btn-gold::after{animation:none;opacity:0}}
 
 /* --- list rows --- */
+/* 6.428: صفوف .witem (شاشات المدير) كانت زرار عادي من غير ستايل — بقت كارت زي .vitem */
+.witem{display:block;width:100%;text-align:start;background:var(--ch-glass-2);border:1px solid var(--ch-rim);border-radius:14px;
+  box-shadow:var(--ch-bevel),0 2px 0 rgba(7,8,24,.42),0 8px 16px rgba(6,6,22,.3);padding:11px 13px;margin-bottom:8px;
+  font:inherit;position:relative}
+.witem:last-child{margin-bottom:0}
+.witem:active{transform:translateY(1px)}
+.witem b{color:var(--title)}
+.witem small{color:var(--mut)}
+html[data-theme=light] .witem{box-shadow:inset 0 1px 0 #fff,0 2px 0 rgba(158,168,214,.5),0 6px 14px rgba(90,100,170,.12)}
 .vitem{background:var(--ch-glass-2);border:1px solid var(--ch-rim);border-radius:14px;box-shadow:var(--ch-bevel),0 2px 0 rgba(7,8,24,.42),0 8px 16px rgba(6,6,22,.3);
   padding:11px;gap:10px}
 .vitem:active{background:var(--ch-glass-2);transform:translateY(1px)}
