@@ -1,5 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Noto+Kufi+Arabic:wght@400;500;600;700&family=Tajawal:wght@400;500;700;800&display=swap');
-:root{--navy:#0F2440;--navy2:#1B3A61;--gold:#C9A24B;--gold2:#E8D5A3;--bg:#F7F8FA;--line:#E9EDF3;--ink:#1C2433;--mut:#6B7686;--ok:#1E8E5A;--bad:#C62F3E;--bs-font-sans-serif:'Cairo',system-ui,sans-serif;--side:236px}
+:root{--navy:#0F2440;--navy2:#1B3A61;--gold:#C9A24B;--gold2:#E8D5A3;--bg:#F7F8FA;--line:#E9EDF3;--ink:#1C2433;--mut:#48556A;--ok:#1E8E5A;--bad:#C62F3E;--bs-font-sans-serif:'Cairo',system-ui,sans-serif;--side:236px}
 html,body{background:var(--bg);font-family:'Cairo',system-ui,sans-serif;color:var(--ink)}
 /* v6.39: فتحة البراند — مفيش سبينر */
 .boot{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;background:linear-gradient(165deg,#0F2440,#0A1729 55%,#0F2440);color:#fff}
@@ -156,7 +156,7 @@ table.dt tr:hover td{background:var(--soft)}
 .pr-foot{margin-top:16px;text-align:center;color:#888;font-size:.72rem;border-top:1px solid #ccc;padding-top:6px}
 
 /* ===== v1.9: الهوية الرسمية (كحلي + ذهبي) ===== */
-:root{--navy:#0F1B33;--navy2:#1B2C52;--gold:#C9962B;--gold2:#E6CE94;--bg:#EEF0F4;--line:#E1E4EC;--ink:#121C2E;--mut:#6B7488}
+:root{--navy:#0F1B33;--navy2:#1B2C52;--gold:#C9962B;--gold2:#E6CE94;--bg:#EEF0F4;--line:#E1E4EC;--ink:#121C2E;--mut:#48556A}
 html,body{background:var(--bg)}
 .side{background:var(--navy);width:var(--side);border-left:0}
 .side .brand{padding:22px 20px 18px;border-bottom:1px solid rgba(255,255,255,.07);margin-bottom:10px;letter-spacing:.3px}

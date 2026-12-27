@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.433";
+var APP_BUILD = "6.434";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -3660,7 +3660,8 @@ function watchAuth(onUser, onNone, onError) {
           || (role === "supervisor" ? "Supervisor" : "Manager (Admin)"),
         role,
         label: S(p.data().name) || (role === "supervisor" ? "Supervisor" : "Admin"),
-        pwDefault: p.data().pwDefault === true
+        pwDefault: p.data().pwDefault === true,
+        adminSeat: p.data().adminSeat === true
       };
       if (state.me.pwDefault) dueMark(u.uid, true);
       logDashboardSession().catch(() => {
@@ -3944,7 +3945,7 @@ function start() {
   let managerFingerprint;
   if (!sup) state.unsubs.push((0, shared_fb_exports.onSnapshot)((0, shared_fb_exports.collection)(db, "profiles"), { includeMetadataChanges: true }, (s) => {
     try {
-      const accs = s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => ({ id: d.id, uid: d.id, name: cleanName(d.data().name) || String(d.data().name || ""), code: String(d.data().code || ""), role: roleKey(d.data()) })).filter((p) => p.name);
+      const accs = s.docs.filter((d) => ["manager", "supervisor"].includes(roleKey(d.data()))).map((d) => ({ id: d.id, uid: d.id, name: cleanName(d.data().name) || String(d.data().name || ""), code: String(d.data().code || ""), role: roleKey(d.data()), adminSeat: d.data().adminSeat === true, email: String(d.data().email || ""), loginBlocked: d.data().loginBlocked === true })).filter((p) => p.name);
       if (accs.length) state.managerAccounts = accs;
       applyManagerScopeToDirectory();
       notify2();
@@ -4351,6 +4352,39 @@ async function updateRep(id, f4) {
   await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { name: f4.name.trim(), phone: f4.phone.trim(), area: f4.area.trim(), email: (f4.email || "").trim(), title: (f4.title || "").trim() });
   log("update_rep", { repId: id });
 }
+/* 6.434: أدمن إضافي بحساب وصلاحيات — صاحب الحساب الأصلي محمي */
+var adminSeatRows = () => (state.managerAccounts || []).filter((p) => p.adminSeat === true);
+var nextAdminCode = () => {
+  const used = /* @__PURE__ */ new Set();
+  [...adminSeatRows(), ...(state.managers || [])].forEach((m) => used.add(String(m.code || "").toUpperCase()));
+  let n = 1;
+  while (used.has("A-" + String(n).padStart(4, "0"))) n += 1;
+  return "A-" + String(n).padStart(4, "0");
+};
+async function createAdminSeat(f4) {
+  if (!isFull() || !isOwnerSeat()) throw new Error("Only the owner admin can add admins");
+  const name = S5(f4.name), email = S5(f4.email), pw = String(f4.pw || "");
+  if (!name) throw new Error("Full name is required");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("A valid email is required");
+  if (pw.length < PASSWORD_MIN) throw new Error(`The password must be at least ${PASSWORD_MIN} characters`);
+  const code = nextAdminCode();
+  const made = await createCodeLogin(code, pw, "manager");
+  if (!made) throw new Error("Could not create a login for this admin. Try again.");
+  const { uid, email: loginEmail } = made;
+  const b = wqBatch(db);
+  b.set((0, shared_fb_exports.doc)(db, "users", uid), { name, code, email, loginEmail, role: "manager", status: "active", authUid: uid, pwDefault: false, adminSeat: true, createdAt: (0, shared_fb_exports.serverTimestamp)() });
+  b.set((0, shared_fb_exports.doc)(db, "profiles", uid), { role: "manager", name, code, email, adminSeat: true });
+  await b.commit();
+  await writeLoginMapping(code, loginEmail).catch(() => "");
+  setSessionPw(uid, pw);
+  log("create_admin", { uid, code });
+  return { uid, code, email, password: pw };
+}
+async function setAdminSeatBlocked(uid, blocked) {
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "profiles", uid), { loginBlocked: !!blocked });
+  await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", uid), { loginBlocked: !!blocked });
+  log("admin_seat_blocked", { uid, blocked });
+}
 async function setRepStatus(id, status) {
   await wqUpdSafe((0, shared_fb_exports.doc)(db, "users", id), { status });
   log("rep_status", { repId: id, status });
@@ -4580,6 +4614,22 @@ var directoryRescan = false;
 var roleKey = (p) => String(p?.role || "").trim().toLowerCase();
 /* 6.432: قايمة المديرين في إضافة مندوب = كولكشن managers + حسابات المديرين في profiles،
    عشان ميقولش "No managers yet" وفيه مديرين موجودين. */
+var mgrAll = () => {
+  const out = [], seen = /* @__PURE__ */ new Set();
+  const push = (m) => {
+    const name = S5(m && m.name);
+    if (!name) return;
+    const id = S5(m.uid || m.id || m.loginUid);
+    const k2 = id || mgrKeyOf(name);
+    if (seen.has(k2)) return;
+    seen.add(k2);
+    out.push({ id: S5(m.id || id), uid: S5(m.uid || id), loginUid: S5(m.loginUid || m.uid || id), name, code: S5(m.code), team: S5(m.team), role: S5(m.role) });
+  };
+  (state.managers || []).forEach(push);
+  (state.managerAccounts || []).forEach(push);
+  return out;
+};
+var mgrPickItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" }));
 var managerPickNames = () => {
   const out = [], seen = /* @__PURE__ */ new Set();
   const add = (m) => {
@@ -4590,8 +4640,7 @@ var managerPickNames = () => {
     seen.add(k2);
     out.push(nm);
   };
-  (state.managers || []).forEach(add);
-  (state.managerAccounts || []).forEach(add);
+  mgrAll().forEach(add);
   return out;
 };
 var nameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
@@ -8633,11 +8682,8 @@ var dash_page_overview_default = {
     const rangeIsToday = f.from === t3 && f.to === t3;
     const suffix = rangeIsToday ? " · Today" : "";
     const unplanned = Math.max(0, S7.visitsCount - S7.plannedDone);
-    const mgrList = (() => {
-      const base = state.managers || [];
-      const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
-      return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code, role: p.role })));
-    })();
+    /* 6.434: قايمة المديرين في Overview من الداتا الحقيقية (managers + حسابات المديرين) */
+    const mgrList = mgrAll();
     const mgrHit = ovFilter.mgr ? mgrList.find((m) => S5(managerValue(m)) === S5(ovFilter.mgr) || S5(m.id) === S5(ovFilter.mgr) || S5(m.uid) === S5(ovFilter.mgr) || S5(m.loginUid) === S5(ovFilter.mgr) || S5(m.code) === S5(ovFilter.mgr) || mgrKeyOf(m.name) === mgrKeyOf(ovFilter.mgr)) || null : null;
     const mgrName = mgrHit ? S5(mgrHit.name) || "All" : "All";
     const mgrObj = mgrHit;
@@ -9229,7 +9275,7 @@ var dash_page_visits_default = {
       <div><label>Location risk</label>${picker({ id: "x-risk", value: x.risk, allLabel: "All location risks", placeholder: "Search risk", items: [{ v: "flagged", label: "Visits with a questioned location" }, { v: "suspect", label: "Questioned only" }, { v: "check", label: "Needs review" }] })}</div>
       <div><label>Visit type</label>${picker({ id: "x-kind", value: x.kind, allLabel: "All visit types", placeholder: "Search visit type", items: Object.entries(VISIT_KIND).map(([k, v]) => ({ v: k, label: v })) })}</div>
       <div><label>Single / Double</label>${picker({ id: "x-vt", value: x.vt, allLabel: "Single and double", placeholder: "Search", items: Object.entries(VISIT_TYPE).map(([k, v]) => ({ v: k, label: v })) })}</div>
-      <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>
+      <div><label>Accompanying manager</label>${picker({ id: "x-manager", value: x.manager, allLabel: "All accompanying managers", placeholder: "Search manager", items: mgrPickItems() })}</div>
       <div style="flex:2"><label>Search (doctor / notes / product)</label><input id="x-text" class="form-control" value="${esc(x.text)}"></div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f2, extra }) + `<div class="card-x"><div class="d-flex justify-content-between mb-2"><h6 id="v-h">Visits log</h6>
       <div class="d-flex gap-2 no-print"><button class="btn btn-soft" id="v-clear" title="Clear every filter on this screen"><i class="bi bi-funnel" aria-hidden="true"></i> Clear filters</button><button class="btn btn-soft" id="v-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button><button class="btn btn-soft" id="v-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button></div></div><div id="v-tbl">${skeleton(2)}</div></div>`;
@@ -9612,7 +9658,7 @@ var dash_page_map_default = {
     const t3 = today();
     const manager = state.managers.find((m) => managerValue(m) === managerFilter);
     if (!manager) managerFilter = "";
-    const extra = `<div><label>Accompanying manager</label>${picker({ id: "m-manager", value: managerFilter, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) })}</div>`;
+    const extra = `<div><label>Accompanying manager</label>${picker({ id: "m-manager", value: managerFilter, allLabel: "All accompanying managers", placeholder: "Search manager", items: mgrPickItems() })}</div>`;
     host.innerHTML = filterBar({ reps: repsList(), areas: areasList(), f: f3, extra }) + `
       <div class="map-sum" id="m-sum"></div>
       <div class="rep-strip" id="m-reps"></div>
@@ -11699,6 +11745,26 @@ var dash_page_settings_default = {
     host.dataset.built = "1";
     host.innerHTML = pageHead("Settings", "", "") + `<div class="set-grid">
       <div class="card-x set-wide">
+        <div class="set-h"><span class="set-ic"><i class="bi bi-shield-lock"></i></span><div><b>Admins</b><small class="set-sub">Who can open this dashboard, and what each one can see. The owner account always keeps full rights.</small></div>
+          ${isOwnerSeat() && isFull() ? `<button class="btn btn-gold text-nowrap" id="adm-add-btn" type="button"><i class="bi bi-person-plus ms-1"></i> Add admin</button>` : ""}</div>
+        <div class="table-responsive"><table class="table table-sm align-middle mb-0 set-tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="adm-tb"></tbody></table></div>
+        <div id="adm-form" hidden style="border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin-top:14px;background:var(--soft)">
+          <b>Add admin</b>
+          <div class="set-two" style="margin-top:10px">
+            <div><label class="form-label" for="adm-name">Full name *</label><input id="adm-name" class="form-control" placeholder="e.g. Mariam Adel"></div>
+            <div><label class="form-label" for="adm-email">Email *</label><input id="adm-email" type="email" class="form-control" placeholder="name@sernova.com"></div>
+            <div><label class="form-label" for="adm-pw">Password *</label><input id="adm-pw" type="password" class="form-control"></div>
+            <div><label class="form-label" for="adm-pw2">Confirm password *</label><input id="adm-pw2" type="password" class="form-control"></div>
+          </div>
+          <div class="set-foot">
+            <span class="set-note">His permissions are set from Administration \u2192 Permissions \u2192 Admin tab: which screens he sees, and add / edit / delete on each.</span>
+            <button class="btn btn-soft" type="button" id="adm-cancel">Cancel</button>
+            <button class="btn btn-gold" type="button" id="adm-create"><i class="bi bi-check2 ms-1"></i> Create admin</button>
+          </div>
+          <div id="adm-msg" class="mt-2"></div>
+        </div>
+      </div>
+      <div class="card-x set-wide">
         <div class="set-h"><span class="set-ic"><i class="bi bi-building"></i></span><div><b>Company identity</b><small class="set-sub">Shown on the login screens, the top of the app and printed reports.</small></div></div>
         <div class="set-two">
           <div>
@@ -11746,6 +11812,58 @@ var dash_page_settings_default = {
       <div id="acct-leftovers" class="set-wide"></div>
       <div id="db-junk" class="set-wide"></div>
     </div>`;
+    /* 6.434: كارت Admins */
+    const drawAdmins = () => {
+      const tb = $("#adm-tb", host);
+      if (!tb) return;
+      const owner = `<tr><td><b>${esc((state.me && state.me.name) || "Owner admin")}</b></td><td class="text-secondary">${esc((state.me && state.me.email) || "")}</td><td><span class="lvtag">Owner \u2014 full rights</span></td><td><span class="badge text-bg-success">Active</span></td><td class="text-end"><span class="set-note"><i class="bi bi-lock"></i> cannot be changed</span></td></tr>`;
+      const seats = adminSeatRows().map((p) => `<tr><td><b>${esc(p.name)}</b></td><td class="text-secondary">${esc(p.email || "")}</td><td><span class="lvtag">Admin \u2014 custom permissions</span></td><td>${p.loginBlocked ? '<span class="badge text-bg-secondary">Stopped</span>' : '<span class="badge text-bg-success">Active</span>'}</td><td class="text-end text-nowrap"><button type="button" class="btn btn-soft btn-sm" data-adm-perm="1" title="Permissions"><i class="bi bi-sliders"></i></button><button type="button" class="btn btn-soft btn-sm" data-adm-pw="${esc(p.uid)}" title="Reset password"><i class="bi bi-key"></i></button><button type="button" class="btn btn-soft btn-sm text-danger" data-adm-stop="${esc(p.uid)}" data-on="${p.loginBlocked ? "0" : "1"}" title="${p.loginBlocked ? "Activate" : "Stop"}"><i class="bi bi-${p.loginBlocked ? "play" : "slash"}-circle"></i></button></td></tr>`).join("");
+      tb.innerHTML = owner + seats;
+      tb.querySelectorAll("[data-adm-perm]").forEach((b) => b.onclick = () => {
+        location.hash = "#/perms";
+      });
+      tb.querySelectorAll("[data-adm-pw]").forEach((b) => b.onclick = () => tempPwFlow(String(b.getAttribute("data-adm-pw")), "", () => drawAdmins(), b));
+      tb.querySelectorAll("[data-adm-stop]").forEach((b) => b.onclick = async () => {
+        const on = b.getAttribute("data-on") === "1";
+        if (!await confirmBox(`${on ? "Stop" : "Activate"} this admin's sign-in?`, on ? "Stop" : "Activate", true)) return;
+        try {
+          await setAdminSeatBlocked(String(b.getAttribute("data-adm-stop")), on);
+          toast2(on ? "Admin stopped" : "Admin activated", "ok");
+          drawAdmins();
+        } catch (e) {
+          toast2(errText(e), "err");
+        }
+      });
+    };
+    drawAdmins();
+    const admForm = $("#adm-form", host);
+    if ($("#adm-add-btn", host) && admForm) $("#adm-add-btn", host).onclick = () => {
+      admForm.hidden = false;
+      const i2 = $("#adm-name", host);
+      if (i2) i2.focus();
+    };
+    if ($("#adm-cancel", host) && admForm) $("#adm-cancel", host).onclick = () => {
+      admForm.hidden = true;
+    };
+    if ($("#adm-create", host)) $("#adm-create", host).onclick = async () => {
+      const b = $("#adm-create", host);
+      const msg = $("#adm-msg", host);
+      b.disabled = true;
+      if (msg) msg.innerHTML = "";
+      const pw1 = String(($("#adm-pw", host) || {}).value || ""), pw2 = String(($("#adm-pw2", host) || {}).value || "");
+      try {
+        if (pw1 !== pw2) throw new Error("The two passwords do not match");
+        const out = await createAdminSeat({ name: ($("#adm-name", host) || {}).value || "", email: ($("#adm-email", host) || {}).value || "", pw: pw1 });
+        toast2(`Admin created. Code ${out.code} \u2014 password ${out.password}`, "ok", 12e3);
+        if (msg) msg.innerHTML = `<div class="alert alert-success py-2 mb-0">Admin created. Code <b>${esc(out.code)}</b> \u2014 password <b>${esc(out.password)}</b>. He signs in with that code.</div>`;
+        if (admForm) admForm.hidden = true;
+        drawAdmins();
+      } catch (e) {
+        if (msg) msg.innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc((e && e.message) || errText(e))}</div>`;
+      } finally {
+        b.disabled = false;
+      }
+    };
     const pwBtn = $("#my-pw", host);
     if (pwBtn) pwBtn.onclick = () => modal(
       "Change my password",
@@ -12338,7 +12456,7 @@ function drawList(host, arg) {
     }
   });
   bindWeek(host);
-  lvWireCombo(host, "bp-mgr", (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
+  lvWireCombo(host, "bp-mgr", mgrAll().map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
     bpMgr = v;
     drawList(host, arg);
   }, bpMgr);
@@ -14036,7 +14154,9 @@ var permScreenOfKind = (kind) => PERM_SCREEN_OF_KIND[String(kind || "")] || "b-e
 var myPermRole = () => {
   try {
     const r = String(state.me && state.me.role || "");
-    if (r === "supervisor" || r === "manager") return "manager";
+    /* 6.434: المدير العام = دور Admin، والمشرف (مدير الفريق) = دور Manager */
+    if (r === "supervisor") return "manager";
+    if (r === "manager") return "admin";
     if (r === "rep") return "rep";
     if (r === "marketing") return "marketing";
     return "admin";
@@ -14055,10 +14175,18 @@ var roleActsOf = (roleKey) => {
   }
 };
 // كل الشاشات بتسأل الدالة دي بس — شاشة جديدة بتضيف صفها في المصفوفة من غير كود
+var isOwnerSeat = () => {
+  try {
+    return !(state.me && state.me.adminSeat === true);
+  } catch (e) {
+    return true;
+  }
+};
 var canAct = (screen, act) => {
   try {
     const role = myPermRole();
-    if (role === "admin") return true;
+    /* 6.434: صاحب الحساب الأصلي دايمًا كل الحقوق — الأدمن الإضافي بيتحكم فيه تبويب Admin */
+    if (role === "admin" && isOwnerSeat()) return true;
     const a = roleActsOf(role)[screen];
     if (a && typeof a[act] === "boolean") return a[act];
     // 6.408: الافتراضي = سلوك ما قبل المصفوفة: الإضافة كانت ظاهرة للكل، والتعديل/الحذف للأدمن بس
@@ -14614,7 +14742,7 @@ var visitsLogPage = (() => {
     const mgrKey = JSON.stringify(state.managers.map((m) => [managerValue(m), m.name])) + "|" + managerFilter2;
     if (mgrBox && mgrKey !== mgrPickerKey) {
       mgrPickerKey = mgrKey;
-      mgrBox.innerHTML = picker({ id: "v-manager", value: managerFilter2, allLabel: "All accompanying managers", placeholder: "Search manager", items: state.managers.map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) });
+      mgrBox.innerHTML = picker({ id: "v-manager", value: managerFilter2, allLabel: "All accompanying managers", placeholder: "Search manager", items: mgrPickItems() });
       bindPicker(host, "v-manager", (value) => {
         managerFilter2 = value;
         drawTable();
@@ -14624,7 +14752,7 @@ var visitsLogPage = (() => {
     const orgKey = JSON.stringify((state.managers || []).map((m) => [managerValue(m), m.name])) + "|" + orgMgr;
     if (orgBox && orgKey !== orgPickerKey) {
       orgPickerKey = orgKey;
-      orgBox.innerHTML = picker({ id: "v-orgmgr", value: orgMgr, allLabel: "All managers", placeholder: "Search manager", items: (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" })) });
+      orgBox.innerHTML = picker({ id: "v-orgmgr", value: orgMgr, allLabel: "All managers", placeholder: "Search manager", items: mgrPickItems() });
       bindPicker(host, "v-orgmgr", (value) => {
         orgMgr = value;
         drawTable();
@@ -14844,7 +14972,7 @@ var movementPage = (() => {
       </div>`;
     lvWireIcons(host, () => load2(), "mv");
     wireReport(host, "mv", { title: "Movement Log", name: "Movement Log", filename: `movement-${mode === "day" ? day || todayKey2() : (from || "") + "_" + (to || "")}.xlsx`, meta: () => [mode === "day" ? day || todayKey2() : `${from} \u2192 ${to}`, "Movement points"] });
-    lvWireCombo(host, "m-mgr", (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
+    lvWireCombo(host, "m-mgr", mgrAll().map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" })), (v) => {
       orgMgr = v;
       draw3();
     }, orgMgr);
@@ -15057,7 +15185,7 @@ function expensesPage(kind, title, addLabel, cols2, form4, totals) {
     const m = mgrRecOf(mgrF);
     return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
   };
-  const mgrItems = () => (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
+  const mgrItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
   const matchMgr = (r) => {
     if (!mgrF) return true;
     const m = mgrRecOf(mgrF);
@@ -15447,7 +15575,7 @@ function marketingPage(kind, title, addLabel, cols2, form4) {
     const m = mgrRecOf(mgrF);
     return all.filter((e) => m ? repManagerMatch(e, m) : String(e.manager || "").trim() === String(mgrF).trim());
   };
-  const mgrItems = () => (state.managers || []).map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
+  const mgrItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name || "", code: m.code || "" }));
   const matchMgr = (r) => {
     if (!mgrF) return true;
     const m = mgrRecOf(mgrF);
@@ -22858,7 +22986,7 @@ function pmbScreenDetail(role) {
   const sel = pmb.sel || (pmbFlatScreens(role)[0] || {}).k || "";
   const row = pmbFlatScreens(role).find((x3) => x3.k === sel) || pmbFlatScreens(role)[0];
   if (!row) return `<div class="pmb-det"><div class="pmb-det-h">No screens</div></div>`;
-  const locked = role === "admin";
+  const locked = false; /* 6.434: تبويب Admin بقى قابل للتعديل — صاحب الحساب محمي في canAct */
   const acts = PERM_ACT_SCREENS.indexOf(row.k) >= 0;
   const v = locked ? true : pmbDraftVal(role, row.g, row.k);
   const rng = pmbHasRange(pmbDraftRoleRange(role, row.g, row.k));
@@ -22902,7 +23030,7 @@ function pmbRoleCards() {
   const role = pmb.role;
   const meta = PMB_ROLES.find((r) => r.k === role) || PMB_ROLES[2];
   const groups = PMB_GROUPS_FOR(meta.who);
-  const locked = role === "admin";
+  const locked = false; /* 6.434: تبويب Admin بقى قابل للتعديل — صاحب الحساب محمي في canAct */
   return groups.map((g) => {
     const on = g.items.filter((it) => pmbDraftVal(role, g.g, it.k)).length;
     return `<section class="pmb-card g-${g.g}">
