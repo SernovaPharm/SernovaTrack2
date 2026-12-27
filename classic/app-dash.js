@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.463";
+var APP_BUILD = "6.464";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -22410,7 +22410,7 @@ var vd_reports_page = {
       .vd-tbl.vd-fit{font-size:11px;width:100%}
       .vd-tbl.vd-fit th,.vd-tbl.vd-fit td{padding:6px 5px;white-space:normal;overflow-wrap:break-word;word-break:normal}
       .vd-tbl.vd-fit th span{white-space:normal;line-height:1.25}
-      .vd-tbl td.vd-ml{white-space:pre-line;line-height:1.45}
+      .vd-tbl td.vd-ml{white-space:pre;line-height:1.5}
       .vd-tbl th.vd-gh{text-align:center;border-inline-start:1px solid var(--line2);background:var(--line2);color:var(--title)}
       .vd-tbl th.vd-sh{font-weight:700;font-size:11.5px}
       .vd-tbl thead tr:nth-child(2) th{top:33px}
