@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.434";
+var APP_BUILD = "6.435";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -14178,6 +14178,14 @@ var roleActsOf = (roleKey) => {
 var isOwnerSeat = () => {
   try {
     return !(state.me && state.me.adminSeat === true);
+  } catch (e) {
+    return true;
+  }
+};
+/* 6.435: isFull() اتعرّفت هنا — الشاشات كانت بتناديها وهي متعرّفة في app-rep.js بس، فكانت بترمي ReferenceError */
+var isFull = () => {
+  try {
+    return myPermRole() === "admin";
   } catch (e) {
     return true;
   }
