@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.464";
+var APP_BUILD = "6.465";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -22272,6 +22272,14 @@ function pvHubMount(host) {
 
 
 // ---- الجدول: فلتر/ترتيب/تجميع/صفحات ----
+/* 6.465: خلية فيها HTML (زي عمود Visits في تقرير العملاء) لازم تتقري كنص في الفلتر والتجميع */
+function pvPlain(v) {
+  return String(v == null ? "" : v).replace(/<br\s*\/?>/gi, " / ").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+}
+function pvCellText(v) {
+  const s2 = String(v == null ? "" : v);
+  return /<[a-z][\s\S]*>/i.test(s2) ? pvPlain(s2) : s2;
+}
 function pvFiltered() {
   const rep = pvReport(PV_ST.key);
   let rows = PV_ST.rows.slice();
@@ -22282,7 +22290,7 @@ function pvFiltered() {
   Object.keys(f).forEach((col) => {
     const q2 = String(f[col] || "").trim().toLowerCase();
     if (!q2) return;
-    rows = rows.filter((r) => String(r[col] == null ? "" : r[col]).toLowerCase().indexOf(q2) >= 0);
+    rows = rows.filter((r) => pvCellText(r[col]).toLowerCase().indexOf(q2) >= 0);
   });
   if (PV_ST.sort) {
     const col = PV_ST.sort, dir = PV_ST.dir, pct = (rep.cols.find((c) => c[0] === col) || [])[2] === "pct";
@@ -22295,8 +22303,8 @@ function pvFiltered() {
         x3 = pvNum(x3);
         y3 = pvNum(y3);
       } else {
-        x3 = String(x3 == null ? "" : x3).toLowerCase();
-        y3 = String(y3 == null ? "" : y3).toLowerCase();
+        x3 = pvCellText(x3).toLowerCase();
+        y3 = pvCellText(y3).toLowerCase();
       }
       return (x3 < y3 ? -1 : x3 > y3 ? 1 : 0) * dir;
     });
@@ -23025,7 +23033,7 @@ function vdPageHtml() {
       });
     });
   } else if (groups.length) {
-    const keyOf = (x3) => groups.map((g) => pvGroupKey(x3[g])).join(" \u00b7 ");
+    const keyOf = (x3) => groups.map((g) => pvGroupKey(pvCellText(x3[g]))).join(" \u00b7 ");
     const gCount = /* @__PURE__ */ new Map();
     rows.forEach((x3) => {
       const k2 = keyOf(x3);
@@ -23081,7 +23089,7 @@ function vdPageHtml() {
     const fItems = (() => {
       const set = /* @__PURE__ */ new Set();
       rows.forEach((r) => {
-        const v = r[k2];
+        const v = pvCellText(r[k2]);
         if (v === "" || v == null) return;
         set.add(String(v));
       });
