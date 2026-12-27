@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.436";
+var APP_BUILD = "6.439";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4627,6 +4627,14 @@ var mgrAll = () => {
   };
   (state.managers || []).forEach(push);
   (state.managerAccounts || []).forEach(push);
+  /* 6.438: آخر حل — لو المصدرين فاضيين، بناخد أسماء المديرين من حقل manager في الموظفين
+     (نفس المصدر اللي شاشة العملاء بتقرا منه، وهو دايمًا موجود) */
+  if (!out.length) {
+    try {
+      asArray(ff.employees).forEach((e) => push({ name: S5(e && e.manager), role: "manager" }));
+    } catch (e) {
+    }
+  }
   return out;
 };
 var mgrPickItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" }));
@@ -8794,6 +8802,10 @@ var dash_page_overview_default = {
       } catch (e) {
       }
     };
+    /* 6.437: قايمة المديرين في Overview بتتبني وقت الرندر قبل ما حسابات المديرين توصل،
+       فكانت بتفضل فاضية على طول. بقت تتغذى وقت فتح القايمة. */
+    const ovMgrBox = host.querySelector('[data-pk="ov-mgr"]');
+    if (ovMgrBox) ovMgrBox.__pkItems = () => mgrAll().map((m) => ({ v: S5(m.uid || m.id || m.loginUid || m.name || managerValue(m)), label: m.name || "", sub: [m.code, m.team].filter(Boolean).join(" · ") }));
     try {
       bindPicker(host, "ov-mgr", (v) => {
         ovFilter.mgr = v || "";
@@ -14117,7 +14129,10 @@ var mgrSelfKeys = () => {
 var MGR_DIR_RAW = null;
 function applyManagerScopeToDirectory() {
   try {
-    if (!MGR_DIR_RAW) MGR_DIR_RAW = { managers: (state.managers || []).slice(), accounts: (state.managerAccounts || []).slice() };
+    /* 6.438: كان MGR_DIR_RAW بيتاخد مرة واحدة أول ما التطبيق يفتح — ووقتها القايمتين فاضيين —
+       وبعد كده كل snapshot كان بيرجّع النسخة الفاضية فوق البيانات الحقيقية، فقوايم المديرين
+       كانت بتفضل فاضية على طول. دلوقتي بناخد النسخة الخام في كل مرة قبل أي فلترة. */
+    MGR_DIR_RAW = { managers: (state.managers || []).slice(), accounts: (state.managerAccounts || []).slice() };
     if (!isTeamManager()) {
       state.managers = MGR_DIR_RAW.managers.slice();
       state.managerAccounts = MGR_DIR_RAW.accounts.slice();
@@ -19843,6 +19858,13 @@ function renderShell() {
         paintTgl();
       }
       const on = !g.classList.contains("open");
+      /* 6.439: أكورديون — مجموعة واحدة مفتوحة في أي وقت */
+      $$(".ng").forEach((o) => {
+        if (o === g) return;
+        o.classList.remove("open");
+        const oh = o.querySelector(".ng-h");
+        if (oh) oh.setAttribute("aria-expanded", "false");
+      });
       g.classList.toggle("open", on);
       h.setAttribute("aria-expanded", String(on));
     }));
@@ -19915,10 +19937,11 @@ function go() {
     const has = !!g.querySelector(`.nl.kid[data-k="${current}"]`);
     /* 6.418: مدير الفريق بيفتح على كل المجموعات مقفولة — هو اللي يفتح اللي يحتاجه،
        والمجموعة اللي فتحها تفضل مفتوحة وهو بيتنقل. الأدمن زي ما هو. */
+    /* 6.439: أكورديون — المجموعة اللي فيها الشاشة الحالية هي الوحيدة المفتوحة */
     if (!NAV_G_INIT) {
       g.classList.toggle("open", isSup() ? false : has);
-    } else if (!isSup() && !NAV_G_USER && has && !g.classList.contains("open")) {
-      g.classList.add("open");
+    } else {
+      g.classList.toggle("open", has);
     }
     const h = g.querySelector(".ng-h");
     if (h) h.setAttribute("aria-expanded", String(g.classList.contains("open")));
@@ -22152,6 +22175,17 @@ var vd_reports_page = {
        مش من صفوف التقرير — الصفوف بتتغيّر مع الفلتر فكانت بتقصّر القايمة. */
     const empBox = host.querySelector('[data-pk="vd-emp"]');
     if (empBox) empBox.__pkItems = () => pvEmpPickItems();
+    /* 6.437: نفس الحكاية لقايمة المديرين والفريق في شريط التقرير */
+    const vdMgrBox = host.querySelector('[data-pk="vd-mgr"]');
+    if (vdMgrBox) vdMgrBox.__pkItems = () => pvManagerItems();
+    const vdTeamBox = host.querySelector('[data-pk="vd-team"]');
+    if (vdTeamBox) vdTeamBox.__pkItems = () => {
+      try {
+        return (typeof collValues === "function" ? collValues(state.teams) : []).map((x4) => ({ v: S5(x4.name), label: S5(x4.name), sub: S5(x4.code) })).filter((x4) => x4.label);
+      } catch (e) {
+        return [];
+      }
+    };
     feed("vd-event", "event");
     setTimeout(() => {
       go().catch(() => {
