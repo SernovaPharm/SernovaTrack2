@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.431";
+var APP_BUILD = "6.433";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4340,6 +4340,11 @@ async function createRep(f4) {
   log("create_rep", { repId: uid, code });
   await writeLoginMapping(code, email).catch(() => "");
   setSessionPw(uid, pw);
+  /* 6.433: المندوب الجديد لازم يظهر في Employees كمان — سجل الموظف بيتعمل مع الحساب */
+  try {
+    await ensureEmployeeForRep({ id: uid, name, code: code.toUpperCase(), area: f4.area || "", title: f4.title || "", managerId: S5(f4.managerId || "") });
+  } catch (e) {
+  }
   return { uid, code: code.toUpperCase(), email, password: pw };
 }
 async function updateRep(id, f4) {
@@ -4573,6 +4578,22 @@ var directoryRevision = () => (0, shared_fb_exports.doc)(db, "settings", "manage
 var pendingDirectorySync = null;
 var directoryRescan = false;
 var roleKey = (p) => String(p?.role || "").trim().toLowerCase();
+/* 6.432: قايمة المديرين في إضافة مندوب = كولكشن managers + حسابات المديرين في profiles،
+   عشان ميقولش "No managers yet" وفيه مديرين موجودين. */
+var managerPickNames = () => {
+  const out = [], seen = /* @__PURE__ */ new Set();
+  const add = (m) => {
+    const nm = String((m && (m.name || m.label)) || "").trim();
+    if (!nm) return;
+    const k2 = mgrKeyOf(nm);
+    if (seen.has(k2)) return;
+    seen.add(k2);
+    out.push(nm);
+  };
+  (state.managers || []).forEach(add);
+  (state.managerAccounts || []).forEach(add);
+  return out;
+};
 var nameKey = (v) => String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " ");
 async function directoryView(rev) {
   const before = (await srvDoc(rev)).data()?.revision || "";
@@ -4882,10 +4903,58 @@ async function repairManagerLinks() {
   }
 }
 /* 6.364: النداء اللي كان ناقص — الإصلاح بيشتغل أول ما بيانات الـField Force والمناديب تكون جاهزة */
+/* 6.433: كل مندوب لازم يبقى عنده سجل موظف. بنعمل السجل الناقص بس، ومابنلمسش ولا بنكرر أي سجل موجود. */
+var repEmpRecord = (r) => {
+  const code = normCode(r && r.code), nm = mgrKeyOf(r && r.name);
+  return asArray(ff.employees).find((e) => (code && normCode(e.code) === code) || (!code && nm && mgrKeyOf(e.name) === nm)) || null;
+};
+var EMP_FROM_REP_DONE = /* @__PURE__ */ new Set();
+async function ensureEmployeeForRep(r) {
+  try {
+    if (!isFull() || !state.me || !r) return null;
+    if (!ff.ready || !ff.ready.employees) return null;
+    if (!state.ready || !state.ready.reps) return null;
+    if (repEmpRecord(r)) return null;
+    const key = normCode(r.code) || mgrKeyOf(r.name);
+    if (!key || EMP_FROM_REP_DONE.has(key)) return null;
+    EMP_FROM_REP_DONE.add(key);
+    const mrec = asArray(ff.managers).find((m) => S5(m.id) === S5(r.managerId) || S5(m.loginUid) === S5(r.managerId) || S5(m.uid) === S5(r.managerId)) || (state.managers || []).find((m) => S5(m.uid) === S5(r.managerId) || S5(m.id) === S5(r.managerId)) || null;
+    const data = clean2({
+      name: S5(r.name),
+      code: String(r.code || "").trim().toUpperCase(),
+      title: S5(r.title),
+      area: S5(r.area),
+      manager: mrec ? S5(mrec.name) : "",
+      managerName: mrec ? S5(mrec.name) : "",
+      managerCode: mrec ? S5(mrec.code) : "",
+      managerId: S5(r.managerId),
+      hiredAt: today()
+    });
+    if (!data.name || !data.code) return null;
+    await wqSet((0, shared_fb_exports.doc)((0, shared_fb_exports.collection)(db, "employees")), { ...data, createdAt: (0, shared_fb_exports.serverTimestamp)() });
+    log("employee_from_rep", { code: data.code });
+    return data;
+  } catch (e) {
+    return null;
+  }
+}
+var backfillEmployeesFromReps = () => {
+  try {
+    if (!isFull() || !state.me || !state.ready || !state.ready.reps) return;
+    if (!ff.ready || !ff.ready.employees) return;
+    collValues(state.reps).forEach((r) => {
+      if (r && !repEmpRecord(r)) ensureEmployeeForRep(r);
+    });
+  } catch (e) {
+  }
+};
 var maybeRepairLinks = () => {
   try {
     if (!isFull() || !state.me) return;
-    if (!ff.ready.employees || !ff.ready.managers || !ff.ready.teams) return;
+    if (!ff.ready.employees) return;
+    /* 6.433: أي مندوب مالوش سجل موظف بيتعمله سجل — قبل إصلاح روابط المديرين */
+    backfillEmployeesFromReps();
+    if (!ff.ready.managers || !ff.ready.teams) return;
     if (!state.ready || !state.ready.reps) return;
     repairManagerLinks();
   } catch (e) {
@@ -16100,7 +16169,7 @@ var dash_page_repnew_default = {
         <div class="col-md-6"><label class="form-label">Phone</label><input id="rf-phone" type="tel" class="form-control" value="${esc(r?.phone || "")}"></div>
         <div class="col-md-6"><label class="form-label">Area responsible for</label><input id="rf-area" class="form-control" value="${esc(r?.area || "")}"></div>
         <div class="col-md-6"><label class="form-label">Job title</label><div id="rf-title">${comboHtml(JOB_TITLES, "Search job title", "")}</div></div>
-        <div class="col-md-6"><label class="form-label">Manager</label><div id="rf-mgr">${comboHtml((state.managers || []).map((m) => m.name).filter(Boolean), "Search manager", "", { text: "No managers yet", btn: "Add manager", act: "manager" })}</div></div></div>
+        <div class="col-md-6"><label class="form-label">Manager</label><div id="rf-mgr">${comboHtml(managerPickNames(), "Search manager", "", { text: "No managers yet", btn: "Add manager", act: "manager" })}</div></div></div>
         ${r ? "" : `<div class="ff-gap"></div><div class="small text-secondary">The login password is made from the name: the first three letters plus eight digits (example: you48213719). It is shown once after saving and is not stored anywhere. The rep must choose his own password the first time he signs in.</div>`}
         <div id="rf-msg" class="mt-3"></div>
         <div class="d-flex gap-2 mt-4"><button class="btn btn-gold px-4" id="rf-ok"><i class="bi bi-check2 ms-1"></i> ${r ? "Save changes" : "Save and create account"}</button><a class="btn btn-soft" href="${back}">Cancel</a></div></div></div>
@@ -17141,7 +17210,7 @@ function ffPeoplePage(kind) {
             }
             return val3 === void 0 || val3 === null || val3 === "" ? '<span class="text-secondary">\u2014</span>' : `<span class="ff-code${isDefault ? " ff-default" : ""}">${esc(String(val3))}</span>`;
           })()}</td>
-                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}${canAct("ff-employees", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("ff-employees", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
+                <td class="text-nowrap text-end">${isMgr ? `<button class="btn btn-team btn-sm" data-team="${esc(mgrUid.get(r.id) || "")}" data-mid="${esc(r.id)}" title="Team: pick the reps who report to this manager (${teamN})"><i class="bi bi-people-fill"></i><span class="tm-n">${teamN}</span></button>` : ``}${isMgr && isFull() ? `<button class="btn btn-soft btn-sm" data-creds="${esc(r.id)}" title="Login details and password reset" aria-label="Login details and password reset"><i class="bi bi-key"></i></button>` : ""}${canAct("ff-employees", "edit") ? `<button class="btn btn-soft btn-sm" data-edit="${esc(r.id)}" title="Edit"><i class="bi bi-pencil"></i></button>` : ""}${canAct("ff-employees", "delete") ? `<button class="btn btn-soft btn-sm text-danger" data-del="${esc(r.id)}" title="Delete"><i class="bi bi-trash"></i></button>` : ""}</td>
               </tr>`;
         }).join("") : `<tr><td colspan="10"><div class="empty"><i class="bi bi-people"></i>No ${one} records yet.</div></td></tr>`}</tbody></table></div>
             </div>`;
@@ -17763,7 +17832,7 @@ var dash_page_customers_default = {
       host.innerHTML = pageHead(
         "Customers",
         "",
-        `${lvClearBtn()}${canAct("doctors", "import") ? `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>` : ""}
+        `${lvClearBtn()}${isAdmin() ? `<button class="btn btn-gold" id="cu-add" title="Add customer" aria-label="Add customer"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add customer</button>` : ""}${canAct("doctors", "import") ? `<button class="btn btn-navy" id="cu-imp" title="Import from Excel" aria-label="Import from Excel" style="padding-inline:10px"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i></button>` : ""}
          <button class="btn btn-soft" id="cu-exp" title="Export to Excel" aria-label="Export to Excel" style="padding-inline:10px"><i class="bi bi-file-earmark-excel-fill" style="color:#1D6F42" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-tpl" title="Ready Excel template" aria-label="Ready Excel template" style="padding-inline:10px"><i class="bi bi-file-earmark-arrow-down" aria-hidden="true"></i></button>
          <button class="btn btn-soft" id="cu-print" title="Print / PDF" aria-label="Print / PDF" style="padding-inline:10px"><i class="bi bi-printer" aria-hidden="true"></i></button>
@@ -17906,6 +17975,8 @@ var dash_page_customers_default = {
         draw3();
       }
       wireBulk(host, doBulkDelete);
+      const cuAdd = $("#cu-add", host);
+      if (cuAdd) cuAdd.onclick = () => form3(draw3, null);
       const cuImg = $("#cu-img", host);
       if (cuImg) cuImg.onclick = () => {
         const rows2 = dataRows();
