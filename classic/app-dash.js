@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.439";
+var APP_BUILD = "6.440";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -4615,26 +4615,50 @@ var roleKey = (p) => String(p?.role || "").trim().toLowerCase();
 /* 6.432: قايمة المديرين في إضافة مندوب = كولكشن managers + حسابات المديرين في profiles،
    عشان ميقولش "No managers yet" وفيه مديرين موجودين. */
 var mgrAll = () => {
-  const out = [], seen = /* @__PURE__ */ new Set();
-  const push = (m) => {
+  const raw = [];
+  const add = (m) => {
     const name = S5(m && m.name);
     if (!name) return;
-    const id = S5(m.uid || m.id || m.loginUid);
-    const k2 = id || mgrKeyOf(name);
-    if (seen.has(k2)) return;
-    seen.add(k2);
-    out.push({ id: S5(m.id || id), uid: S5(m.uid || id), loginUid: S5(m.loginUid || m.uid || id), name, code: S5(m.code), team: S5(m.team), role: S5(m.role) });
+    raw.push({
+      id: S5(m.id || m.uid || m.loginUid),
+      uid: S5(m.uid || m.id || m.loginUid),
+      loginUid: S5(m.loginUid || m.uid || m.id),
+      name,
+      code: S5(m.code),
+      team: S5(m.team),
+      role: S5(m.role)
+    });
   };
-  (state.managers || []).forEach(push);
-  (state.managerAccounts || []).forEach(push);
-  /* 6.438: آخر حل — لو المصدرين فاضيين، بناخد أسماء المديرين من حقل manager في الموظفين
-     (نفس المصدر اللي شاشة العملاء بتقرا منه، وهو دايمًا موجود) */
-  if (!out.length) {
+  (state.managers || []).forEach(add);
+  (state.managerAccounts || []).forEach(add);
+  if (!raw.length) {
     try {
-      asArray(ff.employees).forEach((e) => push({ name: S5(e && e.manager), role: "manager" }));
+      asArray(ff.employees).forEach((e) => add({ name: S5(e && e.manager), role: "manager" }));
     } catch (e) {
     }
   }
+  /* 6.440: مدير واحد = سطر واحد. نفس الاسم بيتجمع في سطر واحد، ولو فيه كود في أي سجل
+     الكود بيفضل ظاهر (m-0001)، وأي حقل ناقص بيتكمّل من السجلات التانية.
+     سجلين بنفس الاسم وبكودين مختلفين = مديرين مختلفين ويفضلوا منفصلين. */
+  const out = [], byName = /* @__PURE__ */ new Map();
+  raw.forEach((r) => {
+    const nk = mgrKeyOf(r.name);
+    const group = byName.get(nk) || [];
+    byName.set(nk, group);
+    const hit = group.find((x3) => !x3.code || !r.code || String(normCode(x3.code)) === String(normCode(r.code)));
+    if (!hit) {
+      const rec = Object.assign({}, r);
+      group.push(rec);
+      out.push(rec);
+      return;
+    }
+    if (r.code && !hit.code) hit.code = r.code;
+    if (r.id && !hit.id) hit.id = r.id;
+    if (r.uid && !hit.uid) hit.uid = r.uid;
+    if (r.loginUid && !hit.loginUid) hit.loginUid = r.loginUid;
+    if (r.team && !hit.team) hit.team = r.team;
+    if (r.role && !hit.role) hit.role = r.role;
+  });
   return out;
 };
 var mgrPickItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name, sub: m.code || "" }));
@@ -21581,11 +21605,7 @@ var PV_FMETA = {
   survey: { l: "Survey", t: "text" },
   surveyType: { l: "Survey type", t: "text" }
 };
-var pvManagerItems = () => {
-  const base = state.managers || [];
-  const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
-  return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code }))).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" }));
-};
+var pvManagerItems = () => mgrAll().map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" }));
 /* 6.431: قايمة الموظفين في تقارير PharmaVee = كل الموظفين (الأدمن: الكل، المدير: فريقه هو)،
    مش اللي عندهم صفوف في التقرير بس، عشان يقدر يختار أي حد حتى لو لسه ماعندوش داتا. */
 var pvEmpPickItems = () => {

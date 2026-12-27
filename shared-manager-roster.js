@@ -1,4 +1,4 @@
-import { esc } from "./shared-utils.js?v=6.439";
+import { esc } from "./shared-utils.js?v=6.440";
 
 export const MANAGER_DIRECTORY = "managerDirectory";
 const roleOf = p => String(p.role || "").trim().toLowerCase();

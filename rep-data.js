@@ -1,23 +1,23 @@
-import { confirmServerSave } from "./shared-save-confirm.js?v=6.439";
-import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.439";
-import { auth, db } from "./shared-firebase-config.js?v=6.439";
-import { loadBranding } from "./shared-branding.js?v=6.439";
+import { confirmServerSave } from "./shared-save-confirm.js?v=6.440";
+import { currentProducts, MANAGER_DIRECTORY, readManagerDirectory, managerValue, productNameKey } from "./shared-manager-roster.js?v=6.440";
+import { auth, db } from "./shared-firebase-config.js?v=6.440";
+import { loadBranding } from "./shared-branding.js?v=6.440";
 import {
   collection, doc, getDoc, getDocFromServer, getDocsFromServer, setDoc, query, where, onSnapshot, writeBatch, serverTimestamp, deleteDoc, updateDoc,
   signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged, updatePassword, reauthenticateWithCredential, EmailAuthProvider, deleteUser
-} from "./shared-fb.js?v=6.439";
-import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.439";
+} from "./shared-fb.js?v=6.440";
+import { drName, stripDr, drDays, normCode, repEmail, recordCodeOf, looksLikeLoginCode, looksLikeRecordCode, doctorId, evalLocation, dayKeyOf, isoNow, planItems, S, validDayKey, serverDayKey, serverIso } from "./shared-utils.js?v=6.440";
 // v2.76: الكود العادي → البريد الحقيقي (خريطة الدخول العامة + البريد العادي + لواحق قديمة)
-import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.439";
-import { geoOf, computeRisk } from "./shared-risk.js?v=6.439";
-import { nativeMockFacts } from "./rep-gps.js?v=6.439";
-import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.439";
-import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.439";
-import { guardAction } from "./shared-updater.js?v=6.439";
-import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.439";
-import { pushPermission, existingToken } from "./shared-push.js?v=6.439";
+import { emailsForCode, readLoginMap, mappedEmail } from "./shared-login-map.js?v=6.440";
+import { geoOf, computeRisk } from "./shared-risk.js?v=6.440";
+import { nativeMockFacts } from "./rep-gps.js?v=6.440";
+import { MATCH_RADIUS_M, APP_ONLY_TITLE, APP_ONLY_MSG, APP_ONLY_EN } from "./shared-constants.js?v=6.440";
+import { REQUEST_COLLECTION } from "./shared-work-requests.js?v=6.440";
+import { guardAction } from "./shared-updater.js?v=6.440";
+import { can as canPerm, areaOk as areaOkPerm } from "./shared-perms.js?v=6.440";
+import { pushPermission, existingToken } from "./shared-push.js?v=6.440";
 // v2.74: تغيير الباسورد من مسار Firebase REST بتوكن الجلسة + قاعدة الباسورد الافتراضي
-import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.439";
+import { changeOwnPassword, passwordProblem, isDefaultPassword, passwordWorks, PASSWORD_MIN } from "./shared-password.js?v=6.440";
 
 export const state = { uid: null, repId: null, push: { ok: false, rid: "", at: 0 }, perms: null, branding: { name: 'PharmaTrack', logo: '' }, rep: null, doctors: new Map(), plans: new Map(), visits: [], products: [], notifs: [], requests: [], managers: [], managerDirectoryReady: false, productsReady: false, listeners: [], ready: { d: false, p: false, v: false }, sources: {}, refreshing: false, lastSynced: null, requestsError: null, setupProblem: "" };
 const subs = new Set();
