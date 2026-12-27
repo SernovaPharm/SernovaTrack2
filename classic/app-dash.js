@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.430";
+var APP_BUILD = "6.431";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21345,6 +21345,22 @@ var pvManagerItems = () => {
   const extra = (state.managerAccounts || []).filter((p) => !base.some((m) => S5(m.uid || m.id) === S5(p.uid) || mgrKeyOf(m.name) === mgrKeyOf(p.name)));
   return base.concat(extra.map((p) => ({ id: p.uid, uid: p.uid, name: p.name, code: p.code }))).map((m) => ({ v: managerValue(m), label: m.name || "", sub: m.code || "" }));
 };
+/* 6.431: قايمة الموظفين في تقارير PharmaVee = كل الموظفين (الأدمن: الكل، المدير: فريقه هو)،
+   مش اللي عندهم صفوف في التقرير بس، عشان يقدر يختار أي حد حتى لو لسه ماعندوش داتا. */
+var pvEmpPickItems = () => {
+  const mk = mgrScopeKeys();
+  const out = [];
+  [...state.reps.values()].forEach((r) => {
+    if (!r) return;
+    if (mk && !mgrInScope(mk, r, ["id", "code", "name", "uid", "authUid", "loginUid"])) return;
+    const code = S5(r.code), name = S5(r.name);
+    const v = code || name;
+    if (!v) return;
+    out.push({ v, label: name || code, sub: code });
+  });
+  return out.sort((a, b) => String(a.label).localeCompare(String(b.label)));
+};
+
 function pvFilterState(key) {
   if (!PV_F[key]) PV_F[key] = {};
   const f = PV_F[key];
@@ -21769,7 +21785,7 @@ var vd_reports_page = {
             const evItems = [...new Set((PV_ST.rows || []).map((r) => S5(r.event)).filter(Boolean))].map((x4) => ({ v: x4, label: x4 }));
             return `<div class="vd-f" style="min-width:190px"><label>Event</label>${picker({ id: "vd-event", value: S5(FF.event), allLabel: "All events", placeholder: "Search event", items: evItems })}</div>`;
           }
-          return `<div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: [...state.reps.values()].map((r) => ({ v: S5(r.code), label: r.name || S5(r.code), sub: S5(r.code) })) })}</div>`;
+          return `<div class="vd-f" style="min-width:230px"><label>Employee</label>${picker({ id: "vd-emp", value: fEmp, allLabel: "All employees", placeholder: "Search employee name or code", items: pvEmpPickItems() })}</div>`;
         }).join("");
       })()}
       <div style="flex:1"></div>
@@ -21914,21 +21930,10 @@ var vd_reports_page = {
       if (!bx) return;
       bx.__pkItems = () => [...new Set((PV_ST.rows || []).map((r) => S5(r[field])).filter(Boolean))].sort().map((v) => ({ v, label: v }));
     };
+    /* 6.431: قوايم الموظف/المدير/الفريق في شريط التقرير بقت كاملة من الإعدادات،
+       مش من صفوف التقرير — الصفوف بتتغيّر مع الفلتر فكانت بتقصّر القايمة. */
     const empBox = host.querySelector('[data-pk="vd-emp"]');
-    if (empBox) empBox.__pkItems = () => {
-      const seen = new Set(), out = [];
-      (PV_ST.rows || []).forEach((r) => {
-        const nm = S5(r.employee) || S5(r.name) || "";
-        const cd = S5(r.code) || S5(r.empCode) || "";
-        const v = cd || nm;
-        if (!v || seen.has(v)) return;
-        seen.add(v);
-        out.push({ v, label: nm || cd, sub: cd && nm ? cd : "" });
-      });
-      return out.sort((a, b) => String(a.label).localeCompare(String(b.label)));
-    };
-    feed("vd-mgr", "manager");
-    feed("vd-team", "team");
+    if (empBox) empBox.__pkItems = () => pvEmpPickItems();
     feed("vd-event", "event");
     setTimeout(() => {
       go().catch(() => {
