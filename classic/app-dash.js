@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.458";
+var APP_BUILD = "6.459";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21289,12 +21289,17 @@ async function pvBuildInner(key, from, to) {
       const vrows = (arr) => arr.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")))
         .map((v) => [stripDr(doctorTextOf(v)) || S5(r.customerName), visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName), S5(v.withManager) || (isJoint(v) ? "Joint visit" : "Single")]);
       const who = S5(r.customerName) || "";
+      const empName = S5(r.employeeName) || emp.name;
+      const mgrName = S5(emp.manager) || S5(r.manager);
+      const cellBtn = (spec, label, n) => `<button type="button" class="vd-drill" data-vds="${vdSpecReg(spec)}">${esc(label || "\u2014")} (${n})</button>`;
       out.push({
         customer: who,
         specialty: S5(d.specialty),
         serviceType: S5(r.type),
         submitDate: day ? fmtDay2(day) : "",
         targetDate: S5(r.targetDate) ? fmtDay2(r.targetDate) : "",
+        dateCell: (day ? fmtDay2(day) : "\u2014") + "\n" + (S5(r.targetDate) ? fmtDay2(r.targetDate) : "\u2014"),
+        visitsCell: "",
         serviceCost: r.amount != null && S5(r.amount) !== "" ? Number(r.amount) : "",
         repVisits: mine.length,
         mgrVisits: joint.length,
@@ -21304,12 +21309,16 @@ async function pvBuildInner(key, from, to) {
         team: S5(r.team) || S5(emp.team),
         repId: S5(r.employeeId),
         _sort: day,
+        _who: who,
         _drill: {
           serviceCost: vdDrillSpec(`Service cost \u2014 ${who}`, ["Customer", "Submit date", "Service type", "Cost", "Status"], [[who, day ? fmtDay2(day) : "", S5(r.type), r.amount != null ? String(r.amount) : "", S5(r.status) || "pending"]]),
           repVisits: vdDrillSpec(`Rep visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Visit"], vrows(mine)),
           mgrVisits: vdDrillSpec(`Manager visits \u2014 ${who}`, ["Customer", "Date", "Time", "Employee", "Visit"], vrows(joint))
         }
       });
+    });
+    out.forEach((o) => {
+      o.visitsCell = `<button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.repVisits)}">${esc(o.employee || "\u2014")} (${o.repVisits})</button><br><button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.mgrVisits)}">${esc(o.manager || "\u2014")} (${o.mgrVisits})</button>`;
     });
     return out.sort((a, b) => String(b._sort || "").localeCompare(String(a._sort || "")));
   }
@@ -21736,7 +21745,9 @@ var PV_REPORTS = [
   { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
     /* 6.456: الأعمدة بترتيبه هو — والزيارات اتقسمت زيارات المندوب وزيارات المدير */
-    cols: [["customer", "Customer Name"], ["specialty", "Speciality"], ["serviceType", "Service Type"], ["submitDate", "Submit Date"], ["targetDate", "Target Date"], ["serviceCost", "Service Cost"], ["repVisits", "Rep Visits"], ["mgrVisits", "Manager Visits"], ["status", "Status"], ["employee", "Employee"], ["manager", "Manager"]] },
+    /* 6.459: Date عمود واحد بسطرين (Submit / Target)، و Visits عمود واحد فيه اسم المندوب وعدد زياراته
+       وتحته اسم المدير وعدد زياراته */
+    cols: [["customer", "Customer Name"], ["specialty", "Speciality"], ["serviceType", "Service Type"], ["dateCell", "Date\n(Submit Date)\n(Target Date)", "nl"], ["serviceCost", "Service Cost"], ["visitsCell", "Visits", "html"], ["status", "Status"], ["employee", "Employee"], ["manager", "Manager"]] },
 ];
 /* 6.421: كل تقرير في مركز التقارير له مفتاح في مصفوفة الصلاحيات */
 try {
@@ -22196,6 +22207,8 @@ var vd_reports_page = {
       .vd-tbl.vd-fit{font-size:11px;width:100%}
       .vd-tbl.vd-fit th,.vd-tbl.vd-fit td{padding:6px 5px;white-space:normal;overflow-wrap:break-word;word-break:normal}
       .vd-tbl.vd-fit th span{white-space:normal;line-height:1.25}
+      .vd-tbl td.vd-ml{white-space:pre-line;line-height:1.45}
+      .vd-tbl th span.vd-mlh{white-space:pre-line;line-height:1.3}
       .vd-tbl tfoot tr.vd-total td{background:var(--soft);font-weight:800;color:var(--title);border-top:2px solid var(--line2)}
       .vd-tbl.vd-fit{table-layout:fixed}
       .vd-tbl.vd-fit.cd th:nth-child(1){width:5%}
@@ -22511,7 +22524,12 @@ var vd_reports_page = {
       const rows = pvFiltered();
       if (!rows.length) return toast2("Nothing to export yet.", "inf");
       const cols = pvReport(PV_ST.key).cols.filter((c) => !(PV_ST.key === "geoArea" && c[0] === "areaCode" && !rows.some((r) => S5(r.areaCode))));
-      await exportParts({ filename: `${(VD_TABS.find((t3) => t3.k === PV_ST.key) || {}).t || "Report"}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1]), rows: rows.map((r) => cols.map((c) => (r[c[0]] == null ? "" : r[c[0]]))) }] });
+      const cellOf = (r, c) => {
+        const v = r[c[0]] == null ? "" : r[c[0]];
+        if (c[2] !== "html") return v;
+        return String(v).replace(/<br\s*\/?>/gi, " / ").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim();
+      };
+      await exportParts({ filename: `${(VD_TABS.find((t3) => t3.k === PV_ST.key) || {}).t || "Report"}.xlsx`, parts: [{ name: pvReport(PV_ST.key).t, headers: cols.map((c) => c[1].replace(/\n/g, " ")), rows: rows.map((r) => cols.map((c) => cellOf(r, c))) }] });
       toast2("Excel exported \u2014 every row, not only this page.", "ok");
     };
     pvBackWire(host);
@@ -22712,6 +22730,7 @@ function pvGroupKey(v) {
 }
 function vdPageHtml() {
   vdTypeDrillBind();
+  vdSpecBind();
   const rep = pvReport(PV_ST.key);
   const rows = pvFiltered();
   /* 6.455: عمود فاضي بالكامل مبيتعرضش — توزيع المناطق: Area Code */
@@ -22719,6 +22738,7 @@ function vdPageHtml() {
   const size = PV_ST.size;
   const dayLog = PV_ST.key === "visitsDetailed";
   const isPct = (k2) => (cols2.find((c) => c[0] === k2) || [])[2] === "pct";
+  const fmtOf = (k2) => (cols2.find((c) => c[0] === k2) || [])[2] || "";
   const groups = PV_ST.groups || [];
   const dayOf = (r) => String(r.date || r.visitDate || r.day || "").slice(0, 10);
   const byDay = /* @__PURE__ */ new Map();
@@ -22770,6 +22790,8 @@ function vdPageHtml() {
       const v = r[c[0]];
       const dk = PV_ST.key === "visitsSummary" && r._drill ? VD_DRILL_KEY[c[0]] : "";
       if (dk) return `<td>${isPct(c[0]) ? `<button type="button" class="vd-drill" data-drill="${dk}" data-type="${esc(r.type || "")}">${vdChip(v)}</button>` : `<button type="button" class="vd-drill vd-n" data-drill="${dk}" data-type="${esc(r.type || "")}">${esc(v == null ? "" : v)}</button>`}</td>`;
+      if (fmtOf(c[0]) === "html") return `<td class="vd-ml">${v == null ? "" : v}</td>`;
+      if (fmtOf(c[0]) === "nl") return `<td class="vd-ml">${esc(v == null ? "" : v)}</td>`;
       const spec = r._drill && r._drill[c[0]];
       /* 6.412: الرقم بيتفتح بس لو الدرِل فيه صفوف فعلاً — مفيش موديول فاضي */
       if (spec && Array.isArray(spec.rows) && spec.rows.length) return `<td><button type="button" class="vd-drill vd-n" data-ri="${esc(String(r._id == null ? "" : r._id))}" data-col="${esc(c[0])}">${isPct(c[0]) ? vdChip(v) : esc(v == null ? "" : v)}</button></td>`;
@@ -22837,7 +22859,7 @@ function vdPageHtml() {
       return [...set].sort().slice(0, 500).map((v) => ({ v, label: v }));
     })();
     const fPick = fOpen ? picker({ id: "pvfi-" + k2, items: fItems, value: String(PV_ST.filters[k2] || ""), allLabel: "All", placeholder: "Search " + label, cls: "pk-sm" }) : "";
-    return `<th data-pvsort="${esc(k2)}" draggable="true" data-pvdrag="${esc(k2)}"><span>${esc(label)}${arrow}</span><button type="button" class="vd-fbtn${on}" data-pvf="${esc(k2)}" title="Filter this column"><i class="bi bi-funnel-fill"></i></button>${fPick}</th>`;
+    return `<th data-pvsort="${esc(k2)}" draggable="true" data-pvdrag="${esc(k2)}"><span${fmtOf(k2) === "nl" ? ' class="vd-mlh"' : ""}>${esc(label)}${arrow}</span><button type="button" class="vd-fbtn${on}" data-pvf="${esc(k2)}" title="Filter this column"><i class="bi bi-funnel-fill"></i></button>${fPick}</th>`;
   }).join("");
   const pager = Array.from({ length: pages }, (_, i) => i).filter((i) => i === 0 || i === pages - 1 || Math.abs(i - PV_ST.page) <= 2).map((i, idx, arr) => (idx && arr[idx - 1] !== i - 1 ? `<span class="vd-gap">\u2026</span>` : "") + `<button type="button" class="vd-pg${i === PV_ST.page ? " on" : ""}" data-pvpg="${i}">${i + 1}</button>`).join("");
   const unitWord = dayLog ? (units === 1 ? "day" : "days") : "rows";
