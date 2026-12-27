@@ -1,4 +1,4 @@
-import { MAPTILER_PUBLIC_KEY } from "./shared-map-config.js?v=6.459";
+import { MAPTILER_PUBLIC_KEY } from "./shared-map-config.js?v=6.462";
 const KEY = "sernova-map-appearance-v1";
 const defaults = { base: "hd", rep: "circle", visit: "circle", color: "#1755af", line: true, names: true };
 // الافتراضي دايمًا Satellite HD عند فتح الخريطة: اختيار المستخدم للنوع بيتحفظش،

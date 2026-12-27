@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.459";
+var APP_BUILD = "6.462";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -21285,27 +21285,34 @@ async function pvBuildInner(key, from, to) {
       const list = (ck && vBy.get(ck)) || [];
       const mine = list.filter((v) => !r.employeeId || pvRepKeysOfRecord(v.repId).some((k2) => String(k2) === String(r.employeeId)) || S5(v.repName) === S5(r.employeeName));
       const joint = mine.filter(isJoint);
-      const emp = pvEmpOf(r.employeeId || "");
+      /* 6.460: employeeId في الطلب هو id الموظف مش مفتاح state.reps، فالمدير كان بيطلع فاضي.
+         بنجيب سجل الموظف من ff.employees بالـid، وبعده المندوب بكوده، وبعده pvEmpOf. */
+      const eRec = asArray(ff.employees).find((x3) => String(x3.id || "") === String(r.employeeId || "")) || {};
+      const repRec = state.reps.get(String(r.employeeId || "")) || [...state.reps.values()].find((x3) => {
+        const c1 = S5(x3.code).toUpperCase(), c2 = S5(eRec.code || r.code).toUpperCase();
+        return c1 && c2 && c1 === c2;
+      }) || {};
+      const emp = pvEmpOf(repRec.id || r.employeeId || "");
       const vrows = (arr) => arr.slice().sort((a, b) => String(b.deviceTime || "").localeCompare(String(a.deviceTime || "")))
         .map((v) => [stripDr(doctorTextOf(v)) || S5(r.customerName), visitDayOf(v), fmtTime(visitClockOf(v)), pvEmpOf(v.repId).name || S5(v.repName), S5(v.withManager) || (isJoint(v) ? "Joint visit" : "Single")]);
       const who = S5(r.customerName) || "";
-      const empName = S5(r.employeeName) || emp.name;
-      const mgrName = S5(emp.manager) || S5(r.manager);
-      const cellBtn = (spec, label, n) => `<button type="button" class="vd-drill" data-vds="${vdSpecReg(spec)}">${esc(label || "\u2014")} (${n})</button>`;
+      const empName = S5(r.employeeName) || emp.name || S5(eRec.name);
+      const mgrName = S5(eRec.manager || eRec.managerName) || S5(emp.manager) || S5(repRec.managerName || repRec.manager) || S5(r.manager);
+      const cellBtn = (spec, label, n) => `<button type="button" class="vd-drill" data-vds="${vdSpecReg(spec)}">${esc(label || "No manager")} (${n})</button>`;
       out.push({
         customer: who,
         specialty: S5(d.specialty),
         serviceType: S5(r.type),
         submitDate: day ? fmtDay2(day) : "",
         targetDate: S5(r.targetDate) ? fmtDay2(r.targetDate) : "",
-        dateCell: (day ? fmtDay2(day) : "\u2014") + "\n" + (S5(r.targetDate) ? fmtDay2(r.targetDate) : "\u2014"),
+        dateCell: (day ? fmtDay2(day) : "\u2014") + " (Submit)\n" + (S5(r.targetDate) ? fmtDay2(r.targetDate) : "\u2014") + " (Target)",
         visitsCell: "",
         serviceCost: r.amount != null && S5(r.amount) !== "" ? Number(r.amount) : "",
         repVisits: mine.length,
         mgrVisits: joint.length,
         status: S5(r.status) ? String(r.status).charAt(0).toUpperCase() + String(r.status).slice(1) : "Pending",
         employee: S5(r.employeeName) || emp.name,
-        manager: S5(emp.manager) || S5(r.manager),
+        manager: S5(eRec.manager || eRec.managerName) || S5(emp.manager) || S5(repRec.managerName || repRec.manager) || S5(r.manager) || "No manager",
         team: S5(r.team) || S5(emp.team),
         repId: S5(r.employeeId),
         _sort: day,
@@ -21318,7 +21325,7 @@ async function pvBuildInner(key, from, to) {
       });
     });
     out.forEach((o) => {
-      o.visitsCell = `<button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.repVisits)}">${esc(o.employee || "\u2014")} (${o.repVisits})</button><br><button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.mgrVisits)}">${esc(o.manager || "\u2014")} (${o.mgrVisits})</button>`;
+      o.visitsCell = `<button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.repVisits)}">${esc(o.employee || "No employee")} (${o.repVisits})</button><br><button type="button" class="vd-drill" data-vds="${vdSpecReg(o._drill.mgrVisits)}">${esc(o.manager || "No manager")} (${o.mgrVisits})</button>`;
     });
     return out.sort((a, b) => String(b._sort || "").localeCompare(String(a._sort || "")));
   }
@@ -21745,9 +21752,11 @@ var PV_REPORTS = [
   { k: "servedCustomers", t: "Served Customers Report", period: "day", need: 1,
     filters: ["team", "employee", "area"],
     /* 6.456: الأعمدة بترتيبه هو — والزيارات اتقسمت زيارات المندوب وزيارات المدير */
-    /* 6.459: Date عمود واحد بسطرين (Submit / Target)، و Visits عمود واحد فيه اسم المندوب وعدد زياراته
-       وتحته اسم المدير وعدد زياراته */
-    cols: [["customer", "Customer Name"], ["specialty", "Speciality"], ["serviceType", "Service Type"], ["dateCell", "Date\n(Submit Date)\n(Target Date)", "nl"], ["serviceCost", "Service Cost"], ["visitsCell", "Visits", "html"], ["status", "Status"], ["employee", "Employee"], ["manager", "Manager"]] },
+    /* 6.462: عمود واحد لكل حاجة — Date سطرين (Submit / Target) و Visits سطرين (المندوب / المدير) */
+    cols: [["customer", "Customer Name"], ["specialty", "Speciality"], ["serviceType", "Service Type"],
+      ["dateCell", "Date", "nl"], ["serviceCost", "Service Cost"],
+      ["visitsCell", "Visits", "html"],
+      ["status", "Status"], ["employee", "Employee"], ["manager", "Manager"]] },
 ];
 /* 6.421: كل تقرير في مركز التقارير له مفتاح في مصفوفة الصلاحيات */
 try {
@@ -22208,6 +22217,9 @@ var vd_reports_page = {
       .vd-tbl.vd-fit th,.vd-tbl.vd-fit td{padding:6px 5px;white-space:normal;overflow-wrap:break-word;word-break:normal}
       .vd-tbl.vd-fit th span{white-space:normal;line-height:1.25}
       .vd-tbl td.vd-ml{white-space:pre-line;line-height:1.45}
+      .vd-tbl th.vd-gh{text-align:center;border-inline-start:1px solid var(--line2);background:var(--line2);color:var(--title)}
+      .vd-tbl th.vd-sh{font-weight:700;font-size:11.5px}
+      .vd-tbl thead tr:nth-child(2) th{top:33px}
       .vd-tbl th span.vd-mlh{white-space:pre-line;line-height:1.3}
       .vd-tbl tfoot tr.vd-total td{background:var(--soft);font-weight:800;color:var(--title);border-top:2px solid var(--line2)}
       .vd-tbl.vd-fit{table-layout:fixed}
@@ -22844,7 +22856,30 @@ function vdPageHtml() {
   if (!rows.length) {
     return `<div class="vd-card" style="padding:0;overflow:hidden"><div class="vd-nodata"><i class="bi bi-inbox"></i><b>No data for this period</b><span>There is nothing to show for the selected employee, type and dates. Widen the date range or clear the filters and try again.</span></div></div>`;
   }
-  const head = cols2.map((c) => {
+  const grpOf = (c) => String(c[3] || "");
+  const headRow = (c) => {
+    const [k2, label] = c;
+    const arrow = PV_ST.sort === k2 ? (PV_ST.dir > 0 ? " \u25b2" : " \u25bc") : "";
+    return `<th data-pvsort="${esc(k2)}" draggable="true" data-pvdrag="${esc(k2)}"><span>${esc(label)}${arrow}</span></th>`;
+  };
+  const groupedHead = (() => {
+    if (!cols2.some((c) => grpOf(c))) return "";
+    const r1 = [], r2 = [];
+    for (let i = 0; i < cols2.length; i++) {
+      const c = cols2[i];
+      if (grpOf(c)) {
+        let span = 1;
+        while (i + span < cols2.length && grpOf(cols2[i + span]) === grpOf(c)) span++;
+        r1.push(`<th class="vd-gh" colspan="${span}">${esc(grpOf(c))}</th>`);
+        for (let j = 0; j < span; j++) r2.push(headRow(cols2[i + j]).replace("<th ", '<th class="vd-sh" '));
+        i += span - 1;
+      } else {
+        r1.push(headRow(c).replace("<th ", '<th rowspan="2" '));
+      }
+    }
+    return `<tr>${r1.join("")}</tr><tr>${r2.join("")}</tr>`;
+  })();
+  const head = groupedHead || cols2.map((c) => {
     const [k2, label] = c;
     const arrow = PV_ST.sort === k2 ? (PV_ST.dir > 0 ? " \u25b2" : " \u25bc") : "";
     const on = PV_ST.filters[k2] ? " on" : "";
