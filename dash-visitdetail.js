@@ -1,14 +1,14 @@
-import { setupMapStyle } from "./shared-map-style.js?v=6.474";
-import { ensureLeaflet } from "./shared-libs.js?v=6.474";
-import { namedRepMarker } from "./shared-visit-tracking.js?v=6.474";
-import { dateLoc, t } from "./shared-i18n.js?v=6.474";
-import { modal, locBadge, toast } from "./dash-ui.js?v=6.474";
-import { esc, fmtShortDate, fmtTime, fmtDist, mapsLink, toDate } from "./shared-utils.js?v=6.474";
-import { VISIT_KIND, VISIT_TYPE, LOC_STATUS, REVIEW_STATUS } from "./shared-constants.js?v=6.474";
-import { state, reviewVisit, errText } from "./dash-data.js?v=6.474";
-import { riskForVisit, visitSource, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js?v=6.474";
-import { printReport, kvPart, exportParts } from "./shared-reportkit.js?v=6.474";
-import { L } from "./dash-common.js?v=6.474";
+import { setupMapStyle } from "./shared-map-style.js?v=6.475";
+import { ensureLeaflet } from "./shared-libs.js?v=6.475";
+import { namedRepMarker } from "./shared-visit-tracking.js?v=6.475";
+import { dateLoc, t } from "./shared-i18n.js?v=6.475";
+import { modal, locBadge, toast } from "./dash-ui.js?v=6.475";
+import { esc, fmtShortDate, fmtTime, fmtDist, mapsLink, toDate } from "./shared-utils.js?v=6.475";
+import { VISIT_KIND, VISIT_TYPE, LOC_STATUS, REVIEW_STATUS } from "./shared-constants.js?v=6.475";
+import { state, reviewVisit, errText } from "./dash-data.js?v=6.475";
+import { riskForVisit, visitSource, fakeAppOf, fakeProviderOf, riskWhy, mockDeviceOf, mockAppsOf } from "./shared-risk.js?v=6.475";
+import { printReport, kvPart, exportParts } from "./shared-reportkit.js?v=6.475";
+import { L } from "./dash-common.js?v=6.475";
 
 const en = (english, arabic) => L(arabic, english);
 const ini = s => (s || "?").trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("");
