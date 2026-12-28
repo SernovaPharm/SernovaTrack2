@@ -1,5 +1,5 @@
-import { getNativePosition, hybridNative } from "./shared-native.js?v=6.468";
-import { MAX_ACCURACY_M, ACCEPT_ACCURACY_M, GPS_ATTEMPTS, GPS_TIMEOUT_MS, GPS_WATCH_MS } from "./shared-constants.js?v=6.468";
+import { getNativePosition, hybridNative } from "./shared-native.js?v=6.471";
+import { MAX_ACCURACY_M, ACCEPT_ACCURACY_M, GPS_ATTEMPTS, GPS_TIMEOUT_MS, GPS_WATCH_MS } from "./shared-constants.js?v=6.471";
 
 // أقصى وقت كلي لattempt تحديد Location. بعد كده بنرجع برسالة واضحة بدل mا الشاشة تعلّق.
 const TOTAL_MS = 40000;
