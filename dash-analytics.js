@@ -1,6 +1,6 @@
 // دوال تحليل بحتة (بدون واجهة) تعتمد على بيانات الخطط والزيارات
-import { planItems, addDays, pct } from "./shared-utils.js?v=6.475";
-import { findRep, repMatches, repsList } from "./dash-common.js?v=6.475";
+import { planItems, addDays, pct } from "./shared-utils.js?v=6.476";
+import { findRep, repMatches, repsList } from "./dash-common.js?v=6.476";
 
 export function dateRange(from, to) { const o = []; for (let d = from; d <= to; d = addDays(d, 1)) o.push(d); return o; }
 

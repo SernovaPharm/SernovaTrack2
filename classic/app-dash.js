@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.475";
+var APP_BUILD = "6.476";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -24512,9 +24512,9 @@ var LU_ON = true;
         ".lu-right{min-width:0}",
         ".lu-tabcard{padding:10px 12px}",
         ".lu-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--line2);padding-bottom:8px;margin-bottom:8px}",
-        ".lu-tabs .tb{border:1px solid var(--line2);background:var(--soft);color:var(--lu-txt);font-family:inherit;font-size:12px;font-weight:700;border-radius:9px;padding:5px 10px;cursor:pointer}",
-        ".lu-tabs .tb .c{font-size:10px;font-weight:800;color:var(--lu-label);margin-inline-start:3px}",
-        ".lu-tabs .tb.on{background:var(--card);border-color:var(--gold);color:var(--lu-bold);box-shadow:0 0 0 1px var(--gold) inset}",
+        ".lu-tabs .lu-tb{border:1px solid var(--line2);background:var(--soft);color:var(--lu-txt);font-family:inherit;font-size:12px;font-weight:700;border-radius:9px;padding:5px 10px;cursor:pointer}",
+        ".lu-tabs .lu-tb .lu-tbn{font-size:10px;font-weight:800;color:var(--lu-label);margin-inline-start:3px}",
+        ".lu-tabs .lu-tb.lu-tbon{background:var(--card);border-color:var(--gold);color:var(--lu-bold);box-shadow:0 0 0 1px var(--gold) inset}",
         ".lu-tabh{display:flex;align-items:center;gap:8px;margin:2px 0 6px}",
         ".lu-tabh b{font-size:12.5px;color:var(--lu-bold)}",
         ".lu-tabh .n{font-size:10.5px;color:var(--lu-label);font-weight:700}",
@@ -24523,7 +24523,7 @@ var LU_ON = true;
         ".lu-ava{width:46px;height:46px;border-radius:50%;background:var(--soft);border:1px solid var(--line2);color:var(--lu-bold);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;flex:0 0 auto}",
         ".lu-pm{flex:1 1 auto;min-width:0}",
         ".lu-pn{font-size:19px;font-weight:800;color:var(--lu-bold);line-height:1.2}",
-        ".lu-pn .c{font-size:12px;font-weight:700;color:var(--lu-label);margin-left:8px}",
+        ".lu-pn .lu-tbn{font-size:12px;font-weight:700;color:var(--lu-label);margin-left:8px}",
         ".lu-pj{font-size:12.5px;color:var(--lu-txt);margin-top:2px}",
         ".lu-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}",
         ".lu-chip{font-size:11px;color:var(--lu-txt);background:var(--soft);border:1px solid var(--line2);border-radius:999px;padding:3px 9px}",
@@ -24547,6 +24547,8 @@ var LU_ON = true;
         ".lu-sums span{display:inline-flex;align-items:baseline;gap:6px}",
         ".lu-sums i{font-style:normal;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--lu-label)}",
         ".lu-sums b{font-size:13px;font-weight:800;color:var(--lu-bold)}",
+        "@media (max-width:1300px){.lu-two{grid-template-columns:1fr}.lu-two .lu-side .lu-kvg{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+        ".lu-main .lu-t td{max-width:150px}",
         "@media (max-width:1000px){.lu-two{grid-template-columns:1fr}}",
         ".lu-recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}",
         ".lu-rec{display:flex;flex-direction:column;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;cursor:pointer;text-align:start}",
@@ -25489,7 +25491,7 @@ var LU_ON = true;
     var ava = String(name || "?").trim().charAt(0).toUpperCase();
     return '<div class="lu-prof">' +
       '<div class="lu-ava">' + luEsc(ava) + "</div>" +
-      '<div class="lu-pm"><div class="lu-pn">' + luEsc(name) + (code ? '<span class="c">' + luEsc(code) + "</span>" : "") + "</div>" +
+      '<div class="lu-pm"><div class="lu-pn">' + luEsc(name) + (code ? '<span class="lu-tbn">' + luEsc(code) + "</span>" : "") + "</div>" +
       (job ? '<div class="lu-pj">' + luEsc(job) + "</div>" : "") +
       '<div class="lu-chips">' + chips.join("") + "</div>" +
       (small ? '<div class="lu-pfacts">' + luEsc(small) + "</div>" : "") +
@@ -25501,7 +25503,7 @@ var LU_ON = true;
     var i = Math.max(0, Math.min(LU.tab || 0, (v.tabs || []).length - 1));
     var b = (v.tabs || [])[i] || { t: "", head: [], rows: [] };
     return '<div class="lu-tabs">' + (v.tabs || []).map(function (x, k) {
-      return '<button type="button" class="tb' + (k === i ? " on" : "") + '" data-lu-tab="' + k + '">' + luEsc(x.t) + ' <span class="c">' + (x.rows || []).length + "</span></button>";
+      return '<button type="button" class="lu-tb' + (k === i ? " lu-tbon" : "") + '" data-lu-tab="' + k + '">' + luEsc(x.t) + ' <span class="lu-tbn">' + (x.rows || []).length + "</span></button>";
     }).join("") + "</div>" +
       '<div class="lu-tabh"><b>' + luEsc(b.t) + '</b><span class="n">' + ((b.rows || []).length) + (b.note ? ' · ' + luEsc(b.note) : "") + '</span>' +
       '<span class="lu-btns"><button type="button" class="lu-x" data-lu-xtab="' + i + '" title="Excel">X</button><button type="button" class="lu-x" data-lu-ptab="' + i + '" title="Print A4">P</button></span></div>' +

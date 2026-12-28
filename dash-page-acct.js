@@ -2,13 +2,13 @@
 // كل حساب حقيقي في Firestore: مندوبين (users)، مديرين (profiles)، موظفين (employees)، فرق (teams).
 // الحذف من هنا حذف فعلي: مستندات Firestore + حساب Firebase Authentication نفسه (لو الباسورد معروف)،
 // فالبريد المحلي بيتفضى والكود مايحتاجش عنوان جديد في كل مرة.
-import { state, subscribe as stateSub, accountInventory, removeRepAccount, deleteSupervisor, repLinksOf, errText, resetPin, resetManagerPassword, loginPasswords } from "./dash-data.js?v=6.475";
-import { startFF, onFF, ff } from "./shared-ff.js?v=6.475";
-import { pageHead, skeleton, toast, confirmBox, modal, blockedMsg } from "./dash-ui.js?v=6.475";
-import { esc, normCode, employeeFor, displayCode, managerRecordFor } from "./shared-utils.js?v=6.475";
-import { defaultPassword, PASSWORD_MIN } from "./shared-password.js?v=6.475";
-import { knownPassword } from "./shared-logins.js?v=6.475";
-import { authResultText } from "./shared-auth-admin.js?v=6.475";
+import { state, subscribe as stateSub, accountInventory, removeRepAccount, deleteSupervisor, repLinksOf, errText, resetPin, resetManagerPassword, loginPasswords } from "./dash-data.js?v=6.476";
+import { startFF, onFF, ff } from "./shared-ff.js?v=6.476";
+import { pageHead, skeleton, toast, confirmBox, modal, blockedMsg } from "./dash-ui.js?v=6.476";
+import { esc, normCode, employeeFor, displayCode, managerRecordFor } from "./shared-utils.js?v=6.476";
+import { defaultPassword, PASSWORD_MIN } from "./shared-password.js?v=6.476";
+import { knownPassword } from "./shared-logins.js?v=6.476";
+import { authResultText } from "./shared-auth-admin.js?v=6.476";
 
 const code = (v) => displayCode(v);
 const roleLabel = (r) => r === "supervisor" ? "Supervisor" : r === "manager" ? "General manager" : "Rep";
