@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.471";
+var APP_BUILD = "6.473";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -24519,6 +24519,40 @@ var LU_ON = true;
         ".lu-tabh b{font-size:12.5px;color:var(--lu-bold)}",
         ".lu-tabh .n{font-size:10.5px;color:var(--lu-label);font-weight:700}",
         ".lu-tabh .lu-btns{margin-inline-start:auto;display:flex;gap:4px}",
+        ".lu-prof{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 10px}",
+        ".lu-ava{width:46px;height:46px;border-radius:50%;background:var(--soft);border:1px solid var(--line2);color:var(--lu-bold);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;flex:0 0 auto}",
+        ".lu-pm{flex:1 1 auto;min-width:0}",
+        ".lu-pn{font-size:19px;font-weight:800;color:var(--lu-bold);line-height:1.2}",
+        ".lu-pn .c{font-size:12px;font-weight:700;color:var(--lu-label);margin-left:8px}",
+        ".lu-pj{font-size:12.5px;color:var(--lu-txt);margin-top:2px}",
+        ".lu-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}",
+        ".lu-chip{font-size:11px;color:var(--lu-txt);background:var(--soft);border:1px solid var(--line2);border-radius:999px;padding:3px 9px}",
+        ".lu-chip b{font-weight:800;color:var(--lu-label);margin-right:5px}",
+        ".lu-pfacts{font-size:11.5px;color:var(--lu-txt);margin-top:7px}",
+        ".lu-pbtns{display:flex;gap:6px;flex:0 0 auto}",
+        ".lu-hb{border:1px solid var(--line2);background:var(--soft);color:var(--lu-txt);font-family:inherit;font-size:12px;font-weight:700;border-radius:9px;padding:6px 11px;cursor:pointer}",
+        ".lu-hb:hover{border-color:var(--gold)}",
+        ".lu-nums{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}",
+        ".lu-nums button{flex:1 1 0;min-width:104px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:9px 11px;font-family:inherit;cursor:pointer;text-align:start}",
+        ".lu-nums button:hover{border-color:var(--gold)}",
+        ".lu-nums b{font-size:16px;font-weight:800;color:var(--lu-bold);white-space:nowrap}",
+        ".lu-nums span{font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--lu-label)}",
+        ".lu-tabcard{margin:0 0 10px}",
+        ".lu-recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}",
+        ".lu-rec{display:flex;flex-direction:column;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-family:inherit;cursor:pointer;text-align:start}",
+        ".lu-rec:hover{border-color:var(--gold)}",
+        ".lu-rect{display:flex;align-items:baseline;justify-content:space-between;gap:8px}",
+        ".lu-rect b{font-size:13px;font-weight:800;color:var(--lu-bold)}",
+        ".lu-recs2{font-size:11px;color:var(--lu-label);font-weight:600}",
+        ".lu-recf{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:2px}",
+        ".lu-recf span{font-size:11px;color:var(--lu-txt);font-weight:600}",
+        ".lu-recf i{font-style:normal;font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--lu-label);margin-right:4px}",
+        "@media (max-width:720px){.lu-recs{grid-template-columns:1fr}}",
+        ".lu-kvg{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px 16px;padding:2px 0 4px}",
+        ".lu-kvi{display:flex;flex-direction:column;gap:1px;border-bottom:1px solid var(--line);padding-bottom:5px}",
+        ".lu-kvi .k{font-size:9.5px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--lu-label)}",
+        ".lu-kvi .v{font-size:12.5px;color:var(--lu-txt);font-weight:600}",
+        "@media (max-width:720px){.lu-prof{flex-wrap:wrap}.lu-pbtns{width:100%}.lu-nums button{min-width:46%}}",
         ".lu-totcards{display:flex;flex-direction:column;gap:8px}",
         ".lu-totcards .t{display:flex;flex-direction:column;gap:1px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 11px;font-family:inherit;cursor:pointer;text-align:start}",
         ".lu-totcards .t:hover{border-color:var(--gold)}",
@@ -24656,6 +24690,223 @@ var LU_ON = true;
     return D.planned.filter(function (p) { return S5(p.doctorId) === id; });
   }
   function luVisitRow(v) { return [luDay(v.dayKey), (function () { try { return fmtTime(visitClockOf(v)); } catch (e) { return ""; } })(), S5(pvDoctorOf(v).name) || S5(v.doctorName), S5(v.area), S5(v.repName) || luRepName(v.repId)]; }
+
+  /* ---------- full-record helpers ---------- */
+  function luStamp(ts) {
+    if (!ts) return "\u2014";
+    try {
+      var d = null;
+      if (typeof ts === "object" && ts.seconds != null) d = new Date(Number(ts.seconds) * 1000);
+      else if (typeof ts === "object" && typeof ts.toDate === "function") d = ts.toDate();
+      else d = new Date(ts);
+      if (!d || isNaN(d.getTime())) return String(ts).slice(0, 16).replace("T", " ");
+      return d.toISOString().slice(0, 16).replace("T", " ");
+    } catch (e) { return "\u2014"; }
+  }
+  function luTimeOf(v) { try { return fmtTime(visitClockOf(v)); } catch (e) { return String(S5(v.deviceTime)).slice(11, 16); } }
+  function luDistM(m) { var n = Number(m); if (!isFinite(n) || n < 0) return "\u2014"; return n < 1000 ? Math.round(n) + " m" : (n / 1000).toFixed(1) + " km"; }
+  function luVType(v) { var t = S5(v.visitType) === "double" ? "Double" : "Single"; var w = S5(v.withManager); return t + (t === "Double" && w ? " \u00b7 with " + w : ""); }
+  function luVKind(v) { var k = S5(v.kind); return k === "planned" ? "Planned" : k === "late" ? "Late" : k === "unplanned" ? "Unplanned" : (k || "\u2014"); }
+  function luVWhere(v) {
+    var s2 = S5(v.locationStatus);
+    if (s2 === "reference") return "At the clinic";
+    if (s2 === "near") return "Near the clinic";
+    if (s2 === "far") return "Far from the clinic";
+    return s2 || "\u2014";
+  }
+  function luSrc(v) { try { return visitSource(v).label; } catch (e) { return S5(v.source) || "\u2014"; } }
+  function luDocOf(v) { try { return pvDoctorOf(v) || {}; } catch (e) { return {}; } }
+  function luVName(v) { var d = luDocOf(v); return S5(d.name) || S5(v.doctorName) || "\u2014"; }
+  function luAttach(r) {
+    var a = r && (r.attachments || r.files);
+    if (!a || !a.length) return "\u2014";
+    return a.map(function (x) { return S5(x && (x.name || x.filename)) || "attachment"; }).join(" \u00b7 ");
+  }
+  function luDecBy(r) { return S5(r && r.decidedByName) || S5(r && r.decidedBy) || "\u2014"; }
+  function luDecAt(r) { return luStamp(r && r.decidedAt); }
+  function luOpen(spec) { return { h: '<button type="button" class="vd-drill" data-vds="' + vdSpecReg(spec) + '" title="Open the full record">\u203a</button>', v: "open" }; }
+  function luPairs(title, pairs) {
+    return vdDrillSpec(title, ["Field", "Value"], pairs.filter(function (p2) { return p2 && p2[0]; }).map(function (p2) { return [p2[0], p2[1] == null || p2[1] === "" ? "\u2014" : String(p2[1])]; }));
+  }
+  function luVisitDetail(v) {
+    var d = luDocOf(v);
+    return luPairs("Visit \u2014 " + luVName(v) + " \u2014 " + luDay(v.dayKey), [
+      ["Date", luDay(v.dayKey)], ["Device time", luTimeOf(v)], ["Server time", luStamp(v.serverTime)], ["Plan date", v.planDate ? luDay(v.planDate) : ""],
+      ["Customer", luVName(v)], ["Customer code", S5(d.code)], ["Specialty", S5(d.specialty) || S5(v.specialty)],
+      ["Area", S5(v.area) || S5(d.area)], ["Address", S5(v.address) || S5(d.address)],
+      ["Employee", S5(v.repName) || luRepName(v.repId)], ["Employee code", S5(v.repCode)],
+      ["Visit type", luVType(v)], ["Plan status", luVKind(v)],
+      ["Location status", luVWhere(v)], ["GPS accuracy", v.accuracy != null ? Math.round(Number(v.accuracy)) + " m" : ""],
+      ["Low accuracy flag", v.lowAccuracy ? "Yes" : "No"],
+      ["Latitude", S5(v.lat)], ["Longitude", S5(v.lng)],
+      ["Distance from the clinic", luDistM(v.refDistance != null ? v.refDistance : v.distance)],
+      ["Match radius", v.radius != null ? luDistM(v.radius) : ""],
+      ["Recorded by", luSrc(v)], ["Verified source", v.verifiedSource ? "Yes" : "No"],
+      ["Device", S5(v.device && v.device.model) || S5(v.deviceModel)],
+      ["Platform", S5(v.platform && v.platform.type)],
+      ["Products", (v.products || []).join(", ")], ["Samples", (v.samples || []).join(", ")],
+      ["Notes", S5(v.notes)],
+      ["Mock location flag", v.mockLocation ? "Flagged" : "Not flagged"],
+      ["Approval", "Visits are not approved in the system"]
+    ]);
+  }
+  function luExpDetail(r, isCar) {
+    var km = Number(r.km) || 0, amt = Number(r.amount) || 0;
+    var pairs = [
+      ["Kind", isCar ? "Car expense" : "Expense"], ["Employee", S5(r.employeeName)], ["Code", S5(r.code)],
+      ["Date", r.date ? luDay(r.date) : ""], ["Type", S5(r.type)], ["Amount", luMoney(amt)],
+      ["Status", S5(r.status) || "pending"], ["Approved by", luDecBy(r)], ["Approved at", luDecAt(r)],
+      ["Rejection reason", S5(r.rejectReason)], ["Submitted", luStamp(r.createdAt)], ["Notes", S5(r.description)]
+    ];
+    if (isCar) {
+      pairs.push(["From", S5(r.fromName) || S5(r.from)], ["To", S5(r.toName) || S5(r.to)]);
+      pairs.push(["Km", km ? luNum(km) : ""], ["Price per km", km ? luNum(amt / km, 2) + " EGP" : ""]);
+      pairs.push(["From coordinates", (S5(r.fromLat) && S5(r.fromLng)) ? (S5(r.fromLat) + ", " + S5(r.fromLng)) : ""]);
+      pairs.push(["To coordinates", (S5(r.toLat) && S5(r.toLng)) ? (S5(r.toLat) + ", " + S5(r.toLng)) : ""]);
+    }
+    pairs.push(["Attachments", luAttach(r)]);
+    return luPairs((isCar ? "Car expense" : "Expense") + " \u2014 " + (S5(r.employeeName) || "") + " \u2014 " + luMoney(amt), pairs);
+  }
+  function luReqDetail(r) {
+    return luPairs("Request \u2014 " + (S5(r.type) || S5(r.kind)) + " \u2014 " + (S5(r.employeeName) || S5(r.customerName) || ""), [
+      ["Kind", S5(r.kind)], ["Employee", S5(r.employeeName)], ["Code", S5(r.code)],
+      ["Type", S5(r.type)], ["Status", S5(r.status) || "pending"],
+      ["From", r.from ? luDay(r.from) : ""], ["To", r.to ? luDay(r.to) : ""],
+      ["Start shift", S5(r.startShift)], ["End shift", S5(r.endShift)], ["Days", r.days != null ? String(r.days) : ""],
+      ["Date", r.date ? luDay(r.date) : ""], ["Amount", r.amount != null ? luMoney(Number(r.amount) || 0) : ""],
+      ["Customer", S5(r.customerName)], ["Mobile", S5(r.mobile)], ["Target date", r.targetDate ? luDay(r.targetDate) : ""],
+      ["Reason / notes", S5(r.description)], ["Attachments", luAttach(r)],
+      ["Approved by", luDecBy(r)], ["Approved at", luDecAt(r)], ["Rejection reason", S5(r.rejectReason)],
+      ["Submitted", luStamp(r.createdAt)]
+    ]);
+  }
+  function luDocDetail(d, D) {
+    var meta = {};
+    try { meta = pvDocMeta(d) || {}; } catch (e) { meta = {}; }
+    var vis = D ? luDocVisits(D, d) : [];
+    var last = vis.map(function (v) { return S5(v.dayKey); }).sort().pop() || "";
+    return luPairs("Customer \u2014 " + luDocName(d), [
+      ["Customer", S5(d.name)], ["Code", S5(d.code)], ["Type", meta.type || S5(d.type)],
+      ["Specialty", (Array.isArray(d.specialties) && d.specialties.length ? d.specialties.join(" \u00b7 ") : (S5(d.specialty) || meta.profile))],
+      ["Area", S5(d.area)], ["Governorate", S5(d.governorate)], ["Brick", S5(d.brick)],
+      ["Address", S5(d.address)], ["Phone", S5(d.phone) || S5(d.mobile)],
+      ["Frequency (per month)", meta.freq != null ? String(meta.freq) : S5(d.frequency)],
+      ["Target", meta.target != null ? String(meta.target) : ""],
+      ["Employee", luRepName(d.repId)], ["Employee code", S5(d.repCode)],
+      ["Visits in the period", String(vis.length)], ["Last visit", last ? luDay(last) : ""],
+      ["Clinic location", d.refLocation && d.refLocation.lat != null ? (d.refLocation.lat + ", " + d.refLocation.lng) : ""]
+    ]);
+  }
+  var LU_VHEAD_FULL = ["Date", "Time", "Customer", "Area", "Employee", "Type", "Plan", "Distance", "Location", ""];
+  function luVisitRowFull(v) {
+    return [luDay(v.dayKey), luTimeOf(v), luVName(v), S5(v.area), S5(v.repName) || luRepName(v.repId),
+      luVType(v), luVKind(v), luDistM(v.refDistance != null ? v.refDistance : v.distance), luVWhere(v), luOpen(luVisitDetail(v))];
+  }
+  function luExpRowFull(r, isCar) {
+    var km = Number(r.km) || 0, amt = Number(r.amount) || 0;
+    if (isCar) {
+      return [luDay(r.date), S5(r.fromName) || S5(r.from), S5(r.toName) || S5(r.to), km ? luNum(km) : "\u2014", luNum(amt),
+        km ? luNum(amt / km, 2) : "\u2014", { h: luStatusPill(r.status), v: S5(r.status) || "pending" },
+        luDecBy(r), luDecAt(r), S5(r.description) || "\u2014", luOpen(luExpDetail(r, true))];
+    }
+    return [luDay(r.date), S5(r.type), luNum(amt), { h: luStatusPill(r.status), v: S5(r.status) || "pending" },
+      luDecBy(r), luDecAt(r), S5(r.description) || "\u2014", luOpen(luExpDetail(r, false))];
+  }
+  var LU_EXPHEAD = ["Date", "Type", "Amount", "Status", "Approved by", "Approved at", "Notes", ""];
+  var LU_CARHEAD = ["Date", "From", "To", "Km", "Amount", "EGP/km", "Status", "Approved by", "Approved at", "Notes", ""];
+  var LU_LEAVEHEAD = ["Type", "From", "To", "Shift", "Days", "Status", "Reason", "Attachments", "Approved by", ""];
+  function luReqRowFull(r, kindLabel) {
+    var days = r.days != null ? String(r.days) : (function () { try { return String(luShiftDays(r)); } catch (e) { return "\u2014"; } })();
+    var shift = [S5(r.startShift), S5(r.endShift)].filter(Boolean).join(" \u2192 ") || "\u2014";
+    if (kindLabel === "leave" || kindLabel === "timeoff") {
+      return [S5(r.type), r.from ? luDay(r.from) : "\u2014", r.to ? luDay(r.to) : "\u2014", shift, days,
+        { h: luStatusPill(r.status), v: S5(r.status) || "pending" }, S5(r.description) || "\u2014",
+        luAttach(r), luDecBy(r), luOpen(luReqDetail(r))];
+    }
+    return [r.date ? luDay(r.date) : "\u2014", S5(r.customerName), S5(r.type), luNum(Number(r.amount) || 0),
+      S5(r.mobile) || "\u2014", r.targetDate ? luDay(r.targetDate) : "\u2014",
+      { h: luStatusPill(r.status), v: S5(r.status) || "pending" }, luDecBy(r), S5(r.description) || "\u2014", luOpen(luReqDetail(r))];
+  }
+  var LU_CREQHEAD = ["Date", "Customer", "Type", "Amount", "Mobile", "Target date", "Status", "Approved by", "Notes", ""];
+
+  /* ---------- record cards ---------- */
+  function luCardBox(t, cards, opts) {
+    opts = opts || {};
+    cards = (cards || []).filter(Boolean);
+    var first = cards[0] || { cols: [] };
+    var head = ["Record"].concat((first.cols || []).map(function (c) { return c[0]; }));
+    var rows = cards.map(function (c) { return [c.t].concat((c.cols || []).map(function (x) { return x[1]; })); });
+    return { t: t, cards: cards, head: head, rows: rows, kv: false, note: opts.note || "", empty: opts.empty || "" };
+  }
+  function luVisitCard(v) {
+    var d = luDocOf(v);
+    return {
+      t: luVName(v),
+      s: [luDay(v.dayKey), luTimeOf(v), S5(v.area) || S5(d.area), S5(v.repName) || luRepName(v.repId)].filter(Boolean).join(" \u00b7 "),
+      pill: luPill(luVKind(v), S5(v.kind) === "planned" ? "ok" : S5(v.kind) === "late" ? "gold" : "bad"),
+      cols: [["Visit type", luVType(v)], ["Location", luVWhere(v)], ["Distance", luDistM(v.refDistance != null ? v.refDistance : v.distance)], ["Notes", S5(v.notes) || "\u2014"], ["Recorded by", luSrc(v)], ["Specialty", S5(d.specialty) || S5(v.specialty) || "\u2014"]],
+      spec: luVisitDetail(v)
+    };
+  }
+  function luExpCard(r, isCar) {
+    var km = Number(r.km) || 0, amt = Number(r.amount) || 0;
+    var cols = [["Status", S5(r.status) || "pending"], ["Approved by", luDecBy(r)], ["Approved at", luDecAt(r)], ["Notes", S5(r.description) || "\u2014"]];
+    if (isCar) cols = cols.concat([["Km", km ? luNum(km) : "\u2014"], ["EGP/km", km ? luNum(amt / km, 2) : "\u2014"], ["From", S5(r.fromName) || S5(r.from) || "\u2014"], ["To", S5(r.toName) || S5(r.to) || "\u2014"]]);
+    return {
+      t: (S5(r.type) || (isCar ? "Car expense" : "Expense")) + " \u2014 " + luMoney(amt),
+      s: [r.date ? luDay(r.date) : "", S5(r.employeeName) || "", isCar && km ? luNum(km) + " km" : ""].filter(Boolean).join(" \u00b7 "),
+      pill: luStatusPill(r.status),
+      cols: cols,
+      spec: luExpDetail(r, isCar)
+    };
+  }
+  function luReqCard(r) {
+    var kind = S5(r.kind);
+    if (kind === "leave" || kind === "timeoff") {
+      var days = r.days != null ? String(r.days) : (function () { try { return String(luShiftDays(r)); } catch (e) { return "\u2014"; } })();
+      return {
+        t: (S5(r.type) || kind) + " \u2014 " + days + " day(s)",
+        s: [(r.from ? luDay(r.from) : ""), (r.to ? luDay(r.to) : ""), S5(r.employeeName) || ""].filter(Boolean).join(" \u00b7 "),
+        pill: luStatusPill(r.status),
+        cols: [["Shift", [S5(r.startShift), S5(r.endShift)].filter(Boolean).join(" \u2192 ") || "\u2014"], ["Days", days], ["Reason", S5(r.description) || "\u2014"], ["Attachments", luAttach(r)], ["Approved by", luDecBy(r)], ["Approved at", luDecAt(r)]],
+        spec: luReqDetail(r)
+      };
+    }
+    if (kind === "crequest") {
+      return {
+        t: (S5(r.customerName) || "Customer") + " \u2014 " + luMoney(Number(r.amount) || 0),
+        s: [r.date ? luDay(r.date) : "", S5(r.type) || "", S5(r.employeeName) || ""].filter(Boolean).join(" \u00b7 "),
+        pill: luStatusPill(r.status),
+        cols: [["Type", S5(r.type) || "\u2014"], ["Mobile", S5(r.mobile) || "\u2014"], ["Target date", r.targetDate ? luDay(r.targetDate) : "\u2014"], ["Notes", S5(r.description) || "\u2014"], ["Approved by", luDecBy(r)], ["Approved at", luDecAt(r)]],
+        spec: luReqDetail(r)
+      };
+    }
+    return luExpCard(r, kind === "carexpense");
+  }
+  function luDocCard(d, D) {
+    var vis = D ? luDocVisits(D, d) : [];
+    var meta = {};
+    try { meta = pvDocMeta(d) || {}; } catch (e) { meta = {}; }
+    var spec = (Array.isArray(d.specialties) && d.specialties.length) ? d.specialties.join(" \u00b7 ") : (S5(d.specialty) || meta.profile || "\u2014");
+    return {
+      t: luDocName(d),
+      s: [S5(d.code), meta.type || S5(d.type), S5(d.area), luRepName(d.repId)].filter(Boolean).join(" \u00b7 "),
+      pill: luPill(String(vis.length) + " visit" + (vis.length === 1 ? "" : "s"), ""),
+      cols: [["Type", meta.type || S5(d.type) || "\u2014"], ["Specialty", spec], ["Area", S5(d.area) || "\u2014"], ["Brick", S5(d.brick) || "\u2014"], ["Frequency", meta.freq != null ? String(meta.freq) : (S5(d.frequency) || "\u2014")], ["Phone", S5(d.phone) || S5(d.mobile) || "\u2014"], ["Visits", String(vis.length)], ["Last visit", (vis.map(function (v) { return S5(v.dayKey); }).sort().pop() || "\u2014")]],
+      spec: luDocDetail(d, D)
+    };
+  }
+  function luPlanCard(p, done, D) {
+    var dd = {};
+    try { dd = (D && D.docs.filter(function (x) { return S5(x.id) === S5(p.doctorId); })[0]) || {}; } catch (e) { dd = {}; }
+    return {
+      t: S5(dd.name) || S5(p.doctorName) || "\u2014",
+      s: [luDay(p.dayKey), S5(dd.area), luRepName(p.repId)].filter(Boolean).join(" \u00b7 "),
+      pill: done ? luPill("Done", "ok") : luPill("Not done", "bad"),
+      cols: [["Area", S5(dd.area) || "\u2014"], ["Employee", luRepName(p.repId)], ["Planned day", luDay(p.dayKey)], ["Status", done ? "Done" : "Not done"]],
+      spec: luPairs("Plan line \u2014 " + (S5(dd.name) || "") + " \u2014 " + luDay(p.dayKey), [["Customer", S5(dd.name)], ["Customer code", S5(dd.code)], ["Area", S5(dd.area)], ["Employee", luRepName(p.repId)], ["Planned day", luDay(p.dayKey)], ["Status", done ? "Done" : "Not done"]])
+    };
+  }
   var LU_VHEAD = ["Date", "Time", "Customer", "Area", "Employee"];
   function luSecAdd(title, head, rows) { var id = "x" + ++LU_SEQ; LU_SEC[id] = { title: title, head: head, rows: rows || [] }; return id; }
 
@@ -24824,17 +25075,21 @@ var LU_ON = true;
       ["Employee", emp.name], ["Code", emp.code], ["Team", emp.team], ["Manager", emp.manager],
       ["Title", emp.title], ["Profile", emp.profile],
       ["Phone", S5(rep.phone) || S5(luFfField(emp, "phone"))], ["Email", S5(rep.email) || S5(luFfField(emp, "email"))],
-      ["Hired", luHired(emp.hiring)]
+      ["Hired", luHired(emp.hiring)],
+      ["Account / role", luFfField(emp, "role") || luFfField(emp, "accountType") || "\u2014"],
+      ["Last sign-in", luStamp(luFfField(emp, "lastLogin") || luFfField(emp, "lastSeen") || luFfField(emp, "lastActive"))],
+      ["Customers", String(docs.length)],
+      ["Leave balance", lv.allow == null ? (luNum(lv.taken, 1) + " days taken") : (luNum(lv.remaining, 1) + " of " + luNum(lv.allow, 0) + " days left")]
     ])];
     var tabs = [
-      luBox("Visits", LU_VHEAD, visitRows, { empty: "No visits for this rep in the period." }),
-      luBox("Expenses", ["Date", "Type", "Amount", "Status"], exp.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return [luDay(r.date), S5(r.type), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No expenses for this rep in the period." }),
-      luBox("Car expenses", ["Date", "Km", "Amount", "Status"], car.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return [luDay(r.date), luNum(r.km), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No car expenses for this rep in the period." }),
-      luBox("Plans", ["Day", "Customer", "Area", "Status"], planRows, { empty: "No plan lines for this rep in the period." }),
-      luBox("Customers", ["Customer", "Code", "Type", "Area", "Freq", "Visits", "Last visit"], docRows, { empty: "No customers assigned to this rep." }),
-      luBox("Leaves", ["Type", "From", "To", "Days", "Status"], leave.map(function (r) { return [S5(r.type), luDay(r.from), luDay(r.to), String(luShiftDays(r)), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No leave requests in the period.", note: lv.allow == null ? ("taken " + luNum(lv.taken, 1) + " days") : ("taken " + luNum(lv.taken, 1) + " \u00b7 remaining " + luNum(lv.remaining, 1) + " of " + luNum(lv.allow, 0)) }),
-      luBox("Time off", ["From", "Days", "Status", "Reason"], toff.map(function (r) { return [luDay(r.from || r.date), String(luShiftDays(r)), { h: luStatusPill(r.status), v: String(r.status || "pending") }, S5(r.reason || r.description)]; }), { empty: "No time off requests in the period.", note: luNum(luTimeOffDays(toff), 1) + " days" }),
-      luBox("Customer requests", ["Customer", "Type", "Amount", "Status"], creq.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return [S5(r.customerName), S5(r.type), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No customer requests for this rep in the period." })
+      luCardBox("Visits", vis.slice().sort(function (a, b) { return S5(b.deviceTime).localeCompare(S5(a.deviceTime)); }).map(luVisitCard), { empty: "No visits for this rep in the period." }),
+      luCardBox("Expenses", exp.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return luExpCard(r, false); }), { empty: "No expenses for this rep in the period." }),
+      luCardBox("Car expenses", car.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return luExpCard(r, true); }), { empty: "No car expenses for this rep in the period." }),
+      luCardBox("Plans", plan.slice().sort(function (a, b) { return S5(a.dayKey).localeCompare(S5(b.dayKey)); }).map(function (p) { return luPlanCard(p, vis.some(function (v) { return S5(v.dayKey) === S5(p.dayKey) && docIdOf(v.doctorId) === S5(p.doctorId); }), D); }), { empty: "No plan lines for this rep in the period." }),
+      luCardBox("Customers", docs.map(function (d) { return luDocCard(d, D); }), { empty: "No customers assigned to this rep." }),
+      luCardBox("Leaves", leave.slice().sort(function (a, b) { return S5(b.from).localeCompare(S5(a.from)); }).map(luReqCard), { empty: "No leave requests in the period.", note: lv.allow == null ? ("taken " + luNum(lv.taken, 1) + " days") : ("taken " + luNum(lv.taken, 1) + " \u00b7 remaining " + luNum(lv.remaining, 1) + " of " + luNum(lv.allow, 0)) }),
+      luCardBox("Time off", toff.slice().sort(function (a, b) { return S5(b.from).localeCompare(S5(a.from)); }).map(luReqCard), { empty: "No time off requests in the period.", note: luNum(luTimeOffDays(toff), 1) + " days" }),
+      luCardBox("Customer requests", creq.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(luReqCard), { empty: "No customer requests for this rep in the period." })
     ];
     return { who: who, title: emp.name || "Employee", sub: who.sub + " \u00b7 " + luDay(LU.from) + " \u2192 " + luDay(LU.to), totals: totals, left: left, tabs: tabs };
   }
@@ -24891,14 +25146,23 @@ var LU_ON = true;
       sub: ["Manager", S5(mgr.code)].filter(Boolean).join(" \u00b7 "),
       meta: ["Team of " + reps.length, luDay(LU.from) + " \u2192 " + luDay(LU.to), "Printed " + luDay(today())]
     };
-    var left = [luBoxKv("Profile", [["Manager", S5(mgr.name)], ["Code", S5(mgr.code)], ["Email", S5(mgr.email)], ["Phone", S5(mgr.phone)]])];
+    var left = [luBoxKv("Profile", [["Manager", S5(mgr.name)], ["Code", S5(mgr.code)], ["Team", S5(mgr.team)], ["Email", S5(mgr.email)], ["Phone", S5(mgr.phone)], ["Employees", String(reps.length)], ["Customers", String(docs.length)], ["Visits in the period", String(vis.length)], ["Cost", luNum(cost, 0) + " EGP"], ["Orders", luNum(orders, 0) + " EGP"]])];
     var tabs = [
-      luBox("Team", ["Employee", "Code", "Customers", "Visits", "Planned", "Execution", "Cost (EGP)"], teamRows, { empty: "No employees are linked to this manager." }),
-      luBox("Visits", LU_VHEAD, vis.slice().sort(function (a, b) { return S5(b.deviceTime).localeCompare(S5(a.deviceTime)); }).map(luVisitRow), { empty: "No visits in the period." }),
-      luBox("Expenses", ["Employee", "Date", "Type", "Amount", "Status"], exp.map(function (r) { return [S5(r.employeeName), luDay(r.date), S5(r.type), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No expenses in the period." }),
-      luBox("Car expenses", ["Employee", "Date", "Km", "Amount", "Status"], car.map(function (r) { return [S5(r.employeeName), luDay(r.date), luNum(r.km), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No car expenses in the period." }),
-      luBox("Customers", ["Customer", "Area", "Employee", "Visits"], docs.map(function (d) { return [S5(d.name), S5(d.area), luRepName(d.repId), String(vis.filter(function (v) { return docIdOf(v.doctorId) === S5(d.id); }).length)]; }), { empty: "No customers for this team." }),
-      luBox("Customer requests", ["Customer", "Employee", "Type", "Amount"], creq.map(function (r) { return [S5(r.customerName), S5(r.employeeName), S5(r.type), luNum(r.amount)]; }), { empty: "No customer requests in the period." })
+      luCardBox("Team", reps.map(function (r) {
+        var rv = vis.filter(function (v) { return S5(v.repId) === S5(r.id); });
+        var rp = plan.filter(function (p) { return S5(p.repId) === S5(r.id); });
+        var done2 = rp.filter(function (p) { return rv.some(function (v) { return S5(v.dayKey) === S5(p.dayKey) && docIdOf(v.doctorId) === S5(p.doctorId); }); });
+        var nDocs = luRepDocs(D, r).length;
+        var costR = luSum(luApproved(luRepReqs(D.exp, r)), "amount") + luSum(luApproved(luRepReqs(D.car, r)), "amount");
+        return { t: S5(r.name), s: [S5(r.code), S5(r.team), S5(r.manager)].filter(Boolean).join(" \u00b7 "), pill: "",
+          cols: [["Customers", String(nDocs)], ["Visits", String(rv.length)], ["Planned", String(rp.length)], ["Execution", luPct(done2.length, rp.length)], ["Cost", luNum(costR, 0) + " EGP"]],
+          spec: luPairs("Employee \u2014 " + S5(r.name), [["Employee", S5(r.name)], ["Code", S5(r.code)], ["Team", S5(r.team)], ["Manager", S5(r.manager)], ["Customers", String(nDocs)], ["Visits", String(rv.length)], ["Planned", String(rp.length)], ["Done", String(done2.length)], ["Execution", luPct(done2.length, rp.length)], ["Cost", luNum(costR, 0) + " EGP"]]) };
+      }), { empty: "No employees are linked to this manager." }),
+      luCardBox("Visits", vis.slice().sort(function (a, b) { return S5(b.deviceTime).localeCompare(S5(a.deviceTime)); }).map(luVisitCard), { empty: "No visits in the period." }),
+      luCardBox("Expenses", exp.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return luExpCard(r, false); }), { empty: "No expenses in the period." }),
+      luCardBox("Car expenses", car.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(function (r) { return luExpCard(r, true); }), { empty: "No car expenses in the period." }),
+      luCardBox("Customers", docs.map(function (d) { return luDocCard(d, D); }), { empty: "No customers for this team." }),
+      luCardBox("Customer requests", creq.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(luReqCard), { empty: "No customer requests in the period." })
     ];
     return { who: whoM, title: S5(mgr.name) || "Manager", sub: whoM.sub + " \u00b7 Team of " + reps.length + " \u00b7 " + luDay(LU.from) + " \u2192 " + luDay(LU.to), totals: totals, left: left, tabs: tabs };
   }
@@ -24953,15 +25217,15 @@ var LU_ON = true;
       sub: ["Customer", S5(doc.code)].filter(Boolean).join(" \u00b7 "),
       meta: [meta.type, S5(doc.area), "Rep: " + luRepName(doc.repId), luDay(LU.from) + " \u2192 " + luDay(LU.to), "Printed " + luDay(today())].filter(Boolean)
     };
-    var left = [luBoxKv("Profile", [["Customer", S5(doc.name)], ["Code", S5(doc.code)], ["Type", meta.type], ["Area", S5(doc.area)], ["Profile", meta.profile], ["Target", meta.target], ["Frequency", meta.freq ? String(meta.freq) : "\u2014"], ["Rep", luRepName(doc.repId)], ["Phone", S5(doc.phone)]])];
+    var left = [luBoxKv("Profile", [["Customer", S5(doc.name)], ["Code", S5(doc.code)], ["Type", meta.type || S5(doc.type)], ["Specialty", (Array.isArray(doc.specialties) && doc.specialties.length ? doc.specialties.join(" \u00b7 ") : (S5(doc.specialty) || meta.profile))], ["Area", S5(doc.area)], ["Governorate", S5(doc.governorate)], ["Brick", S5(doc.brick)], ["Address", S5(doc.address)], ["Phone", S5(doc.phone) || S5(doc.mobile)], ["Target", meta.target], ["Frequency", meta.freq ? String(meta.freq) : "\u2014"], ["Rep", luRepName(doc.repId)], ["Visits in the period", String(vis.length)]])];
     var tabs = [
-      luBox("Visits", LU_VHEAD, visitRows, { empty: "No visits to this customer in the period." }),
-      luBox("Plans", ["Date", "Employee", "Status"], planRows, { empty: "No plan lines for this customer in the period." }),
-      luBox("Employees", ["Employee", "Visits", "Last visit"], repRows, { empty: "No employee visited this customer in the period." }),
-      luBox("Area", ["Customer", "Code", "Employee"], areaPeers.map(function (d) { return [S5(d.name), S5(d.code), luRepName(d.repId)]; }), { empty: "No other customers in this area." }),
-      luBox("Area employees", ["Employee", "Customers"], areaRepRows, { empty: "No employees cover this area." }),
-      luBox("Requests", ["Date", "Type", "Amount", "Status"], reqs.map(function (r) { return [luDay(r.date), S5(r.type), luNum(r.amount), { h: luStatusPill(r.status), v: String(r.status || "pending") }]; }), { empty: "No requests for this customer in the period." }),
-      luBox("By month", ["Month", "Visits"], Object.keys(months).sort().map(function (m) { return [m, String(months[m])]; }), { empty: "No visits in the period." })
+      luCardBox("Visits", vis.slice().sort(function (a, b) { return S5(b.deviceTime).localeCompare(S5(a.deviceTime)); }).map(luVisitCard), { empty: "No visits to this customer in the period." }),
+      luCardBox("Plans", plan.slice().sort(function (a, b) { return S5(a.dayKey).localeCompare(S5(b.dayKey)); }).map(function (p) { return luPlanCard(p, vis.some(function (v) { return S5(v.dayKey) === S5(p.dayKey); }), D); }), { empty: "No plan lines for this customer in the period." }),
+      luCardBox("Employees", repRows.map(function (r) { return { t: r[0], s: "Visits " + r[1] + " \u00b7 last " + r[2], pill: "", cols: [["Visits", r[1]], ["Last visit", r[2]]], spec: luPairs("Employee \u2014 " + r[0], [["Employee", r[0]], ["Visits", r[1]], ["Last visit", r[2]]]) }; }), { empty: "No employee visited this customer in the period." }),
+      luCardBox("Requests", reqs.slice().sort(function (a, b) { return S5(b.date).localeCompare(S5(a.date)); }).map(luReqCard), { empty: "No requests for this customer in the period." }),
+      luCardBox("Area", areaPeers.concat([doc]).map(function (d) { return luDocCard(d, D); }), { empty: "No other customers in this area." }),
+      luCardBox("Area employees", areaRepRows.map(function (r) { return { t: r[0], s: r[1] + " customers in this area", pill: "", cols: [["Customers", r[1]]], spec: luPairs("Employee \u2014 " + r[0], [["Employee", r[0]], ["Customers in this area", r[1]]]) }; }), { empty: "No employees cover this area." }),
+      luCardBox("By month", Object.keys(months).sort().map(function (m) { return { t: m, s: months[m] + " visits", pill: "", cols: [["Visits", String(months[m])]], spec: luPairs("Month \u2014 " + m, [["Month", m], ["Visits", String(months[m])]]) }; }), { empty: "No visits in the period." })
     ];
     return { who: whoD, title: luDocName(doc), sub: whoD.sub + " \u00b7 " + luDay(LU.from) + " \u2192 " + luDay(LU.to), totals: totals, left: left, tabs: tabs };
   }
@@ -25001,9 +25265,9 @@ var LU_ON = true;
       luBoxKv("How it was decided", [["Status", status], ["Decided by", S5(row.decidedByName || row.decidedBy)], ["Decided at", row.decidedAt ? (function () { try { return new Date(row.decidedAt.seconds ? row.decidedAt.seconds * 1000 : row.decidedAt).toISOString().slice(0, 16).replace("T", " "); } catch (e) { return "\u2014"; } })() : "\u2014"], ["Reason (if rejected)", S5(row.rejectReason)], ["Submitted", row.createdAt ? (function () { try { return new Date(row.createdAt.seconds ? row.createdAt.seconds * 1000 : row.createdAt).toISOString().slice(0, 10); } catch (e) { return "\u2014"; } })() : "\u2014"], ["Description", S5(row.description)]])
     ];
     var tabs = [
-      luBox("Month requests", ["Date", "Type", "Amount", "Status"], monthList, { empty: "No other requests in this month." }),
-      luBox("Trips in the month", ["Date", "From", "To", "Km", "Amount"], my.filter(function (r) { return S5(r.date || r.from).slice(0, 7) === month && Number(r.km); }).map(function (r) { return [luDay(r.date || r.from), S5(r.from), S5(r.to), luNum(r.km), luNum(r.amount)]; }), { empty: "No trips recorded in this month." }),
-      luBox("Visits on the day", LU_VHEAD, dayVisits.map(luVisitRow), { empty: "No visits recorded by this employee on that day." })
+      luCardBox("Month requests", monthRows.slice().sort(function (a, b) { return S5(b.date || b.from).localeCompare(S5(a.date || a.from)); }).map(function (r) { return luExpCard(r, isCar); }), { empty: "No other requests in this month." }),
+      luCardBox("Trips in the month", my.filter(function (r) { return S5(r.date || r.from).slice(0, 7) === month && Number(r.km); }).map(function (r) { return luExpCard(r, true); }), { empty: "No trips recorded in this month." }),
+      luCardBox("Visits on the day", dayVisits.slice().sort(function (a, b) { return S5(b.deviceTime).localeCompare(S5(a.deviceTime)); }).map(luVisitCard), { empty: "No visits recorded by this employee on that day." })
     ];
     return { who: whoE, title: whoE.title, sub: whoE.sub + " \u00b7 " + (day ? luDay(day) : "") + " \u00b7 " + luMoney(amount), totals: totals, left: left, tabs: tabs };
   }
@@ -25064,12 +25328,86 @@ var LU_ON = true;
     return '<table class="lu-t"><thead><tr>' + b.head.map(function (h) { return "<th>" + luEsc(h) + "</th>"; }).join("") + "</tr></thead><tbody>" +
       b.rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + luCellHtml(c) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
   }
+  function luKvGrid(b) {
+    if (!b.rows || !b.rows.length) return '<div class="lu-empty">' + luEsc(b.empty || "No data in this period.") + "</div>";
+    return '<div class="lu-kvg">' + b.rows.map(function (r) {
+      return '<div class="lu-kvi"><span class="k">' + luEsc(r[0]) + '</span><span class="v">' + luCellHtml(r[1]) + "</span></div>";
+    }).join("") + "</div>";
+  }
+  function luCardsHtml(b) {
+    if (!b.cards || !b.cards.length) return '<div class="lu-empty">' + luEsc(b.empty || "No data in this period.") + "</div>";
+    return '<div class="lu-recs">' + b.cards.map(function (c) {
+      return '<button type="button" class="lu-rec" data-vds="' + vdSpecReg(c.spec) + '">' +
+        '<div class="lu-rect"><b>' + luEsc(c.t) + "</b>" + (c.pill || "") + "</div>" +
+        (c.s ? '<div class="lu-recs2">' + luEsc(c.s) + "</div>" : "") +
+        '<div class="lu-recf">' + (c.cols || []).slice(0, 6).map(function (x) { return "<span><i>" + luEsc(x[0]) + "</i>" + luEsc(x[1]) + "</span>"; }).join("") + "</div>" +
+        "</button>";
+    }).join("") + "</div>";
+  }
   function luTotalsHtml(v) {
     if (!v.totals) return "";
-    return '<div class="lu-totcards">' + v.totals.map(function (t) {
+    return '<div class="lu-nums">' + v.totals.map(function (t) {
       var id = vdSpecReg(t.spec);
-      return '<button type="button" class="t" title="' + luEsc(t.f || "") + '" data-vds="' + id + '"><span class="v">' + luEsc(t.v) + '</span><span class="l">' + luEsc(t.l) + '</span><span class="n">' + luEsc(String(t.n)) + ' records</span></button>';
+      return '<button type="button" title="' + luEsc(t.f || "") + '" data-vds="' + id + '"><b>' + luEsc(t.v) + '</b><span>' + luEsc(t.l) + '</span></button>';
     }).join("") + "</div>";
+  }
+  function luFacts(v) {
+    v = v || {};
+    var who = v.who || {};
+    var out = [];
+    var kv = null;
+    (v.left || []).forEach(function (b) { if (!kv && b && b.kv) kv = b.kv; });
+    if (kv) {
+      kv.forEach(function (p2) { if (p2 && p2[1] != null && p2[1] !== "") out.push([String(p2[0]), String(p2[1])]); });
+    } else {
+      var sp = String(who.sub || "").split("\u00b7").map(function (x) { return x.trim(); }).filter(Boolean);
+      out.push(["Name", who.title || v.title || ""]);
+      if (sp[0]) out.push(["Role", sp[0]]);
+      if (sp[1]) out.push(["Code", sp[1]]);
+      (who.meta || []).forEach(function (m) {
+        var t2 = String(m || "");
+        if (/^Manager:/i.test(t2)) out.push(["Manager", t2.replace(/^Manager:\s*/i, "")]);
+        else if (/^Printed/i.test(t2)) return;
+        else if (t2.indexOf("\u2192") >= 0) return;
+        else out.push(["Detail", t2]);
+      });
+    }
+    var has = function (k) { return out.some(function (p2) { return p2[0].toLowerCase() === k; }); };
+    if (!has("period")) out.push(["Period", luDay(LU.from) + " \u2192 " + luDay(LU.to)]);
+    if (!has("printed")) out.push(["Printed", luDay(today())]);
+    return out;
+  }
+  function luFact(facts, keys) {
+    for (var i = 0; i < keys.length; i++) {
+      for (var j = 0; j < facts.length; j++) {
+        if (facts[j][0].toLowerCase() === keys[i]) return facts[j][1];
+      }
+    }
+    return "";
+  }
+  function luProfileHtml(v) {
+    var facts = luFacts(v);
+    var name = luFact(facts, ["employee", "name", "customer"]) || v.title || "Record";
+    var code = luFact(facts, ["code"]);
+    var job = [luFact(facts, ["title"]), luFact(facts, ["profile"])].filter(Boolean).join(" \u00b7 ");
+    var chips = [];
+    var chipKeys = [["manager", "Manager"], ["team", "Team"], ["area", "Area"], ["type", "Type"], ["rep", "Rep"], ["role", "Role"]];
+    chipKeys.forEach(function (k) {
+      var val = luFact(facts, [k[0]]);
+      if (val && chips.length < 4) chips.push('<span class="lu-chip"><b>' + luEsc(k[1]) + "</b>" + luEsc(val) + "</span>");
+    });
+    chips.push('<span class="lu-chip"><b>Period</b>' + luEsc(luDay(LU.from) + " \u2192 " + luDay(LU.to)) + "</span>");
+    var small = [luFact(facts, ["phone"]), luFact(facts, ["email"]), luFact(facts, ["hired"]) ? ("Hired " + luFact(facts, ["hired"])) : ""].filter(Boolean).join(" \u00b7 ");
+    var ava = String(name || "?").trim().charAt(0).toUpperCase();
+    return '<div class="lu-prof">' +
+      '<div class="lu-ava">' + luEsc(ava) + "</div>" +
+      '<div class="lu-pm"><div class="lu-pn">' + luEsc(name) + (code ? '<span class="c">' + luEsc(code) + "</span>" : "") + "</div>" +
+      (job ? '<div class="lu-pj">' + luEsc(job) + "</div>" : "") +
+      '<div class="lu-chips">' + chips.join("") + "</div>" +
+      (small ? '<div class="lu-pfacts">' + luEsc(small) + "</div>" : "") +
+      "</div>" +
+      '<div class="lu-pbtns"><button type="button" class="lu-hb" data-lu-xall="1">Excel</button><button type="button" class="lu-hb" data-lu-pall="1">Print A4</button></div>' +
+      "</div>";
   }
   function luTabsHtml(v) {
     var i = Math.max(0, Math.min(LU.tab || 0, (v.tabs || []).length - 1));
@@ -25079,14 +25417,15 @@ var LU_ON = true;
     }).join("") + "</div>" +
       '<div class="lu-tabh"><b>' + luEsc(b.t) + '</b><span class="n">' + ((b.rows || []).length) + (b.note ? ' · ' + luEsc(b.note) : "") + '</span>' +
       '<span class="lu-btns"><button type="button" class="lu-x" data-lu-xtab="' + i + '" title="Excel">X</button><button type="button" class="lu-x" data-lu-ptab="' + i + '" title="Print A4">P</button></span></div>' +
-      '<div id="lu-tabbody">' + luBoxTable(b) + "</div>";
+      '<div id="lu-tabbody">' + (b.cards ? luCardsHtml(b) : luBoxTable(b)) + "</div>";
   }
   function luViewHtml(v) {
-    var left = (v.left || []).map(function (b) {
-      return '<div class="lu-card"><div class="lu-ch"><b>' + luEsc(b.t) + '</b><span class="lu-n">' + (b.rows || []).length + "</span></div>" + luBoxTable(b) + "</div>";
+    var isRep = LU.kind === "rep";
+    var cards = (v.left || []).filter(function (b) { return !(isRep && /^profile$/i.test(String(b.t || ""))); }).map(function (b) {
+      return '<div class="lu-card"><div class="lu-ch"><b>' + luEsc(b.t) + '</b><span class="lu-n">' + (b.rows || []).length + "</span></div>" + (b.kv ? luKvGrid(b) : b.cards ? luCardsHtml(b) : luBoxTable(b)) + "</div>";
     }).join("");
-    return '<div class="lu-hd" style="margin:2px 0 8px"><h3>' + luEsc(v.title) + '</h3><span class="lu-badge">' + luEsc(LU.kind === "rep" ? "Employee" : LU.kind === "mgr" ? "Manager" : LU.kind === "doc" ? "Customer" : "Expense") + '</span><span class="lu-sub">' + luEsc(v.sub) + "</span></div>" +
-      '<div class="lu-two"><div class="lu-left">' + left + luTotalsHtml(v) + '</div><div class="lu-right"><div class="lu-card lu-tabcard">' + luTabsHtml(v) + "</div></div></div>";
+    return luProfileHtml(v) + luTotalsHtml(v) + cards +
+      '<div class="lu-card lu-tabcard">' + luTabsHtml(v) + "</div>";
   }
   function luPaint(host) {
     var body = host.querySelector("#lu-body");
@@ -25126,8 +25465,8 @@ var LU_ON = true;
   function luSections(host) {
     var v = LU.view || {};
     var out = [];
-    (v.left || []).forEach(function (b) { out.push({ name: b.t, title: b.t, head: b.head, rows: b.rows }); });
-    (v.tabs || []).forEach(function (b) { out.push({ name: b.t, title: b.t, head: b.head, rows: b.rows }); });
+    (v.left || []).forEach(function (b) { out.push({ name: b.t, title: b.t, head: b.head, rows: b.rows, kv: !!b.kv, cards: b.cards || null }); });
+    (v.tabs || []).forEach(function (b) { out.push({ name: b.t, title: b.t, head: b.head, rows: b.rows, kv: false, cards: b.cards || null }); });
     return out;
   }
   function luExportOne(sec) {
@@ -25163,9 +25502,23 @@ var LU_ON = true;
       "#lu-print .lup-brand{flex:0 0 auto;text-align:left}",
       "#lu-print .lup-brand img{width:34mm;height:auto;display:block;object-fit:contain}",
       "#lu-print .lup-brand .lup-co{font-size:11pt;font-weight:800;letter-spacing:.06em;margin-top:2mm;color:#000;display:none}",
-      "#lu-print .lup-meta{margin-left:auto;border-collapse:collapse;font-size:9pt}",
-      "#lu-print .lup-meta th{text-align:left;color:#000;font-weight:700;padding:1.2mm 6mm 1.2mm 0;white-space:nowrap;vertical-align:top}",
-      "#lu-print .lup-meta td{text-align:left;color:#000;font-weight:600;padding:1.2mm 0;vertical-align:top}",
+      "#lu-print .lup-facts{margin-left:auto;min-width:78mm;font-size:9pt}",
+      "#lu-print .lup-fr{display:flex;gap:4mm;padding:.7mm 0;border-bottom:.4pt solid #ddd}",
+      "#lu-print .lup-fr:last-child{border-bottom:0}",
+      "#lu-print .lup-fr b{flex:0 0 26mm;color:#000;font-weight:700}",
+      "#lu-print .lup-fr span{color:#000;font-weight:600}",
+      "#lu-print h3.lup-new{page-break-before:always}",
+      "#lu-print .lup-recs{display:grid;grid-template-columns:1fr 1fr;gap:2mm}",
+      "#lu-print .lup-rec{border:.5pt solid #999;border-radius:1.5mm;padding:2mm 2.5mm;margin:0 0 2.5mm;page-break-inside:avoid}",
+      "#lu-print .lup-rech{display:flex;justify-content:space-between;align-items:baseline;gap:3mm;font-size:9pt}",
+      "#lu-print .lup-rech b{font-weight:800}",
+      "#lu-print .lup-recp{font-size:7.5pt;border:.4pt solid #000;border-radius:1mm;padding:0 1.5mm}",
+      "#lu-print .lup-recs{font-size:8pt;color:#333;margin:.6mm 0 1.2mm}",
+      "#lu-print .lup-recg{display:grid;grid-template-columns:1fr 1fr;gap:1mm 4mm;font-size:8pt}",
+      "#lu-print .lup-recf{display:flex;flex-direction:column;gap:0}",
+      "#lu-print .lup-recf i{font-style:normal;font-weight:700;color:#555;font-size:6.8pt;text-transform:uppercase;letter-spacing:.03em}",
+      "#lu-print .lup-recf span{color:#000;font-weight:600;font-size:8pt}",
+      "#lu-print table.lup-wide{font-size:7.2pt}",
       "#lu-print h3{font-size:10.5pt;font-weight:800;color:#000;margin:5mm 0 2mm;padding-bottom:1mm;border-bottom:.6pt solid #000}",
       "#lu-print table.lup-t{width:100%;border-collapse:collapse;font-size:8.6pt}",
       "#lu-print table.lup-t th{background:#eee;border:.5pt solid #000;padding:1.6mm 1.8mm;text-align:left;font-weight:800;font-size:8pt}",
@@ -25174,7 +25527,7 @@ var LU_ON = true;
       "#lu-print table.lup-t thead{display:table-header-group}",
       "#lu-print table.lup-t tr{page-break-inside:avoid}",
       "#lu-print .lup-none{font-size:9pt;color:#000;padding:1mm 0 0}",
-      "#lu-print .lup-foot{margin-top:6mm;border-top:.6pt solid #000;padding-top:2mm;font-size:8pt;color:#000;display:flex;justify-content:space-between}"
+      "#lu-print .lup-t td{border-bottom:.4pt solid #bbb}"
     ].join("");
     document.head.appendChild(st);
   }
@@ -25192,26 +25545,27 @@ var LU_ON = true;
       var h = luPrintHead();
       var brandLogo = (h && h.brand && h.brand.logo) ? String(h.brand.logo) : "";
       var logo = (brandLogo && /^data:image\//i.test(brandLogo)) ? brandLogo : ((typeof LU_LOGO_B64 !== "undefined" && LU_LOGO_B64) ? LU_LOGO_B64 : (typeof LOGO_BW_URL !== "undefined" ? LOGO_BW_URL : "./brand-logo-bw.png"));
-      var who = (LU.view && LU.view.who) || {};
-      var metaRows = [];
-      var push = function (k, v) { if (v) metaRows.push("<tr><th>" + luEsc(k) + "</th><td>" + luEsc(v) + "</td></tr>"); };
-      push("Name", who.title || h.title);
-      var subParts = String(who.sub || "").split("\u00b7").map(function (x) { return x.trim(); }).filter(Boolean);
-      push("Role", subParts[0] || "");
-      push("Code", subParts[1] || "");
-      var meta = who.meta || [];
-      meta.forEach(function (m) {
-        var t2 = String(m || "");
-        if (/^Manager:/i.test(t2)) push("Manager", t2.replace(/^Manager:\s*/i, ""));
-        else if (/^Printed/i.test(t2)) push("Printed", t2.replace(/^Printed\s*/i, ""));
-        else if (t2.indexOf("\u2192") >= 0) push("Period", t2);
-        else push("Job title", t2);
-      });
-      if (!meta.length) push("Period", luDay(LU.from) + " \u2192 " + luDay(LU.to));
-      var body = secs.map(function (sec) {
-        var head = "<h3>" + luEsc(sec.name || "Lookup") + (sec.rows && sec.rows.length ? " (" + sec.rows.length + ")" : "") + "</h3>";
-        if (!sec.rows || !sec.rows.length) return head + '<div class="lup-none">No data in this period.</div>';
-        return head + '<table class="lup-t"><thead><tr>' + sec.head.map(function (x) { return "<th>" + luEsc(x) + "</th>"; }).join("") + "</tr></thead><tbody>" +
+      var facts = luFacts(LU.view || {});
+      var metaRows = facts.map(function (p2) {
+        return '<div class="lup-fr"><b>' + luEsc(p2[0]) + "</b><span>" + luEsc(p2[1]) + "</span></div>";
+      }).join("");
+      var kvSkipped = false;
+      var firstSec = true;
+      var body = secs.filter(function (sec) { if (sec.kv && !kvSkipped) { kvSkipped = true; return false; } return true; }).map(function (sec) {
+        var cnt = (sec.cards && sec.cards.length) ? sec.cards.length : (sec.rows ? sec.rows.length : 0);
+        var longSec = cnt > 14 && !firstSec;
+        firstSec = false;
+        var head = '<h3' + (longSec ? ' class="lup-new"' : "") + ">" + luEsc(sec.name || "Lookup") + (cnt ? " (" + cnt + ")" : "") + "</h3>";
+        if (!cnt) return head + '<div class="lup-none">No data in this period.</div>';
+        if (sec.cards && sec.cards.length) {
+          return head + '<div class="lup-recs">' + sec.cards.map(function (c) {
+            return '<div class="lup-rec"><div class="lup-rech"><b>' + luEsc(c.t) + "</b>" + (c.pill ? '<span class="lup-recp">' + luEsc(String(c.pill).replace(/<[^>]*>/g, "")) + "</span>" : "") + "</div>" +
+              (c.s ? '<div class="lup-recs">' + luEsc(c.s) + "</div>" : "") +
+              '<div class="lup-recg">' + (c.cols || []).map(function (x) { return '<div class="lup-recf"><i>' + luEsc(x[0]) + "</i><span>" + luEsc(x[1]) + "</span></div>"; }).join("") + "</div></div>";
+          }).join("") + "</div>";
+        }
+        var wide = sec.head.length > 7;
+        return head + '<table class="lup-t' + (wide ? " lup-wide" : "") + '"><thead><tr>' + sec.head.map(function (x) { return "<th>" + luEsc(x) + "</th>"; }).join("") + "</tr></thead><tbody>" +
           sec.rows.map(function (r) { return "<tr>" + r.map(function (c) { return "<td>" + luEsc(luCellText(c)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table>";
       }).join("");
       var old = document.getElementById("lu-print");
@@ -25219,8 +25573,7 @@ var LU_ON = true;
       var wrap = document.createElement("div");
       wrap.id = "lu-print";
       wrap.innerHTML = '<div class="lup-head"><div class="lup-brand"><img src="' + luEsc(logo) + '" alt="Sernova"><div class="lup-co" style="display:none">SERNOVA</div></div>' +
-        '<table class="lup-meta"><tbody>' + metaRows.join("") + "</tbody></table></div>" + body +
-        '<div class="lup-foot"><span>Sernova — Universal Lookup</span><span>' + luEsc(luDay(today())) + "</span></div>";
+        '<div class="lup-facts">' + metaRows + "</div></div>" + body;
       document.body.appendChild(wrap);
       (function () { var im = wrap.querySelector(".lup-brand img"); if (!im) return; im.addEventListener("error", function () { im.style.display = "none"; var c = wrap.querySelector(".lup-co"); if (c) c.style.display = "block"; }); })();
       document.body.classList.add("lu-printing");
@@ -25302,6 +25655,10 @@ var LU_ON = true;
         if (bp) luPrintOne({ title: bp.t, head: bp.head, rows: bp.rows });
         return;
       }
+      var xa = e.target && e.target.closest ? e.target.closest("[data-lu-xall]") : null;
+      if (xa) { e.preventDefault(); var hx = document.getElementById("lu-body"); if (hx) luExportAll(hx); return; }
+      var pa = e.target && e.target.closest ? e.target.closest("[data-lu-pall]") : null;
+      if (pa) { e.preventDefault(); var hp = document.getElementById("lu-body"); if (hp) luPrintAll(hp); return; }
       var x = e.target && e.target.closest ? e.target.closest("[data-lux]") : null;
       if (x) { e.preventDefault(); var s = LU_SEC[x.getAttribute("data-lux")]; if (s) luExportOne(s); return; }
       var p = e.target && e.target.closest ? e.target.closest("[data-lup]") : null;

@@ -1,5 +1,5 @@
-import { db } from "./shared-firebase-config.js?v=6.471";
-import { doc, onSnapshot, setDoc } from "./shared-fb.js?v=6.471";
+import { db } from "./shared-firebase-config.js?v=6.473";
+import { doc, onSnapshot, setDoc } from "./shared-fb.js?v=6.473";
 
 // Public branding document: navigation flags contain no account or employee data.
 export const SECTION_FLAGS = [
