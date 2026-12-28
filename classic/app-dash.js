@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.467";
+var APP_BUILD = "6.468";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -24506,18 +24506,26 @@ var LU_ON = true;
         ".lu-k span{font-size:9.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;font-weight:700;text-align:center;line-height:1.15}",
         ".lu-k i{font-size:9px;color:var(--gold);opacity:0}",
         ".lu-k:hover i{opacity:1}",
+        ".lu-glance{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 14px;background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:12px;color:var(--mut)}",
+        ".lu-glance .g{display:inline-flex;align-items:baseline;gap:5px}",
+        ".lu-glance .g b{font-size:14px;font-weight:800;color:var(--title)}",
+        ".lu-glance .g button{border:0;background:none;padding:0;font-family:inherit;font-size:14px;font-weight:800;color:var(--gold-ink);cursor:pointer}",
+        ".lu-glance .g button:hover{color:var(--gold);text-decoration:underline}",
+        ".lu-glance .g span{font-size:10px;text-transform:uppercase;letter-spacing:.04em;font-weight:700}",
+        ".lu-hint{background:var(--card);border:1px dashed var(--line2);border-radius:14px;padding:34px 18px;text-align:center;color:var(--mut);font-size:13px}",
+        ".lu-hint b{display:block;color:var(--title);font-size:15px;margin-bottom:4px}",
         ".lu-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px}",
         ".lu-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}",
         ".lu-hd h3{margin:0;font-size:17px;font-weight:800;color:var(--title)}",
         ".lu-hd .lu-sub{font-size:12px;color:var(--mut)}",
         ".lu-badge{font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;border-radius:6px;padding:2px 6px;background:var(--soft);color:var(--mut)}",
-        ".lu-g{font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-ink);margin:6px 0 0;display:flex;align-items:center;gap:8px}",
+        ".lu-g{font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--gold-ink);margin:12px 0 2px;display:flex;align-items:center;gap:8px}",
         ".lu-g:after{content:'';flex:1;height:1px;background:var(--line2)}",
-        ".lu-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}",
+        ".lu-cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}",
         ".lu-cards .lu-card.wide{grid-column:1 / -1}",
-        ".lu-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}",
+        ".lu-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px 13px;min-width:0}",
         ".lu-ch{display:flex;align-items:center;gap:6px;margin-bottom:4px}",
-        ".lu-ch b{font-size:11.5px;font-weight:800;color:var(--title)}",
+        ".lu-ch b{font-size:12.5px;font-weight:800;color:var(--title)}",
         ".lu-ch .lu-n{font-size:10px;color:var(--mut);font-weight:700}",
         ".lu-ch .lu-btns{margin-inline-start:auto;display:flex;gap:4px}",
         ".lu-x{border:1px solid var(--line2);background:var(--soft);color:var(--mut);border-radius:6px;font-size:10px;font-weight:800;padding:1px 6px;cursor:pointer;font-family:inherit}",
@@ -24623,7 +24631,8 @@ var LU_ON = true;
   function luKpiTile(k) {
     var id = k.spec ? vdSpecReg(k.spec) : "";
     var tip = (k.label || "") + (k.formula ? " — " + k.formula : "");
-    return '<button type="button" class="lu-k" title="' + luEsc(tip) + '"' + (id ? ' data-vds="' + id + '"' : "") + '><b>' + luEsc(k.value) + '</b><span>' + luEsc(k.label) + '</span><i class="bi bi-box-arrow-up-right"></i></button>';
+    var val = id ? '<button type="button" title="' + luEsc(tip) + '" data-vds="' + id + '">' + luEsc(k.value) + "</button>" : "<b>" + luEsc(k.value) + "</b>";
+    return '<span class="g">' + val + "<span>" + luEsc(k.label) + "</span></span>";
   }
   function luCellHtml(c) { return c && typeof c === "object" && c.h ? c.h : luEsc(c); }
   function luTable(head, rows, empty) {
@@ -24646,6 +24655,29 @@ var LU_ON = true;
     return '<table class="lu-t"><tbody>' + pairs.map(function (p) {
       return "<tr><th>" + luEsc(p[0]) + '</th><td class="hi">' + luEsc(p[1] == null || p[1] === "" ? "—" : p[1]) + "</td></tr>";
     }).join("") + "</tbody></table>";
+  }
+  function luFfField(emp, key) {
+    try {
+      var list = (typeof ff !== "undefined" && ff && Array.isArray(ff.employees)) ? ff.employees : [];
+      var code = S5(emp && emp.code).toUpperCase();
+      var hit = null;
+      list.forEach(function (x) {
+        if (hit || !x) return;
+        if (code && S5(x.code).toUpperCase() === code) hit = x;
+      });
+      if (!hit && emp && emp.name) {
+        var nm = S5(emp.name).toLowerCase();
+        list.forEach(function (x) { if (!hit && x && S5(x.name).toLowerCase() === nm) hit = x; });
+      }
+      if (!hit) return "";
+      if (key === "phone") return S5(hit.phone || hit.mobile || hit.phoneNumber || hit.tel);
+      return S5(hit.email || hit.mail);
+    } catch (e) { return ""; }
+  }
+  function luHired(v) {
+    var raw = S5(v);
+    var day = raw.slice(0, 10);
+    return validDayKey(day) ? luDay(day) : raw;
   }
   function luPill(txt, cls) { return '<span class="lu-pill ' + (cls || "") + '">' + luEsc(txt) + "</span>"; }
   function luStatusPill(s) {
@@ -24713,7 +24745,7 @@ var LU_ON = true;
     ];
     var profile = luCardHtml("Profile", luKv([
       ["Employee", emp.name], ["Code", emp.code], ["Team", emp.team], ["Manager", emp.manager],
-      ["Title", emp.title], ["Profile", emp.profile], ["Phone", S5(rep.phone)], ["Email", S5(rep.email)], ["Hired", emp.hiring]
+      ["Title", emp.title], ["Profile", emp.profile], ["Phone", S5(rep.phone) || S5(luFfField(emp, "phone"))], ["Email", S5(rep.email) || S5(luFfField(emp, "email"))], ["Hired", luHired(emp.hiring)]
     ]));
     var cards1 = [profile, luCard("Plan for the period", ["Day", "Customer", "Area", "Status"], planRows, { empty: "No plan lines for this rep in the period." })];
     var cards2 = [luCard("Visits", LU_VHEAD, visitRows, { empty: "No visits for this rep in the period." })];
@@ -24940,38 +24972,28 @@ var LU_ON = true;
   }
 
   /* ---------- pick list (nothing selected yet) ---------- */
-  function luPickCard(title, items, kind) {
-    var rows = items.slice(0, 14).map(function (x) {
-      return '<button type="button" class="lu-p" data-lu-go="' + kind + "~" + luEsc(encodeURIComponent(x.id)) + '"><span class="lu-kk ' + (kind === "doc" ? "doc" : kind === "exp" ? "exp" : "rep") + '">' + luEsc(x.tag) + "</span><span style=\"min-width:0;display:flex;flex-direction:column\"><b>" + luEsc(x.name) + "</b><small>" + luEsc(x.sub) + "</small></span></button>";
-    }).join("");
-    return '<div class="lu-card"><div class="lu-ch"><b>' + luEsc(title) + '</b><span class="lu-n">' + items.length + "</span></div>" + (rows || '<div class="lu-empty">Nothing loaded for this period.</div>') + "</div>";
-  }
   function luPickHtml(D) {
-    var idx = luIndex(D);
-    var pick = function (k) { return idx.filter(function (x) { return x.kind === k; }); };
-    return '<div class="lu-pick">' +
-      luPickCard("Employees", pick("rep"), "rep") +
-      luPickCard("Managers", pick("mgr"), "mgr") +
-      luPickCard("Customers", pick("doc"), "doc") +
-      luPickCard("Expenses", pick("exp"), "exp") + "</div>";
+    return '<div class="lu-hint"><b>Search for an employee, a manager, a customer or an expense</b>' +
+      'Pick what to search in, type a name, a code, an area or an amount, and the whole record opens on this page for the date range above.' +
+      "</div>";
   }
 
   /* ---------- page ---------- */
   function luShellHtml() {
     return '<div class="lu-wrap">' +
       '<div class="lu-bar">' +
+        '<div class="lu-f"><label for="lu-type">Search in</label><select id="lu-type"><option value="all">Everything</option><option value="rep">Employee</option><option value="mgr">Manager</option><option value="doc">Customer</option><option value="exp">Expense</option></select></div>' +
+        '<div class="lu-f lu-q"><label for="lu-q">Search by name, code, area or amount</label><input type="search" id="lu-q" placeholder="Search an employee, a manager, a customer or an expense" autocomplete="off" value="' + luEsc(LU.q) + '"><div class="lu-res" id="lu-res"></div></div>' +
         '<div class="lu-f"><label for="lu-from">From</label><input type="date" id="lu-from" value="' + luEsc(LU.from) + '"></div>' +
         '<div class="lu-f"><label for="lu-to">To</label><input type="date" id="lu-to" value="' + luEsc(LU.to) + '"></div>' +
-        '<div class="lu-f lu-q"><label for="lu-q">Search — a name, a code, an area, an amount</label><input type="search" id="lu-q" placeholder="Type a rep, a manager, a customer or an expense" autocomplete="off" value="' + luEsc(LU.q) + '"><div class="lu-res" id="lu-res"></div></div>' +
-        '<div class="lu-f"><label for="lu-type">Show</label><select id="lu-type"><option value="all">Everything</option><option value="rep">Employees</option><option value="mgr">Managers</option><option value="doc">Customers</option><option value="exp">Expenses</option></select></div>' +
-        '<div class="lu-f" style="flex-direction:row;gap:6px"><button type="button" class="btn btn-soft btn-sm" id="lu-xl"><i class="bi bi-file-earmark-excel"></i> All sections · Excel</button><button type="button" class="btn btn-soft btn-sm" id="lu-pr"><i class="bi bi-printer"></i> Print all · A4</button></div>' +
+        '<div class="lu-f" style="flex-direction:row;gap:6px"><button type="button" class="btn btn-soft btn-sm" id="lu-xl"><i class="bi bi-file-earmark-excel"></i> Excel</button><button type="button" class="btn btn-soft btn-sm" id="lu-pr"><i class="bi bi-printer"></i> Print · A4</button></div>' +
       "</div>" +
       '<div id="lu-body"><div class="lu-empty">Loading the data for this period…</div></div>' +
       "</div>";
   }
   function luViewHtml(v) {
-    return '<div class="lu-hd" style="margin:2px 0 4px"><h3>' + luEsc(v.title) + '</h3><span class="lu-badge">' + luEsc(LU.kind === "rep" ? "Employee" : LU.kind === "mgr" ? "Manager" : LU.kind === "doc" ? "Customer" : "Expense") + '</span><span class="lu-sub">' + luEsc(v.sub) + "</span></div>" +
-      '<div class="lu-kpis">' + v.kpis.map(luKpiTile).join("") + "</div>" + v.groups.join("");
+    return '<div class="lu-hd" style="margin:2px 0 6px"><h3>' + luEsc(v.title) + '</h3><span class="lu-badge">' + luEsc(LU.kind === "rep" ? "Employee" : LU.kind === "mgr" ? "Manager" : LU.kind === "doc" ? "Customer" : "Expense") + '</span><span class="lu-sub">' + luEsc(v.sub) + "</span></div>" +
+      '<div class="lu-glance">' + v.kpis.map(luKpiTile).join("") + "</div>" + v.groups.join("");
   }
   function luPaint(host) {
     var body = host.querySelector("#lu-body");
