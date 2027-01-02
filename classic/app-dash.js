@@ -1016,7 +1016,7 @@ async function saveSections(source) {
 }
 
 // shared-build.js
-var APP_BUILD = "6.476";
+var APP_BUILD = "6.477";
 
 // shared-updater.js
 var VURL = "version.json";
@@ -25861,3 +25861,288 @@ var LU_ON = true;
     });
   } catch (e) {}
 })();
+
+/* ============================================================================
+   6.477 — الحذف النهائي
+   المشكلة اللي اتأكدت على النظام الحي:
+   1) حذف سجل الموظف كان بيرجع يتكتب تاني في نفس الثانية من حساب المندوب
+      (ensureEmployeeForRep / backfillEmployeesFromReps). اتأكدت عمليًا: حذفت
+      سجل Test MR ورجع بمستند جديد خلال أقل من ثانية.
+   2) حذف حساب المندوب (removeRepAccount) مكان بيمسح سجل الموظف، فالمندوب
+      فضل ظاهر واتحسب في Total reps.
+   3) الـfull reset كان بيمسح employees قبل users، فالـbackfill كان بيعيد
+      إنشاء السجلات في نص العملية، وكان بيوقف خالص عند أول مجموعة ترمي خطأ،
+      وكان بيسيب users موجودة لو خدمة حذف حساب الدخول فشلت.
+   4) مجموعات كانت ناقصة من قايمة المسح: employeeRequests (الإجازات والـtime off)،
+      managerDirectory، وprofiles كانت بتتساب.
+   5) طابور الكتابة المحلي (pt-wq في IndexedDB) مكان بيتفضّى، فكان بيعيد رفع
+      عمليات قديمة بعد المسح.
+   الإصلاح تحت بيربط كل ده: حذف واحد بيمسح السجل والحساب مع بعض، علامة منع
+   إعادة الإنشاء، ومسح كامل بيكمل لو مجموعة فشلت وبيبلّغ بالأرقام.
+   ========================================================================== */
+
+var PT_DEL_KEY = "pt-del-codes";
+var PT_DEL_TTL = 6 * 3600 * 1000;
+var PT_WIPING = false;
+
+function ptDelLoad() {
+  try { return JSON.parse(localStorage.getItem(PT_DEL_KEY) || "{}") || {}; } catch (e) { return {}; }
+}
+function ptDelSave(m) { try { localStorage.setItem(PT_DEL_KEY, JSON.stringify(m)); } catch (e) {} }
+var PT_DEL = ptDelLoad();
+function ptDelAdd(keys) {
+  var now = Date.now(), m = ptDelLoad();
+  keys.filter(Boolean).forEach(function (k) { m[k] = now; });
+  Object.keys(m).forEach(function (k) { if (now - m[k] > PT_DEL_TTL) delete m[k]; });
+  ptDelSave(m); PT_DEL = m;
+}
+function ptDelClear(keys) {
+  var m = ptDelLoad();
+  keys.filter(Boolean).forEach(function (k) { delete m[k]; });
+  ptDelSave(m); PT_DEL = m;
+}
+function ptDelHas(keys) {
+  var now = Date.now(), m = ptDelLoad();
+  return keys.filter(Boolean).some(function (k) { return m[k] && now - m[k] <= PT_DEL_TTL; });
+}
+function ptRepKeys(r) {
+  if (!r) return [];
+  return [normCode(r.code), mgrKeyOf(r.name)].filter(Boolean);
+}
+function ptKeyOf(v) { return String(v == null ? "" : v).trim().toLowerCase().replace(/\s+/g, " "); }
+
+/* سجلات الموظفين اللي بتخص مندوب معيّن — من السيرفر الأول وبعدين من الذاكرة */
+async function ptEmployeeDocsOf(rep) {
+  var keys = ptRepKeys(rep), id = String((rep && rep.id) || ""), out = [];
+  var snap = null;
+  try { snap = await srvDocs(shared_fb_exports.collection(db, "employees")); } catch (e) { snap = null; }
+  var list = snap ? snap.docs.map(function (d) { return { id: d.id, ref: d.ref, v: d.data() || {} }; })
+    : (Array.isArray(ff.employees) ? ff.employees : []).map(function (e) { return { id: e.id, ref: shared_fb_exports.doc(db, "employees", e.id), v: e }; });
+  list.forEach(function (e) {
+    var k = ptRepKeys(e.v);
+    var hit = keys.some(function (x) { return k.indexOf(x) >= 0; }) || (id && (e.id === id || String(e.v.repId || "") === id || String(e.v.uid || "") === id));
+    if (hit) out.push(e);
+  });
+  return out;
+}
+
+/* الحذف الكامل لمندوب: سجل الموظف + الحساب + الإجازات + أي طلب مرتبط */
+async function ptDeleteRepEverywhere(rep, opts) {
+  opts = opts || {};
+  var out = { employee: 0, requests: 0, account: "" };
+  ptDelAdd(ptRepKeys(rep));                       /* الأول: نمنع إعادة الإنشاء */
+  try {
+    var emps = await ptEmployeeDocsOf(rep);
+    if (emps.length) { await commitDeletes(emps.map(function (e) { return e.ref || shared_fb_exports.doc(db, "employees", e.id); })); out.employee = emps.length; }
+  } catch (e) { console.warn("pt del employees", e); }
+  if (rep && rep.id) {
+    try {
+      var rq = await refsWhere("employeeRequests", "repId", rep.id);
+      if (rq.length) { await commitDeletes(rq); out.requests = rq.length; }
+    } catch (e) { console.warn("pt del requests", e); }
+  }
+  out.account = await __ptOrigRemoveRepAccount(rep, opts);
+  /* بعد ما الحساب اتمسح، نمسح أي سجل موظف لسه واخد نفس الكود (لو اتكتب في النص) */
+  try {
+    var again = await ptEmployeeDocsOf(rep);
+    if (again.length) { await commitDeletes(again.map(function (e) { return e.ref || shared_fb_exports.doc(db, "employees", e.id); })); out.employee += again.length; }
+  } catch (e) {}
+  return out;
+}
+
+var __ptOrigRemoveRepAccount = removeRepAccount;
+removeRepAccount = async function (rep, opts) {
+  var r = await ptDeleteRepEverywhere(rep, opts);
+  return r.account;
+};
+
+/* ---- منع إعادة إنشاء سجل الموظف من الحساب ---- */
+var __ptOrigEnsureEmployeeForRep = ensureEmployeeForRep;
+ensureEmployeeForRep = async function (r) {
+  try { if (PT_WIPING) return null; if (ptDelHas(ptRepKeys(r))) return null; } catch (e) {}
+  return __ptOrigEnsureEmployeeForRep(r);
+};
+var __ptOrigBackfill = backfillEmployeesFromReps;
+backfillEmployeesFromReps = function () {
+  try { if (PT_WIPING) return; } catch (e) {}
+  return __ptOrigBackfill();
+};
+var __ptOrigAutoSweep = autoSweep;
+autoSweep = async function () {
+  try { if (PT_WIPING) return null; } catch (e) {}
+  return __ptOrigAutoSweep();
+};
+var __ptOrigCreateRep = createRep;
+createRep = async function (f4) {
+  try { ptDelClear([normCode(f4 && f4.code), mgrKeyOf(f4 && f4.name)]); } catch (e) {}
+  return __ptOrigCreateRep(f4);
+};
+var __ptOrigSaveEmployee = saveEmployee;
+saveEmployee = async function (kind, f4, id, opts) {
+  try { if (kind === "employees") ptDelClear([normCode(f4 && f4.code), mgrKeyOf(f4 && f4.name)]); } catch (e) {}
+  return __ptOrigSaveEmployee(kind, f4, id, opts);
+};
+
+/* ---- العدادات ما تحسبش أي سجل محذوف لسه معلّق ---- */
+var __ptOrigRepsList = repsList;
+repsList = function () {
+  var list = __ptOrigRepsList();
+  try { return list.filter(function (r) { return !ptDelHas(ptRepKeys(r)); }); } catch (e) { return list; }
+};
+
+/* ---- مسح مجموعة: من السيرفر، على دفعات، لحد ما تفضى ---- */
+resetWipeCollection = async function (name, onStep) {
+  var total = 0;
+  for (var guard = 0; guard < 200; guard++) {
+    var docs = [];
+    try {
+      var sn = await srvDocs(shared_fb_exports.query(shared_fb_exports.collection(db, name), shared_fb_exports.limit(400)));
+      docs = sn && sn.docs ? sn.docs : [];
+    } catch (e) {
+      var sn2 = await shared_fb_exports.getDocs(shared_fb_exports.query(shared_fb_exports.collection(db, name), shared_fb_exports.limit(400)));
+      docs = sn2 && sn2.docs ? sn2.docs : [];
+    }
+    if (!docs.length) break;
+    await commitDeletes(docs.map(function (d) { return d.ref || shared_fb_exports.doc(db, name, d.id); }));
+    total += docs.length;
+    if (onStep) onStep(total);
+    if (docs.length < 400) break;
+  }
+  return total;
+};
+
+/* ---- الحسابات: المستند بيتمسح دايمًا، وفشل حذف حساب الدخول بيتسجل لوحده ---- */
+resetWipeUsers = async function (onStep) {
+  var keep = String(state.uid || ""), gone = 0, failed = [], authLeft = [];
+  var snap = null;
+  try { snap = await srvDocs(shared_fb_exports.collection(db, "users")); } catch (e) { snap = await shared_fb_exports.getDocs(shared_fb_exports.collection(db, "users")); }
+  var docs = (snap && snap.docs) || [];
+  for (var i = 0; i < docs.length; i++) {
+    var d = docs[i];
+    if (String(d.id) === keep) continue;
+    var v = d.data() || {};
+    var uid = String(v.authUid || "") || d.id;
+    var email = String(v.loginEmail || "") || "";
+    var st = "failed";
+    try { st = await removeAuthLogin({ uid: uid, email: email }); } catch (e) { st = "failed"; }
+    if (st === "failed" && uid !== d.id) { try { st = await removeAuthLogin({ uid: d.id, email: email }); } catch (e) {} }
+    try {
+      await commitDeletes([d.ref || shared_fb_exports.doc(db, "users", d.id)]);
+      gone += 1;
+      if (onStep) onStep(gone);
+    } catch (e) {
+      failed.push(String(v.code || d.id));
+      continue;
+    }
+    if (st === "failed") authLeft.push(String(v.code || d.id));
+  }
+  return { gone: gone, failed: failed, authLeft: authLeft };
+};
+
+/* ---- المسح الكامل ---- */
+var PT_RESET_COLLECTIONS = [
+  "employeeRequests", "notifs", "plans", "visitPlans", "visits", "doctors",
+  "products", "teams", "managers", "managerDirectory",
+  "outbox", "logs", "devices", "appSessions", "passwordRequests"
+];
+
+/* loginIndex و accounts و perms: بنمسح كل حاجة ما عدا اللي بتخص اللي فاتح،
+   عشان مايقفلش على نفسه الباب ويقدر يدخل تاني بالكود */
+async function ptWipeKeepingMine(name) {
+  var keep = String(state.uid || ""), gone = 0;
+  var snap = null;
+  try { snap = await srvDocs(shared_fb_exports.collection(db, name)); } catch (e) { snap = await shared_fb_exports.getDocs(shared_fb_exports.collection(db, name)); }
+  var docs = (snap && snap.docs) || [];
+  var refs = [];
+  docs.forEach(function (d) {
+    var v = d.data() || {};
+    var mine = String(d.id) === keep || String(v.uid || "") === keep || String(v.authUid || "") === keep || String(v.repId || "") === keep;
+    if (!mine) refs.push(d.ref || shared_fb_exports.doc(db, name, d.id));
+  });
+  if (refs.length) { await commitDeletes(refs); gone = refs.length; }
+  return gone;
+}
+
+runFullReset = async function (onStep) {
+  PT_WIPING = true;
+  var report = { ok: {}, errors: [], authLeft: [], failed: [] };
+  /* 1) طابور الكتابة المحلي يتفضّى الأول: أي عملية قديمة مستنية ترفع مش هتلاقي حاجة */
+  try {
+    var rows = await wqAll();
+    for (var i = 0; i < rows.length; i++) await wqDel(rows[i].id);
+  } catch (e) {}
+  try { localStorage.removeItem("pt-sweep-" + state.uid); } catch (e) {}
+  /* 2) كل المجموعات ما عدا employees وusers */
+  for (var j = 0; j < PT_RESET_COLLECTIONS.length; j++) {
+    var c = PT_RESET_COLLECTIONS[j];
+    try {
+      var n = await resetWipeCollection(c, function (k) { if (onStep) onStep(c, k); });
+      if (n) report.ok[c] = n;
+    } catch (e) {
+      var m = String((e && (e.code || e.message)) || e).slice(0, 90);
+      if (!/permission-denied|not-found|invalid-argument/i.test(m)) report.errors.push(c + ": " + m);
+    }
+  }
+  /* 2b) الدخول والصلاحيات: كلها ما عدا حساب اللي فاتح */
+  for (var q = 0; q < ["loginIndex", "accounts", "perms"].length; q++) {
+    var nmq = ["loginIndex", "accounts", "perms"][q];
+    try {
+      var nq = await ptWipeKeepingMine(nmq);
+      if (nq) report.ok[nmq] = nq;
+    } catch (e) {
+      var mq = String((e && (e.code || e.message)) || e).slice(0, 90);
+      if (!/permission-denied|not-found|invalid-argument/i.test(mq)) report.errors.push(nmq + ": " + mq);
+    }
+  }
+  /* 3) الحسابات قبل سجلات الموظفين — العكس هو اللي كان بيعيد إنشاء السجلات */
+  try {
+    var u = await resetWipeUsers(function (n2) { if (onStep) onStep("users", n2); });
+    if (u.gone) report.ok.users = u.gone;
+    report.failed = u.failed; report.authLeft = u.authLeft;
+  } catch (e) {
+    report.errors.push("users: " + String((e && (e.code || e.message)) || e).slice(0, 90));
+  }
+  /* 4) سجلات الموظفين — مرتين: مرة بعد مسح الحسابات ومرة تانية بعد ما الطابور يهدى */
+  try {
+    var e1 = await resetWipeCollection("employees", function (n3) { if (onStep) onStep("employees", n3); });
+    if (e1) report.ok.employees = e1;
+  } catch (e) {
+    report.errors.push("employees: " + String((e && (e.code || e.message)) || e).slice(0, 90));
+  }
+  try {
+    var e2 = await resetWipeCollection("employees");
+    if (e2) report.ok.employees = (report.ok.employees || 0) + e2;
+  } catch (e) {}
+  /* 5) الملفات الشخصية: كلها ما عدا ملف اللي فاتح */
+  try {
+    var p = await resetWipeProfiles();
+    if (p) report.ok.profiles = p;
+  } catch (e) {
+    report.errors.push("profiles: " + String((e && (e.code || e.message)) || e).slice(0, 90));
+  }
+  /* 6) تنظيف محلي */
+  try {
+    Object.keys(localStorage).filter(function (k) { return /^pt-pw-ok-|^pt-login-map$|^pt-sweep-/.test(k); }).forEach(function (k) { localStorage.removeItem(k); });
+  } catch (e) {}
+  try { kindMemoDrop(null); } catch (e) {}
+  try { log("full_reset", { ok: report.ok, errors: report.errors.length, authLeft: report.authLeft.length }); } catch (e) {}
+  try { sessionStorage.setItem("pt-reset-report", JSON.stringify(report)); } catch (e) {}
+  /* 7) إعادة تحميل الصفحة بعد شوية عشان كل الشاشات تقرا من السيرفر من جديد */
+  setTimeout(function () { try { location.reload(); } catch (e) {} }, 1400);
+  return { deleted: report.ok, failed: report.authLeft, stopped: report.errors.join(" · ") };
+};
+
+/* ---- تقرير المسح يظهر بعد إعادة التحميل ---- */
+setTimeout(function () {
+  try {
+    var raw = sessionStorage.getItem("pt-reset-report");
+    if (!raw) return;
+    sessionStorage.removeItem("pt-reset-report");
+    var r = JSON.parse(raw) || {};
+    var parts = Object.keys(r.ok || {}).filter(function (k) { return r.ok[k]; }).map(function (k) { return k + " " + r.ok[k]; });
+    var msg = "Full reset: removed " + (parts.join(", ") || "nothing");
+    if ((r.authLeft || []).length) msg += " — login still in Firebase Auth: " + r.authLeft.join(", ");
+    if ((r.errors || []).length) msg += " — could not finish: " + r.errors.join(", ");
+    setTimeout(function () { try { toast2(msg, (r.errors || []).length ? "inf" : "ok", 20000); } catch (e) {} }, 3000);
+  } catch (e) {}
+}, 200);
